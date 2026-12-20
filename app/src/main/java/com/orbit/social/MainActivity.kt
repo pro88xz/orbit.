@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
@@ -217,6 +218,17 @@ private fun HomeScreen(state: OrbitState) {
     val posts = state.posts
     val pagerState = rememberPagerState { posts.size }
     val post = posts[pagerState.currentPage.coerceIn(0, posts.lastIndex)]
+    val player = rememberFeedPlayer()
+    val currentUrl = post.videoUrl
+    LaunchedEffect(currentUrl) {
+        if (currentUrl != null) {
+            player.setMediaItem(MediaItem.fromUri(currentUrl))
+            player.prepare()
+            player.playWhenReady = true
+        } else {
+            player.clearMediaItems()
+        }
+    }
     val backdrops = remember { mutableStateMapOf<String, Color>() }
     LaunchedEffect(posts, pagerState.currentPage) {
         val c = pagerState.currentPage
@@ -253,7 +265,7 @@ private fun HomeScreen(state: OrbitState) {
                 val p = posts[page]
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (p.videoUrl != null) {
-                        VideoPlayer(p.videoUrl, pagerState.currentPage == page, Modifier.fillMaxSize())
+                        VideoPlayer(player, pagerState.currentPage == page, Modifier.fillMaxSize())
                     } else {
                         ScenicArtwork(Modifier.size(artSize))
                     }
