@@ -7,9 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -22,6 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.People
@@ -227,6 +233,9 @@ private fun HomeScreen(state: OrbitState) {
     val pool = rememberFeedPlayerPool()
     val backdrops = remember { mutableStateMapOf<String, Color>() }
     var muted by remember { mutableStateOf(false) }
+    // The page the viewer paused. It only applies to that page, so every other page starts playing.
+    var pausedPage by remember { mutableIntStateOf(-1) }
+    val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
         pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
@@ -242,8 +251,8 @@ private fun HomeScreen(state: OrbitState) {
         onDispose { lifecycle?.removeObserver(observer) }
     }
     // Keeps previous/current/next prepared; only the current page plays.
-    LaunchedEffect(posts, currentPage, muted, foreground) {
-        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground, muted)
+    LaunchedEffect(posts, currentPage, muted, foreground, paused) {
+        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused, muted)
     }
     val baseState = animateColorAsState(
         post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
@@ -280,8 +289,10 @@ private fun HomeScreen(state: OrbitState) {
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) {
-                        muted = !muted
-                        Toast.makeText(context, if (muted) "Muted" else "Sound on", Toast.LENGTH_SHORT).show()
+                        // Tap = play/pause on the video that is on screen (never mute).
+                        if (page == currentPage && p.videoUrl != null) {
+                            pausedPage = if (paused) -1 else page
+                        }
                     },
                     contentAlignment = Alignment.Center
                 ) {
@@ -295,6 +306,18 @@ private fun HomeScreen(state: OrbitState) {
                                 if (old == null || c.farFrom(old)) backdrops[p.videoUrl] = c
                             }
                         )
+                        AnimatedVisibility(
+                            visible = paused && page == currentPage,
+                            enter = fadeIn(tween(120)),
+                            exit = fadeOut(tween(160))
+                        ) {
+                            Box(
+                                Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
+                            }
+                        }
                     } else {
                         ScenicArtwork(Modifier.size(artSize))
                     }
@@ -373,6 +396,22 @@ private fun HomeScreen(state: OrbitState) {
             }
         }
         HomeHeader(state, Modifier.align(Alignment.TopCenter))
+        if (post.videoUrl != null) {
+            Box(
+                Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                    .padding(top = 64.dp, end = 16.dp)
+                    .size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .35f))
+                    .clickable { muted = !muted },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (muted) "Unmute" else "Mute",
+                    tint = White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
 }
 
