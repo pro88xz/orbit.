@@ -22,7 +22,7 @@ case "$code" in 200|201|400|409) ;; *) fail "create bucket" "HTTP $code $(head -
 # All three films are CC-BY (c) Blender Foundation, so every caption carries a credit.
 # Each source lists fallbacks; the first URL that answers HTTP 200 is used.
 declare -A SOURCES=(
-  [bbb]="https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4 https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_1080p_h264.mov https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_720p_h264.mov"
+  [bbb]="https://mirrors.mit.edu/kodi/demo-files/BBB/bbb_sunflower_1080p_30fps_normal.mp4 https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4 https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_1080p_h264.mov https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_720p_h264.mov"
   [sintel]="https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4 https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4"
   [tos]="https://download.blender.org/demo/movies/ToS/tears_of_steel_1080p.mov https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov"
 )
