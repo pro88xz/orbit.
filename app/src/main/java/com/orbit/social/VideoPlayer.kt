@@ -19,6 +19,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -29,6 +30,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import java.io.File
@@ -164,6 +166,7 @@ fun rememberFeedPlayerPool(): FeedPlayerPool {
  * Renders [player] (null = this page is outside the preload window) and reports the colour of
  * the frame on screen so the feed background can follow it.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayer(
     player: ExoPlayer?,
@@ -181,6 +184,22 @@ fun VideoPlayer(
         update = { if (it.player !== player) it.player = player },
         onRelease = { it.player = null }
     )
+    // Portrait clips fill the whole screen (full-bleed); anything wider stays letterboxed.
+    DisposableEffect(player) {
+        val p = player ?: return@DisposableEffect onDispose { }
+        fun fit(size: VideoSize) {
+            val view = viewRef[0] ?: return
+            val portrait = size.width > 0 && size.height > 0 && size.width.toFloat() / size.height < 0.7f
+            view.resizeMode =
+                if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        fit(p.videoSize)
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) = fit(videoSize)
+        }
+        p.addListener(listener)
+        onDispose { p.removeListener(listener) }
+    }
     // Sample a tiny frame from the video that is already on screen (no second decoder).
     LaunchedEffect(active, player) {
         val p = player ?: return@LaunchedEffect
