@@ -85,8 +85,8 @@ private val White = Color.White
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(21, 21, 29)),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(21, 21, 29))
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
         setContent { OrbitApp() }
@@ -129,10 +129,13 @@ private fun OrbitApp() {
     val onHomeFeed = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
-            Column(
-                Modifier.fillMaxSize().then(
-                    if (onHomeFeed) Modifier else Modifier.statusBarsPadding()
-                )
+            if (onHomeFeed) {
+                Box(Modifier.fillMaxSize()) {
+                    HomeScreen(state)
+                    Box(Modifier.align(Alignment.BottomCenter)) { BottomBar(state) }
+                }
+            } else Column(
+                Modifier.fillMaxSize().statusBarsPadding()
             ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
@@ -188,10 +191,9 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val post = samplePosts[state.feed % samplePosts.size]
-    Column(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
-        HomeHeader(state)
+    Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
         BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().background(
+            Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color(0xFF825C4F),
                     0.50f to Color(0xFF7F5E55),
@@ -203,6 +205,7 @@ private fun HomeScreen(state: OrbitState) {
                 )
             )
         ) {
+            val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             // Soft glow sitting behind the media, as in the proposal.
             val glow = maxWidth * 1.1f
             Box(
@@ -221,7 +224,7 @@ private fun HomeScreen(state: OrbitState) {
             )
 
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 110.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 110.dp + barSpace),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(33.dp)
             ) {
@@ -241,7 +244,7 @@ private fun HomeScreen(state: OrbitState) {
 
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .padding(start = 20.dp, end = 94.dp, bottom = 28.dp)
+                    .padding(start = 20.dp, end = 94.dp, bottom = 28.dp + barSpace)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(40)
@@ -283,7 +286,7 @@ private fun HomeScreen(state: OrbitState) {
             }
 
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 40.dp)
+                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 40.dp + barSpace)
                     .size(42.dp).clip(CircleShape).background(Color(0xFFE7C29A))
                     .border(2.dp, White, CircleShape),
                 contentAlignment = Alignment.Center
@@ -291,26 +294,20 @@ private fun HomeScreen(state: OrbitState) {
                 Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(22.dp))
             }
         }
+        HomeHeader(state, Modifier.align(Alignment.TopCenter))
     }
 }
 
 private val feedFilters = listOf("STEM", "Community", "Following", "For You")
 
 @Composable
-private fun HomeHeader(state: OrbitState) {
+private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
     LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(
-        Modifier.fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF494A4F),
-                    0.55f to Color(0xFF15151D),
-                    1f to Color(0xFF15151D)
-                )
-            )
+        modifier.fillMaxWidth()
             .statusBarsPadding()
-            .height(66.dp)
+            .height(60.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -368,11 +365,11 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         fontSize = 16.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         modifier = Modifier.clickable { onClick() }
-            .padding(vertical = 10.dp)
+            .padding(top = 10.dp, bottom = 14.dp)
             .drawBehind {
                 drawRect(
                     color = White.copy(alpha = t),
-                    topLeft = Offset(size.width * (1f - t) / 2f, size.height - 5.dp.toPx()),
+                    topLeft = Offset(size.width * (1f - t) / 2f, size.height - 6.dp.toPx()),
                     size = Size(size.width * t, 2.dp.toPx())
                 )
             }
@@ -570,11 +567,10 @@ private fun Avatar(size: Int) {
 
 @Composable
 private fun BottomBar(state: OrbitState) {
-    Column(Modifier.fillMaxWidth().background(Color(0xF2101116))) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF282830)))
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(top = 10.dp, bottom = 8.dp),
+                .padding(top = 4.dp, bottom = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
@@ -599,7 +595,7 @@ private fun NavItem(
     badge: Int = 0,
     onClick: () -> Unit
 ) {
-    val tint by animateColorAsState(if (selected) White else Muted, label = "navTint")
+    val tint = White
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
@@ -610,7 +606,7 @@ private fun NavItem(
                 if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(25.dp)
+                modifier = Modifier.size(24.dp)
             )
             if (badge > 0) {
                 Box(
@@ -631,8 +627,8 @@ private fun NavItem(
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -643,14 +639,14 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(width = 48.dp, height = 31.dp)
+            Modifier.size(width = 46.dp, height = 28.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(White),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.Add, null, tint = Ink, modifier = Modifier.size(24.dp))
         }
-        Spacer(Modifier.height(4.dp))
-        Text("Create", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(2.dp))
+        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
