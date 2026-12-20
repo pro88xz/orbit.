@@ -78,7 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.MediaItem
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
@@ -199,6 +200,10 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
+/** True when the colours differ enough to be worth re-tinting the background. */
+private fun Color.farFrom(o: Color): Boolean =
+    kotlin.math.abs(red - o.red) + kotlin.math.abs(green - o.green) + kotlin.math.abs(blue - o.blue) > 0.08f
+
 private fun ambientBrush(base: Color): Brush {
     val ink = Color(0xFF0D0C11)
     return Brush.verticalGradient(
@@ -217,30 +222,37 @@ private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val posts = state.posts
     val pagerState = rememberPagerState { posts.size }
-    val post = posts[pagerState.currentPage.coerceIn(0, posts.lastIndex)]
-    val player = rememberFeedPlayer()
-    val currentUrl = post.videoUrl
-    LaunchedEffect(currentUrl) {
-        if (currentUrl != null) {
-            player.setMediaItem(MediaItem.fromUri(currentUrl))
-            player.prepare()
-            player.playWhenReady = true
-        } else {
-            player.clearMediaItems()
-        }
-    }
+    val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
+    val post = posts[currentPage]
+    val pool = rememberFeedPlayerPool()
     val backdrops = remember { mutableStateMapOf<String, Color>() }
     var muted by remember { mutableStateOf(false) }
-    LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
-    val base by animateColorAsState(
+    var foreground by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
+        val lifecycle = (context as? ComponentActivity)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> foreground = false
+                Lifecycle.Event.ON_START -> foreground = true
+                else -> Unit
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    // Keeps previous/current/next prepared; only the current page plays.
+    LaunchedEffect(posts, currentPage, muted, foreground) {
+        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground, muted)
+    }
+    val baseState = animateColorAsState(
         post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
         tween(600), label = "ambient"
     )
     Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(
-                ambientBrush(base)
-            )
+            // Colour is read while drawing, so the animation never recomposes the screen mid-swipe.
+            Modifier.fillMaxSize().drawBehind { drawRect(ambientBrush(baseState.value)) }
         ) {
             val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             // Soft glow sitting behind the media, as in the proposal.
@@ -256,8 +268,13 @@ private fun HomeScreen(state: OrbitState) {
 
             // Post media: centred horizontally and vertically in the feed area.
             val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
-            VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            VerticalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1
+            ) { page ->
                 val p = posts[page]
+                val inWindow = kotlin.math.abs(page - currentPage) <= 1
                 Box(
                     Modifier.fillMaxSize().clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -270,8 +287,13 @@ private fun HomeScreen(state: OrbitState) {
                 ) {
                     if (p.videoUrl != null) {
                         VideoPlayer(
-                            player, pagerState.currentPage == page, Modifier.fillMaxSize(),
-                            onFrameColor = { c -> backdrops[p.videoUrl] = c }
+                            player = if (inWindow) pool.playerFor(page) else null,
+                            active = page == currentPage,
+                            modifier = Modifier.fillMaxSize(),
+                            onFrameColor = { c ->
+                                val old = backdrops[p.videoUrl]
+                                if (old == null || c.farFrom(old)) backdrops[p.videoUrl] = c
+                            }
                         )
                     } else {
                         ScenicArtwork(Modifier.size(artSize))
