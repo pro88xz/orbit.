@@ -230,13 +230,14 @@ private fun HomeScreen(state: OrbitState) {
             )
 
             // Post media: centred horizontally and vertically in the feed area.
+            val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
             VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 val p = posts[page]
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (p.videoUrl != null) {
                         VideoPlayer(p.videoUrl, pagerState.currentPage == page, Modifier.fillMaxSize())
                     } else {
-                        ScenicArtwork(Modifier.size(minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)))
+                        ScenicArtwork(Modifier.size(artSize))
                     }
                 }
             }
