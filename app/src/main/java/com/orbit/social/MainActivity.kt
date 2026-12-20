@@ -77,7 +77,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -219,6 +225,8 @@ private fun HomeScreen(state: OrbitState) {
     var pausedPage by remember { mutableIntStateOf(-1) }
     val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
+    // Caption expansion belongs to the page on screen; swiping to another video collapses it.
+    var captionExpanded by remember(currentPage) { mutableStateOf(false) }
     DisposableEffect(Unit) {
         pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
         val lifecycle = (context as? ComponentActivity)?.lifecycle
@@ -284,9 +292,11 @@ private fun HomeScreen(state: OrbitState) {
                 }
             }
 
+            val scrimHeight by animateDpAsState(if (captionExpanded) 420.dp else 200.dp, tween(220), label = "scrimH")
+            val scrimAlpha by animateFloatAsState(if (captionExpanded) .8f else .55f, tween(220), label = "scrimA")
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(scrimHeight)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = scrimAlpha))))
             )
 
             Column(
@@ -311,6 +321,7 @@ private fun HomeScreen(state: OrbitState) {
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .padding(start = 16.dp, end = 84.dp, bottom = 12.dp)
+                    .animateContentSize(tween(220))
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(40)
@@ -331,12 +342,10 @@ private fun HomeScreen(state: OrbitState) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(post.description, color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                Text(
-                    "🌍  #community  #discover",
-                    color = White,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 4.dp)
+                CaptionText(
+                    text = "${post.description}  #community  #discover",
+                    expanded = captionExpanded,
+                    onToggle = { captionExpanded = !captionExpanded }
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -376,6 +385,58 @@ private fun HomeScreen(state: OrbitState) {
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+    }
+}
+
+/** TikTok-style caption: two lines with "… more"; tap to grow upward, tap "less" to shrink back. */
+@Composable
+private fun CaptionText(text: String, expanded: Boolean, onToggle: () -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(color = White, fontSize = 15.sp, lineHeight = 21.sp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widthPx = constraints.maxWidth
+        // null = the whole caption fits in two lines, so there is nothing to expand.
+        val cut: String? = remember(text, widthPx) {
+            fun lines(t: String) = measurer.measure(
+                AnnotatedString(t), style, constraints = Constraints(maxWidth = widthPx)
+            ).lineCount
+            if (lines(text) <= 2) null else {
+                var end = text.length
+                while (end > 0) {
+                    if (end < text.length && Character.isLowSurrogate(text[end])) { end--; continue }
+                    if (lines(text.substring(0, end).trimEnd() + "… more") <= 2) break
+                    end -= 4
+                }
+                text.substring(0, end.coerceAtLeast(0)).trimEnd()
+            }
+        }
+        val toggle = Modifier.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null,
+            onClick = onToggle
+        )
+        when {
+            cut == null -> Text(text, style = style)
+            expanded -> Text(
+                buildAnnotatedString {
+                    append(text)
+                    append("  ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("less") }
+                },
+                style = style,
+                modifier = toggle
+            )
+            else -> Text(
+                buildAnnotatedString {
+                    append(cut)
+                    append("… ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("more") }
+                },
+                style = style,
+                maxLines = 2,
+                modifier = toggle
+            )
         }
     }
 }
