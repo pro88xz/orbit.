@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -351,7 +353,7 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
             Icons.Default.Search,
             contentDescription = "Search",
             tint = White,
-            modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
+            modifier = Modifier.size(25.dp).clickable { state.tab = 1 }
         )
     }
 }
@@ -440,8 +442,8 @@ private fun Engagement(icon: ImageVector, label: String, onClick: () -> Unit) {
 @Composable
 private fun ExploreScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize()) {
-        TopBar("Explore", { state.searchOpen = true }, { state.settingsOpen = true })
-        Text("Find your next perspective.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        TopBar("Friends", { state.tab = 1 }, { state.settingsOpen = true })
+        Text("Find people, topics and ideas.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         OutlinedTextField(
             value = state.searchText, onValueChange = { state.searchText = it },
             placeholder = { Text("Search people, topics and ideas", color = Muted) },
@@ -496,7 +498,7 @@ private fun InboxScreen() {
 @Composable
 private fun ProfileScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize()) {
-        TopBar("Profile", { state.searchOpen = true }, { state.settingsOpen = true })
+        TopBar("Profile", { state.tab = 1 }, { state.settingsOpen = true })
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(82)
             Spacer(Modifier.height(14.dp))
@@ -574,7 +576,7 @@ private fun BottomBar(state: OrbitState) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Icons.Default.Search, Icons.Outlined.Search, "Discover", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Icons.Default.People, Icons.Outlined.People, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Icons.Default.Spa, Icons.Outlined.Spa, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
