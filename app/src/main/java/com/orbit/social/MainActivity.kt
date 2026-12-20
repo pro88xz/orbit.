@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -197,24 +198,41 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
+private fun ambientBrush(base: Color): Brush {
+    val ink = Color(0xFF0D0C11)
+    return Brush.verticalGradient(
+        0f to base,
+        0.50f to lerp(base, ink, 0.03f),
+        0.61f to lerp(base, ink, 0.35f),
+        0.71f to lerp(base, ink, 0.55f),
+        0.81f to lerp(base, ink, 0.72f),
+        0.91f to lerp(base, ink, 0.88f),
+        1f to ink
+    )
+}
+
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val posts = state.posts
     val pagerState = rememberPagerState { posts.size }
     val post = posts[pagerState.currentPage.coerceIn(0, posts.lastIndex)]
+    val backdrops = remember { mutableStateMapOf<String, Color>() }
+    LaunchedEffect(posts, pagerState.currentPage) {
+        val c = pagerState.currentPage
+        for (i in listOf(c, c + 1, c - 1)) {
+            val u = posts.getOrNull(i)?.videoUrl ?: continue
+            if (u !in backdrops) VideoColors.backdrop(u)?.let { backdrops[u] = it }
+        }
+    }
+    val base by animateColorAsState(
+        post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
+        tween(600), label = "ambient"
+    )
     Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF825C4F),
-                    0.50f to Color(0xFF7F5E55),
-                    0.61f to Color(0xFF5B4541),
-                    0.71f to Color(0xFF413332),
-                    0.81f to Color(0xFF2D2427),
-                    0.91f to Color(0xFF181619),
-                    1f to Color(0xFF0D0C11)
-                )
+                ambientBrush(base)
             )
         ) {
             val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
