@@ -2,6 +2,7 @@ package com.orbit.social
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -137,6 +138,7 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 
 @Composable
 private fun HomeScreen(state: OrbitState) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         TopBar("orbit", { state.searchOpen = true }, { state.settingsOpen = true })
         Row(
@@ -168,7 +170,7 @@ private fun HomeScreen(state: OrbitState) {
                 Column(Modifier.align(Alignment.CenterEnd).padding(end = 17.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(25.dp)) {
                     Engagement(if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (state.liked) "2.5k" else post.likes) { state.liked = !state.liked }
                     Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
-                    Engagement(Icons.Default.Send, "Share") { Toast.makeText(androidx.compose.ui.platform.LocalContext.current, "Share link coming soon", Toast.LENGTH_SHORT).show() }
+                    Engagement(Icons.Default.Send, "Share") { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() }
                     Icon(Icons.Default.BookmarkBorder, "Save post", tint = White, modifier = Modifier.size(24.dp).clickable { })
                 }
                 Icon(Icons.Default.MoreHoriz, "More", tint = White.copy(alpha = .85f), modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).size(24.dp))
