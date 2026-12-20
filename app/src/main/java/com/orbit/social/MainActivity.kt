@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,7 +58,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -106,7 +111,7 @@ private val samplePosts = listOf(
 class OrbitState {
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(3)
-    var feed by mutableIntStateOf(0)
+    var feed by mutableIntStateOf(3)
     var liked by mutableStateOf(false)
     var following by mutableStateOf(false)
     var searchOpen by mutableStateOf(false)
@@ -182,7 +187,7 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
-    val post = samplePosts[state.feed.coerceIn(0, 2)]
+    val post = samplePosts[state.feed % samplePosts.size]
     Column(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
         HomeHeader(state)
         BoxWithConstraints(
@@ -289,9 +294,13 @@ private fun HomeScreen(state: OrbitState) {
     }
 }
 
+private val feedFilters = listOf("STEM", "Community", "Following", "For You")
+
 @Composable
 private fun HomeHeader(state: OrbitState) {
-    Box(
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(
         Modifier.fillMaxWidth()
             .background(
                 Brush.verticalGradient(
@@ -302,7 +311,8 @@ private fun HomeHeader(state: OrbitState) {
             )
             .statusBarsPadding()
             .height(66.dp)
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             buildAnnotatedString {
@@ -312,22 +322,39 @@ private fun HomeHeader(state: OrbitState) {
             color = White,
             fontSize = 28.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-1.6).sp,
-            modifier = Modifier.align(Alignment.CenterStart)
+            letterSpacing = (-1.6).sp
         )
+        Spacer(Modifier.width(14.dp))
         Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            Modifier.weight(1f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            startX = 0f,
+                            endX = 32.dp.toPx()
+                        ),
+                        size = Size(32.dp.toPx(), size.height),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+                .horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FeedTab("Following", state.feed == 1) { state.feed = 1 }
-            FeedTab("For You", state.feed == 0) { state.feed = 0 }
+            feedFilters.forEachIndexed { i, label ->
+                FeedTab(label, state.feed == i) { state.feed = i }
+            }
         }
+        Spacer(Modifier.width(8.dp))
         Icon(
             Icons.Default.Search,
             contentDescription = "Search",
             tint = White,
-            modifier = Modifier.align(Alignment.CenterEnd).size(25.dp).clickable { state.searchOpen = true }
+            modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
         )
     }
 }
@@ -345,7 +372,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
             .drawBehind {
                 drawRect(
                     color = White.copy(alpha = t),
-                    topLeft = Offset(size.width * (1f - t) / 2f, size.height + 9.dp.toPx()),
+                    topLeft = Offset(size.width * (1f - t) / 2f, size.height - 5.dp.toPx()),
                     size = Size(size.width * t, 2.dp.toPx())
                 )
             }
