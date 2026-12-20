@@ -20,11 +20,13 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF191A22)
@@ -54,6 +57,9 @@ private val White = Color.White
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.statusBarColor = android.graphics.Color.rgb(16, 17, 22)
+        window.navigationBarColor = android.graphics.Color.rgb(23, 24, 31)
         setContent { OrbitApp() }
     }
 }
@@ -92,15 +98,17 @@ private fun OrbitApp() {
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                when {
-                    state.searchOpen -> SearchScreen(state)
-                    state.settingsOpen -> SettingsScreen(state)
-                    state.createOpen -> CreateScreen(state)
-                    else -> when (state.tab) {
-                        0 -> HomeScreen(state)
-                        1 -> ExploreScreen(state)
-                        2 -> InboxScreen()
-                        else -> ProfileScreen(state)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        state.searchOpen -> SearchScreen(state)
+                        state.settingsOpen -> SettingsScreen(state)
+                        state.createOpen -> CreateScreen(state)
+                        else -> when (state.tab) {
+                            0 -> HomeScreen(state)
+                            1 -> ExploreScreen(state)
+                            2 -> InboxScreen()
+                            else -> ProfileScreen(state)
+                        }
                     }
                 }
                 if (!state.searchOpen && !state.settingsOpen && !state.createOpen) {
@@ -335,24 +343,28 @@ private fun Avatar(size: Int) {
 @Composable
 private fun BottomBar(state: OrbitState) {
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF17181F)).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF17181F)).padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavItem(Icons.Default.Home, "Home", state.tab == 0) { state.tab = 0 }
-        NavItem(Icons.Default.Search, "Explore", state.tab == 1) { state.tab = 1 }
-        Box(Modifier.size(54.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Color(0xFF6549D8)))).clickable { state.createOpen = true }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Add, "Create", tint = White, modifier = Modifier.size(29.dp))
+        NavItem(Icons.Default.Search, "Discover", state.tab == 1) { state.tab = 1 }
+        Box(
+            Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(15.dp))
+                .background(White).clickable { state.createOpen = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Add, "Create", tint = Ink, modifier = Modifier.size(31.dp))
         }
-        NavItem(Icons.Default.ChatBubbleOutline, "Inbox", state.tab == 2) { state.tab = 2 }
-        NavItem(Icons.Default.PersonOutline, "Profile", state.tab == 3) { state.tab = 3 }
+        NavItem(Icons.Default.Spa, "Inbox", state.tab == 2) { state.tab = 2 }
+        NavItem(Icons.Default.RadioButtonUnchecked, "Profile", state.tab == 3) { state.tab = 3 }
     }
 }
 
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick).padding(horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = label, tint = if (selected) Violet else Muted, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = label, tint = if (selected) White else Muted, modifier = Modifier.size(24.dp))
         Spacer(Modifier.height(4.dp))
         Text(label, color = if (selected) White else Muted, fontSize = 10.sp)
     }
