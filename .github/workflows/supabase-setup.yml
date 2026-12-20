@@ -46,3 +46,10 @@ jobs:
           curl -fsS "$SUPABASE_URL/rest/v1/posts?select=author_handle,video_url&limit=5" \
             -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | tee /tmp/feed.json
           test "$(jq length /tmp/feed.json)" -gt 0
+
+      - name: Check every video URL is reachable
+        run: |
+          curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[].video_url' | while read -r u; do
+            r=$(curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B' -r 0-1023 "$u")
+            echo "::notice title=video url::${u##*/} -> $r"
+          done

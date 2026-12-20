@@ -230,13 +230,8 @@ private fun HomeScreen(state: OrbitState) {
         }
     }
     val backdrops = remember { mutableStateMapOf<String, Color>() }
-    LaunchedEffect(posts, pagerState.currentPage) {
-        val c = pagerState.currentPage
-        for (i in listOf(c, c + 1, c - 1)) {
-            val u = posts.getOrNull(i)?.videoUrl ?: continue
-            if (u !in backdrops) VideoColors.backdrop(u)?.let { backdrops[u] = it }
-        }
-    }
+    var muted by remember { mutableStateOf(false) }
+    LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     val base by animateColorAsState(
         post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
         tween(600), label = "ambient"
@@ -263,9 +258,21 @@ private fun HomeScreen(state: OrbitState) {
             val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
             VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 val p = posts[page]
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        muted = !muted
+                        Toast.makeText(context, if (muted) "Muted" else "Sound on", Toast.LENGTH_SHORT).show()
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
                     if (p.videoUrl != null) {
-                        VideoPlayer(player, pagerState.currentPage == page, Modifier.fillMaxSize())
+                        VideoPlayer(
+                            player, pagerState.currentPage == page, Modifier.fillMaxSize(),
+                            onFrameColor = { c -> backdrops[p.videoUrl] = c }
+                        )
                     } else {
                         ScenicArtwork(Modifier.size(artSize))
                     }
