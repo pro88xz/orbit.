@@ -4,8 +4,11 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -45,15 +48,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF191A22)
@@ -63,10 +70,11 @@ private val White = Color.White
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(21, 21, 29)),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(21, 21, 29))
+        )
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = android.graphics.Color.rgb(16, 17, 22)
-        window.navigationBarColor = android.graphics.Color.rgb(23, 24, 31)
         setContent { OrbitApp() }
     }
 }
@@ -102,10 +110,20 @@ class OrbitState {
 @Composable
 private fun OrbitApp() {
     val state = remember { OrbitState() }
+    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
+    val onHomeFeed = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxSize().then(
+                    if (onHomeFeed) Modifier else Modifier.statusBarsPadding()
+                )
+            ) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().then(
+                        if (barVisible) Modifier else Modifier.navigationBarsPadding().imePadding()
+                    )
+                ) {
                     when {
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
@@ -118,7 +136,7 @@ private fun OrbitApp() {
                         }
                     }
                 }
-                if (!state.searchOpen && !state.settingsOpen && !state.createOpen) {
+                if (barVisible) {
                     BottomBar(state)
                 }
             }
@@ -155,138 +173,176 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val post = samplePosts[state.feed.coerceIn(0, 2)]
-    Box(Modifier.fillMaxSize().background(Ink)) {
-        Box(
-            Modifier.fillMaxSize().background(
+    Column(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
+        HomeHeader(state)
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFFB7AAA8), Color(0xFF786461), Color(0xFF30282B), Ink)
+                    0f to Color(0xFF825C4F),
+                    0.50f to Color(0xFF7F5E55),
+                    0.61f to Color(0xFF5B4541),
+                    0.71f to Color(0xFF413332),
+                    0.81f to Color(0xFF2D2427),
+                    0.91f to Color(0xFF181619),
+                    1f to Color(0xFF0D0C11)
                 )
             )
-        )
-
-        // Compact post-media preview, framed by the full-screen feed canvas.
-        ScenicArtwork(
-            Modifier.align(Alignment.Center).padding(end = 42.dp).size(190.dp)
-        )
-
-        Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "orbit.",
-                color = White,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1.4).sp
+            // Soft glow sitting behind the media, as in the proposal.
+            val glow = maxWidth * 1.1f
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .offset(y = maxHeight * 0.34f - glow / 2)
+                    .size(glow)
+                    .background(
+                        Brush.radialGradient(listOf(White.copy(alpha = .09f), Color.Transparent))
+                    )
             )
-            Spacer(Modifier.width(24.dp))
-            Text(
-                "Following",
-                color = if (state.feed == 1) White else Muted,
-                fontSize = 14.sp,
-                fontWeight = if (state.feed == 1) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.clickable { state.feed = 1 }
+
+            // Post media: centred horizontally and vertically in the feed area.
+            ScenicArtwork(
+                Modifier.align(Alignment.Center)
+                    .size(minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp))
             )
-            Spacer(Modifier.width(20.dp))
+
             Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 110.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { state.feed = 0 }
+                verticalArrangement = Arrangement.spacedBy(33.dp)
             ) {
-                Text(
-                    "For You",
-                    color = if (state.feed == 0) White else Muted,
-                    fontSize = 14.sp,
-                    fontWeight = if (state.feed == 0) FontWeight.Bold else FontWeight.Medium
+                Engagement(
+                    icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    label = if (state.liked) "1,205" else "1,204",
+                    onClick = { state.liked = !state.liked }
                 )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.width(if (state.feed == 0) 48.dp else 0.dp)
-                        .height(2.dp).background(White)
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Icon(
-                Icons.Default.Search,
-                contentDescription = "Search",
-                tint = White,
-                modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
-            )
-        }
-
-        Column(
-            Modifier.align(Alignment.CenterEnd)
-                .padding(end = 17.dp, top = 54.dp, bottom = 150.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(25.dp)
-        ) {
-            Engagement(
-                icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                label = if (state.liked) "1,205" else "1,204",
-                onClick = { state.liked = !state.liked }
-            )
-            Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
-            Engagement(Icons.Default.Share, "Share") {
-                Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
-            }
-            Engagement(Icons.Default.BookmarkBorder, "Save") {
-                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .padding(start = 20.dp, end = 94.dp, bottom = 18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(40)
-                Spacer(Modifier.width(10.dp))
-                Text("@${post.handle}", color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = { state.following = !state.following },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = White
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
-                ) {
-                    Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
+                Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
+                Engagement(Icons.Default.Share, "Share") {
+                    Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
+                }
+                Engagement(Icons.Default.BookmarkBorder, "Save") {
+                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(post.description, color = White, fontSize = 15.sp, lineHeight = 21.sp)
-            Text(
-                "🌍  #community  #discover",
-                color = White,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 11.dp)
-            ) {
-                Icon(Icons.Default.MusicNote, null, tint = White, modifier = Modifier.size(16.dp))
-                Text(
-                    "  Original sound · ${post.handle}",
-                    color = White.copy(alpha = .9f),
-                    fontSize = 12.sp
-                )
-            }
-        }
 
-        Box(
-            Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 24.dp)
-                .size(46.dp).clip(CircleShape).background(Color(0xFFE7C29A)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(23.dp))
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .padding(start = 20.dp, end = 94.dp, bottom = 28.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(40)
+                    Spacer(Modifier.width(10.dp))
+                    Text("@${post.handle}", color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { state.following = !state.following },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(post.description, color = White, fontSize = 15.sp, lineHeight = 21.sp)
+                Text(
+                    "🌍  #community  #discover",
+                    color = White,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 11.dp)
+                ) {
+                    Icon(Icons.Default.MusicNote, null, tint = White, modifier = Modifier.size(16.dp))
+                    Text(
+                        "  Original sound · ${post.handle}",
+                        color = White.copy(alpha = .9f),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 40.dp)
+                    .size(42.dp).clip(CircleShape).background(Color(0xFFE7C29A))
+                    .border(2.dp, White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
+
+@Composable
+private fun HomeHeader(state: OrbitState) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color(0xFF494A4F),
+                    0.55f to Color(0xFF15151D),
+                    1f to Color(0xFF15151D)
+                )
+            )
+            .statusBarsPadding()
+            .height(66.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            buildAnnotatedString {
+                append("orbit")
+                withStyle(SpanStyle(color = Violet)) { append(".") }
+            },
+            color = White,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-1.6).sp
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            "Following",
+            color = if (state.feed == 1) White else Muted,
+            fontSize = 16.sp,
+            fontWeight = if (state.feed == 1) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.clickable { state.feed = 1 }
+                .padding(vertical = 10.dp)
+                .tabUnderline(state.feed == 1)
+        )
+        Spacer(Modifier.width(18.dp))
+        Text(
+            "For You",
+            color = if (state.feed == 0) White else Muted,
+            fontSize = 16.sp,
+            fontWeight = if (state.feed == 0) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.clickable { state.feed = 0 }
+                .padding(vertical = 10.dp)
+                .tabUnderline(state.feed == 0)
+        )
+        Spacer(Modifier.weight(1f))
+        Icon(
+            Icons.Default.Search,
+            contentDescription = "Search",
+            tint = White,
+            modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
+        )
+    }
+}
+
+private fun Modifier.tabUnderline(show: Boolean): Modifier =
+    if (!show) this else this.drawBehind {
+        drawRect(
+            color = White,
+            topLeft = Offset(0f, size.height + 9.dp.toPx()),
+            size = Size(size.width, 2.dp.toPx())
+        )
+    }
 
 @Composable
 private fun ScenicArtwork(modifier: Modifier = Modifier) {
@@ -479,34 +535,55 @@ private fun Avatar(size: Int) {
 
 @Composable
 private fun BottomBar(state: OrbitState) {
-    Row(
-        Modifier.fillMaxWidth().background(Color(0xFF17181F))
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        NavItem(Icons.Default.Home, "Home", state.tab == 0) { state.tab = 0 }
-        NavItem(Icons.Default.Search, "Discover", state.tab == 1) { state.tab = 1 }
-        Box(
-            Modifier.size(width = 72.dp, height = 48.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(White)
-                .clickable { state.createOpen = true },
-            contentAlignment = Alignment.Center
+    Column(Modifier.fillMaxWidth().background(Color(0xFF15151D))) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF282830)))
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Add, "Create", tint = Ink, modifier = Modifier.size(31.dp))
+            NavItem(Icons.Default.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
+            NavItem(Icons.Default.Search, "Discover", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
+            NavItem(Icons.Default.Spa, "Inbox", state.tab == 2, Modifier.weight(1f)) { state.tab = 2 }
+            NavItem(Icons.Default.RadioButtonUnchecked, "Profile", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
         }
-        NavItem(Icons.Default.Spa, "Inbox", state.tab == 2) { state.tab = 2 }
-        NavItem(Icons.Default.RadioButtonUnchecked, "Profile", state.tab == 3) { state.tab = 3 }
     }
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun NavItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Icon(icon, contentDescription = label, tint = if (selected) White else Muted, modifier = Modifier.size(24.dp))
         Spacer(Modifier.height(4.dp))
-        Text(label, color = if (selected) White else Muted, fontSize = 10.sp)
+        Text(label, color = if (selected) White else Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.size(width = 48.dp, height = 31.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(White),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Add, null, tint = Ink, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("Create", color = Muted, fontSize = 11.sp)
     }
 }
