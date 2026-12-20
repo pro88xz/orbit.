@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -77,6 +78,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF191A22)
@@ -95,13 +99,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class FeedPost(
+data class FeedPost(
     val handle: String,
     val subtitle: String,
     val title: String,
     val description: String,
     val likes: String,
-    val comments: String
+    val comments: String,
+    val videoUrl: String? = null
 )
 
 private val samplePosts = listOf(
@@ -111,6 +116,7 @@ private val samplePosts = listOf(
 )
 
 class OrbitState {
+    var posts by mutableStateOf(samplePosts)
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(3)
     var feed by mutableIntStateOf(3)
@@ -127,6 +133,10 @@ class OrbitState {
 @Composable
 private fun OrbitApp() {
     val state = remember { OrbitState() }
+    LaunchedEffect(Unit) {
+        runCatching { SupabaseApi.fetchPosts() }
+            .onSuccess { if (it.isNotEmpty()) state.posts = it }
+    }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
     val onHomeFeed = barVisible && state.tab == 0
     MaterialTheme {
@@ -189,22 +199,52 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
+private fun ambientBrush(base: Color): Brush {
+    val ink = Color(0xFF0D0C11)
+    return Brush.verticalGradient(
+        0f to base,
+        0.50f to lerp(base, ink, 0.03f),
+        0.61f to lerp(base, ink, 0.35f),
+        0.71f to lerp(base, ink, 0.55f),
+        0.81f to lerp(base, ink, 0.72f),
+        0.91f to lerp(base, ink, 0.88f),
+        1f to ink
+    )
+}
+
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
-    val post = samplePosts[state.feed % samplePosts.size]
+    val posts = state.posts
+    val pagerState = rememberPagerState { posts.size }
+    val post = posts[pagerState.currentPage.coerceIn(0, posts.lastIndex)]
+    val player = rememberFeedPlayer()
+    val currentUrl = post.videoUrl
+    LaunchedEffect(currentUrl) {
+        if (currentUrl != null) {
+            player.setMediaItem(MediaItem.fromUri(currentUrl))
+            player.prepare()
+            player.playWhenReady = true
+        } else {
+            player.clearMediaItems()
+        }
+    }
+    val backdrops = remember { mutableStateMapOf<String, Color>() }
+    LaunchedEffect(posts, pagerState.currentPage) {
+        val c = pagerState.currentPage
+        for (i in listOf(c, c + 1, c - 1)) {
+            val u = posts.getOrNull(i)?.videoUrl ?: continue
+            if (u !in backdrops) VideoColors.backdrop(u)?.let { backdrops[u] = it }
+        }
+    }
+    val base by animateColorAsState(
+        post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
+        tween(600), label = "ambient"
+    )
     Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF825C4F),
-                    0.50f to Color(0xFF7F5E55),
-                    0.61f to Color(0xFF5B4541),
-                    0.71f to Color(0xFF413332),
-                    0.81f to Color(0xFF2D2427),
-                    0.91f to Color(0xFF181619),
-                    1f to Color(0xFF0D0C11)
-                )
+                ambientBrush(base)
             )
         ) {
             val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -220,10 +260,17 @@ private fun HomeScreen(state: OrbitState) {
             )
 
             // Post media: centred horizontally and vertically in the feed area.
-            ScenicArtwork(
-                Modifier.align(Alignment.Center)
-                    .size(minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp))
-            )
+            val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
+            VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                val p = posts[page]
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (p.videoUrl != null) {
+                        VideoPlayer(player, pagerState.currentPage == page, Modifier.fillMaxSize())
+                    } else {
+                        ScenicArtwork(Modifier.size(artSize))
+                    }
+                }
+            }
 
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 110.dp + barSpace),
@@ -232,7 +279,7 @@ private fun HomeScreen(state: OrbitState) {
             ) {
                 Engagement(
                     icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (state.liked) "1,205" else "1,204",
+                    label = post.likes,
                     onClick = { state.liked = !state.liked }
                 )
                 Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
