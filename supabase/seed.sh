@@ -43,6 +43,9 @@ while IFS='|' read -r name handle caption likes comments src; do
 done <<<"$CLIPS"
 
 [ "$(jq length <<<"$rows")" -gt 0 ] || fail "no clips" "every download failed"
-call "seed posts" -X POST "$SUPABASE_URL/rest/v1/posts?on_conflict=video_url" "${KEY[@]}" \
-  -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" -d "$rows"
+echo "$rows" > /tmp/rows.json
+: "${SUPABASE_ACCESS_TOKEN:?}" "${SUPABASE_REF:?}"
+jq -n --slurpfile r /tmp/rows.json '{query: ("insert into public.posts (author_handle, caption, video_url, like_count, comment_count) select author_handle, caption, video_url, like_count, comment_count from jsonb_to_recordset($j$" + ($r[0]|tojson) + "$j$::jsonb) as x(author_handle text, caption text, video_url text, like_count int, comment_count int) on conflict (video_url) do update set author_handle=excluded.author_handle, caption=excluded.caption, like_count=excluded.like_count, comment_count=excluded.comment_count")}' > /tmp/seed.json
+call "seed posts" -X POST "https://api.supabase.com/v1/projects/$SUPABASE_REF/database/query" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @/tmp/seed.json
 echo "seeded $(jq length <<<"$rows") posts"
