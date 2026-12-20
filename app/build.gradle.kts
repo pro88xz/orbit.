@@ -14,10 +14,13 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -35,5 +38,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.media3:media3-exoplayer:1.5.0")
+    implementation("androidx.media3:media3-ui:1.5.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

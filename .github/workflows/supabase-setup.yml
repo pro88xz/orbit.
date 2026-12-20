@@ -1,0 +1,44 @@
+name: Supabase setup
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ 'supabase/**', '.github/workflows/supabase-setup.yml' ]
+  pull_request:
+    paths: [ 'supabase/**', '.github/workflows/supabase-setup.yml' ]
+
+env:
+  SUPABASE_REF: yfdofrwksaimftitgzkb
+  SUPABASE_URL: https://yfdofrwksaimftitgzkb.supabase.co
+  SUPABASE_PUBLISHABLE_KEY: sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP
+
+jobs:
+  setup:
+    name: Apply schema, upload videos, seed feed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply schema
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          jq -Rs '{query: .}' supabase/schema.sql > /tmp/q.json
+          code=$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST \
+            "https://api.supabase.com/v1/projects/$SUPABASE_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" -d @/tmp/q.json)
+          echo "HTTP $code"; cat /tmp/out.json; echo
+          [ "$code" = "200" ] || [ "$code" = "201" ]
+
+      - name: Upload test videos and seed posts
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: ./supabase/seed.sh
+
+      - name: Verify the app's publishable key can read the feed
+        run: |
+          curl -fsS "$SUPABASE_URL/rest/v1/posts?select=author_handle,video_url&limit=5" \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | tee /tmp/feed.json
+          test "$(jq length /tmp/feed.json)" -gt 0
