@@ -4,14 +4,11 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
-import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -32,7 +29,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.delay
 import java.io.File
 
 /** On-disk LRU cache so a clip that was already watched (or pre-buffered) never hits the network twice. */
@@ -163,16 +159,13 @@ fun rememberFeedPlayerPool(): FeedPlayerPool {
 }
 
 /**
- * Renders [player] (null = this page is outside the preload window) and reports the colour of
- * the frame on screen so the feed background can follow it.
+ * Renders [player]; null means this page is outside the preload window.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayer(
     player: ExoPlayer?,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onFrameColor: (Color) -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val viewRef = remember { arrayOfNulls<PlayerView>(1) }
     AndroidView(
@@ -199,20 +192,5 @@ fun VideoPlayer(
         }
         p.addListener(listener)
         onDispose { p.removeListener(listener) }
-    }
-    // Sample a tiny frame from the video that is already on screen (no second decoder).
-    LaunchedEffect(active, player) {
-        val p = player ?: return@LaunchedEffect
-        if (!active) return@LaunchedEffect
-        delay(600)
-        while (true) {
-            val tv = viewRef[0]?.videoSurfaceView as? TextureView
-            if (tv != null && tv.isAvailable && p.playbackState == Player.STATE_READY) {
-                runCatching { tv.getBitmap(24, 24) }.getOrNull()
-                    ?.let { VideoColors.fromBitmap(it) }
-                    ?.let(onFrameColor)
-            }
-            delay(2000)
-        }
     }
 }

@@ -8,7 +8,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -206,23 +205,6 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
-/** True when the colours differ enough to be worth re-tinting the background. */
-private fun Color.farFrom(o: Color): Boolean =
-    kotlin.math.abs(red - o.red) + kotlin.math.abs(green - o.green) + kotlin.math.abs(blue - o.blue) > 0.08f
-
-private fun ambientBrush(base: Color): Brush {
-    val ink = Color(0xFF0D0C11)
-    return Brush.verticalGradient(
-        0f to base,
-        0.50f to lerp(base, ink, 0.03f),
-        0.61f to lerp(base, ink, 0.35f),
-        0.71f to lerp(base, ink, 0.55f),
-        0.81f to lerp(base, ink, 0.72f),
-        0.91f to lerp(base, ink, 0.88f),
-        1f to ink
-    )
-}
-
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
@@ -231,7 +213,6 @@ private fun HomeScreen(state: OrbitState) {
     val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
     val post = posts[currentPage]
     val pool = rememberFeedPlayerPool()
-    val backdrops = remember { mutableStateMapOf<String, Color>() }
     var muted by remember { mutableStateOf(false) }
     // The page the viewer paused. It only applies to that page, so every other page starts playing.
     var pausedPage by remember { mutableIntStateOf(-1) }
@@ -254,26 +235,10 @@ private fun HomeScreen(state: OrbitState) {
     LaunchedEffect(posts, currentPage, muted, foreground, paused) {
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused, muted)
     }
-    val baseState = animateColorAsState(
-        post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
-        tween(600), label = "ambient"
-    )
-    Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
-        BoxWithConstraints(
-            // Colour is read while drawing, so the animation never recomposes the screen mid-swipe.
-            Modifier.fillMaxSize().drawBehind { drawRect(ambientBrush(baseState.value)) }
-        ) {
+    // Solid black behind every video: maximum contrast, nothing that changes per clip.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            // Soft glow sitting behind the media, as in the proposal.
-            val glow = maxWidth * 1.1f
-            Box(
-                Modifier.align(Alignment.TopCenter)
-                    .offset(y = maxHeight * 0.34f - glow / 2)
-                    .size(glow)
-                    .background(
-                        Brush.radialGradient(listOf(White.copy(alpha = .09f), Color.Transparent))
-                    )
-            )
 
             // Post media: centred horizontally and vertically in the feed area.
             val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
@@ -299,12 +264,7 @@ private fun HomeScreen(state: OrbitState) {
                     if (p.videoUrl != null) {
                         VideoPlayer(
                             player = if (inWindow) pool.playerFor(page) else null,
-                            active = page == currentPage,
-                            modifier = Modifier.fillMaxSize(),
-                            onFrameColor = { c ->
-                                val old = backdrops[p.videoUrl]
-                                if (old == null || c.farFrom(old)) backdrops[p.videoUrl] = c
-                            }
+                            modifier = Modifier.fillMaxSize()
                         )
                         AnimatedVisibility(
                             visible = paused && page == currentPage,
