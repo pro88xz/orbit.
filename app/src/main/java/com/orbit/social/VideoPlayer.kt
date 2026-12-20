@@ -1,88 +1,171 @@
 package com.orbit.social
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
-import android.view.TextureView
-import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.delay
+import java.io.File
 
-/** One ExoPlayer shared by the whole feed (avoids exhausting hardware decoders). */
-@Composable
-fun rememberFeedPlayer(): ExoPlayer {
-    val context = LocalContext.current
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 1f
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true
-            )
-        }
+/** On-disk LRU cache so a clip that was already watched (or pre-buffered) never hits the network twice. */
+@OptIn(UnstableApi::class)
+private object FeedCache {
+    private const val MAX_BYTES = 256L * 1024 * 1024
+    @Volatile private var cache: SimpleCache? = null
+
+    fun get(context: Context): SimpleCache = cache ?: synchronized(this) {
+        cache ?: SimpleCache(
+            File(context.applicationContext.cacheDir, "feed_video"),
+            LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            StandaloneDatabaseProvider(context.applicationContext)
+        ).also { cache = it }
     }
-    DisposableEffect(player) {
-        val handler = Handler(Looper.getMainLooper())
-        var retries = 0
-        val listener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { retries = 0 }
-            override fun onPlayerError(error: PlaybackException) {
-                if (retries < 3) {
-                    retries++
-                    handler.postDelayed({ player.prepare(); player.play() }, 1000L * retries)
-                } else {
-                    Toast.makeText(context, "Video error: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-        player.addListener(listener)
-        val lifecycle = (context as? ComponentActivity)?.lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> player.pause()
-                Lifecycle.Event.ON_START -> if (player.mediaItemCount > 0) player.play()
-                else -> Unit
-            }
-        }
-        lifecycle?.addObserver(observer)
-        onDispose {
-            lifecycle?.removeObserver(observer)
-            handler.removeCallbacksAndMessages(null)
-            player.removeListener(listener)
-            player.release()
-        }
-    }
-    return player
 }
 
-/** Shows the shared player's output only on the active page and reports its colour. */
+/**
+ * Three ExoPlayers, one per page in a sliding window (previous, current, next).
+ * Neighbours are prepared and paused on their first frame, so a swipe lands on a video that is
+ * already buffered and decoded. Page N always uses slot N mod 3, so the window never collides.
+ */
+@OptIn(UnstableApi::class)
+class FeedPlayerPool(context: Context) {
+    private val main = Handler(Looper.getMainLooper())
+    private val urls = arrayOfNulls<String>(SIZE)
+    private val retries = IntArray(SIZE)
+    private var lastCurrent = -1
+    private var released = false
+
+    /** Called on the main thread when the *visible* video fails after all retries. */
+    var onError: (String) -> Unit = {}
+
+    private val players: List<ExoPlayer> = List(SIZE) { slot ->
+        val upstream = DefaultDataSource.Factory(
+            context.applicationContext,
+            DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        )
+        val cached = CacheDataSource.Factory()
+            .setCache(FeedCache.get(context))
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cached))
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(2_000, 10_000, 400, 800)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build()
+            )
+            .build()
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                playWhenReady = false
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    true
+                )
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (retries[slot] < 3) {
+                            retries[slot]++
+                            main.postDelayed({ if (!released) prepare() }, 1000L * retries[slot])
+                        } else if (slot == Math.floorMod(lastCurrent, SIZE)) {
+                            onError(error.errorCodeName)
+                        }
+                    }
+                })
+            }
+    }
+
+    fun playerFor(page: Int): ExoPlayer = players[Math.floorMod(page, SIZE)]
+
+    /**
+     * Makes the window around [current] match the feed: loads what is missing, plays only the
+     * current page (and only when [play]), and keeps neighbours paused and silent.
+     */
+    fun sync(urlOf: (Int) -> String?, current: Int, play: Boolean, muted: Boolean) {
+        if (released) return
+        val becameCurrent = current != lastCurrent
+        lastCurrent = current
+        for (offset in -1..1) {
+            val page = current + offset
+            val slot = Math.floorMod(page, SIZE)
+            val p = players[slot]
+            val url = urlOf(page)
+            if (url == null) {
+                if (urls[slot] != null) { p.stop(); p.clearMediaItems(); urls[slot] = null }
+                p.playWhenReady = false
+                continue
+            }
+            if (urls[slot] != url) {
+                urls[slot] = url
+                retries[slot] = 0
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+            } else if (offset == 0 && becameCurrent) {
+                p.seekTo(0)
+            }
+            if (offset == 0) {
+                p.volume = if (muted) 0f else 1f
+                p.playWhenReady = play
+            } else {
+                p.volume = 0f
+                p.playWhenReady = false
+            }
+        }
+    }
+
+    fun release() {
+        released = true
+        main.removeCallbacksAndMessages(null)
+        players.forEach { it.release() }
+    }
+
+    private companion object { const val SIZE = 3 }
+}
+
+@Composable
+fun rememberFeedPlayerPool(): FeedPlayerPool {
+    val context = LocalContext.current
+    val pool = remember { FeedPlayerPool(context) }
+    DisposableEffect(pool) { onDispose { pool.release() } }
+    return pool
+}
+
+/**
+ * Renders [player]; null means this page is outside the preload window.
+ */
+@OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayer(
-    player: ExoPlayer,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onFrameColor: (Color) -> Unit = {}
+    player: ExoPlayer?,
+    modifier: Modifier = Modifier
 ) {
     val viewRef = remember { arrayOfNulls<PlayerView>(1) }
     AndroidView(
@@ -91,21 +174,23 @@ fun VideoPlayer(
             (LayoutInflater.from(ctx).inflate(R.layout.feed_player_view, null) as PlayerView)
                 .also { viewRef[0] = it }
         },
-        update = { it.player = if (active) player else null },
+        update = { if (it.player !== player) it.player = player },
         onRelease = { it.player = null }
     )
-    // Sample a tiny frame from the video that is already on screen (no second decoder).
-    LaunchedEffect(active, player) {
-        if (!active) return@LaunchedEffect
-        delay(600)
-        while (true) {
-            val tv = viewRef[0]?.videoSurfaceView as? TextureView
-            if (tv != null && tv.isAvailable && player.playbackState == Player.STATE_READY) {
-                runCatching { tv.getBitmap(24, 24) }.getOrNull()
-                    ?.let { VideoColors.fromBitmap(it) }
-                    ?.let(onFrameColor)
-            }
-            delay(2000)
+    // Portrait clips fill the whole screen (full-bleed); anything wider stays letterboxed.
+    DisposableEffect(player) {
+        val p = player ?: return@DisposableEffect onDispose { }
+        fun fit(size: VideoSize) {
+            val view = viewRef[0] ?: return
+            val portrait = size.width > 0 && size.height > 0 && size.width.toFloat() / size.height < 0.7f
+            view.resizeMode =
+                if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
+        fit(p.videoSize)
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) = fit(videoSize)
+        }
+        p.addListener(listener)
+        onDispose { p.removeListener(listener) }
     }
 }

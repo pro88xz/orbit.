@@ -7,9 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -22,6 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.People
@@ -78,7 +83,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.MediaItem
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
@@ -199,80 +205,79 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
-private fun ambientBrush(base: Color): Brush {
-    val ink = Color(0xFF0D0C11)
-    return Brush.verticalGradient(
-        0f to base,
-        0.50f to lerp(base, ink, 0.03f),
-        0.61f to lerp(base, ink, 0.35f),
-        0.71f to lerp(base, ink, 0.55f),
-        0.81f to lerp(base, ink, 0.72f),
-        0.91f to lerp(base, ink, 0.88f),
-        1f to ink
-    )
-}
-
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val posts = state.posts
     val pagerState = rememberPagerState { posts.size }
-    val post = posts[pagerState.currentPage.coerceIn(0, posts.lastIndex)]
-    val player = rememberFeedPlayer()
-    val currentUrl = post.videoUrl
-    LaunchedEffect(currentUrl) {
-        if (currentUrl != null) {
-            player.setMediaItem(MediaItem.fromUri(currentUrl))
-            player.prepare()
-            player.playWhenReady = true
-        } else {
-            player.clearMediaItems()
-        }
-    }
-    val backdrops = remember { mutableStateMapOf<String, Color>() }
+    val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
+    val post = posts[currentPage]
+    val pool = rememberFeedPlayerPool()
     var muted by remember { mutableStateOf(false) }
-    LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
-    val base by animateColorAsState(
-        post.videoUrl?.let { backdrops[it] } ?: Color(0xFF825C4F),
-        tween(600), label = "ambient"
-    )
-    Box(Modifier.fillMaxSize().background(Color(0xFF15151D))) {
-        BoxWithConstraints(
-            Modifier.fillMaxSize().background(
-                ambientBrush(base)
-            )
-        ) {
+    // The page the viewer paused. It only applies to that page, so every other page starts playing.
+    var pausedPage by remember { mutableIntStateOf(-1) }
+    val paused = pausedPage == currentPage
+    var foreground by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
+        val lifecycle = (context as? ComponentActivity)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> foreground = false
+                Lifecycle.Event.ON_START -> foreground = true
+                else -> Unit
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    // Keeps previous/current/next prepared; only the current page plays.
+    LaunchedEffect(posts, currentPage, muted, foreground, paused) {
+        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused, muted)
+    }
+    // Solid black behind every video: maximum contrast, nothing that changes per clip.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            // Soft glow sitting behind the media, as in the proposal.
-            val glow = maxWidth * 1.1f
-            Box(
-                Modifier.align(Alignment.TopCenter)
-                    .offset(y = maxHeight * 0.34f - glow / 2)
-                    .size(glow)
-                    .background(
-                        Brush.radialGradient(listOf(White.copy(alpha = .09f), Color.Transparent))
-                    )
-            )
 
             // Post media: centred horizontally and vertically in the feed area.
             val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
-            VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            VerticalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1
+            ) { page ->
                 val p = posts[page]
+                val inWindow = kotlin.math.abs(page - currentPage) <= 1
                 Box(
                     Modifier.fillMaxSize().clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) {
-                        muted = !muted
-                        Toast.makeText(context, if (muted) "Muted" else "Sound on", Toast.LENGTH_SHORT).show()
+                        // Tap = play/pause on the video that is on screen (never mute).
+                        if (page == currentPage && p.videoUrl != null) {
+                            pausedPage = if (paused) -1 else page
+                        }
                     },
                     contentAlignment = Alignment.Center
                 ) {
                     if (p.videoUrl != null) {
                         VideoPlayer(
-                            player, pagerState.currentPage == page, Modifier.fillMaxSize(),
-                            onFrameColor = { c -> backdrops[p.videoUrl] = c }
+                            player = if (inWindow) pool.playerFor(page) else null,
+                            modifier = Modifier.fillMaxSize()
                         )
+                        AnimatedVisibility(
+                            visible = paused && page == currentPage,
+                            enter = fadeIn(tween(120)),
+                            exit = fadeOut(tween(160))
+                        ) {
+                            Box(
+                                Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
+                            }
+                        }
                     } else {
                         ScenicArtwork(Modifier.size(artSize))
                     }
@@ -351,6 +356,22 @@ private fun HomeScreen(state: OrbitState) {
             }
         }
         HomeHeader(state, Modifier.align(Alignment.TopCenter))
+        if (post.videoUrl != null) {
+            Box(
+                Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                    .padding(top = 64.dp, end = 16.dp)
+                    .size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .35f))
+                    .clickable { muted = !muted },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (muted) "Unmute" else "Mute",
+                    tint = White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
 }
 
