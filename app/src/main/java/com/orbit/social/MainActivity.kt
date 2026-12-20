@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,52 +156,88 @@ private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val post = samplePosts[state.feed.coerceIn(0, 2)]
     Box(Modifier.fillMaxSize().background(Ink)) {
-        // Main media canvas: a calm visual placeholder until real post media is connected.
         Box(
-            Modifier.fillMaxSize().padding(bottom = 4.dp)
-                .background(Brush.verticalGradient(listOf(Color(0xFFB7AAA8), Color(0xFF574747), Color(0xFF17171C), Ink)))
-        ) {
-            Box(
-                Modifier.align(Alignment.Center).size(184.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF7C9BA8), Color(0xFF526C72), Color(0xFF344B45)))),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Image, contentDescription = "Post media preview", tint = White.copy(alpha = .8f), modifier = Modifier.size(52.dp))
-            }
-        }
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFB7AAA8), Color(0xFF786461), Color(0xFF30282B), Ink)
+                )
+            )
+        )
+
+        // Compact post-media preview, framed by the full-screen feed canvas.
+        ScenicArtwork(
+            Modifier.align(Alignment.Center).padding(end = 42.dp).size(190.dp)
+        )
 
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(White).clickable { state.settingsOpen = true }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Menu, "Menu", tint = Ink, modifier = Modifier.size(26.dp))
+            Text(
+                "orbit.",
+                color = White,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1.4).sp
+            )
+            Spacer(Modifier.width(24.dp))
+            Text(
+                "Following",
+                color = if (state.feed == 1) White else Muted,
+                fontSize = 14.sp,
+                fontWeight = if (state.feed == 1) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.clickable { state.feed = 1 }
+            )
+            Spacer(Modifier.width(20.dp))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { state.feed = 0 }
+            ) {
+                Text(
+                    "For You",
+                    color = if (state.feed == 0) White else Muted,
+                    fontSize = 14.sp,
+                    fontWeight = if (state.feed == 0) FontWeight.Bold else FontWeight.Medium
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.width(if (state.feed == 0) 48.dp else 0.dp)
+                        .height(2.dp).background(White)
+                )
             }
             Spacer(Modifier.weight(1f))
-            Row(
-                Modifier.clip(RoundedCornerShape(30.dp)).background(White).padding(horizontal = 17.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Edit, "Create post", tint = Ink, modifier = Modifier.size(24.dp).clickable { state.createOpen = true })
-                Spacer(Modifier.width(20.dp))
-                Icon(Icons.Default.MoreHoriz, "More options", tint = Ink, modifier = Modifier.size(25.dp).clickable { state.settingsOpen = true })
-            }
+            Icon(
+                Icons.Default.Search,
+                contentDescription = "Search",
+                tint = White,
+                modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
+            )
         }
 
         Column(
-            Modifier.align(Alignment.CenterEnd).padding(end = 17.dp, top = 65.dp, bottom = 150.dp),
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = 17.dp, top = 54.dp, bottom = 150.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(25.dp)
         ) {
-            Engagement(icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, label = if (state.liked) "1,205" else "1,204", onClick = { state.liked = !state.liked })
-            Engagement(icon = Icons.Default.ChatBubbleOutline, label = post.comments, onClick = { state.commentsOpen = true })
-            Engagement(icon = Icons.Default.Share, label = "Share", onClick = { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() })
-            Engagement(icon = Icons.Default.BookmarkBorder, label = "Save", onClick = { Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show() })
+            Engagement(
+                icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                label = if (state.liked) "1,205" else "1,204",
+                onClick = { state.liked = !state.liked }
+            )
+            Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
+            Engagement(Icons.Default.Share, "Share") {
+                Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
+            }
+            Engagement(Icons.Default.BookmarkBorder, "Save") {
+                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+            }
         }
 
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 94.dp, bottom = 22.dp)
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .padding(start = 20.dp, end = 94.dp, bottom = 18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(40)
@@ -207,27 +246,96 @@ private fun HomeScreen(state: OrbitState) {
                 Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = { state.following = !state.following },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = White
+                    ),
                     shape = RoundedCornerShape(10.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
-                ) { Text(if (state.following) "Following" else "Follow", fontSize = 12.sp) }
+                ) {
+                    Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
+                }
             }
-            Spacer(Modifier.height(15.dp))
+            Spacer(Modifier.height(12.dp))
             Text(post.description, color = White, fontSize = 15.sp, lineHeight = 21.sp)
-            Text("🌍  #community  #discover", color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 13.dp)) {
+            Text(
+                "🌍  #community  #discover",
+                color = White,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 11.dp)
+            ) {
                 Icon(Icons.Default.MusicNote, null, tint = White, modifier = Modifier.size(16.dp))
-                Text("  Original sound · ${post.handle}", color = White.copy(alpha = .9f), fontSize = 12.sp)
+                Text(
+                    "  Original sound · ${post.handle}",
+                    color = White.copy(alpha = .9f),
+                    fontSize = 12.sp
+                )
             }
         }
 
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 28.dp)
+            Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 24.dp)
                 .size(46.dp).clip(CircleShape).background(Color(0xFFE7C29A)),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(23.dp))
+        }
+    }
+}
+
+@Composable
+private fun ScenicArtwork(modifier: Modifier = Modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(12.dp))) {
+        val w = size.width
+        val h = size.height
+        drawRect(
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF55B9E9), Color(0xFFB9E6E9), Color(0xFFDAE6C1))
+            )
+        )
+        drawCircle(
+            color = Color(0xFFFFE7A3),
+            radius = w * .085f,
+            center = Offset(w * .78f, h * .20f)
+        )
+        val farMountain = Path().apply {
+            moveTo(0f, h * .62f)
+            lineTo(w * .28f, h * .25f)
+            lineTo(w * .48f, h * .55f)
+            lineTo(w * .70f, h * .30f)
+            lineTo(w, h * .66f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(farMountain, Color(0xFF6D9292))
+        val nearHill = Path().apply {
+            moveTo(0f, h * .68f)
+            quadraticTo(w * .36f, h * .49f, w * .57f, h * .70f)
+            quadraticTo(w * .82f, h * .50f, w, h * .65f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(nearHill, Color(0xFF347B59))
+        val river = Path().apply {
+            moveTo(w * .34f, h)
+            quadraticTo(w * .56f, h * .78f, w * .46f, h * .66f)
+            quadraticTo(w * .62f, h * .72f, w * .75f, h * .64f)
+            lineTo(w * .64f, h)
+            close()
+        }
+        drawPath(river, Color(0xFF61C5D7))
+        for (i in 0..4) {
+            val x = w * (0.08f + i * .19f)
+            val y = h * (0.64f + (i % 2) * .07f)
+            drawCircle(Color(0xFF1D6548), w * .085f, Offset(x, y))
+            drawCircle(Color(0xFF2D8757), w * .062f, Offset(x, y - h * .07f))
         }
     }
 }
@@ -372,15 +480,19 @@ private fun Avatar(size: Int) {
 @Composable
 private fun BottomBar(state: OrbitState) {
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFF17181F)).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF17181F))
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         NavItem(Icons.Default.Home, "Home", state.tab == 0) { state.tab = 0 }
         NavItem(Icons.Default.Search, "Discover", state.tab == 1) { state.tab = 1 }
         Box(
-            Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(15.dp))
-                .background(White).clickable { state.createOpen = true },
+            Modifier.size(width = 72.dp, height = 48.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(White)
+                .clickable { state.createOpen = true },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.Add, "Create", tint = Ink, modifier = Modifier.size(31.dp))
