@@ -20,6 +20,10 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Search
@@ -147,58 +151,83 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 @Composable
 private fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        TopBar("orbit", { state.searchOpen = true }, { state.settingsOpen = true })
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(25.dp)
+    val post = samplePosts[state.feed.coerceIn(0, 2)]
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        // Main media canvas: a calm visual placeholder until real post media is connected.
+        Box(
+            Modifier.fillMaxSize().padding(bottom = 4.dp)
+                .background(Brush.verticalGradient(listOf(Color(0xFFB7AAA8), Color(0xFF574747), Color(0xFF17171C), Ink)))
         ) {
-            listOf("For you", "Following", "Discover").forEachIndexed { index, label ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { state.feed = index }) {
-                    Text(label, color = if (state.feed == index) White else Muted, fontSize = 16.sp, fontWeight = if (state.feed == index) FontWeight.Bold else FontWeight.Normal)
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.width(if (state.feed == index) 25.dp else 0.dp).height(3.dp).clip(CircleShape).background(Violet))
-                }
+            Box(
+                Modifier.align(Alignment.Center).size(184.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF7C9BA8), Color(0xFF526C72), Color(0xFF344B45)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Image, contentDescription = "Post media preview", tint = White.copy(alpha = .8f), modifier = Modifier.size(52.dp))
             }
         }
-        val post = samplePosts[state.feed.coerceIn(0, 2)]
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF171A2B), Color(0xFF50345F))))
-            ) {
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x338B6CFF), Color.Transparent), radius = 650f)))
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 86.dp, bottom = 26.dp)) {
-                    Text("YOUR WORLD, IN MOTION", color = Color(0xFFD9D0FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(post.title, color = White, fontSize = 36.sp, lineHeight = 41.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(10.dp))
-                    Text(post.description, color = White.copy(alpha = .76f), fontSize = 14.sp, lineHeight = 20.sp)
-                }
-                Column(Modifier.align(Alignment.CenterEnd).padding(end = 17.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(25.dp)) {
-                    Engagement(icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, label = if (state.liked) "2.5k" else post.likes, onClick = { state.liked = !state.liked })
-                    Engagement(icon = Icons.Default.ChatBubbleOutline, label = post.comments, onClick = { state.commentsOpen = true })
-                    Engagement(icon = Icons.Default.Send, label = "Share", onClick = { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() })
-                    Icon(Icons.Default.BookmarkBorder, "Save post", tint = White, modifier = Modifier.size(24.dp).clickable { })
-                }
-                Icon(Icons.Default.MoreHoriz, "More", tint = White.copy(alpha = .85f), modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).size(24.dp))
+
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(White).clickable { state.settingsOpen = true }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Menu, "Menu", tint = Ink, modifier = Modifier.size(26.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                Avatar(42)
-                Spacer(Modifier.width(11.dp))
-                Column {
-                    Text(post.handle, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(post.subtitle, color = Muted, fontSize = 12.sp)
-                }
-                Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier.clip(RoundedCornerShape(30.dp)).background(White).padding(horizontal = 17.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Edit, "Create post", tint = Ink, modifier = Modifier.size(24.dp).clickable { state.createOpen = true })
+                Spacer(Modifier.width(20.dp))
+                Icon(Icons.Default.MoreHoriz, "More options", tint = Ink, modifier = Modifier.size(25.dp).clickable { state.settingsOpen = true })
+            }
+        }
+
+        Column(
+            Modifier.align(Alignment.CenterEnd).padding(end = 17.dp, top = 65.dp, bottom = 150.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(25.dp)
+        ) {
+            Engagement(icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, label = if (state.liked) "1,205" else "1,204", onClick = { state.liked = !state.liked })
+            Engagement(icon = Icons.Default.ChatBubbleOutline, label = post.comments, onClick = { state.commentsOpen = true })
+            Engagement(icon = Icons.Default.Share, label = "Share", onClick = { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() })
+            Engagement(icon = Icons.Default.BookmarkBorder, label = "Save", onClick = { Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show() })
+        }
+
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 94.dp, bottom = 22.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(40)
+                Spacer(Modifier.width(10.dp))
+                Text("@${post.handle}", color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = { state.following = !state.following },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF292632), contentColor = White),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                ) { Text(if (state.following) "Following" else "Follow", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = White),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
+                ) { Text(if (state.following) "Following" else "Follow", fontSize = 12.sp) }
             }
+            Spacer(Modifier.height(15.dp))
+            Text(post.description, color = White, fontSize = 15.sp, lineHeight = 21.sp)
+            Text("🌍  #community  #discover", color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 13.dp)) {
+                Icon(Icons.Default.MusicNote, null, tint = White, modifier = Modifier.size(16.dp))
+                Text("  Original sound · ${post.handle}", color = White.copy(alpha = .9f), fontSize = 12.sp)
+            }
+        }
+
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 28.dp)
+                .size(46.dp).clip(CircleShape).background(Color(0xFFE7C29A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(23.dp))
         }
     }
 }
