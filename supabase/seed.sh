@@ -5,6 +5,15 @@ set -euo pipefail
 KEY=(-H "apikey: $SUPABASE_SECRET_KEY")
 SRC="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample"
 
+fail() { echo "::error title=$1::$2"; exit 1; }
+# call LABEL curl-args... : fails with a readable annotation on HTTP >= 400
+call() {
+  local label=$1; shift
+  local code
+  code=$(curl -sS -o /tmp/resp.out -w '%{http_code}' "$@") || fail "$label" "curl error"
+  if [ "$code" -ge 400 ]; then fail "$label" "HTTP $code $(head -c 300 /tmp/resp.out | tr '\n' ' ')"; fi
+}
+
 code=$(curl -s -o /tmp/bucket.out -w '%{http_code}' -X POST "$SUPABASE_URL/storage/v1/bucket" \
   "${KEY[@]}" -H "Content-Type: application/json" \
   -d '{"id":"videos","name":"videos","public":true}')
@@ -20,15 +29,15 @@ ForBiggerMeltdowns|orbit.community|Calm after the meltdown 🌤️ #community|75
 
 rows='[]'
 while IFS='|' read -r name handle caption likes comments; do
-  curl -fsSL "$SRC/$name.mp4" -o "/tmp/$name.mp4"
-  curl -fsS -X POST "$SUPABASE_URL/storage/v1/object/videos/$name.mp4" "${KEY[@]}" \
-    -H "Content-Type: video/mp4" -H "x-upsert: true" --data-binary "@/tmp/$name.mp4" >/dev/null
+  call "download $name" -L "$SRC/$name.mp4" -o "/tmp/$name.mp4"
+  call "upload $name" -X POST "$SUPABASE_URL/storage/v1/object/videos/$name.mp4" "${KEY[@]}" \
+    -H "Content-Type: video/mp4" -H "x-upsert: true" --data-binary "@/tmp/$name.mp4"
   echo "uploaded $name.mp4"
   rows=$(jq -c --arg h "$handle" --arg c "$caption" --arg u "$SUPABASE_URL/storage/v1/object/public/videos/$name.mp4" \
     --argjson l "$likes" --argjson m "$comments" \
     '. + [{author_handle:$h, caption:$c, video_url:$u, like_count:$l, comment_count:$m}]' <<<"$rows")
 done <<<"$CLIPS"
 
-curl -fsS -X POST "$SUPABASE_URL/rest/v1/posts?on_conflict=video_url" "${KEY[@]}" \
+call "seed posts" -X POST "$SUPABASE_URL/rest/v1/posts?on_conflict=video_url" "${KEY[@]}" \
   -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" -d "$rows"
 echo "seeded $(jq length <<<"$rows") posts"
