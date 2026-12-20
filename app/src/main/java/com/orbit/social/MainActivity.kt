@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -18,6 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -51,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
@@ -96,6 +105,7 @@ private val samplePosts = listOf(
 
 class OrbitState {
     var tab by mutableIntStateOf(0)
+    var unread by mutableIntStateOf(3)
     var feed by mutableIntStateOf(0)
     var liked by mutableStateOf(false)
     var following by mutableStateOf(false)
@@ -281,7 +291,7 @@ private fun HomeScreen(state: OrbitState) {
 
 @Composable
 private fun HomeHeader(state: OrbitState) {
-    Row(
+    Box(
         Modifier.fillMaxWidth()
             .background(
                 Brush.verticalGradient(
@@ -292,8 +302,7 @@ private fun HomeHeader(state: OrbitState) {
             )
             .statusBarsPadding()
             .height(66.dp)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp)
     ) {
         Text(
             buildAnnotatedString {
@@ -303,46 +312,45 @@ private fun HomeHeader(state: OrbitState) {
             color = White,
             fontSize = 28.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-1.6).sp
+            letterSpacing = (-1.6).sp,
+            modifier = Modifier.align(Alignment.CenterStart)
         )
-        Spacer(Modifier.weight(1f))
-        Text(
-            "Following",
-            color = if (state.feed == 1) White else Muted,
-            fontSize = 16.sp,
-            fontWeight = if (state.feed == 1) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.clickable { state.feed = 1 }
-                .padding(vertical = 10.dp)
-                .tabUnderline(state.feed == 1)
-        )
-        Spacer(Modifier.width(18.dp))
-        Text(
-            "For You",
-            color = if (state.feed == 0) White else Muted,
-            fontSize = 16.sp,
-            fontWeight = if (state.feed == 0) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.clickable { state.feed = 0 }
-                .padding(vertical = 10.dp)
-                .tabUnderline(state.feed == 0)
-        )
-        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.align(Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FeedTab("Following", state.feed == 1) { state.feed = 1 }
+            FeedTab("For You", state.feed == 0) { state.feed = 0 }
+        }
         Icon(
             Icons.Default.Search,
             contentDescription = "Search",
             tint = White,
-            modifier = Modifier.size(25.dp).clickable { state.searchOpen = true }
+            modifier = Modifier.align(Alignment.CenterEnd).size(25.dp).clickable { state.searchOpen = true }
         )
     }
 }
 
-private fun Modifier.tabUnderline(show: Boolean): Modifier =
-    if (!show) this else this.drawBehind {
-        drawRect(
-            color = White,
-            topLeft = Offset(0f, size.height + 9.dp.toPx()),
-            size = Size(size.width, 2.dp.toPx())
-        )
-    }
+@Composable
+private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
+    Text(
+        label,
+        color = lerp(Muted, White, t),
+        fontSize = 16.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier.clickable { onClick() }
+            .padding(vertical = 10.dp)
+            .drawBehind {
+                drawRect(
+                    color = White.copy(alpha = t),
+                    topLeft = Offset(size.width * (1f - t) / 2f, size.height + 9.dp.toPx()),
+                    size = Size(size.width * t, 2.dp.toPx())
+                )
+            }
+    )
+}
 
 @Composable
 private fun ScenicArtwork(modifier: Modifier = Modifier) {
@@ -535,37 +543,69 @@ private fun Avatar(size: Int) {
 
 @Composable
 private fun BottomBar(state: OrbitState) {
-    Column(Modifier.fillMaxWidth().background(Color(0xFF15151D))) {
+    Column(Modifier.fillMaxWidth().background(Color(0xF2101116))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF282830)))
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(top = 12.dp, bottom = 10.dp),
+                .padding(top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Default.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Icons.Default.Search, "Discover", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
+            NavItem(Icons.Default.Search, Icons.Outlined.Search, "Discover", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Icons.Default.Spa, "Inbox", state.tab == 2, Modifier.weight(1f)) { state.tab = 2 }
-            NavItem(Icons.Default.RadioButtonUnchecked, "Profile", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
+            NavItem(Icons.Default.Spa, Icons.Outlined.Spa, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+                state.tab = 2
+                state.unread = 0
+            }
+            NavItem(Icons.Default.Person, Icons.Outlined.Person, "Profile", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
         }
     }
 }
 
 @Composable
 private fun NavItem(
+    selectedIcon: ImageVector,
     icon: ImageVector,
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    badge: Int = 0,
     onClick: () -> Unit
 ) {
+    val tint by animateColorAsState(if (selected) White else Muted, label = "navTint")
+    val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, tint = if (selected) White else Muted, modifier = Modifier.size(24.dp))
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+            Icon(
+                if (selected) selectedIcon else icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(25.dp)
+            )
+            if (badge > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd)
+                        .offset(x = 9.dp, y = (-5).dp)
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF3B5C)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (badge > 9) "9+" else "$badge",
+                        color = White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(4.dp))
-        Text(label, color = if (selected) White else Muted, fontSize = 11.sp)
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
