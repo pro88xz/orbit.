@@ -148,9 +148,10 @@ private fun OrbitApp() {
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
             if (onHomeFeed) {
-                Box(Modifier.fillMaxSize()) {
-                    HomeScreen(state)
-                    Box(Modifier.align(Alignment.BottomCenter)) { BottomBar(state) }
+                Column(Modifier.fillMaxSize().background(Color.Black)) {
+                    // Video lives only between the black status-bar strip and the black nav bar.
+                    Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { HomeScreen(state) }
+                    BottomBar(state, Modifier.background(Color.Black))
                 }
             } else Column(
                 Modifier.fillMaxSize().statusBarsPadding()
@@ -238,7 +239,6 @@ private fun HomeScreen(state: OrbitState) {
     // Solid black behind every video: maximum contrast, nothing that changes per clip.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val barSpace = 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             // Post media: centred horizontally and vertically in the feed area.
             val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
@@ -284,10 +284,15 @@ private fun HomeScreen(state: OrbitState) {
                 }
             }
 
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
+            )
+
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 110.dp + barSpace),
+                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 84.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(33.dp)
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Engagement(
                     icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -305,7 +310,7 @@ private fun HomeScreen(state: OrbitState) {
 
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .padding(start = 20.dp, end = 94.dp, bottom = 28.dp + barSpace)
+                    .padding(start = 16.dp, end = 84.dp, bottom = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(40)
@@ -347,7 +352,7 @@ private fun HomeScreen(state: OrbitState) {
             }
 
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 40.dp + barSpace)
+                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 14.dp)
                     .size(42.dp).clip(CircleShape).background(Color(0xFFE7C29A))
                     .border(2.dp, White, CircleShape),
                 contentAlignment = Alignment.Center
@@ -358,7 +363,7 @@ private fun HomeScreen(state: OrbitState) {
         HomeHeader(state, Modifier.align(Alignment.TopCenter))
         if (post.videoUrl != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                Modifier.align(Alignment.TopEnd)
                     .padding(top = 64.dp, end = 16.dp)
                     .size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .35f))
                     .clickable { muted = !muted },
@@ -383,7 +388,6 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(
         modifier.fillMaxWidth()
-            .statusBarsPadding()
             .height(60.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -643,8 +647,8 @@ private fun Avatar(size: Int) {
 }
 
 @Composable
-private fun BottomBar(state: OrbitState) {
-    Column(Modifier.fillMaxWidth()) {
+private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding()
                 .padding(top = 4.dp, bottom = 0.dp),
