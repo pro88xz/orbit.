@@ -168,9 +168,9 @@ private fun HomeScreen(state: OrbitState) {
                     Text(post.description, color = White.copy(alpha = .76f), fontSize = 14.sp, lineHeight = 20.sp)
                 }
                 Column(Modifier.align(Alignment.CenterEnd).padding(end = 17.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(25.dp)) {
-                    Engagement(if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (state.liked) "2.5k" else post.likes) { state.liked = !state.liked }
-                    Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
-                    Engagement(Icons.Default.Send, "Share") { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() }
+                    Engagement(icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, label = if (state.liked) "2.5k" else post.likes, onClick = { state.liked = !state.liked })
+                    Engagement(icon = Icons.Default.ChatBubbleOutline, label = post.comments, onClick = { state.commentsOpen = true })
+                    Engagement(icon = Icons.Default.Send, label = "Share", onClick = { Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show() })
                     Icon(Icons.Default.BookmarkBorder, "Save post", tint = White, modifier = Modifier.size(24.dp).clickable { })
                 }
                 Icon(Icons.Default.MoreHoriz, "More", tint = White.copy(alpha = .85f), modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).size(24.dp))
