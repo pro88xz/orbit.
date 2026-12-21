@@ -103,6 +103,8 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -131,6 +133,8 @@ private const val RING_OUTER = 1
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Hands off from the system launch screen (black + ring icon) to LaunchScreen.
+        installSplashScreen()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -196,11 +200,20 @@ private fun OrbitApp() {
     }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
+    var showLaunch by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1100)
+        showLaunch = false
+    }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
     val immersive = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
+            if (showLaunch) {
+                LaunchScreen()
+                return@Surface
+            }
             if (!onboarded) {
                 OnboardingScreen {
                     prefs.edit().putBoolean("onboarded", true).apply()
