@@ -13,6 +13,7 @@ The feed is a stack of rounded, full-width cards you swipe up through, with the 
 
 ## What works today
 
+- A short branded onboarding on first launch (three screens, skippable)
 - Vertical video feed with play/pause, like and save
 - Add any creator to your inner circle or outer ring, and see your orbit as a ring diagram
 - Pick a video from your phone, preview it, and post it live (up to 50 MB)

@@ -189,10 +189,20 @@ private fun OrbitApp() {
         runCatching { SupabaseApi.fetchPosts() }
             .onSuccess { if (it.isNotEmpty()) state.posts = it }
     }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
+    var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
     val immersive = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
+            if (!onboarded) {
+                OnboardingScreen {
+                    prefs.edit().putBoolean("onboarded", true).apply()
+                    onboarded = true
+                }
+                return@Surface
+            }
             Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
