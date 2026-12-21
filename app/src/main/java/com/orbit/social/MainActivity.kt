@@ -142,7 +142,8 @@ class OrbitState {
     var feed by mutableIntStateOf(2)
     var liked by mutableStateOf(false)
     var saved by mutableStateOf(false)
-    var following by mutableStateOf(false)
+    /** Handles of the creators the user follows; follow state is per creator, not global. */
+    val followed = mutableStateListOf<String>()
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
@@ -331,7 +332,9 @@ private fun HomeScreen(state: OrbitState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                FollowAvatar(following = state.following) { state.following = true }
+                FollowAvatar(following = post.handle in state.followed) {
+                    if (post.handle !in state.followed) state.followed.add(post.handle)
+                }
                 Engagement(
                     icon = if (state.liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                     label = post.likes,
@@ -357,7 +360,7 @@ private fun HomeScreen(state: OrbitState) {
                     .padding(start = 16.dp, end = 84.dp, bottom = 12.dp)
                     .animateContentSize(tween(220))
             ) {
-                Text("@${post.handle}", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(post.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 CaptionText(
                     text = "${post.description}  #community  #discover",
