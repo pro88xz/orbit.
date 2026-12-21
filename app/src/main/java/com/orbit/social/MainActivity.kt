@@ -349,16 +349,16 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     }
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize().statusBarsPadding().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        pageSpacing = 12.dp,
+        modifier = modifier.fillMaxSize().statusBarsPadding().padding(bottom = 4.dp),
+        pageSpacing = 8.dp,
         beyondViewportPageCount = 1
     ) { page ->
         val p = posts[page]
         val inWindow = kotlin.math.abs(page - currentPage) <= 1
         Box(
-            // A near-full-screen card with a thin black margin and rounded corners.
+            // Full width, left edge to right edge; only the bottom corners are rounded.
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(Ink)
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
