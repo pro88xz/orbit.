@@ -884,7 +884,7 @@ private fun ToolItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Placeholder look chips: a ring with a sparkle, in amber and white. */
+/** Placeholder look chips: a ring with a sparkle, in white. */
 @Composable
 private fun LooksChip(accent: Boolean, onClick: () -> Unit) {
     Box(
@@ -897,7 +897,7 @@ private fun LooksChip(accent: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Camera - Templates - Live. The selected tab is amber with a small dot under it. */
+/** Camera - Templates - Live. The selected tab is white with a small dot under it. */
 @Composable
 private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -1103,7 +1103,7 @@ private fun CameraButton(icon: ImageVector, description: String, size: androidx.
     }
 }
 
-/** Orbit's shutter: a ring that fills in amber as you record, instead of a red record dot. */
+/** Orbit's shutter: a ring that fills in white as you record, instead of a red record dot. */
 @Composable
 private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, onClick: () -> Unit) {
     val inner by animateDpAsState(if (recording) 30.dp else 64.dp, label = "shutterInner")

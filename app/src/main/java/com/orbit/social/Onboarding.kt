@@ -173,7 +173,7 @@ private fun OnboardingArt(page: Int, modifier: Modifier = Modifier) {
                 }
                 1 -> {
                     dots(3, innerR, -angle * 1.6f, 9.dp.toPx(), OrbitAccent)
-                    dots(5, outerR, angle, 9.dp.toPx(), Color.White)
+                    dots(5, outerR, angle, 9.dp.toPx(), OnbMuted)
                 }
                 else -> {
                     dots(1, outerR, angle, 7.dp.toPx(), OnbMuted)

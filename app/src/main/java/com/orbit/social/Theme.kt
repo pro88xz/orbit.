@@ -3,10 +3,10 @@ package com.orbit.social
 import androidx.compose.ui.graphics.Color
 
 /**
- * Orbit's one accent colour: warm amber. Every highlight in the app (selected tab, primary
- * buttons, the rings, your own dot) comes from this token, so changing it here changes it everywhere.
+ * Orbit is black and white. This is the one "highlight" colour: selected tabs, primary buttons, the
+ * rings, your own dot. It is a token so the whole app can be re-themed from this file.
  */
-internal val OrbitAccent = Color(0xFFFFB020)
+internal val OrbitAccent = Color.White
 
 /** Text and icons that sit on top of [OrbitAccent]. */
-internal val OrbitOnAccent = Color(0xFF1A1200)
+internal val OrbitOnAccent = Color.Black

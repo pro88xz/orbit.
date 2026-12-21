@@ -114,6 +114,7 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.Inbox
@@ -151,7 +152,9 @@ data class FeedPost(
     val description: String,
     val likes: String,
     val comments: String,
-    val videoUrl: String? = null
+    val videoUrl: String? = null,
+    /** Shows a verification badge next to the creator's name. Nothing sets this yet. */
+    val verified: Boolean = false
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -429,23 +432,25 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text(
-                    text = androidx.compose.ui.text.buildAnnotatedString {
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
-                        append(p.handle)
-                        pop()
-                        if (p.description.isNotBlank()) {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(color = White.copy(alpha = .9f)))
-                            append("  " + p.description)
-                            pop()
-                        }
-                    },
-                    color = White,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // Creator row: the name on its own line, then room for a verification badge.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (p.verified) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                    }
+                }
+                if (p.description.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 20.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
             }
@@ -653,7 +658,7 @@ private fun OrbitDiagram(inner: Int, outer: Int, modifier: Modifier = Modifier) 
             }
         }
         place(inner, innerR, -Math.PI / 2, Accent)
-        place(outer, outerR, -Math.PI / 2 + .45, Color.White)
+        place(outer, outerR, -Math.PI / 2 + .45, Muted)
     }
 }
 
@@ -821,7 +826,7 @@ private fun NavItem(
     badge: Int = 0,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) Accent else White
+    val tint = if (selected) White else White.copy(alpha = .55f)
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
