@@ -155,7 +155,7 @@ data class FeedPost(
 
 // Shown only until real posts load (or if they can't). Counts are honest zeros, not invented numbers.
 private val samplePosts = listOf(
-    FeedPost("orbit.hq", "", "", "Welcome. Swipe sideways: nothing here scrolls forever.", "0", "0"),
+    FeedPost("orbit.hq", "", "", "Welcome. Swipe up for the next one.", "0", "0"),
     FeedPost("first.light", "", "", "Use Add to orbit under any post to pull someone into your inner circle or outer ring.", "0", "0"),
     FeedPost("loop.notes", "", "", "Your Orbit shows people you chose, closest first. Discover shows everyone.", "0", "0")
 )
@@ -326,8 +326,8 @@ private fun HomeScreen(state: OrbitState) {
 }
 
 /**
- * Posts are cards you swipe sideways, like bodies passing by, rather than a full-screen vertical
- * scroll. The card on screen plays; the actions live in a bar beneath it.
+ * Posts are rounded, full-width cards you swipe up through. The card on screen plays; its actions
+ * (Add to orbit, like, comment, save) sit in a horizontal row on the card itself.
  */
 @Composable
 private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
@@ -356,7 +356,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     LaunchedEffect(posts, currentPage, foreground, paused) {
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
     }
-    HorizontalPager(
+    VerticalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize().padding(bottom = 4.dp),
         pageSpacing = 0.dp,
