@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ClosedCaption
@@ -103,6 +106,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -156,7 +164,28 @@ private fun deviceHandle(context: Context): String {
         ?: "creator${(1000..9999).random()}".also { prefs.edit().putString("handle", it).apply() }
 }
 
-/** "New post": preview of the chosen video, a caption, and Post, which uploads and puts it live in the feed. */
+private data class VideoInfo(val durationMs: Long, val sizeBytes: Long)
+
+private fun formatDuration(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+private val suggestedTags = listOf("#orbit", "#discover", "#community", "#funny", "#music", "#learn")
+
+@Composable
+private fun TagChip(label: String, onClick: () -> Unit) {
+    Text(
+        label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    )
+}
+
+/**
+ * "New post": the chosen video plays live (looping) so you see exactly what people will see, with a
+ * caption and quick hashtags. Post uploads it and puts it at the top of the feed.
+ */
 @Composable
 private fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val context = LocalContext.current
@@ -164,23 +193,66 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
     var caption by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf<Float?>(null) } // null = not uploading
     var error by remember { mutableStateOf<String?>(null) }
+    var muted by remember { mutableStateOf(true) }
     val uploading = progress != null
-    val thumb by produceState<Bitmap?>(null, uri) {
+    val handle = remember { deviceHandle(context) }
+
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null && progress == null) state.pickedVideo = picked
+    }
+    val info by produceState<VideoInfo?>(null, uri) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+            } ?: -1L
+            val duration = runCatching {
                 val r = MediaMetadataRetriever()
-                try { r.setDataSource(context, uri); r.getFrameAtTime(0) } finally { r.release() }
-            }.getOrNull()
+                try {
+                    r.setDataSource(context, uri)
+                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally { r.release() }
+            }.getOrDefault(0L)
+            VideoInfo(duration, size)
         }
+    }
+    val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
+
+    // Live preview: the real file, looping, silent until tapped. Paused when the app goes to the background.
+    val player = remember(uri) {
+        ExoPlayer.Builder(context.applicationContext).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        val lifecycle = (context as? ComponentActivity)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            else if (event == Lifecycle.Event.ON_START) player.play()
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer); player.release() }
+    }
+    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
+
+    fun addTag(tag: String) {
+        if (uploading) return
+        if (tag == "@") { caption = (caption + "@").take(2200); return }
+        if (caption.split(" ", "\n").contains(tag)) return
+        val gap = if (caption.isEmpty() || caption.endsWith(" ") || caption.endsWith("\n")) "" else " "
+        caption = (caption + gap + tag + " ").take(2200)
     }
 
     fun publish() {
-        if (uploading) return
+        if (uploading || tooBig) return
         error = null
         progress = 0f
         scope.launch {
             try {
-                val post = SupabaseApi.publishVideo(context.contentResolver, uri, caption.trim(), deviceHandle(context)) { progress = it }
+                val post = SupabaseApi.publishVideo(context.contentResolver, uri, caption.trim(), handle) { progress = it }
                 state.posts = listOf(post) + state.posts.filter { it.key != post.key }
                 Toast.makeText(context, "Your video is live", Toast.LENGTH_SHORT).show()
                 state.tab = 0
@@ -203,32 +275,61 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             Text("New post", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         ) {
-            Box(
-                Modifier.height(320.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(16.dp))
-                    .background(Brush.verticalGradient(listOf(CfViolet, Color(0xFF1B1D3A)))),
-                contentAlignment = Alignment.Center
-            ) {
-                thumb?.let {
-                    androidx.compose.foundation.Image(it.asImageBitmap(), "Video preview", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
-                    Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+                    Modifier.width(168.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF111114))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { muted = !muted }
+                ) {
+                    VideoPlayer(player, Modifier.fillMaxSize())
+                    Box(
+                        Modifier.align(Alignment.BottomStart).padding(10.dp).size(34.dp).clip(CircleShape)
+                            .background(Color.Black.copy(alpha = .55f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            if (muted) "Sound off" else "Sound on",
+                            tint = Color.White, modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Posting as", color = CfMuted, fontSize = 13.sp)
+                    Text(handle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(14.dp))
+                    info?.let { i ->
+                        val parts = buildList {
+                            if (i.durationMs > 0) add(formatDuration(i.durationMs))
+                            if (i.sizeBytes > 0) add("%.1f MB".format(i.sizeBytes / 1_048_576.0))
+                        }
+                        if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Tap the video to turn sound on or off.", color = CfMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Change video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp))
+                            .clickable(enabled = !uploading) {
+                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(20.dp))
             OutlinedTextField(
                 value = caption,
                 onValueChange = { if (!uploading) caption = it.take(2200) },
-                placeholder = { Text("Write a caption… add #hashtags", color = CfMuted) },
-                minLines = 2,
-                maxLines = 5,
+                placeholder = { Text("Say something about your video…", color = CfMuted) },
+                minLines = 3,
+                maxLines = 6,
                 enabled = !uploading,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
@@ -238,15 +339,35 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     cursorColor = CfViolet
                 )
             )
-            Spacer(Modifier.height(10.dp))
             Text(
-                "Anyone can see your video as soon as you post it. Videos up to 50 MB.",
-                color = CfMuted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth()
+                "${caption.length}/2200", color = CfMuted, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End
             )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TagChip("@ mention") { addTag("@") }
+                suggestedTags.forEach { tag -> TagChip(tag) { addTag(tag) } }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "Public: anyone can watch it as soon as you post.",
+                color = CfMuted, fontSize = 13.sp
+            )
+            if (tooBig) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "This video is ${(info?.sizeBytes ?: 0) / 1_048_576} MB. Orbit accepts videos up to 50 MB, so pick a shorter one.",
+                    color = CfRed, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
             error?.let {
                 Spacer(Modifier.height(12.dp))
-                Text(it, color = CfRed, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+                Text(it, color = CfRed, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
+            Spacer(Modifier.height(16.dp))
         }
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             progress?.let { p ->
@@ -260,7 +381,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             Button(
                 onClick = { publish() },
-                enabled = !uploading,
+                enabled = !uploading && !tooBig,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CfRed, disabledContainerColor = Color(0xFF2B2B2D), disabledContentColor = CfMuted
