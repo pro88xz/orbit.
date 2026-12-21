@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.outlined.People
@@ -330,6 +331,7 @@ private fun HomeScreen(state: OrbitState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                FollowAvatar(following = state.following) { state.following = true }
                 Engagement(
                     icon = if (state.liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                     label = post.likes,
@@ -355,25 +357,8 @@ private fun HomeScreen(state: OrbitState) {
                     .padding(start = 16.dp, end = 84.dp, bottom = 12.dp)
                     .animateContentSize(tween(220))
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(40)
-                    Spacer(Modifier.width(10.dp))
-                    Text("@${post.handle}", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(10.dp))
-                    Button(
-                        onClick = { state.following = !state.following },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = White
-                        ),
-                        shape = ButtonShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
-                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
-                    ) {
-                        Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                Text("@${post.handle}", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
                 CaptionText(
                     text = "${post.description}  #community  #discover",
                     expanded = captionExpanded,
@@ -577,6 +562,45 @@ private fun ShadowIcon(icon: ImageVector, description: String?, tint: Color, siz
     Box(modifier.size(size)) {
         Icon(icon, null, tint = Color.Black.copy(alpha = .35f), modifier = Modifier.size(size).offset(y = 1.dp))
         Icon(icon, description, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * TikTok-style creator button for the top of the right rail: the creator's avatar in a white ring
+ * with a red "+" badge straddling its bottom edge. Tapping the badge follows; once following,
+ * the badge turns into a check and fades away, leaving just the avatar.
+ */
+@Composable
+private fun FollowAvatar(following: Boolean, onFollow: () -> Unit) {
+    val badge = 22.dp
+    var showCheck by remember { mutableStateOf(false) }
+    LaunchedEffect(following) {
+        if (following) { showCheck = true; kotlinx.coroutines.delay(700); showCheck = false }
+    }
+    Box(Modifier.size(width = 52.dp, height = 52.dp + badge / 2), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.size(52.dp).clip(CircleShape).background(White).padding(2.dp).clip(CircleShape)
+        ) { Avatar(48) }
+        AnimatedVisibility(
+            visible = !following || showCheck,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                Modifier.size(badge).clip(CircleShape)
+                    .background(if (following) White else LikeRed)
+                    .clickable(enabled = !following) { onFollow() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (following) Icons.Default.Check else Icons.Default.Add,
+                    if (following) "Following" else "Follow",
+                    tint = if (following) LikeRed else White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }
 
