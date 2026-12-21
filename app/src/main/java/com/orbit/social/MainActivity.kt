@@ -356,9 +356,9 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
         val p = posts[page]
         val inWindow = kotlin.math.abs(page - currentPage) <= 1
         Box(
-            // Full width, left edge to right edge; only the bottom corners are rounded.
+            // Full width, left edge to right edge, with all four corners rounded.
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .background(Ink)
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
