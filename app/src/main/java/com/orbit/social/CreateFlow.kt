@@ -1,5 +1,10 @@
 package com.orbit.social
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -560,6 +565,7 @@ private fun CameraScreen(state: OrbitState) {
 private fun CameraCapture(state: OrbitState) {
     val context = LocalContext.current
     val owner = context as? ComponentActivity
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) state.pickedVideo = uri
@@ -751,6 +757,7 @@ private fun CameraCapture(state: OrbitState) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
+        Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(28.dp)))
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
@@ -778,6 +785,7 @@ private fun CameraCapture(state: OrbitState) {
             } else {
                 Row(
                     Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(Color.Black.copy(alpha = .45f))
+                        .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(21.dp))
                         .clickable { soon(context, "Soundtrack") }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -793,7 +801,8 @@ private fun CameraCapture(state: OrbitState) {
         if (!recording) {
             Row(
                 Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
-                    .clip(RoundedCornerShape(26.dp)).background(Color.Black.copy(alpha = .45f)).padding(4.dp),
+                    .clip(RoundedCornerShape(26.dp)).background(Color.Black.copy(alpha = .45f))
+                    .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(26.dp)).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (toolsOpen) {
@@ -819,15 +828,18 @@ private fun CameraCapture(state: OrbitState) {
                         val selected = i == modeIndex
                         Text(
                             m.label,
-                            color = if (selected) OrbitAccent else Color.White.copy(alpha = .75f),
+                            color = if (selected) Color.Black else Color.White.copy(alpha = .75f),
                             fontSize = 14.sp, fontWeight = FontWeight.Bold, softWrap = false,
                             modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                .then(if (selected) Modifier.border(1.5.dp, OrbitAccent, RoundedCornerShape(20.dp)) else Modifier)
+                                .then(if (selected) Modifier.background(Color.White) else Modifier)
                                 .clickable {
                                     when {
                                         m.label == "10m" -> soon(context, "10-minute videos")
                                         m.limitMs < 0 -> state.textOpen = true
-                                        else -> modeIndex = i
+                                        else -> {
+                                            modeIndex = i
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -851,6 +863,7 @@ private fun CameraCapture(state: OrbitState) {
                     recording = recording,
                     progress = if (mode.limitMs > 0) elapsedMs.toFloat() / mode.limitMs else 0f
                 ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     when {
                         isPhoto -> takePhoto()
                         recording -> holder[0]?.stop()
@@ -858,10 +871,7 @@ private fun CameraCapture(state: OrbitState) {
                     }
                 }
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
-                    if (!recording) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LooksChip(true) { soon(context, "Looks") }
-                        LooksChip(false) { soon(context, "Looks") }
-                    }
+                    if (!recording) CameraButton(Icons.Outlined.AutoAwesome, "Looks", 48.dp) { soon(context, "Looks") }
                 }
             }
             if (!recording) {
@@ -881,19 +891,6 @@ private fun ToolItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     ) {
         Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
         Text(label, color = Color.White.copy(alpha = .85f), fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-    }
-}
-
-/** Placeholder look chips: a ring with a sparkle, in white. */
-@Composable
-private fun LooksChip(accent: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-            .border(2.dp, if (accent) OrbitAccent else Color.White.copy(alpha = .7f), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Outlined.AutoAwesome, "Looks", tint = if (accent) OrbitAccent else Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -1096,7 +1093,8 @@ private fun TextMomentScreen(state: OrbitState) {
 @Composable
 private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).clickable(onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+            .border(1.dp, Color.White.copy(alpha = .14f), CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * .5f))
@@ -1108,8 +1106,12 @@ private fun CameraButton(icon: ImageVector, description: String, size: androidx.
 private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, onClick: () -> Unit) {
     val inner by animateDpAsState(if (recording) 30.dp else 64.dp, label = "shutterInner")
     val corner by animateDpAsState(if (recording) 8.dp else 32.dp, label = "shutterCorner")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) .92f else 1f, label = "shutterPress")
     Box(
-        Modifier.size(92.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        Modifier.size(92.dp).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
