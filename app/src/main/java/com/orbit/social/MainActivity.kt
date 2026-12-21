@@ -327,8 +327,8 @@ private fun HomeScreen(state: OrbitState) {
             key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
             // Soft shade so the header stays readable over bright video.
             Box(
-                Modifier.fillMaxWidth().height(150.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent)))
+                Modifier.fillMaxWidth().height(180.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .78f), Color.Black.copy(alpha = .35f), Color.Transparent)))
             )
         }
         HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
@@ -407,23 +407,23 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 OrbitArtwork(Modifier.fillMaxSize())
             }
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 20.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Text(p.handle, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 if (p.description.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         p.description,
                         color = White.copy(alpha = .92f),
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 ActionRow(state, p)
             }
         }
@@ -556,7 +556,10 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
             color = White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-1.4).sp
+            letterSpacing = (-1.4).sp,
+            style = androidx.compose.ui.text.TextStyle(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
+            )
         )
         Spacer(Modifier.width(22.dp))
         Row(
@@ -583,6 +586,9 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
+        style = androidx.compose.ui.text.TextStyle(
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
+        ),
         modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
     )
 }
