@@ -180,6 +180,11 @@ class OrbitState {
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     var commentsOpen by mutableStateOf(false)
     var searchText by mutableStateOf("")
+    /** Create hub: 0 = Camera, 1 = Templates (Live is a placeholder and never becomes a tab). */
+    var createTab by mutableIntStateOf(0)
+    /** Text moment composer (placeholder: nothing is posted yet). */
+    var textOpen by mutableStateOf(false)
+    var draft by mutableStateOf("")
 }
 
 @Composable
