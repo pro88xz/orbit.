@@ -89,6 +89,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.animation.animateContentSize
@@ -327,7 +328,7 @@ private fun HomeScreen(state: OrbitState) {
             )
 
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 84.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
@@ -364,11 +365,11 @@ private fun HomeScreen(state: OrbitState) {
                     Button(
                         onClick = { state.following = !state.following },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
+                            containerColor = if (state.following) Color.Transparent else Violet,
                             contentColor = White
                         ),
                         shape = ButtonShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
+                        border = if (state.following) androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)) else null,
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
                     ) {
                         Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
@@ -391,15 +392,6 @@ private fun HomeScreen(state: OrbitState) {
                         fontSize = 12.sp
                     )
                 }
-            }
-
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(end = 15.dp, bottom = 14.dp)
-                    .size(42.dp).clip(CircleShape).background(Color(0xFFE7C29A))
-                    .border(2.dp, White, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.MusicNote, "Original sound", tint = Ink, modifier = Modifier.size(22.dp))
             }
         }
         HomeHeader(state, Modifier.align(Alignment.TopCenter))
@@ -441,7 +433,13 @@ private fun CaptionText(text: String, expanded: Boolean, onToggle: () -> Unit) {
                     if (lines(text.substring(0, end).trimEnd() + "… more") <= 2) break
                     end -= 4
                 }
-                text.substring(0, end.coerceAtLeast(0)).trimEnd()
+                var out = text.substring(0, end.coerceAtLeast(0))
+                // Never cut a word in half: back up to the previous space.
+                if (end in 1 until text.length && !text[end - 1].isWhitespace() && !text[end].isWhitespace()) {
+                    val sp = out.lastIndexOf(' ')
+                    if (sp > 0) out = out.substring(0, sp)
+                }
+                out.trimEnd()
             }
         }
         val toggle = Modifier.clickable(
@@ -527,7 +525,8 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(Muted, White, t),
+        color = lerp(White.copy(alpha = .7f), White, t),
+        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .45f), Offset(0f, 2f), 6f)),
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
@@ -536,7 +535,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(top = 10.dp, bottom = 14.dp)
             .drawBehind {
                 drawRect(
-                    color = White.copy(alpha = t),
+                    color = Violet.copy(alpha = t),
                     topLeft = Offset(size.width * (1f - t) / 2f, size.height - 6.dp.toPx()),
                     size = Size(size.width * t, 2.dp.toPx())
                 )
