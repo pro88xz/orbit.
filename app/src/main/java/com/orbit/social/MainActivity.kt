@@ -184,9 +184,10 @@ private fun OrbitApp() {
             .onSuccess { if (it.isNotEmpty()) state.posts = it }
     }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
+    val immersive = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
                         if (barVisible) Modifier else Modifier.navigationBarsPadding().imePadding()
@@ -295,14 +296,19 @@ private fun HomeScreen(state: OrbitState) {
     val shown = if (state.feed == 0) {
         state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
     } else state.posts
-    Column(Modifier.fillMaxSize().background(Ink)) {
-        HomeHeader(state)
+    Box(Modifier.fillMaxSize().background(Ink)) {
         if (shown.isEmpty()) {
-            EmptyOrbitFeed(state, Modifier.weight(1f))
+            EmptyOrbitFeed(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
         } else {
             // Re-key on the tab so switching feeds starts again at the first card.
-            key(state.feed) { FeedPager(state, shown, Modifier.weight(1f)) }
+            key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
+            // Soft shade so the header stays readable over bright video.
+            Box(
+                Modifier.fillMaxWidth().height(150.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent)))
+            )
         }
+        HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
     }
 }
 
@@ -315,7 +321,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     val context = LocalContext.current
     val pagerState = rememberPagerState { posts.size }
     val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
-    val post = posts[currentPage]
     val pool = rememberFeedPlayerPool()
     // The page the viewer paused. It only applies to that page, so every other page starts playing.
     var pausedPage by remember { mutableIntStateOf(-1) }
@@ -338,79 +343,78 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     LaunchedEffect(posts, currentPage, foreground, paused) {
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
     }
-    Column(modifier.fillMaxSize()) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 22.dp),
-            pageSpacing = 14.dp,
-            beyondViewportPageCount = 1
-        ) { page ->
-            val p = posts[page]
-            val inWindow = kotlin.math.abs(page - currentPage) <= 1
-            Box(
-                Modifier.fillMaxSize().padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(Panel)
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        // Tap = play/pause on the video that is on screen.
-                        if (page == currentPage && p.videoUrl != null) {
-                            pausedPage = if (paused) -1 else page
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (p.videoUrl != null) {
-                    VideoPlayer(
-                        player = if (inWindow) pool.playerFor(page) else null,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (paused && page == currentPage) {
-                        Box(
-                            Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
-                        }
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier.fillMaxSize(),
+        pageSpacing = 8.dp,
+        beyondViewportPageCount = 1
+    ) { page ->
+        val p = posts[page]
+        val inWindow = kotlin.math.abs(page - currentPage) <= 1
+        Box(
+            // Edge to edge, under the status bar; only the bottom corners are rounded.
+            Modifier.fillMaxSize()
+                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .background(Panel)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {
+                    // Tap = play/pause on the video that is on screen.
+                    if (page == currentPage && p.videoUrl != null) {
+                        pausedPage = if (paused) -1 else page
                     }
-                } else {
-                    OrbitArtwork(Modifier.fillMaxSize())
-                }
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (p.videoUrl != null) {
+                VideoPlayer(
+                    player = if (inWindow) pool.playerFor(page) else null,
+                    modifier = Modifier.fillMaxSize()
                 )
-                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 18.dp)) {
-                    Text(p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    if (p.description.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            p.description,
-                            color = White.copy(alpha = .92f),
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                if (paused && page == currentPage) {
+                    Box(
+                        Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
                     }
                 }
+            } else {
+                OrbitArtwork(Modifier.fillMaxSize())
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 20.dp)) {
+                Text(p.handle, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (p.description.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        p.description,
+                        color = White.copy(alpha = .92f),
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                ActionRow(state, p)
             }
         }
-        ActionDock(state, post)
     }
 }
 
-/** Everything you can do to the post on screen, in one row beneath the card. */
+/** Everything you can do to a post, in one row on the card itself. */
 @Composable
-private fun ActionDock(state: OrbitState, post: FeedPost) {
+private fun ActionRow(state: OrbitState, post: FeedPost) {
     val context = LocalContext.current
     val liked = post.key in state.likedPosts
     val saved = post.key in state.savedPosts
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OrbitChip(state.orbit[post.handle]) { state.ringPickFor = post.handle }
@@ -500,19 +504,18 @@ private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HomeHeader(state: OrbitState) {
+private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
+        modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(22.dp)) {
-                drawCircle(Accent, size.minDimension / 2 - 2.dp.toPx(), style = Stroke(2.5.dp.toPx()))
-                drawCircle(Accent, 3.5.dp.toPx(), Offset(size.width * .82f, size.height * .2f))
-            }
-            Spacer(Modifier.width(7.dp))
-            Text("orbit", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
-        }
+        Text(
+            "orbit",
+            color = White,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-1.4).sp
+        )
         Spacer(Modifier.width(20.dp))
         Row(
             Modifier.weight(1f),
