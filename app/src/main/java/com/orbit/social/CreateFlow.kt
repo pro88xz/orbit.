@@ -1,6 +1,22 @@
 package com.orbit.social
 
 import android.Manifest
+import androidx.camera.core.FocusMeteringAction
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
@@ -94,7 +110,6 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.Portrait
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
@@ -110,7 +125,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -134,7 +148,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val CfMuted = Color(0xFF8E8E93)
@@ -519,6 +532,7 @@ private fun CameraScreen(state: OrbitState) {
 private fun CameraCapture(state: OrbitState) {
     val context = LocalContext.current
     val owner = context as? ComponentActivity
+    val scope = rememberCoroutineScope()
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) state.pickedVideo = uri
     }
@@ -530,7 +544,18 @@ private fun CameraCapture(state: OrbitState) {
     var recording by remember { mutableStateOf(false) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    // Tools: timer, grid, zoom, brightness, tap-to-focus.
+    var timerSeconds by remember { mutableIntStateOf(0) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var gridOn by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var zoomRange by remember { mutableStateOf(1f..1f) }
+    var exposureIndex by remember { mutableIntStateOf(0) }
+    var exposureRange by remember { mutableStateOf(0..0) }
+    var showBrightness by remember { mutableStateOf(false) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
     val holder = remember { arrayOfNulls<Recording>(1) }
+    val countdownJob = remember { arrayOfNulls<Job>(1) }
     // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
     val alive = remember { booleanArrayOf(true) }
 
@@ -553,6 +578,7 @@ private fun CameraCapture(state: OrbitState) {
     DisposableEffect(Unit) {
         onDispose {
             alive[0] = false
+            countdownJob[0]?.cancel()
             holder[0]?.stop()
         }
     }
@@ -576,13 +602,48 @@ private fun CameraCapture(state: OrbitState) {
         }, ContextCompat.getMainExecutor(context))
         onDispose { provider?.unbindAll() }
     }
+    // A fresh camera binding starts at 1x and default brightness; read what this lens supports.
+    LaunchedEffect(camera) {
+        val info = camera?.cameraInfo
+        val zs = info?.zoomState?.value
+        zoomRange = (zs?.minZoomRatio ?: 1f)..(zs?.maxZoomRatio ?: 1f)
+        zoomRatio = zs?.zoomRatio ?: 1f
+        val ex = info?.exposureState
+        exposureRange = if (ex != null && ex.isExposureCompensationSupported) {
+            ex.exposureCompensationRange.lower..ex.exposureCompensationRange.upper
+        } else 0..0
+        exposureIndex = 0
+        showBrightness = false
+    }
     LaunchedEffect(flashOn, camera, isPhoto) {
         imageCapture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         // Video uses the torch; photos use the flash.
         camera?.cameraControl?.enableTorch(flashOn && !isPhoto)
     }
+    LaunchedEffect(focusPoint) {
+        if (focusPoint != null) {
+            delay(900)
+            focusPoint = null
+        }
+    }
 
     fun stamp() = "orbit_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    fun setZoom(ratio: Float) {
+        val v = ratio.coerceIn(zoomRange.start, zoomRange.endInclusive)
+        zoomRatio = v
+        camera?.cameraControl?.setZoomRatio(v)
+    }
+
+    fun focusAt(offset: Offset) {
+        val cam = camera ?: return
+        val point = previewView.meteringPointFactory.createPoint(offset.x, offset.y)
+        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+            .setAutoCancelDuration(3, TimeUnit.SECONDS)
+            .build()
+        cam.cameraControl.startFocusAndMetering(action)
+        focusPoint = offset
+    }
 
     fun takePhoto() {
         val values = ContentValues().apply {
@@ -640,10 +701,53 @@ private fun CameraCapture(state: OrbitState) {
         }
     }
 
+    fun capture() { if (isPhoto) takePhoto() else startRecording() }
+
+    // Shutter: stop if recording, cancel if counting down, otherwise count down (if a timer is set) and capture.
+    fun onShutter() {
+        when {
+            recording -> holder[0]?.stop()
+            countdown > 0 -> { countdownJob[0]?.cancel(); countdown = 0 }
+            timerSeconds == 0 -> capture()
+            else -> countdownJob[0] = scope.launch {
+                for (s in timerSeconds downTo 1) {
+                    countdown = s
+                    delay(1000)
+                }
+                countdown = 0
+                capture()
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
+        if (gridOn) {
+            Canvas(Modifier.fillMaxSize()) {
+                for (i in 1..2) {
+                    drawLine(Color.White.copy(alpha = .3f), Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
+                    drawLine(Color.White.copy(alpha = .3f), Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
+                }
+            }
+        }
+        // Touch layer: tap to focus, pinch to zoom.
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures(onTap = { focusAt(it) }) }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (zoom != 1f) setZoom((camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: zoomRatio) * zoom)
+                    }
+                }
+        )
+        focusPoint?.let { p ->
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(OrbitAccent, 34.dp.toPx(), p, style = Stroke(2.dp.toPx()))
+                drawCircle(OrbitAccent, 4.dp.toPx(), p)
+            }
+        }
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f))))
         )
         // Top row: close, timer while recording, flash.
@@ -670,12 +774,81 @@ private fun CameraCapture(state: OrbitState) {
             Spacer(Modifier.weight(1f))
             CameraButton(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash") { flashOn = !flashOn }
         }
-        // Bottom: length selector, then gallery / shutter ring / flip.
+        // Tools: timer, grid, brightness.
+        if (!recording && countdown == 0) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ToolChip(Icons.Outlined.Timer, if (timerSeconds == 0) "Timer" else "${timerSeconds}s", timerSeconds != 0) {
+                    timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
+                }
+                ToolChip(Icons.Outlined.GridOn, "Grid", gridOn) { gridOn = !gridOn }
+                if (exposureRange.last > exposureRange.first) {
+                    ToolChip(Icons.Outlined.WbSunny, "Light", showBrightness) { showBrightness = !showBrightness }
+                }
+            }
+        }
+        if (showBrightness && exposureRange.last > exposureRange.first) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 120.dp).padding(horizontal = 40.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .5f))
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.WbSunny, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Slider(
+                    value = exposureIndex.toFloat(),
+                    onValueChange = {
+                        exposureIndex = it.roundToInt()
+                        camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                    },
+                    valueRange = exposureRange.first.toFloat()..exposureRange.last.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = OrbitAccent, activeTrackColor = OrbitAccent,
+                        inactiveTrackColor = Color.White.copy(alpha = .3f)
+                    ),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp)
+                )
+            }
+        }
+        // Timer countdown, as a ring.
+        if (countdown > 0) {
+            Box(
+                Modifier.align(Alignment.Center).size(150.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = .4f)).border(4.dp, OrbitAccent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$countdown", color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Black)
+            }
+        }
+        // Bottom: zoom, length selector, then gallery / shutter ring / flip.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (!recording) {
+            val presets = listOf(0.5f, 1f, 2f, 3f).filter { it >= zoomRange.start - 0.01f && it <= zoomRange.endInclusive + 0.01f }
+            if (presets.size > 1) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .45f)).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    presets.forEach { z ->
+                        val selected = kotlin.math.abs(zoomRatio - z) < 0.15f
+                        Text(
+                            if (z == z.toInt().toFloat()) "${z.toInt()}x" else "${z}x",
+                            color = if (selected) OrbitAccent else Color.White,
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(CircleShape)
+                                .then(if (selected) Modifier.background(Color.Black.copy(alpha = .6f)) else Modifier)
+                                .clickable { setZoom(z) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!recording && countdown == 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     captureModes.forEachIndexed { i, m ->
                         val selected = i == modeIndex
@@ -697,7 +870,7 @@ private fun CameraCapture(state: OrbitState) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (recording) Spacer(Modifier.size(48.dp))
+                if (recording || countdown > 0) Spacer(Modifier.size(48.dp))
                 else CameraButton(Icons.Outlined.Image, "Gallery", 48.dp) {
                     pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                 }
@@ -705,19 +878,29 @@ private fun CameraCapture(state: OrbitState) {
                     isPhoto = isPhoto,
                     recording = recording,
                     progress = if (mode.limitMs > 0) elapsedMs.toFloat() / mode.limitMs else 0f
-                ) {
-                    when {
-                        isPhoto -> takePhoto()
-                        recording -> holder[0]?.stop()
-                        else -> startRecording()
-                    }
-                }
-                if (recording) Spacer(Modifier.size(48.dp))
+                ) { onShutter() }
+                if (recording || countdown > 0) Spacer(Modifier.size(48.dp))
                 else CameraButton(Icons.Outlined.FlipCameraAndroid, "Flip camera", 48.dp) {
                     lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
                 }
             }
         }
+    }
+}
+
+/** A small pill tool. Amber when it's switched on. */
+@Composable
+private fun ToolChip(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    val tint = if (active) OrbitAccent else Color.White
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .45f))
+            .then(if (active) Modifier.border(1.5.dp, OrbitAccent, RoundedCornerShape(20.dp)) else Modifier)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
