@@ -349,7 +349,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     }
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize().statusBarsPadding().padding(bottom = 4.dp),
+        modifier = modifier.fillMaxSize().padding(bottom = 4.dp),
         pageSpacing = 0.dp,
         beyondViewportPageCount = 1
     ) { page ->
@@ -520,10 +520,10 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Black,
             letterSpacing = (-1.4).sp
         )
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(30.dp))
         Row(
             Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(26.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { state.feed = i } }
@@ -540,7 +540,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .55f), Accent, t),
+        color = lerp(White.copy(alpha = .4f), Accent, t),
         fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
