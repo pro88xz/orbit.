@@ -145,6 +145,9 @@ class OrbitState {
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
+    var createTab by mutableIntStateOf(0)
+    var captureMode by mutableIntStateOf(3)
+    var textOpen by mutableStateOf(false)
     var commentsOpen by mutableStateOf(false)
     var searchText by mutableStateOf("")
     var draft by mutableStateOf("")
@@ -178,7 +181,7 @@ private fun OrbitApp() {
                     when {
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
-                        state.createOpen -> CreateScreen(state)
+                        state.createOpen -> if (state.textOpen) CreateScreen(state) else CreateFlow(state)
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
                             1 -> ExploreScreen(state)
@@ -467,10 +470,7 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            buildAnnotatedString {
-                append("orbit")
-                withStyle(SpanStyle(color = Violet)) { append(".") }
-            },
+            "orbit",
             color = White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Black,
@@ -683,7 +683,7 @@ private fun CreateScreen(state: OrbitState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle("Create")
             Spacer(Modifier.weight(1f))
-            TitleAction("Close") { state.createOpen = false }
+            TitleAction("Close") { state.textOpen = false }
         }
         Spacer(Modifier.height(24.dp))
         Text("Share a thought or moment.", color = Muted, fontSize = 14.sp)
@@ -693,7 +693,7 @@ private fun CreateScreen(state: OrbitState) {
             Icon(Icons.Outlined.Image, null, tint = Violet)
             Text("  Add photo or video", color = Muted, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            Button(onClick = { state.draft = ""; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
+            Button(onClick = { state.draft = ""; state.textOpen = false; state.createTab = 0; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
         }
     }
 }
