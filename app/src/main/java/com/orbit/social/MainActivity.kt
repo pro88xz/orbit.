@@ -597,7 +597,7 @@ private fun ScenicArtwork(modifier: Modifier = Modifier) {
 
 // One icon language: outlined glyphs, filled only to show an active state (liked, saved, selected).
 private val RailIconSize = 28.dp
-private val NavIconSize = 24.dp // bottom nav + search; keep at the original nav size
+private val NavIconSize = 26.dp // bottom nav + search
 private val LikeRed = Color(0xFFFF3B5C)
 
 /** Icon with a faint 1dp shadow so it stays readable on bright video. */
