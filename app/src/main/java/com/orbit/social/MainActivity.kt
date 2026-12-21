@@ -365,11 +365,11 @@ private fun HomeScreen(state: OrbitState) {
                     Button(
                         onClick = { state.following = !state.following },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (state.following) Color.Transparent else Violet,
+                            containerColor = Color.Transparent,
                             contentColor = White
                         ),
                         shape = ButtonShape,
-                        border = if (state.following) androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)) else null,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
                     ) {
                         Text(if (state.following) "Following" else "Follow", fontSize = 12.sp)
@@ -525,21 +525,13 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .7f), White, t),
+        color = lerp(White.copy(alpha = .6f), White, t),
         style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .45f), Offset(0f, 2f), 6f)),
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.clickable { onClick() }
-            .padding(top = 10.dp, bottom = 14.dp)
-            .drawBehind {
-                drawRect(
-                    color = Violet.copy(alpha = t),
-                    topLeft = Offset(size.width * (1f - t) / 2f, size.height - 6.dp.toPx()),
-                    size = Size(size.width * t, 2.dp.toPx())
-                )
-            }
+        modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
     )
 }
 
