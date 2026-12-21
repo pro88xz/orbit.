@@ -103,6 +103,8 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,8 +164,8 @@ class OrbitState {
     var posts by mutableStateOf(samplePosts)
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(0)
-    /** 0 = Your Orbit (only people you added), 1 = Discover (everyone). */
-    var feed by mutableIntStateOf(1)
+    /** 0 = Your Orbit (only people you added), 1 = Nearby (not live yet), 2 = Discover (everyone). */
+    var feed by mutableIntStateOf(2)
     /** Likes and saves are per post (keyed by [FeedPost.key]), never shared between posts. */
     val likedPosts = mutableStateListOf<String>()
     val savedPosts = mutableStateListOf<String>()
@@ -292,16 +294,23 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
 
 // ───────────────────────────── Feed ─────────────────────────────
 
-private val feedFilters = listOf("Your Orbit", "Discover")
+private const val FEED_ORBIT = 0
+private const val FEED_NEARBY = 1
+private const val FEED_DISCOVER = 2
+private val feedFilters = listOf("Your Orbit", "Nearby", "Discover")
 
 @Composable
 private fun HomeScreen(state: OrbitState) {
     // Your Orbit = only people you added, inner circle first. Discover = everyone.
-    val shown = if (state.feed == 0) {
-        state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
-    } else state.posts
+    val shown = when (state.feed) {
+        FEED_ORBIT -> state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
+        FEED_NEARBY -> emptyList()
+        else -> state.posts
+    }
     Box(Modifier.fillMaxSize().background(Ink)) {
-        if (shown.isEmpty()) {
+        if (state.feed == FEED_NEARBY) {
+            NearbyNotLive(Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
+        } else if (shown.isEmpty()) {
             EmptyOrbitFeed(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
         } else {
             // Re-key on the tab so switching feeds starts again at the first card.
@@ -487,6 +496,25 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
     }
 }
 
+/** Nearby needs location on posts and an opt-in flow, neither of which exists yet, so it says so. */
+@Composable
+private fun NearbyNotLive(modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Outlined.TrackChanges, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("Nearby isn't live yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Videos from people around you will show up here once location is added. It will always be opt-in.",
+            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
 @Composable
 private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
     Column(
@@ -503,7 +531,7 @@ private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 6.dp)
         )
         Spacer(Modifier.height(22.dp))
-        Button(onClick = { state.feed = 1 }, colors = accentButtonColors(), shape = ButtonShape) { Text("Go to Discover") }
+        Button(onClick = { state.feed = FEED_DISCOVER }, colors = accentButtonColors(), shape = ButtonShape) { Text("Go to Discover") }
     }
 }
 
@@ -520,10 +548,10 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Black,
             letterSpacing = (-1.4).sp
         )
-        Spacer(Modifier.width(30.dp))
+        Spacer(Modifier.width(22.dp))
         Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(26.dp),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { state.feed = i } }

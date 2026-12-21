@@ -297,7 +297,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 state.posts = listOf(post) + state.posts.filter { it.key != post.key }
                 Toast.makeText(context, "Your video is live", Toast.LENGTH_SHORT).show()
                 state.tab = 0
-                state.feed = 1
+                state.feed = 2
                 closeCreate(state)
             } catch (e: CancellationException) {
                 throw e
