@@ -24,8 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
@@ -41,8 +39,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -248,7 +244,6 @@ private fun HomeScreen(state: OrbitState) {
     val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
     val post = posts[currentPage]
     val pool = rememberFeedPlayerPool()
-    var muted by remember { mutableStateOf(false) }
     // The page the viewer paused. It only applies to that page, so every other page starts playing.
     var pausedPage by remember { mutableIntStateOf(-1) }
     val paused = pausedPage == currentPage
@@ -269,8 +264,8 @@ private fun HomeScreen(state: OrbitState) {
         onDispose { lifecycle?.removeObserver(observer) }
     }
     // Keeps previous/current/next prepared; only the current page plays.
-    LaunchedEffect(posts, currentPage, muted, foreground, paused) {
-        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused, muted)
+    LaunchedEffect(posts, currentPage, foreground, paused) {
+        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
     }
     // Solid black behind every video: maximum contrast, nothing that changes per clip.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -290,7 +285,7 @@ private fun HomeScreen(state: OrbitState) {
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) {
-                        // Tap = play/pause on the video that is on screen (never mute).
+                        // Tap = play/pause on the video that is on screen.
                         if (page == currentPage && p.videoUrl != null) {
                             pausedPage = if (paused) -1 else page
                         }
@@ -395,22 +390,6 @@ private fun HomeScreen(state: OrbitState) {
             }
         }
         HomeHeader(state, Modifier.align(Alignment.TopCenter))
-        if (post.videoUrl != null) {
-            Box(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = 64.dp, end = 16.dp)
-                    .size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .35f))
-                    .clickable { muted = !muted },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
-                    contentDescription = if (muted) "Unmute" else "Mute",
-                    tint = White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
