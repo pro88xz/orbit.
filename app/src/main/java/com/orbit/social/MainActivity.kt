@@ -407,23 +407,28 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 OrbitArtwork(Modifier.fillMaxSize())
             }
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text(p.handle, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                if (p.description.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        p.description,
-                        color = White.copy(alpha = .92f),
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = androidx.compose.ui.text.buildAnnotatedString {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+                        append(p.handle)
+                        pop()
+                        if (p.description.isNotBlank()) {
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = White.copy(alpha = .9f)))
+                            append("  " + p.description)
+                            pop()
+                        }
+                    },
+                    color = White,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
             }
         }
@@ -464,7 +469,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
 @Composable
 private fun DockAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onClick() }) {
-        Icon(icon, label.ifBlank { null }, tint = tint, modifier = Modifier.size(26.dp))
+        Icon(icon, label.ifBlank { null }, tint = tint, modifier = Modifier.size(24.dp))
         if (label.isNotBlank()) {
             Spacer(Modifier.width(5.dp))
             Text(label, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -483,16 +488,16 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
                 else Modifier.border(1.5.dp, Accent, RoundedCornerShape(20.dp))
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             if (inOrbit) Icons.Default.TrackChanges else Icons.Outlined.TrackChanges,
             null,
             tint = if (inOrbit) OnAccent else Accent,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(Modifier.width(7.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             when (ring) {
                 RING_INNER -> "Inner circle"
