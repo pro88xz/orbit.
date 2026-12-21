@@ -74,6 +74,7 @@ import androidx.compose.material.icons.outlined.Portrait
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -217,6 +218,21 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
     }
     val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
 
+    // Orbit is for original videos: scan before anything is uploaded for another app's watermark.
+    val scan by produceState<WatermarkCheck.Result?>(null, uri) {
+        value = try {
+            WatermarkCheck.scan(context, uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // If the scan itself cannot run on this phone, don't lock people out of posting.
+            WatermarkCheck.Result.Clear
+        }
+    }
+    val scanning = scan == null
+    val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
+    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear
+
     // Live preview: the real file, looping, silent until tapped. Paused when the app goes to the background.
     val player = remember(uri) {
         ExoPlayer.Builder(context.applicationContext).build().apply {
@@ -247,7 +263,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
     }
 
     fun publish() {
-        if (uploading || tooBig) return
+        if (uploading || !canPost) return
         error = null
         progress = 0f
         scope.launch {
@@ -353,9 +369,24 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "Public: anyone can watch it as soon as you post.",
+                "Public: anyone can watch it as soon as you post. Only post original videos: ones with another app's watermark, like TikTok's, aren't allowed.",
                 color = CfMuted, fontSize = 13.sp
             )
+            if (scanning) {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = CfViolet, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Checking your video…", color = CfMuted, fontSize = 14.sp)
+                }
+            }
+            blockedBrand?.let { brand ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "This video has a $brand watermark, so it can't be posted on Orbit. Post your original version without the logo, or pick a different video.",
+                    color = CfRed, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
             if (tooBig) {
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -381,7 +412,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             Button(
                 onClick = { publish() },
-                enabled = !uploading && !tooBig,
+                enabled = !uploading && canPost,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CfRed, disabledContainerColor = Color(0xFF2B2B2D), disabledContentColor = CfMuted
@@ -390,6 +421,8 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             ) {
                 Text(
                     when {
+                        progress == null && scanning -> "Checking video…"
+                        progress == null && blockedBrand != null -> "Can't post this video"
                         progress == null -> if (error != null) "Try again" else "Post"
                         progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
                         else -> "Going live…"
