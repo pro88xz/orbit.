@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -102,7 +104,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
-private val Ink = Color(0xFF101116)
+private val Ink = Color.Black
 private val Panel = Color(0xFF191A22)
 private val Muted = Color(0xFF9699A6)
 private val Violet = Color(0xFF8B6CFF)
@@ -207,17 +209,33 @@ private fun OrbitApp() {
     }
 }
 
+// Design tokens: shape and type used across every screen.
+private val ButtonShape = RoundedCornerShape(12.dp)
+private val FieldShape = RoundedCornerShape(12.dp)
+
+/** Shared screen title: 28sp Bold. */
+@Composable
+private fun ScreenTitle(text: String) {
+    Text(text, color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+}
+
+/** Shared top-right text action (Close / Done / Cancel). */
+@Composable
+private fun TitleAction(text: String, onClick: () -> Unit) {
+    Text(text, color = Violet, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
+}
+
 @Composable
 private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = White, fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+        ScreenTitle(title)
         Spacer(Modifier.weight(1f))
         Icon(Icons.Outlined.Search, "Search", tint = White, modifier = Modifier.size(NavIconSize).clickable { onSearch() })
         Spacer(Modifier.width(22.dp))
-        Icon(Icons.Default.Tune, "Settings", tint = White, modifier = Modifier.size(24.dp).clickable { onSettings() })
+        Icon(Icons.Outlined.Tune, "Settings", tint = White, modifier = Modifier.size(NavIconSize).clickable { onSettings() })
     }
 }
 
@@ -341,7 +359,7 @@ private fun HomeScreen(state: OrbitState) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(40)
                     Spacer(Modifier.width(10.dp))
-                    Text("@${post.handle}", color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("@${post.handle}", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = { state.following = !state.following },
@@ -349,7 +367,7 @@ private fun HomeScreen(state: OrbitState) {
                             containerColor = Color.Transparent,
                             contentColor = White
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = ButtonShape,
                         border = androidx.compose.foundation.BorderStroke(1.dp, White.copy(alpha = .8f)),
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 4.dp)
                     ) {
@@ -408,7 +426,7 @@ private fun HomeScreen(state: OrbitState) {
 @Composable
 private fun CaptionText(text: String, expanded: Boolean, onToggle: () -> Unit) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = White, fontSize = 15.sp, lineHeight = 21.sp)
+    val style = TextStyle(color = White, fontSize = 16.sp, lineHeight = 22.sp)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val widthPx = constraints.maxWidth
         // null = the whole caption fits in two lines, so there is nothing to expand.
@@ -510,7 +528,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = lerp(Muted, White, t),
-        fontSize = 15.sp,
+        fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
@@ -609,13 +627,14 @@ private fun ExploreScreen(state: OrbitState) {
         OutlinedTextField(
             value = state.searchText, onValueChange = { state.searchText = it },
             placeholder = { Text("Search people, topics and ideas", color = Muted) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            singleLine = true
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Muted) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            singleLine = true,
+            shape = FieldShape
         )
         Text("TRENDING TOPICS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         listOf("Photography", "Technology", "Culture", "Design", "Travel", "Music").chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { topic ->
                     Box(Modifier.weight(1f).padding(vertical = 5.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { state.searchText = topic }.padding(18.dp)) {
                         Text("# $topic", color = White, fontWeight = FontWeight.SemiBold)
@@ -630,12 +649,12 @@ private fun ExploreScreen(state: OrbitState) {
 private fun SearchScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Search", color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            ScreenTitle("Search")
             Spacer(Modifier.weight(1f))
-            Text("Cancel", color = Violet, modifier = Modifier.clickable { state.searchOpen = false })
+            TitleAction("Cancel") { state.searchOpen = false }
         }
         Spacer(Modifier.height(20.dp))
-        OutlinedTextField(value = state.searchText, onValueChange = { state.searchText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("People, topics, posts", color = Muted) })
+        OutlinedTextField(value = state.searchText, onValueChange = { state.searchText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape, placeholder = { Text("People, topics, posts", color = Muted) })
         Text("Explore what people are talking about.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
@@ -648,10 +667,10 @@ private fun InboxScreen() {
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.ChatBubbleOutline, null, tint = Violet, modifier = Modifier.size(42.dp))
+                Icon(Icons.Outlined.Spa, null, tint = Violet, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(14.dp))
-                Text("Your inbox is quiet.", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("When someone messages you, it will show up here.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Your inbox is quiet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("When someone messages you, it will show up here.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
@@ -664,7 +683,7 @@ private fun ProfileScreen(state: OrbitState) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(82)
             Spacer(Modifier.height(14.dp))
-            Text("Your name", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Your name", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("@yourhandle", color = Muted, fontSize = 14.sp)
             Spacer(Modifier.height(18.dp))
             Text("Share your perspective with the world.", color = Muted, fontSize = 14.sp)
@@ -675,7 +694,7 @@ private fun ProfileScreen(state: OrbitState) {
                 ProfileStat("0", "Following")
             }
             Spacer(Modifier.height(26.dp))
-            Button(onClick = { state.createOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Create your first post") }
+            Button(onClick = { state.createOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = ButtonShape) { Text("Create your first post") }
         }
     }
 }
@@ -683,7 +702,7 @@ private fun ProfileScreen(state: OrbitState) {
 @Composable
 private fun ProfileStat(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Muted, fontSize = 12.sp)
     }
 }
@@ -692,19 +711,19 @@ private fun ProfileStat(value: String, label: String) {
 private fun CreateScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Create", color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            ScreenTitle("Create")
             Spacer(Modifier.weight(1f))
-            Text("Close", color = Violet, modifier = Modifier.clickable { state.createOpen = false })
+            TitleAction("Close") { state.createOpen = false }
         }
         Spacer(Modifier.height(24.dp))
         Text("Share a thought or moment.", color = Muted, fontSize = 14.sp)
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(value = state.draft, onValueChange = { state.draft = it }, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text("What's happening?", color = Muted) })
+        OutlinedTextField(value = state.draft, onValueChange = { state.draft = it }, modifier = Modifier.fillMaxWidth().weight(1f), shape = FieldShape, placeholder = { Text("What's happening?", color = Muted) })
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Image, null, tint = Violet)
-            Text("  Add photo or video", color = Muted, fontSize = 13.sp)
+            Icon(Icons.Outlined.Image, null, tint = Violet)
+            Text("  Add photo or video", color = Muted, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            Button(onClick = { state.draft = ""; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank()) { Text("Post") }
+            Button(onClick = { state.draft = ""; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
         }
     }
 }
@@ -713,9 +732,9 @@ private fun CreateScreen(state: OrbitState) {
 private fun SettingsScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            ScreenTitle("Settings")
             Spacer(Modifier.weight(1f))
-            Text("Done", color = Violet, modifier = Modifier.clickable { state.settingsOpen = false })
+            TitleAction("Done") { state.settingsOpen = false }
         }
         Spacer(Modifier.height(24.dp))
         listOf("Account", "Privacy and safety", "Notifications", "Content preferences", "About ORBIT").forEach {
@@ -784,7 +803,7 @@ private fun NavItem(
                     Text(
                         if (badge > 9) "9+" else "$badge",
                         color = White,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
