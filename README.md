@@ -16,7 +16,7 @@ The feed is a stack of rounded, full-width cards you swipe up through, with the 
 - A short branded onboarding on first launch (three screens, skippable)
 - Vertical video feed with play/pause, like and save
 - Add any creator to your inner circle or outer ring, and see your orbit as a ring diagram
-- Pick a video from your phone, preview it, and post it live (up to 50 MB)
+- Record in the app (15s or 60s, with flash and flip) or pick a video, preview it, and share it live (up to 50 MB). Photos save to your gallery
 - On-device watermark check that refuses re-uploads from other apps
 
 Not built yet: accounts, comments, messages, search, settings.

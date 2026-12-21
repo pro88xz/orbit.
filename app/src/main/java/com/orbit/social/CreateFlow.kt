@@ -1,6 +1,38 @@
 package com.orbit.social
 
 import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.MediaStore
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.outlined.FlashOff
+import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.FlipCameraAndroid
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -136,12 +168,12 @@ internal fun CreateFlow(state: OrbitState) {
     // Back from the New video screen returns to the picker; leaving it also cancels an upload in progress.
     BackHandler { if (picked != null) state.pickedVideo = null else closeCreate(state) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (picked != null) PostVideoScreen(state, picked) else ChooseVideoScreen(state)
+        if (picked != null) PostVideoScreen(state, picked) else CameraScreen(state)
     }
 }
 
 @Composable
-private fun ChooseVideoScreen(state: OrbitState) {
+private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) state.pickedVideo = uri
     }
@@ -180,6 +212,13 @@ private fun ChooseVideoScreen(state: OrbitState) {
                 colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Choose a video", fontWeight = FontWeight.Bold) }
+            if (onAllowCamera != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Allow camera to record in Orbit", color = OrbitAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { onAllowCamera() }.padding(10.dp)
+                )
+            }
         }
     }
 }
@@ -457,5 +496,277 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 )
             }
         }
+    }
+}
+
+
+// ───────────────────────────── Camera ─────────────────────────────
+
+/** limitMs == 0 means a photo. Bitrates keep a full-length clip under the 50 MB upload cap. */
+private data class CaptureMode(val label: String, val limitMs: Long, val bitrate: Int)
+
+private val captureModes = listOf(
+    CaptureMode("15s", 15_000L, 6_000_000),
+    CaptureMode("60s", 60_000L, 3_500_000),
+    CaptureMode("Photo", 0L, 0)
+)
+
+private fun hasPermission(context: Context, permission: String) =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+/** Asks for camera access; until it's granted, the gallery picker is still available. */
+@Composable
+private fun CameraScreen(state: OrbitState) {
+    val context = LocalContext.current
+    var cameraGranted by remember { mutableStateOf(hasPermission(context, Manifest.permission.CAMERA)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        cameraGranted = hasPermission(context, Manifest.permission.CAMERA)
+    }
+    val ask = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+    LaunchedEffect(Unit) { if (!cameraGranted) ask() }
+    if (cameraGranted) CameraCapture(state) else ChooseVideoScreen(state, onAllowCamera = { ask() })
+}
+
+@Composable
+private fun CameraCapture(state: OrbitState) {
+    val context = LocalContext.current
+    val owner = context as? ComponentActivity
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) state.pickedVideo = uri
+    }
+    var modeIndex by remember { mutableIntStateOf(1) }
+    val mode = captureModes[modeIndex]
+    val isPhoto = mode.limitMs == 0L
+    var lens by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var flashOn by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    val holder = remember { arrayOfNulls<Recording>(1) }
+    // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
+    val alive = remember { booleanArrayOf(true) }
+
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // TextureView-based, so the rounded corners clip the preview.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    val videoCapture = remember(modeIndex) {
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+            .apply { if (mode.bitrate > 0) setTargetVideoEncodingBitRate(mode.bitrate) }
+            .build()
+        VideoCapture.withOutput(recorder)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            alive[0] = false
+            holder[0]?.stop()
+        }
+    }
+    DisposableEffect(lens, isPhoto, videoCapture) {
+        var provider: ProcessCameraProvider? = null
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            if (owner != null) {
+                val p = future.get()
+                provider = p
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val selector = CameraSelector.Builder().requireLensFacing(lens).build()
+                runCatching {
+                    p.unbindAll()
+                    camera = if (isPhoto) p.bindToLifecycle(owner, selector, preview, imageCapture)
+                    else p.bindToLifecycle(owner, selector, preview, videoCapture)
+                }.onFailure {
+                    Toast.makeText(context, "Couldn't start the camera", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, ContextCompat.getMainExecutor(context))
+        onDispose { provider?.unbindAll() }
+    }
+    LaunchedEffect(flashOn, camera, isPhoto) {
+        imageCapture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        // Video uses the torch; photos use the flash.
+        camera?.cameraControl?.enableTorch(flashOn && !isPhoto)
+    }
+
+    fun stamp() = "orbit_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    fun takePhoto() {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, stamp())
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Orbit")
+        }
+        val options = ImageCapture.OutputFileOptions.Builder(
+            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+        ).build()
+        imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                Toast.makeText(context, "Photo saved to your gallery (Pictures/Orbit)", Toast.LENGTH_SHORT).show()
+            }
+            override fun onError(exception: ImageCaptureException) {
+                Toast.makeText(context, "Couldn't take the photo", Toast.LENGTH_SHORT).show()
+            }
+        })
+    }
+
+    fun startRecording() {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, stamp())
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Orbit")
+        }
+        val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values)
+            .setDurationLimitMillis(mode.limitMs)
+            .build()
+        var pending = videoCapture.output.prepareRecording(context, output)
+        if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
+            pending = pending.withAudioEnabled()
+        } else {
+            Toast.makeText(context, "Recording without sound: microphone access is off", Toast.LENGTH_SHORT).show()
+        }
+        recording = true
+        elapsedMs = 0L
+        holder[0] = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+            when (event) {
+                is VideoRecordEvent.Status -> elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000
+                is VideoRecordEvent.Finalize -> {
+                    holder[0] = null
+                    recording = false
+                    elapsedMs = 0L
+                    // Hitting the length limit ends the clip normally; the file is fine.
+                    val ok = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                    if (alive[0]) {
+                        if (ok) state.pickedVideo = event.outputResults.outputUri
+                        else Toast.makeText(context, "Couldn't save that video", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f))))
+        )
+        // Top row: close, timer while recording, flash.
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CameraButton(Icons.Outlined.Close, "Close") { closeCreate(state) }
+            Spacer(Modifier.weight(1f))
+            if (recording) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .5f))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitAccent))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        formatDuration(elapsedMs) + " / " + formatDuration(mode.limitMs),
+                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            CameraButton(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash") { flashOn = !flashOn }
+        }
+        // Bottom: length selector, then gallery / shutter ring / flip.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (!recording) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    captureModes.forEachIndexed { i, m ->
+                        val selected = i == modeIndex
+                        Text(
+                            m.label,
+                            color = if (selected) OrbitAccent else Color.White.copy(alpha = .75f),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                .then(if (selected) Modifier.border(1.5.dp, OrbitAccent, RoundedCornerShape(20.dp)) else Modifier)
+                                .clickable { modeIndex = i }
+                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (recording) Spacer(Modifier.size(48.dp))
+                else CameraButton(Icons.Outlined.Image, "Gallery", 48.dp) {
+                    pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }
+                ShutterRing(
+                    isPhoto = isPhoto,
+                    recording = recording,
+                    progress = if (mode.limitMs > 0) elapsedMs.toFloat() / mode.limitMs else 0f
+                ) {
+                    when {
+                        isPhoto -> takePhoto()
+                        recording -> holder[0]?.stop()
+                        else -> startRecording()
+                    }
+                }
+                if (recording) Spacer(Modifier.size(48.dp))
+                else CameraButton(Icons.Outlined.FlipCameraAndroid, "Flip camera", 48.dp) {
+                    lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * .5f))
+    }
+}
+
+/** Orbit's shutter: a ring that fills in amber as you record, instead of a red record dot. */
+@Composable
+private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, onClick: () -> Unit) {
+    val inner by animateDpAsState(if (recording) 30.dp else 64.dp, label = "shutterInner")
+    val corner by animateDpAsState(if (recording) 8.dp else 32.dp, label = "shutterCorner")
+    Box(
+        Modifier.size(92.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 5.dp.toPx()
+            val topLeft = Offset(stroke / 2, stroke / 2)
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                Color.White.copy(alpha = .3f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                topLeft = topLeft, size = arcSize, style = Stroke(stroke)
+            )
+            if (recording) {
+                drawArc(
+                    OrbitAccent, startAngle = -90f, sweepAngle = 360f * progress.coerceIn(0f, 1f), useCenter = false,
+                    topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(if (isPhoto) Color.White else OrbitAccent))
     }
 }
