@@ -110,7 +110,7 @@ while IFS='|' read -r name handle caption likes comments key start dur rk; do
   if ! make_clip "$PICKED" "$start" "$dur" "$W" "$H" "/tmp/$name.mp4" || [ ! -s "/tmp/$name.mp4" ]; then
     echo "::warning title=skipped $name::ffmpeg could not cut $key at ${start}s"; continue
   fi
-  add_row "$name" "$handle" "[$label] $caption" "$likes" "$comments"
+  add_row "$name" "$handle" "$caption" "$likes" "$comments"
 done <<<"$CLIPS"
 
 # Test cards were removed from the feed; delete their files from storage too (ignore if already gone).
