@@ -131,7 +131,7 @@ class OrbitState {
     var posts by mutableStateOf(samplePosts)
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(3)
-    var feed by mutableIntStateOf(3)
+    var feed by mutableIntStateOf(2)
     var liked by mutableStateOf(false)
     var following by mutableStateOf(false)
     var searchOpen by mutableStateOf(false)
@@ -441,12 +441,15 @@ private fun CaptionText(text: String, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-private val feedFilters = listOf("STEM", "Community", "Following", "For You")
+// Feed tabs. Only "Discover" is wired to the feed today.
+// TODO: "Your Orbit" = accounts you follow; "Nearby" = posts by location (placeholder for now).
+private val feedFilters = listOf("Your Orbit", "Nearby", "Discover")
+private const val NEARBY_TAB = 1
 
 @Composable
 private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
-    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    val context = LocalContext.current
     Row(
         modifier.fillMaxWidth()
             .height(60.dp)
@@ -459,33 +462,23 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 withStyle(SpanStyle(color = Violet)) { append(".") }
             },
             color = White,
-            fontSize = 28.sp,
+            fontSize = 24.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-1.6).sp
+            letterSpacing = (-1.4).sp
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Row(
             Modifier.weight(1f)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            1f to Color.Black,
-                            startX = 0f,
-                            endX = 32.dp.toPx()
-                        ),
-                        size = Size(32.dp.toPx(), size.height),
-                        blendMode = BlendMode.DstIn
-                    )
-                }
                 .horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             feedFilters.forEachIndexed { i, label ->
-                FeedTab(label, state.feed == i) { state.feed = i }
+                FeedTab(label, state.feed == i) {
+                    if (i == NEARBY_TAB) {
+                        Toast.makeText(context, "Nearby is coming soon", Toast.LENGTH_SHORT).show()
+                    } else state.feed = i
+                }
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -504,8 +497,10 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = lerp(Muted, White, t),
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier.clickable { onClick() }
             .padding(top = 10.dp, bottom = 14.dp)
             .drawBehind {
