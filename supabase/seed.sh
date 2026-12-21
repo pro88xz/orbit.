@@ -20,7 +20,6 @@ case "$code" in 200|201|400|409) ;; *) fail "create bucket" "HTTP $code $(head -
 
 # Test feed covering every common aspect ratio, all with audio.
 #  - Real clips: cuts from Blender open movies, all CC-BY (c) Blender Foundation (credit in each caption).
-#  - Test cards: generated with ffmpeg (burned-in ratio label + moving pattern + stereo tone, L=440Hz R=660Hz).
 # Each source lists fallbacks; the first URL that answers HTTP 200 is used.
 declare -A SOURCES=(
   [bbb]="https://mirrors.mit.edu/kodi/demo-files/BBB/bbb_sunflower_1080p_30fps_normal.mp4 https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4 https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_1080p_h264.mov https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_720p_h264.mov"
@@ -114,15 +113,9 @@ while IFS='|' read -r name handle caption likes comments key start dur rk; do
   add_row "$name" "$handle" "[$label] $caption" "$likes" "$comments"
 done <<<"$CLIPS"
 
-# Generated test cards: one per ratio, exact pixel sizes, stereo tone (L=440Hz, R=660Hz).
-for rk in 916 45 34 11 43 169 219; do
-  read -r label W H <<<"${RATIO[$rk]}"
-  name="testcard_${rk}"
-  if ! make_testcard "$label" "$W" "$H" "/tmp/$name.mp4" || [ ! -s "/tmp/$name.mp4" ]; then
-    echo "::warning title=skipped $name::ffmpeg could not generate the test card"; continue
-  fi
-  add_row "$name" "orbit.testlab" "[$label] Test card ${W}x${H}: frame counter + stereo tone (L 440Hz, R 660Hz) #test" 1 0
-done
+# Test cards were removed from the feed; delete their files from storage too (ignore if already gone).
+curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/videos" "${KEY[@]}" -H "Content-Type: application/json" \
+  -d '{"prefixes":["testcard_916.mp4","testcard_45.mp4","testcard_34.mp4","testcard_11.mp4","testcard_43.mp4","testcard_169.mp4","testcard_219.mp4"]}' || true
 
 [ "$(jq length <<<"$rows")" -gt 0 ] || fail "no clips" "no clip with audio could be produced"
 echo "$rows" > /tmp/rows.json
