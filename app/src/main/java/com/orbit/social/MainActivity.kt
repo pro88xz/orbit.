@@ -103,6 +103,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.horizontalScroll
@@ -863,21 +864,36 @@ private fun NavItem(
     }
 }
 
+/**
+ * The one solid thing in the nav: a white disc with a black plus, inside a thin ring with a gap,
+ * lit by a soft glow. It is the same shape as the camera's shutter, so tapping it feels like stepping into it.
+ */
 @Composable
 private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .88f else 1f, label = "createPress")
     Column(
-        modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(30.dp)) {
+        // Laid out at icon size so the label lines up with the other tabs; the ring and glow overflow it.
+        Box(
+            Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.requiredSize(64.dp)) {
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .26f), Color.Transparent)))
+            }
+            Box(Modifier.requiredSize(36.dp).border(1.5.dp, Color.White.copy(alpha = .9f), CircleShape))
             Box(
-                Modifier.fillMaxSize().border(2.5.dp, Accent, CircleShape),
+                Modifier.requiredSize(27.dp).clip(CircleShape).background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
