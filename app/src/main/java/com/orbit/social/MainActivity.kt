@@ -105,7 +105,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 private val Ink = Color.Black
 private val Panel = Color(0xFF191A22)
 private val Muted = Color(0xFF9699A6)
-private val Violet = Color(0xFF8B6CFF)
 private val White = Color.White
 
 class MainActivity : ComponentActivity() {
@@ -209,7 +208,7 @@ private fun OrbitApp() {
                     title = { Text("Comments", color = White) },
                     text = { Text("The conversation starts here. Comments will appear here as people respond.", color = Muted) },
                     confirmButton = {
-                        TextButton(onClick = { state.commentsOpen = false }) { Text("Close", color = Violet) }
+                        TextButton(onClick = { state.commentsOpen = false }) { Text("Close", color = White) }
                     }
                 )
             }
@@ -230,7 +229,7 @@ private fun ScreenTitle(text: String) {
 /** Shared top-right text action (Close / Done / Cancel). */
 @Composable
 private fun TitleAction(text: String, onClick: () -> Unit) {
-    Text(text, color = Violet, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
+    Text(text, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
 }
 
 @Composable
@@ -672,7 +671,7 @@ private fun InboxScreen() {
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Spa, null, tint = Violet, modifier = Modifier.size(42.dp))
+                Icon(Icons.Outlined.Spa, null, tint = White, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(14.dp))
                 Text("Your inbox is quiet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("When someone messages you, it will show up here.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
@@ -699,7 +698,7 @@ private fun ProfileScreen(state: OrbitState) {
                 ProfileStat("0", "Following")
             }
             Spacer(Modifier.height(26.dp))
-            Button(onClick = { state.createOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = ButtonShape) { Text("Create your first post") }
+            Button(onClick = { state.createOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = LikeRed), shape = ButtonShape) { Text("Create your first post") }
         }
     }
 }
@@ -725,10 +724,10 @@ private fun CreateScreen(state: OrbitState) {
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(value = state.draft, onValueChange = { state.draft = it }, modifier = Modifier.fillMaxWidth().weight(1f), shape = FieldShape, placeholder = { Text("What's happening?", color = Muted) })
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Image, null, tint = Violet)
+            Icon(Icons.Outlined.Image, null, tint = White)
             Text("  Add photo or video", color = Muted, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            Button(onClick = { state.draft = ""; state.textOpen = false; state.createTab = 0; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
+            Button(onClick = { state.draft = ""; state.textOpen = false; state.createTab = 0; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = LikeRed), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
         }
     }
 }
@@ -750,7 +749,7 @@ private fun SettingsScreen(state: OrbitState) {
 
 @Composable
 private fun Avatar(size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Color(0xFF4CC8C2)))))
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Color(0xFF2B2B2D)))
 }
 
 @Composable

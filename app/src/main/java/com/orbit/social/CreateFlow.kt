@@ -121,7 +121,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val CfMuted = Color(0xFF8E8E93)
-private val CfViolet = Color(0xFF8B6CFF)
 private val CfRed = Color(0xFFFF3B5C)
 private val CfChip = Color(0xFF1F1F1F)
 
@@ -350,9 +349,9 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     disabledTextColor = CfMuted,
-                    focusedBorderColor = CfViolet,
+                    focusedBorderColor = Color.White,
                     unfocusedBorderColor = Color(0xFF48484A),
-                    cursorColor = CfViolet
+                    cursorColor = Color.White
                 )
             )
             Text(
@@ -375,7 +374,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             if (scanning) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = CfViolet, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(10.dp))
                     Text("Checking your video…", color = CfMuted, fontSize = 14.sp)
                 }
@@ -405,7 +404,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 LinearProgressIndicator(
                     progress = { p },
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = CfViolet,
+                    color = CfRed,
                     trackColor = Color(0xFF2B2B2D)
                 )
                 Spacer(Modifier.height(10.dp))
@@ -554,7 +553,7 @@ private fun CameraScreen(state: OrbitState) {
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    colors = ButtonDefaults.buttonColors(containerColor = CfViolet),
+                    colors = ButtonDefaults.buttonColors(containerColor = CfRed),
                     shape = RoundedCornerShape(12.dp)
                 ) { Text("Allow camera") }
             }
@@ -634,7 +633,7 @@ private fun CameraScreen(state: OrbitState) {
                     Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    EffectChip(listOf(Color(0xFFFF8A5B), Color(0xFFB65CFF))) { soon(context, "Effects") }
+                    EffectChip(listOf(Color(0xFFFF8A5B), Color(0xFFFF3B5C))) { soon(context, "Effects") }
                     EffectChip(listOf(Color(0xFF4CC8C2), Color(0xFF2B2F4A))) { soon(context, "Effects") }
                 }
             }
@@ -643,7 +642,7 @@ private fun CameraScreen(state: OrbitState) {
                 Box(
                     Modifier.align(Alignment.CenterStart).padding(start = 20.dp).size(52.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Brush.linearGradient(listOf(CfViolet, Color(0xFF4CC8C2))))
+                        .background(Color(0xFF2B2B2D))
                         .border(2.dp, Color.White, RoundedCornerShape(10.dp))
                         .clickable { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                     contentAlignment = Alignment.Center
@@ -677,14 +676,14 @@ private fun EffectChip(colors: List<Color>, onClick: () -> Unit) {
 private data class Template(val name: String, val meta: String, val height: Int, val top: Color, val bottom: Color)
 
 private val templates = listOf(
-    Template("Golden hour", "854K videos • 1 clip", 250, Color(0xFFFFB36B), Color(0xFF8B3A62)),
-    Template("Glow up", "99K videos • 24 clips", 210, Color(0xFF6FC3FF), Color(0xFF3B4BA8)),
-    Template("Beat drop", "412K videos • 6 clips", 230, Color(0xFFB65CFF), Color(0xFF2B1B5A)),
+    Template("Golden hour", "854K videos • 1 clip", 250, Color(0xFFFFB36B), Color(0xFF9A3B2E)),
+    Template("Glow up", "99K videos • 24 clips", 210, Color(0xFF6FC3FF), Color(0xFF2E5E9A)),
+    Template("Beat drop", "412K videos • 6 clips", 230, Color(0xFF7BE0A0), Color(0xFF14503A)),
     Template("Slow motion", "230K videos • 3 clips", 200, Color(0xFF4CC8C2), Color(0xFF16405A)),
     Template("Day in my life", "68K videos • 18 clips", 240, Color(0xFFFF8A5B), Color(0xFFB0243F)),
     Template("Sunset loop", "120K videos • 12 clips", 190, Color(0xFFFFD36B), Color(0xFFE0568C)),
-    Template("Mirror mix", "301K videos • 4 clips", 220, Color(0xFF8B6CFF), Color(0xFF1B1D3A)),
-    Template("City lights", "77K videos • 9 clips", 260, Color(0xFF5B8CFF), Color(0xFF12122B))
+    Template("Mirror mix", "301K videos • 4 clips", 220, Color(0xFFE0E0E8), Color(0xFF1F2430)),
+    Template("City lights", "77K videos • 9 clips", 260, Color(0xFF5B8CFF), Color(0xFF0F1B2E))
 )
 private val templateTabs = listOf("For You", "Viral Song", "Trendy", "AI", "Monthly Recap")
 
