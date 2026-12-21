@@ -609,7 +609,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .4f), Accent, t),
+        color = lerp(White.copy(alpha = .62f), Accent, t),
         fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
