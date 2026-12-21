@@ -34,6 +34,13 @@ import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -87,6 +94,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -133,6 +141,7 @@ class OrbitState {
     var unread by mutableIntStateOf(3)
     var feed by mutableIntStateOf(2)
     var liked by mutableStateOf(false)
+    var saved by mutableStateOf(false)
     var following by mutableStateOf(false)
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
@@ -206,7 +215,7 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     ) {
         Text(title, color = White, fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Default.Search, "Search", tint = White, modifier = Modifier.size(25.dp).clickable { onSearch() })
+        Icon(Icons.Outlined.Search, "Search", tint = White, modifier = Modifier.size(NavIconSize).clickable { onSearch() })
         Spacer(Modifier.width(22.dp))
         Icon(Icons.Default.Tune, "Settings", tint = White, modifier = Modifier.size(24.dp).clickable { onSettings() })
     }
@@ -305,17 +314,23 @@ private fun HomeScreen(state: OrbitState) {
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Engagement(
-                    icon = if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    icon = if (state.liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                     label = post.likes,
+                    tint = if (state.liked) LikeRed else White,
                     onClick = { state.liked = !state.liked }
                 )
-                Engagement(Icons.Default.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
-                Engagement(Icons.Default.Share, "Share") {
+                Engagement(Icons.Outlined.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
+                Engagement(Icons.Outlined.Share, "Share") {
                     Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
                 }
-                Engagement(Icons.Default.BookmarkBorder, "Save") {
-                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
-                }
+                Engagement(
+                    icon = if (state.saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                    label = "Save",
+                    onClick = {
+                        state.saved = !state.saved
+                        Toast.makeText(context, if (state.saved) "Saved" else "Removed from saved", Toast.LENGTH_SHORT).show()
+                    }
+                )
             }
 
             Column(
@@ -379,7 +394,7 @@ private fun HomeScreen(state: OrbitState) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
                     contentDescription = if (muted) "Unmute" else "Mute",
                     tint = White,
                     modifier = Modifier.size(20.dp)
@@ -482,11 +497,9 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.width(8.dp))
-        Icon(
-            Icons.Default.Search,
-            contentDescription = "Search",
-            tint = White,
-            modifier = Modifier.size(25.dp).clickable { state.tab = 1 }
+        ShadowIcon(
+            Icons.Outlined.Search, "Search", White, NavIconSize,
+            Modifier.clickable { state.tab = 1 }
         )
     }
 }
@@ -565,11 +578,25 @@ private fun ScenicArtwork(modifier: Modifier = Modifier) {
     }
 }
 
+// One icon language: outlined glyphs, filled only to show an active state (liked, saved, selected).
+private val RailIconSize = 28.dp
+private val NavIconSize = 26.dp
+private val LikeRed = Color(0xFFFF3B5C)
+
+/** Icon with a faint 1dp shadow so it stays readable on bright video. */
 @Composable
-private fun Engagement(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ShadowIcon(icon: ImageVector, description: String?, tint: Color, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size)) {
+        Icon(icon, null, tint = Color.Black.copy(alpha = .35f), modifier = Modifier.size(size).offset(y = 1.dp))
+        Icon(icon, description, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+private fun Engagement(icon: ImageVector, label: String, tint: Color = White, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
-        Icon(icon, contentDescription = label, tint = White, modifier = Modifier.size(27.dp))
-        Spacer(Modifier.height(5.dp))
+        ShadowIcon(icon, label, tint, RailIconSize)
+        Spacer(Modifier.height(4.dp))
         Text(label, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -743,7 +770,7 @@ private fun NavItem(
                 if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(NavIconSize)
             )
             if (badge > 0) {
                 Box(
