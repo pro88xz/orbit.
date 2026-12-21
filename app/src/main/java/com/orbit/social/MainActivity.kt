@@ -127,7 +127,10 @@ data class FeedPost(
     val likes: String,
     val comments: String,
     val videoUrl: String? = null
-)
+) {
+    /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
+    val key: String get() = videoUrl ?: "$handle|$title"
+}
 
 private val samplePosts = listOf(
     FeedPost("orbit.community", "A place for every perspective", "A new point\nof view.", "Your world, in motion. The conversation starts here.", "2.4k", "186"),
@@ -140,8 +143,9 @@ class OrbitState {
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(3)
     var feed by mutableIntStateOf(2)
-    var liked by mutableStateOf(false)
-    var saved by mutableStateOf(false)
+    /** Likes and saves are per post (keyed by [FeedPost.key]), never shared between posts. */
+    val likedPosts = mutableStateListOf<String>()
+    val savedPosts = mutableStateListOf<String>()
     /** Handles of the creators the user follows; follow state is per creator, not global. */
     val followed = mutableStateListOf<String>()
     var searchOpen by mutableStateOf(false)
@@ -335,22 +339,24 @@ private fun HomeScreen(state: OrbitState) {
                 FollowAvatar(following = post.handle in state.followed) {
                     if (post.handle !in state.followed) state.followed.add(post.handle)
                 }
+                val liked = post.key in state.likedPosts
+                val saved = post.key in state.savedPosts
                 Engagement(
-                    icon = if (state.liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                    icon = if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                     label = post.likes,
-                    tint = if (state.liked) LikeRed else White,
-                    onClick = { state.liked = !state.liked }
+                    tint = if (liked) LikeRed else White,
+                    onClick = { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
                 )
                 Engagement(Icons.Outlined.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
                 Engagement(Icons.Outlined.Share, "Share") {
                     Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
                 }
                 Engagement(
-                    icon = if (state.saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                    icon = if (saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
                     label = "Save",
                     onClick = {
-                        state.saved = !state.saved
-                        Toast.makeText(context, if (state.saved) "Saved" else "Removed from saved", Toast.LENGTH_SHORT).show()
+                        if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
+                        Toast.makeText(context, if (saved) "Removed from saved" else "Saved", Toast.LENGTH_SHORT).show()
                     }
                 )
             }
