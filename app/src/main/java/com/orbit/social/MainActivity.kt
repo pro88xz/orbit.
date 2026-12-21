@@ -110,6 +110,8 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.Inbox
 import kotlin.math.cos
 import kotlin.math.sin
@@ -347,16 +349,16 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     }
     HorizontalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize(),
-        pageSpacing = 8.dp,
+        modifier = modifier.fillMaxSize().statusBarsPadding().padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        pageSpacing = 12.dp,
         beyondViewportPageCount = 1
     ) { page ->
         val p = posts[page]
         val inWindow = kotlin.math.abs(page - currentPage) <= 1
         Box(
-            // Edge to edge, under the status bar; only the bottom corners are rounded.
+            // A near-full-screen card with a thin black margin and rounded corners.
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .background(Ink)
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -673,7 +675,7 @@ private fun ProfileScreen(state: OrbitState) {
     val handle = remember { deviceHandle(context) }
     val inner = state.orbit.values.count { it == RING_INNER }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Profile", { state.searchOpen = true }, { state.settingsOpen = true })
+        TopBar("You", { state.searchOpen = true }, { state.settingsOpen = true })
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(handle, 82)
             Spacer(Modifier.height(14.dp))
@@ -730,14 +732,14 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
+            NavItem(Icons.Default.ViewCarousel, Icons.Outlined.ViewCarousel, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
             NavItem(Icons.Default.TrackChanges, Icons.Outlined.TrackChanges, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Icons.Default.Inbox, Icons.Outlined.Inbox, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
                 state.unread = 0
             }
-            NavItem(Icons.Default.Person, Icons.Outlined.Person, "Profile", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
+            NavItem(Icons.Default.Person, Icons.Outlined.Person, "You", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
         }
     }
 }
@@ -795,13 +797,15 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            Modifier.size(width = 46.dp, height = 28.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Accent),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Add, null, tint = OnAccent, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(30.dp)) {
+            Box(
+                Modifier.fillMaxSize().border(2.5.dp, Accent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(20.dp))
+            }
+            // A small satellite riding the ring.
+            Box(Modifier.align(Alignment.TopStart).offset(x = 21.dp, y = 0.dp).size(8.dp).clip(CircleShape).background(Accent))
         }
         Spacer(Modifier.height(2.dp))
         Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
