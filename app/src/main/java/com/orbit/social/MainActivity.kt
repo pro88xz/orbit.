@@ -102,11 +102,26 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.ChatBubble
+import kotlin.math.cos
+import kotlin.math.sin
+
 private val Ink = Color.Black
-private val Panel = Color(0xFF191A22)
-private val Muted = Color(0xFF9699A6)
-private val Violet = Color(0xFF8B6CFF)
+private val Panel = Color(0xFF16171C)
+private val Muted = Color(0xFF9A9CA6)
 private val White = Color.White
+private val Accent = OrbitAccent
+private val OnAccent = OrbitOnAccent
+
+/** The two rings around you. Inner circle posts come first in "Your Orbit". */
+private const val RING_INNER = 0
+private const val RING_OUTER = 1
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,33 +147,33 @@ data class FeedPost(
     val key: String get() = videoUrl ?: "$handle|$title"
 }
 
+// Shown only until real posts load (or if they can't). Counts are honest zeros, not invented numbers.
 private val samplePosts = listOf(
-    FeedPost("orbit.community", "A place for every perspective", "A new point\nof view.", "Your world, in motion. The conversation starts here.", "2.4k", "186"),
-    FeedPost("the.daily.frame", "Ideas worth sharing", "See it\ndifferently.", "Every perspective adds something to the picture.", "986", "74"),
-    FeedPost("create.with.us", "Creator community", "Make room\nfor more.", "Discover people, ideas and stories beyond your usual feed.", "1.8k", "123")
+    FeedPost("orbit.hq", "", "", "Welcome. Swipe sideways: nothing here scrolls forever.", "0", "0"),
+    FeedPost("first.light", "", "", "Use Add to orbit under any post to pull someone into your inner circle or outer ring.", "0", "0"),
+    FeedPost("loop.notes", "", "", "Your Orbit shows people you chose, closest first. Discover shows everyone.", "0", "0")
 )
 
 class OrbitState {
     var posts by mutableStateOf(samplePosts)
     var tab by mutableIntStateOf(0)
-    var unread by mutableIntStateOf(3)
-    var feed by mutableIntStateOf(2)
+    var unread by mutableIntStateOf(0)
+    /** 0 = Your Orbit (only people you added), 1 = Discover (everyone). */
+    var feed by mutableIntStateOf(1)
     /** Likes and saves are per post (keyed by [FeedPost.key]), never shared between posts. */
     val likedPosts = mutableStateListOf<String>()
     val savedPosts = mutableStateListOf<String>()
-    /** Handles of the creators the user follows; follow state is per creator, not global. */
-    val followed = mutableStateListOf<String>()
+    /** The viewer's orbit: creator handle -> [RING_INNER] or [RING_OUTER]. */
+    val orbit = mutableStateMapOf<String, Int>()
+    /** Handle waiting on the "which ring?" dialog. */
+    var ringPickFor by mutableStateOf<String?>(null)
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
-    var createTab by mutableIntStateOf(0)
-    var captureMode by mutableIntStateOf(3)
-    var textOpen by mutableStateOf(false)
     /** Video chosen from the gallery and waiting on the "New post" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     var commentsOpen by mutableStateOf(false)
     var searchText by mutableStateOf("")
-    var draft by mutableStateOf("")
 }
 
 @Composable
@@ -169,18 +184,9 @@ private fun OrbitApp() {
             .onSuccess { if (it.isNotEmpty()) state.posts = it }
     }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
-    val onHomeFeed = barVisible && state.tab == 0
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
-            if (onHomeFeed) {
-                Column(Modifier.fillMaxSize().background(Color.Black)) {
-                    // Video lives only between the black status-bar strip and the black nav bar.
-                    Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { HomeScreen(state) }
-                    BottomBar(state, Modifier.background(Color.Black))
-                }
-            } else Column(
-                Modifier.fillMaxSize().statusBarsPadding()
-            ) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
                         if (barVisible) Modifier else Modifier.navigationBarsPadding().imePadding()
@@ -189,27 +195,55 @@ private fun OrbitApp() {
                     when {
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
-                        state.createOpen -> if (state.textOpen) CreateScreen(state) else CreateFlow(state)
+                        state.createOpen -> CreateFlow(state)
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
-                            1 -> ExploreScreen(state)
+                            1 -> OrbitsScreen(state)
                             2 -> InboxScreen()
                             else -> ProfileScreen(state)
                         }
                     }
                 }
-                if (barVisible) {
-                    BottomBar(state)
-                }
+                if (barVisible) BottomBar(state)
             }
             if (state.commentsOpen) {
                 AlertDialog(
                     onDismissRequest = { state.commentsOpen = false },
                     containerColor = Panel,
                     title = { Text("Comments", color = White) },
-                    text = { Text("The conversation starts here. Comments will appear here as people respond.", color = Muted) },
+                    text = { Text("Comments aren't live yet. They'll show up here once they are.", color = Muted) },
                     confirmButton = {
-                        TextButton(onClick = { state.commentsOpen = false }) { Text("Close", color = Violet) }
+                        TextButton(onClick = { state.commentsOpen = false }) { Text("Close", color = Accent) }
+                    }
+                )
+            }
+            state.ringPickFor?.let { handle ->
+                AlertDialog(
+                    onDismissRequest = { state.ringPickFor = null },
+                    containerColor = Panel,
+                    title = { Text("Put $handle in your orbit", color = White) },
+                    text = {
+                        Text(
+                            "Inner circle is for the people you want to see first. Outer ring is for everyone else you like having around. Both show up in Your Orbit, inner circle on top.",
+                            color = Muted
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { state.orbit[handle] = RING_INNER; state.ringPickFor = null }) {
+                            Text("Inner circle", color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            if (handle in state.orbit) {
+                                TextButton(onClick = { state.orbit.remove(handle); state.ringPickFor = null }) {
+                                    Text("Remove", color = Muted)
+                                }
+                            }
+                            TextButton(onClick = { state.orbit[handle] = RING_OUTER; state.ringPickFor = null }) {
+                                Text("Outer ring", color = White)
+                            }
+                        }
                     }
                 )
             }
@@ -220,6 +254,10 @@ private fun OrbitApp() {
 // Design tokens: shape and type used across every screen.
 private val ButtonShape = RoundedCornerShape(12.dp)
 private val FieldShape = RoundedCornerShape(12.dp)
+private val NavIconSize = 26.dp
+
+@Composable
+private fun accentButtonColors() = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
 
 /** Shared screen title: 28sp Bold. */
 @Composable
@@ -230,7 +268,7 @@ private fun ScreenTitle(text: String) {
 /** Shared top-right text action (Close / Done / Cancel). */
 @Composable
 private fun TitleAction(text: String, onClick: () -> Unit) {
-    Text(text, color = Violet, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
+    Text(text, color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
 }
 
 @Composable
@@ -247,10 +285,34 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     }
 }
 
+// ───────────────────────────── Feed ─────────────────────────────
+
+private val feedFilters = listOf("Your Orbit", "Discover")
+
 @Composable
 private fun HomeScreen(state: OrbitState) {
+    // Your Orbit = only people you added, inner circle first. Discover = everyone.
+    val shown = if (state.feed == 0) {
+        state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
+    } else state.posts
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        HomeHeader(state)
+        if (shown.isEmpty()) {
+            EmptyOrbitFeed(state, Modifier.weight(1f))
+        } else {
+            // Re-key on the tab so switching feeds starts again at the first card.
+            key(state.feed) { FeedPager(state, shown, Modifier.weight(1f)) }
+        }
+    }
+}
+
+/**
+ * Posts are cards you swipe sideways, like bodies passing by, rather than a full-screen vertical
+ * scroll. The card on screen plays; the actions live in a bar beneath it.
+ */
+@Composable
+private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val posts = state.posts
     val pagerState = rememberPagerState { posts.size }
     val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
     val post = posts[currentPage]
@@ -259,8 +321,6 @@ private fun HomeScreen(state: OrbitState) {
     var pausedPage by remember { mutableIntStateOf(-1) }
     val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
-    // Caption expansion belongs to the page on screen; swiping to another video collapses it.
-    var captionExpanded by remember(currentPage) { mutableStateOf(false) }
     DisposableEffect(Unit) {
         pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
         val lifecycle = (context as? ComponentActivity)?.lifecycle
@@ -278,21 +338,21 @@ private fun HomeScreen(state: OrbitState) {
     LaunchedEffect(posts, currentPage, foreground, paused) {
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
     }
-    // Solid black behind every video: maximum contrast, nothing that changes per clip.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-
-            // Post media: centred horizontally and vertically in the feed area.
-            val artSize = minOf(maxWidth * 0.32f, maxHeight * 0.4f, 220.dp)
-            VerticalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1
-            ) { page ->
-                val p = posts[page]
-                val inWindow = kotlin.math.abs(page - currentPage) <= 1
-                Box(
-                    Modifier.fillMaxSize().clickable(
+    Column(modifier.fillMaxSize()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 22.dp),
+            pageSpacing = 14.dp,
+            beyondViewportPageCount = 1
+        ) { page ->
+            val p = posts[page]
+            val inWindow = kotlin.math.abs(page - currentPage) <= 1
+            Box(
+                Modifier.fillMaxSize().padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(Panel)
+                    .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
                     ) {
@@ -301,196 +361,169 @@ private fun HomeScreen(state: OrbitState) {
                             pausedPage = if (paused) -1 else page
                         }
                     },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (p.videoUrl != null) {
-                        VideoPlayer(
-                            player = if (inWindow) pool.playerFor(page) else null,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        AnimatedVisibility(
-                            visible = paused && page == currentPage,
-                            enter = fadeIn(tween(120)),
-                            exit = fadeOut(tween(160))
-                        ) {
-                            Box(
-                                Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
-                            }
-                        }
-                    } else {
-                        ScenicArtwork(Modifier.size(artSize))
-                    }
-                }
-            }
-
-            val scrimHeight by animateDpAsState(if (captionExpanded) 420.dp else 200.dp, tween(220), label = "scrimH")
-            val scrimAlpha by animateFloatAsState(if (captionExpanded) .8f else .55f, tween(220), label = "scrimA")
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(scrimHeight)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = scrimAlpha))))
-            )
-
-            Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 17.dp, bottom = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                contentAlignment = Alignment.Center
             ) {
-                FollowAvatar(following = post.handle in state.followed) {
-                    if (post.handle !in state.followed) state.followed.add(post.handle)
-                }
-                val liked = post.key in state.likedPosts
-                val saved = post.key in state.savedPosts
-                Engagement(
-                    icon = if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                    label = post.likes,
-                    tint = if (liked) LikeRed else White,
-                    onClick = { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
-                )
-                Engagement(Icons.Outlined.ChatBubbleOutline, post.comments) { state.commentsOpen = true }
-                Engagement(Icons.Outlined.Share, "Share") {
-                    Toast.makeText(context, "Share link coming soon", Toast.LENGTH_SHORT).show()
-                }
-                Engagement(
-                    icon = if (saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                    label = "Save",
-                    onClick = {
-                        if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
-                        Toast.makeText(context, if (saved) "Removed from saved" else "Saved", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
-
-            Column(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .padding(start = 16.dp, end = 84.dp, bottom = 12.dp)
-                    .animateContentSize(tween(220))
-            ) {
-                Text(post.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                CaptionText(
-                    text = "${post.description}  #community  #discover",
-                    expanded = captionExpanded,
-                    onToggle = { captionExpanded = !captionExpanded }
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 11.dp)
-                ) {
-                    Icon(Icons.Default.MusicNote, null, tint = White, modifier = Modifier.size(16.dp))
-                    Text(
-                        "  Original sound · ${post.handle}",
-                        color = White.copy(alpha = .9f),
-                        fontSize = 12.sp
+                if (p.videoUrl != null) {
+                    VideoPlayer(
+                        player = if (inWindow) pool.playerFor(page) else null,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    if (paused && page == currentPage) {
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
+                        }
+                    }
+                } else {
+                    OrbitArtwork(Modifier.fillMaxSize())
+                }
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
+                )
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 18.dp)) {
+                    Text(p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    if (p.description.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            p.description,
+                            color = White.copy(alpha = .92f),
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
-        HomeHeader(state, Modifier.align(Alignment.TopCenter))
+        ActionDock(state, post)
     }
 }
 
-/** TikTok-style caption: two lines with "… more"; tap to grow upward, tap "less" to shrink back. */
+/** Everything you can do to the post on screen, in one row beneath the card. */
 @Composable
-private fun CaptionText(text: String, expanded: Boolean, onToggle: () -> Unit) {
-    val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = White, fontSize = 16.sp, lineHeight = 22.sp)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val widthPx = constraints.maxWidth
-        // null = the whole caption fits in two lines, so there is nothing to expand.
-        val cut: String? = remember(text, widthPx) {
-            fun lines(t: String) = measurer.measure(
-                AnnotatedString(t), style, constraints = Constraints(maxWidth = widthPx)
-            ).lineCount
-            if (lines(text) <= 2) null else {
-                var end = text.length
-                while (end > 0) {
-                    if (end < text.length && Character.isLowSurrogate(text[end])) { end--; continue }
-                    if (lines(text.substring(0, end).trimEnd() + "… more") <= 2) break
-                    end -= 4
-                }
-                var out = text.substring(0, end.coerceAtLeast(0))
-                // Never cut a word in half: back up to the previous space.
-                if (end in 1 until text.length && !text[end - 1].isWhitespace() && !text[end].isWhitespace()) {
-                    val sp = out.lastIndexOf(' ')
-                    if (sp > 0) out = out.substring(0, sp)
-                }
-                out.trimEnd()
-            }
-        }
-        val toggle = Modifier.clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null,
-            onClick = onToggle
-        )
-        when {
-            cut == null -> Text(text, style = style)
-            expanded -> Text(
-                buildAnnotatedString {
-                    append(text)
-                    append("  ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("less") }
-                },
-                style = style,
-                modifier = toggle
-            )
-            else -> Text(
-                buildAnnotatedString {
-                    append(cut)
-                    append("… ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("more") }
-                },
-                style = style,
-                maxLines = 2,
-                modifier = toggle
-            )
-        }
-    }
-}
-
-// Feed tabs. Only "Discover" is wired to the feed today.
-// TODO: "Your Orbit" = accounts you follow; "Nearby" = posts by location (placeholder for now).
-private val feedFilters = listOf("Your Orbit", "Nearby", "Discover")
-private const val NEARBY_TAB = 1
-
-@Composable
-private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
+private fun ActionDock(state: OrbitState, post: FeedPost) {
     val context = LocalContext.current
+    val liked = post.key in state.likedPosts
+    val saved = post.key in state.savedPosts
     Row(
-        modifier.fillMaxWidth()
-            .height(60.dp)
-            .padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            "orbit",
-            color = White,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-1.4).sp
+        OrbitChip(state.orbit[post.handle]) { state.ringPickFor = post.handle }
+        Spacer(Modifier.weight(1f))
+        DockAction(
+            icon = if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+            label = post.likes,
+            tint = if (liked) Accent else White
+        ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
+        Spacer(Modifier.width(18.dp))
+        DockAction(Icons.Outlined.ChatBubbleOutline, post.comments, White) { state.commentsOpen = true }
+        Spacer(Modifier.width(18.dp))
+        DockAction(
+            icon = if (saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+            label = "",
+            tint = if (saved) Accent else White
+        ) {
+            if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
+            Toast.makeText(context, if (saved) "Removed from saved" else "Saved", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+@Composable
+private fun DockAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onClick() }) {
+        Icon(icon, label.ifBlank { null }, tint = tint, modifier = Modifier.size(26.dp))
+        if (label.isNotBlank()) {
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** "Add to orbit" until the creator is in a ring; then it shows which ring and reopens the picker. */
+@Composable
+private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
+    val inOrbit = ring != null
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp))
+            .then(
+                if (inOrbit) Modifier.background(Accent)
+                else Modifier.border(1.5.dp, Accent, RoundedCornerShape(20.dp))
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (inOrbit) Icons.Default.TrackChanges else Icons.Outlined.TrackChanges,
+            null,
+            tint = if (inOrbit) OnAccent else Accent,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(
+            when (ring) {
+                RING_INNER -> "Inner circle"
+                RING_OUTER -> "Outer ring"
+                else -> "Add to orbit"
+            },
+            color = if (inOrbit) OnAccent else Accent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        OrbitDiagram(0, 0, Modifier.size(190.dp))
+        Spacer(Modifier.height(26.dp))
+        Text("Your orbit is empty", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Add people from Discover and their posts will gather here, inner circle first.",
+            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        Spacer(Modifier.height(22.dp))
+        Button(onClick = { state.feed = 1 }, colors = accentButtonColors(), shape = ButtonShape) { Text("Go to Discover") }
+    }
+}
+
+@Composable
+private fun HomeHeader(state: OrbitState) {
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(22.dp)) {
+                drawCircle(Accent, size.minDimension / 2 - 2.dp.toPx(), style = Stroke(2.5.dp.toPx()))
+                drawCircle(Accent, 3.5.dp.toPx(), Offset(size.width * .82f, size.height * .2f))
+            }
+            Spacer(Modifier.width(7.dp))
+            Text("orbit", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+        }
+        Spacer(Modifier.width(20.dp))
         Row(
-            Modifier.weight(1f)
-                .horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            feedFilters.forEachIndexed { i, label ->
-                FeedTab(label, state.feed == i) {
-                    if (i == NEARBY_TAB) {
-                        Toast.makeText(context, "Nearby is coming soon", Toast.LENGTH_SHORT).show()
-                    } else state.feed = i
-                }
-            }
+            feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { state.feed = i } }
         }
-        Spacer(Modifier.width(8.dp))
-        ShadowIcon(
-            Icons.Outlined.Search, "Search", White, NavIconSize,
-            Modifier.clickable { state.tab = 1 }
+        Icon(
+            Icons.Outlined.Search, "Search", tint = White,
+            modifier = Modifier.size(NavIconSize).clickable { state.searchOpen = true }
         )
     }
 }
@@ -500,9 +533,8 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .6f), White, t),
-        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = .45f), Offset(0f, 2f), 6f)),
-        fontSize = 14.sp,
+        color = lerp(White.copy(alpha = .55f), Accent, t),
+        fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
@@ -510,139 +542,81 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** Placeholder art for posts without a video: the app's own rings, not stock scenery. */
 @Composable
-private fun ScenicArtwork(modifier: Modifier = Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(12.dp))) {
-        val w = size.width
-        val h = size.height
-        drawRect(
-            brush = Brush.verticalGradient(
-                listOf(Color(0xFF55B9E9), Color(0xFFB9E6E9), Color(0xFFDAE6C1))
+private fun OrbitArtwork(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val c = center
+        val base = size.minDimension
+        for (i in 1..4) {
+            drawCircle(
+                if (i == 2) Accent.copy(alpha = .5f) else Color.White.copy(alpha = .08f),
+                base * (0.12f * i + 0.02f), c, style = Stroke(1.5.dp.toPx())
             )
-        )
-        drawCircle(
-            color = Color(0xFFFFE7A3),
-            radius = w * .085f,
-            center = Offset(w * .78f, h * .20f)
-        )
-        val farMountain = Path().apply {
-            moveTo(0f, h * .62f)
-            lineTo(w * .28f, h * .25f)
-            lineTo(w * .48f, h * .55f)
-            lineTo(w * .70f, h * .30f)
-            lineTo(w, h * .66f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
         }
-        drawPath(farMountain, Color(0xFF6D9292))
-        val nearHill = Path().apply {
-            moveTo(0f, h * .68f)
-            quadraticTo(w * .36f, h * .49f, w * .57f, h * .70f)
-            quadraticTo(w * .82f, h * .50f, w, h * .65f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(nearHill, Color(0xFF347B59))
-        val river = Path().apply {
-            moveTo(w * .34f, h)
-            quadraticTo(w * .56f, h * .78f, w * .46f, h * .66f)
-            quadraticTo(w * .62f, h * .72f, w * .75f, h * .64f)
-            lineTo(w * .64f, h)
-            close()
-        }
-        drawPath(river, Color(0xFF61C5D7))
-        for (i in 0..4) {
-            val x = w * (0.08f + i * .19f)
-            val y = h * (0.64f + (i % 2) * .07f)
-            drawCircle(Color(0xFF1D6548), w * .085f, Offset(x, y))
-            drawCircle(Color(0xFF2D8757), w * .062f, Offset(x, y - h * .07f))
-        }
+        drawCircle(Accent, 10.dp.toPx(), c)
+        drawCircle(Color.White.copy(alpha = .85f), 6.dp.toPx(), Offset(c.x + base * .26f, c.y - base * .09f))
     }
 }
 
-// One icon language: outlined glyphs, filled only to show an active state (liked, saved, selected).
-private val RailIconSize = 28.dp
-private val NavIconSize = 26.dp // bottom nav + search
-private val LikeRed = Color(0xFFFF3B5C)
+// ───────────────────────────── Orbits ─────────────────────────────
 
-/** Icon with a faint 1dp shadow so it stays readable on bright video. */
+/** You in the middle, your inner circle on the near ring, your outer ring around it. */
 @Composable
-private fun ShadowIcon(icon: ImageVector, description: String?, tint: Color, size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size)) {
-        Icon(icon, null, tint = Color.Black.copy(alpha = .35f), modifier = Modifier.size(size).offset(y = 1.dp))
-        Icon(icon, description, tint = tint, modifier = Modifier.size(size))
-    }
-}
-
-/**
- * TikTok-style creator button for the top of the right rail: the creator's avatar in a white ring
- * with a red "+" badge straddling its bottom edge. Tapping the badge follows; once following,
- * the badge turns into a check and fades away, leaving just the avatar.
- */
-@Composable
-private fun FollowAvatar(following: Boolean, onFollow: () -> Unit) {
-    val badge = 22.dp
-    var showCheck by remember { mutableStateOf(false) }
-    LaunchedEffect(following) {
-        if (following) { showCheck = true; kotlinx.coroutines.delay(700); showCheck = false }
-    }
-    Box(Modifier.size(width = 52.dp, height = 52.dp + badge / 2), contentAlignment = Alignment.TopCenter) {
-        Box(
-            Modifier.size(52.dp).clip(CircleShape).background(White).padding(2.dp).clip(CircleShape)
-        ) { Avatar(48) }
-        AnimatedVisibility(
-            visible = !following || showCheck,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            Box(
-                Modifier.size(badge).clip(CircleShape)
-                    .background(if (following) White else LikeRed)
-                    .clickable(enabled = !following) { onFollow() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (following) Icons.Default.Check else Icons.Default.Add,
-                    if (following) "Following" else "Follow",
-                    tint = if (following) LikeRed else White,
-                    modifier = Modifier.size(15.dp)
-                )
+private fun OrbitDiagram(inner: Int, outer: Int, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val c = center
+        val r = size.minDimension / 2f
+        val innerR = r * .42f
+        val outerR = r * .8f
+        drawCircle(Color(0xFF2E2F38), outerR, c, style = Stroke(2.dp.toPx()))
+        drawCircle(Accent.copy(alpha = .55f), innerR, c, style = Stroke(2.dp.toPx()))
+        drawCircle(Accent, 13.dp.toPx(), c)
+        fun place(count: Int, radius: Float, start: Double, color: Color) {
+            for (i in 0 until count) {
+                val a = start + 2 * Math.PI * i / count
+                drawCircle(color, 9.dp.toPx(), Offset(c.x + (radius * cos(a)).toFloat(), c.y + (radius * sin(a)).toFloat()))
             }
         }
+        place(inner, innerR, -Math.PI / 2, Accent)
+        place(outer, outerR, -Math.PI / 2 + .45, Color.White)
     }
 }
 
 @Composable
-private fun Engagement(icon: ImageVector, label: String, tint: Color = White, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
-        ShadowIcon(icon, label, tint, RailIconSize)
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun ExploreScreen(state: OrbitState) {
+private fun OrbitsScreen(state: OrbitState) {
+    val members = state.orbit.entries.sortedWith(compareBy({ it.value }, { it.key }))
+    val innerCount = members.count { it.value == RING_INNER }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Friends", { state.tab = 1 }, { state.settingsOpen = true })
-        Text("Find people, topics and ideas.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        OutlinedTextField(
-            value = state.searchText, onValueChange = { state.searchText = it },
-            placeholder = { Text("Search people, topics and ideas", color = Muted) },
-            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Muted) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            singleLine = true,
-            shape = FieldShape
+        TopBar("Your orbit", { state.searchOpen = true }, { state.settingsOpen = true })
+        Text(
+            "The people you keep close, in rings.",
+            color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
-        Text("TRENDING TOPICS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        listOf("Photography", "Technology", "Culture", "Design", "Travel", "Music").chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { topic ->
-                    Box(Modifier.weight(1f).padding(vertical = 5.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { state.searchText = topic }.padding(18.dp)) {
-                        Text("# $topic", color = White, fontWeight = FontWeight.SemiBold)
+        OrbitDiagram(innerCount, members.size - innerCount, Modifier.fillMaxWidth().height(240.dp).padding(vertical = 12.dp))
+        if (members.isEmpty()) {
+            Text(
+                "Nobody yet. Tap Add to orbit under a post on Discover to put someone in your inner circle or outer ring.",
+                color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp)
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                items(members.toList(), key = { it.key }) { (handle, ring) ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Avatar(handle, 44)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (ring == RING_INNER) "Inner circle" else "Outer ring", color = if (ring == RING_INNER) Accent else Muted, fontSize = 13.sp)
+                        }
+                        Text(
+                            "Change", color = Muted, fontSize = 14.sp,
+                            modifier = Modifier.clickable { state.ringPickFor = handle }.padding(8.dp)
+                        )
                     }
                 }
             }
@@ -659,8 +633,12 @@ private fun SearchScreen(state: OrbitState) {
             TitleAction("Cancel") { state.searchOpen = false }
         }
         Spacer(Modifier.height(20.dp))
-        OutlinedTextField(value = state.searchText, onValueChange = { state.searchText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape, placeholder = { Text("People, topics, posts", color = Muted) })
-        Text("Explore what people are talking about.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
+        OutlinedTextField(
+            value = state.searchText, onValueChange = { state.searchText = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape,
+            placeholder = { Text("Search isn't live yet", color = Muted) }
+        )
+        Text("Search is on the way. For now, add people from Discover to build your orbit.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
 
@@ -668,14 +646,17 @@ private fun SearchScreen(state: OrbitState) {
 private fun InboxScreen() {
     Column(Modifier.fillMaxSize()) {
         TopBar("Inbox", {}, {})
-        Text("Your conversations", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Spa, null, tint = Violet, modifier = Modifier.size(42.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Accent, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(14.dp))
-                Text("Your inbox is quiet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("When someone messages you, it will show up here.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Nothing here yet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Messages aren't live yet. When they are, replies from your orbit land here.",
+                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
     }
@@ -683,23 +664,24 @@ private fun InboxScreen() {
 
 @Composable
 private fun ProfileScreen(state: OrbitState) {
+    val context = LocalContext.current
+    val handle = remember { deviceHandle(context) }
+    val inner = state.orbit.values.count { it == RING_INNER }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Profile", { state.tab = 1 }, { state.settingsOpen = true })
+        TopBar("Profile", { state.searchOpen = true }, { state.settingsOpen = true })
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(82)
+            Avatar(handle, 82)
             Spacer(Modifier.height(14.dp))
-            Text("Your name", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("@yourhandle", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
-            Text("Share your perspective with the world.", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.height(22.dp))
+            Text(handle, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Original videos only.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                ProfileStat("0", "Posts")
-                ProfileStat("0", "Followers")
-                ProfileStat("0", "Following")
+                ProfileStat(inner.toString(), "Inner circle")
+                ProfileStat((state.orbit.size - inner).toString(), "Outer ring")
+                ProfileStat(state.savedPosts.size.toString(), "Saved")
             }
             Spacer(Modifier.height(26.dp))
-            Button(onClick = { state.createOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = ButtonShape) { Text("Create your first post") }
+            Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Post a video") }
         }
     }
 }
@@ -713,27 +695,6 @@ private fun ProfileStat(value: String, label: String) {
 }
 
 @Composable
-private fun CreateScreen(state: OrbitState) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle("Create")
-            Spacer(Modifier.weight(1f))
-            TitleAction("Close") { state.textOpen = false }
-        }
-        Spacer(Modifier.height(24.dp))
-        Text("Share a thought or moment.", color = Muted, fontSize = 14.sp)
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(value = state.draft, onValueChange = { state.draft = it }, modifier = Modifier.fillMaxWidth().weight(1f), shape = FieldShape, placeholder = { Text("What's happening?", color = Muted) })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Image, null, tint = Violet)
-            Text("  Add photo or video", color = Muted, fontSize = 14.sp)
-            Spacer(Modifier.weight(1f))
-            Button(onClick = { state.draft = ""; state.textOpen = false; state.createTab = 0; state.createOpen = false }, colors = ButtonDefaults.buttonColors(containerColor = Violet), enabled = state.draft.isNotBlank(), shape = ButtonShape) { Text("Post") }
-        }
-    }
-}
-
-@Composable
 private fun SettingsScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -742,29 +703,32 @@ private fun SettingsScreen(state: OrbitState) {
             TitleAction("Done") { state.settingsOpen = false }
         }
         Spacer(Modifier.height(24.dp))
-        listOf("Account", "Privacy and safety", "Notifications", "Content preferences", "About ORBIT").forEach {
-            Text(it, color = White, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable { }.padding(vertical = 18.dp))
-        }
+        Text("Settings aren't live yet. Accounts, privacy controls and notifications are coming.", color = Muted, fontSize = 14.sp)
     }
 }
 
+/** A plain circle with the first letter of the handle; real photos arrive with accounts. */
 @Composable
-private fun Avatar(size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Color(0xFF4CC8C2)))))
+private fun Avatar(handle: String, size: Int) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).border(1.5.dp, Accent.copy(alpha = .6f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(handle.firstOrNull()?.uppercase() ?: "?", color = White, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
+    }
 }
 
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(top = 4.dp, bottom = 0.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Icons.Default.People, Icons.Outlined.People, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Icons.Default.TrackChanges, Icons.Outlined.TrackChanges, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Icons.Default.Spa, Icons.Outlined.Spa, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+            NavItem(Icons.Default.ChatBubble, Icons.Outlined.ChatBubbleOutline, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
                 state.unread = 0
             }
@@ -783,7 +747,7 @@ private fun NavItem(
     badge: Int = 0,
     onClick: () -> Unit
 ) {
-    val tint = White
+    val tint = if (selected) Accent else White
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
@@ -802,12 +766,12 @@ private fun NavItem(
                         .offset(x = 9.dp, y = (-5).dp)
                         .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFFF3B5C)),
+                        .background(Accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         if (badge > 9) "9+" else "$badge",
-                        color = White,
+                        color = OnAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -828,13 +792,13 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.size(width = 46.dp, height = 28.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(White),
+                .clip(CircleShape)
+                .background(Accent),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Add, null, tint = Ink, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.Add, null, tint = OnAccent, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text("Post", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
