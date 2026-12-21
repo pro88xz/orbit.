@@ -368,11 +368,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         player = if (inWindow) pool.playerFor(page) else null,
                         modifier = Modifier.fillMaxSize()
                     )
-                    AnimatedVisibility(
-                        visible = paused && page == currentPage,
-                        enter = fadeIn(tween(120)),
-                        exit = fadeOut(tween(160))
-                    ) {
+                    if (paused && page == currentPage) {
                         Box(
                             Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
                             contentAlignment = Alignment.Center
