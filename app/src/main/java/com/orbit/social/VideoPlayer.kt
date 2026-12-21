@@ -109,7 +109,7 @@ class FeedPlayerPool(context: Context) {
      * Makes the window around [current] match the feed: loads what is missing, plays only the
      * current page (and only when [play]), and keeps neighbours paused and silent.
      */
-    fun sync(urlOf: (Int) -> String?, current: Int, play: Boolean, muted: Boolean) {
+    fun sync(urlOf: (Int) -> String?, current: Int, play: Boolean) {
         if (released) return
         val becameCurrent = current != lastCurrent
         lastCurrent = current
@@ -132,7 +132,7 @@ class FeedPlayerPool(context: Context) {
                 p.seekTo(0)
             }
             if (offset == 0) {
-                p.volume = if (muted) 0f else 1f
+                p.volume = 1f
                 p.playWhenReady = play
             } else {
                 p.volume = 0f
