@@ -350,7 +350,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     HorizontalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize().statusBarsPadding().padding(bottom = 4.dp),
-        pageSpacing = 8.dp,
+        pageSpacing = 0.dp,
         beyondViewportPageCount = 1
     ) { page ->
         val p = posts[page]
@@ -804,8 +804,6 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             ) {
                 Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(20.dp))
             }
-            // A small satellite riding the ring.
-            Box(Modifier.align(Alignment.TopStart).offset(x = 21.dp, y = 0.dp).size(8.dp).clip(CircleShape).background(Accent))
         }
         Spacer(Modifier.height(2.dp))
         Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
