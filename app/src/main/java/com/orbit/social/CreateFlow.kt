@@ -127,13 +127,13 @@ private fun closeCreate(state: OrbitState) {
 }
 
 /**
- * Entry point for posting: choose a video, then the New post screen. Orbit is video-only for now,
+ * Entry point for posting: choose a video, then the New video screen. Orbit is video-only for now,
  * so there is no camera, effects or template maze in front of it.
  */
 @Composable
 internal fun CreateFlow(state: OrbitState) {
     val picked = state.pickedVideo
-    // Back from the New post screen returns to the picker; leaving it also cancels an upload in progress.
+    // Back from the New video screen returns to the picker; leaving it also cancels an upload in progress.
     BackHandler { if (picked != null) state.pickedVideo = null else closeCreate(state) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (picked != null) PostVideoScreen(state, picked) else ChooseVideoScreen(state)
@@ -209,8 +209,8 @@ private fun TagChip(label: String, onClick: () -> Unit) {
 }
 
 /**
- * "New post": the chosen video plays live (looping) so you see exactly what people will see, with a
- * caption and quick hashtags. Post uploads it and puts it at the top of the feed.
+ * "New video": the chosen video plays live (looping) so you see exactly what people will see, with a
+ * caption and quick hashtags. Share uploads it and puts it at the top of the feed.
  */
 @Composable
 private fun PostVideoScreen(state: OrbitState, uri: Uri) {
@@ -314,7 +314,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Icons.Outlined.Close, "Back", tint = Color.White,
                 modifier = Modifier.align(Alignment.CenterStart).size(34.dp).clickable { state.pickedVideo = null }
             )
-            Text("New post", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            Text("New video", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
@@ -322,7 +322,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
                     Modifier.width(168.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF111114))
+                        .background(Color.Black)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { muted = !muted }
                 ) {
                     VideoPlayer(player, Modifier.fillMaxSize())
@@ -339,7 +339,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Posting as", color = CfMuted, fontSize = 13.sp)
+                    Text("Creating as", color = CfMuted, fontSize = 13.sp)
                     Text(handle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
                     info?.let { i ->
@@ -395,7 +395,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "Public: anyone can watch it as soon as you post. Only post original videos: ones with another app's watermark, like TikTok's, aren't allowed.",
+                "Public: anyone can watch it as soon as you share it. Only share original videos: ones with another app's watermark, like TikTok's, aren't allowed.",
                 color = CfMuted, fontSize = 13.sp
             )
             if (scanning) {
@@ -409,7 +409,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             blockedBrand?.let { brand ->
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "This video has a $brand watermark, so it can't be posted on Orbit. Post your original version without the logo, or pick a different video.",
+                    "This video has a $brand watermark, so it can't be shared on Orbit. Share your original version without the logo, or pick a different video.",
                     color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                 )
             }
@@ -448,8 +448,8 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Text(
                     when {
                         progress == null && scanning -> "Checking video…"
-                        progress == null && blockedBrand != null -> "Can't post this video"
-                        progress == null -> if (error != null) "Try again" else "Post"
+                        progress == null && blockedBrand != null -> "Can't share this video"
+                        progress == null -> if (error != null) "Try again" else "Share"
                         progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
                         else -> "Going live…"
                     },

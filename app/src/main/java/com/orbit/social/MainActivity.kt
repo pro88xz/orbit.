@@ -109,6 +109,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.outlined.Inbox
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -170,7 +172,7 @@ class OrbitState {
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
-    /** Video chosen from the gallery and waiting on the "New post" screen. */
+    /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     var commentsOpen by mutableStateOf(false)
     var searchText by mutableStateOf("")
@@ -355,7 +357,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             // Edge to edge, under the status bar; only the bottom corners are rounded.
             Modifier.fillMaxSize()
                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(Panel)
+                .background(Ink)
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null
@@ -652,7 +654,7 @@ private fun InboxScreen() {
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Accent, modifier = Modifier.size(42.dp))
+                Icon(Icons.Outlined.Inbox, null, tint = Accent, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(14.dp))
                 Text("Nothing here yet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -684,7 +686,7 @@ private fun ProfileScreen(state: OrbitState) {
                 ProfileStat(state.savedPosts.size.toString(), "Saved")
             }
             Spacer(Modifier.height(26.dp))
-            Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Post a video") }
+            Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Create a video") }
         }
     }
 }
@@ -731,7 +733,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Icons.Default.Home, Icons.Outlined.Home, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
             NavItem(Icons.Default.TrackChanges, Icons.Outlined.TrackChanges, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Icons.Default.ChatBubble, Icons.Outlined.ChatBubbleOutline, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+            NavItem(Icons.Default.Inbox, Icons.Outlined.Inbox, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
                 state.unread = 0
             }
@@ -795,13 +797,13 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.size(width = 46.dp, height = 28.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Accent),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.Add, null, tint = OnAccent, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(2.dp))
-        Text("Post", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
