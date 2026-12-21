@@ -2,13 +2,18 @@ package com.orbit.social
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -28,6 +33,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +45,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ClosedCaption
@@ -65,6 +73,9 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,6 +83,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +93,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +106,10 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val CfMuted = Color(0xFF8E8E93)
 private val CfViolet = Color(0xFF8B6CFF)
@@ -112,15 +131,152 @@ private fun soon(context: android.content.Context, what: String) {
 private fun closeCreate(state: OrbitState) {
     state.createTab = TAB_CAMERA
     state.textOpen = false
+    state.pickedVideo = null
     state.createOpen = false
 }
 
-/** Entry point for the Create flow: the camera and the Create (templates) screen. */
+/** Entry point for the Create flow: the camera, the Create (templates) screen and the New post screen. */
 @Composable
 internal fun CreateFlow(state: OrbitState) {
-    BackHandler { closeCreate(state) }
+    val picked = state.pickedVideo
+    // Back from the New post screen returns to the camera; leaving it also cancels an upload in progress.
+    BackHandler { if (picked != null) state.pickedVideo = null else closeCreate(state) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (state.createTab == TAB_CREATE) TemplatesScreen(state) else CameraScreen(state)
+        when {
+            picked != null -> PostVideoScreen(state, picked)
+            state.createTab == TAB_CREATE -> TemplatesScreen(state)
+            else -> CameraScreen(state)
+        }
+    }
+}
+
+private fun deviceHandle(context: Context): String {
+    val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+    return prefs.getString("handle", null)
+        ?: "creator${(1000..9999).random()}".also { prefs.edit().putString("handle", it).apply() }
+}
+
+/** "New post": preview of the chosen video, a caption, and Post, which uploads and puts it live in the feed. */
+@Composable
+private fun PostVideoScreen(state: OrbitState, uri: Uri) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var caption by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<Float?>(null) } // null = not uploading
+    var error by remember { mutableStateOf<String?>(null) }
+    val uploading = progress != null
+    val thumb by produceState<Bitmap?>(null, uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = MediaMetadataRetriever()
+                try { r.setDataSource(context, uri); r.getFrameAtTime(0) } finally { r.release() }
+            }.getOrNull()
+        }
+    }
+
+    fun publish() {
+        if (uploading) return
+        error = null
+        progress = 0f
+        scope.launch {
+            try {
+                val post = SupabaseApi.publishVideo(context.contentResolver, uri, caption.trim(), deviceHandle(context)) { progress = it }
+                state.posts = listOf(post) + state.posts.filter { it.key != post.key }
+                Toast.makeText(context, "Your video is live", Toast.LENGTH_SHORT).show()
+                state.tab = 0
+                closeCreate(state)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = (e as? UploadException)?.message ?: "Couldn't upload. Check your connection and try again."
+                progress = null
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
+            Icon(
+                Icons.Outlined.Close, "Back", tint = Color.White,
+                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).clickable { state.pickedVideo = null }
+            )
+            Text("New post", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier.height(320.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(16.dp))
+                    .background(Brush.verticalGradient(listOf(CfViolet, Color(0xFF1B1D3A)))),
+                contentAlignment = Alignment.Center
+            ) {
+                thumb?.let {
+                    androidx.compose.foundation.Image(it.asImageBitmap(), "Video preview", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+            }
+            Spacer(Modifier.height(18.dp))
+            OutlinedTextField(
+                value = caption,
+                onValueChange = { if (!uploading) caption = it.take(2200) },
+                placeholder = { Text("Write a caption… add #hashtags", color = CfMuted) },
+                minLines = 2,
+                maxLines = 5,
+                enabled = !uploading,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    disabledTextColor = CfMuted,
+                    focusedBorderColor = CfViolet,
+                    unfocusedBorderColor = Color(0xFF48484A),
+                    cursorColor = CfViolet
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Anyone can see your video as soon as you post it. Videos up to 50 MB.",
+                color = CfMuted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth()
+            )
+            error?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = CfRed, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            progress?.let { p ->
+                LinearProgressIndicator(
+                    progress = { p },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = CfViolet,
+                    trackColor = Color(0xFF2B2B2D)
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            Button(
+                onClick = { publish() },
+                enabled = !uploading,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CfRed, disabledContainerColor = Color(0xFF2B2B2D), disabledContentColor = CfMuted
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    when {
+                        progress == null -> if (error != null) "Try again" else "Post"
+                        progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
+                        else -> "Going live…"
+                    },
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
@@ -181,6 +337,9 @@ private fun CameraScreen(state: OrbitState) {
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) permissionLauncher.launch(Manifest.permission.CAMERA) }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) state.pickedVideo = uri
+    }
 
     var lens by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashOn by remember { mutableStateOf(false) }
@@ -332,7 +491,7 @@ private fun CameraScreen(state: OrbitState) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(Brush.linearGradient(listOf(CfViolet, Color(0xFF4CC8C2))))
                         .border(2.dp, Color.White, RoundedCornerShape(10.dp))
-                        .clickable { soon(context, "Gallery") },
+                        .clickable { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Outlined.Image, "Gallery", tint = Color.White, modifier = Modifier.size(26.dp)) }
                 CreateModeTabs(state, Modifier.align(Alignment.Center))

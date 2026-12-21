@@ -154,6 +154,8 @@ class OrbitState {
     var createTab by mutableIntStateOf(0)
     var captureMode by mutableIntStateOf(3)
     var textOpen by mutableStateOf(false)
+    /** Video chosen from the gallery and waiting on the "New post" screen. */
+    var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     var commentsOpen by mutableStateOf(false)
     var searchText by mutableStateOf("")
     var draft by mutableStateOf("")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the public "videos" bucket, uploads test clips (all with audio) in many aspect ratios,
-# upserts them as feed rows, and removes older test rows that are not in this list.
+# upserts them as feed rows, and removes older seeded rows that are not in this list (user uploads under uploads/ are never touched).
 set -euo pipefail
 : "${SUPABASE_URL:?}" "${SUPABASE_SECRET_KEY:?}" "${SUPABASE_ACCESS_TOKEN:?}" "${SUPABASE_REF:?}"
 KEY=(-H "apikey: $SUPABASE_SECRET_KEY")
@@ -121,7 +121,7 @@ curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/videos" "${KEY[@
 echo "$rows" > /tmp/rows.json
 jq -n --slurpfile r /tmp/rows.json '($r[0]|tojson) as $j | {query: (
   "insert into public.posts (author_handle, caption, video_url, like_count, comment_count, created_at) select author_handle, caption, video_url, like_count, comment_count, created_at from jsonb_to_recordset($j$" + $j + "$j$::jsonb) as x(author_handle text, caption text, video_url text, like_count int, comment_count int, created_at timestamptz) on conflict (video_url) do update set author_handle=excluded.author_handle, caption=excluded.caption, like_count=excluded.like_count, comment_count=excluded.comment_count, created_at=excluded.created_at; " +
-  "delete from public.posts where video_url not in (select video_url from jsonb_to_recordset($j$" + $j + "$j$::jsonb) as y(video_url text));")}' > /tmp/seed.json
+  "delete from public.posts where video_url not like $u$%/videos/uploads/%$u$ and video_url not in (select video_url from jsonb_to_recordset($j$" + $j + "$j$::jsonb) as y(video_url text));")}' > /tmp/seed.json
 call "seed posts" -X POST "https://api.supabase.com/v1/projects/$SUPABASE_REF/database/query" \
   -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @/tmp/seed.json
 echo "::notice title=feed::$(jq length <<<"$rows") posts with audio seeded"
