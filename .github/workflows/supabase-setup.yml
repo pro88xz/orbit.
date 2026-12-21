@@ -56,3 +56,12 @@ jobs:
             r=$(curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B' -r 0-1023 "$u")
             echo "::notice title=video url::${u##*/} -> $r"
           done
+
+      - name: Feed report (probe every public video URL)
+        run: |
+          rep=""; n=0
+          while read -r u; do
+            info=$(ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of csv=p=0 "$u" 2>&1 | tr '\n' ' ')
+            rep+="${u##*/} => $info%0A"; n=$((n+1))
+          done < <(curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url&order=created_at.desc" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[].video_url')
+          echo "::notice title=feed report ($n videos)::$rep"
