@@ -54,3 +54,15 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/*.apk orbit-debug.apk
           gh release upload v0.1.0-debug orbit-debug.apk --clobber
+
+      - name: Publish PR preview APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          TAG="preview-$(echo "$HEAD_REF" | tr '/' '-')"
+          cp app/build/outputs/apk/debug/*.apk orbit-preview.apk
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Debug build of branch $HEAD_REF. Not on main."
+          gh release upload "$TAG" orbit-preview.apk --clobber
