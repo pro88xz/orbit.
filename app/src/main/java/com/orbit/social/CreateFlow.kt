@@ -757,7 +757,19 @@ private fun CameraCapture(state: OrbitState) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
-        Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(28.dp)))
+        // Raised viewfinder: a soft sheen from the top and an edge lit from above, so the frame reads as a surface even in a dark room.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(220.dp)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent)))
+        )
+        Box(
+            Modifier.fillMaxSize().border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = .34f), Color.White.copy(alpha = .10f))),
+                RoundedCornerShape(28.dp)
+            )
+        )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
