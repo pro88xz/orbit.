@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** A comment held on this device. Nothing is sent to a server yet. */
+/** A comment held in memory for this session. Nothing is saved or sent to a server yet. */
 class OrbitComment(val id: Long, val handle: String, val text: String) {
     var liked by mutableStateOf(false)
 }
@@ -72,7 +72,7 @@ internal fun CommentsSheet(
                     ) { Icon(Ph.ChatCircleBold, null, tint = OrbitAccent, modifier = Modifier.size(32.dp)) }
                     Spacer(Modifier.height(14.dp))
                     Text("Start the conversation", color = OrbitAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("Comments stay on this phone for now.", color = Quiet, fontSize = 13.sp)
+                    Text("Not synced yet: comments clear when you close Orbit.", color = Quiet, fontSize = 13.sp)
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), state = list) {
