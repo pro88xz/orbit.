@@ -1,0 +1,113 @@
+package com.orbit.social
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+
+/** Playback line you can tap or drag to move through the clip. It thickens while held. */
+@Composable
+internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
+    var frac by remember(player) { mutableFloatStateOf(0f) }
+    var dragging by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player) {
+        while (true) {
+            val d = player.duration
+            if (!dragging) frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            kotlinx.coroutines.delay(200)
+        }
+    }
+    fun seek(x: Float, width: Int) {
+        val d = player.duration
+        if (d <= 0 || width <= 0) return
+        frac = (x / width).coerceIn(0f, 1f)
+        player.seekTo((frac * d).toLong())
+    }
+    Box(
+        modifier.fillMaxWidth().height(16.dp)
+            .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
+            .pointerInput(player) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true; seek(it.x, size.width) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false }
+                ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
+            },
+        contentAlignment = Alignment.BottomStart
+    ) {
+        Box(
+            Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
+        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White)) }
+    }
+}
+
+/** Spinner while the clip on screen is waiting for data. */
+@Composable
+internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) {
+    var loading by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                loading = playbackState == Player.STATE_BUFFERING
+            }
+        }
+        player.addListener(listener)
+        loading = player.playbackState == Player.STATE_BUFFERING
+        onDispose { player.removeListener(listener) }
+    }
+    if (loading) CircularProgressIndicator(modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
+}
+
+private fun saveVideo(context: Context, url: String) {
+    val name = "orbit-${System.currentTimeMillis()}.mp4"
+    val request = DownloadManager.Request(Uri.parse(url))
+        .setTitle(name)
+        .setMimeType("video/mp4")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+    // Older Android needs a storage permission for the shared folder, so it gets the app's own folder.
+    if (Build.VERSION.SDK_INT >= 29) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+    else request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MOVIES, name)
+    val ok = runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request) }.isSuccess
+    Toast.makeText(context, if (ok) "Saving video…" else "Couldn't save this video", Toast.LENGTH_SHORT).show()
+}
+
+/** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
+@Composable
+internal fun PostMenu(context: Context, videoUrl: String?, onHide: () -> Unit, onDismiss: () -> Unit) {
+    @Composable
+    fun Item(label: String, action: () -> Unit) =
+        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF16171C),
+        confirmButton = {},
+        text = {
+            Column {
+                if (videoUrl?.startsWith("http") == true) Item("Save video") { saveVideo(context, videoUrl) }
+                Item("Not interested") { onHide() }
+                Item("Report") {
+                    onHide()
+                    Toast.makeText(context, "Hidden on this phone. Reports aren't sent yet.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    )
+}

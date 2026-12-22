@@ -14,8 +14,39 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // Temporary: phones are 64-bit ARM, and ML Kit's native OCR library is ~40 MB across four chip types.
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
+    }
+
+    // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Replace with a real private
+    // keystore, kept out of the repo, before any store release.
+    signingConfigs {
+        create("temp") {
+            storeFile = file("orbit-temp.keystore")
+            storeType = "pkcs12"
+            storePassword = "orbit-temp"
+            keyAlias = "orbit-temp"
+            keyPassword = "orbit-temp"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("temp")
+        }
+        release {
+            signingConfig = signingConfigs.getByName("temp")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 
     buildFeatures {

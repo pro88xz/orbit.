@@ -1006,7 +1006,7 @@ private fun TemplatesScreen(state: OrbitState) {
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).clickable { soon(context, "Template search") },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Outlined.Search, "Search templates", tint = Color.White, modifier = Modifier.size(24.dp)) }
+            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = Color.White, modifier = Modifier.size(24.dp)) }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),

@@ -17,6 +17,7 @@
         <activity
             android:theme="@style/Theme.Orbit.Starting"
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
