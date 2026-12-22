@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.SolidColor
 import android.os.Bundle
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -155,7 +154,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        setContent { OrbitApp() }
+        setContent {
+            OrbitApp()
+            Notice.Host()
+        }
     }
 }
 
@@ -485,7 +487,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
-        pool.onError = { code -> Toast.makeText(context, "Video error: $code", Toast.LENGTH_LONG).show() }
+        pool.onError = { code -> Notice.show("Video error: $code") }
         val lifecycle = (context as? ComponentActivity)?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -619,7 +621,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 onClickLabel = if (inOrbit) "Remove ${post.handle} from your orbit" else "Add ${post.handle} to your orbit"
             ) {
                 val added = state.toggleOrbit(post.handle)
-                Toast.makeText(context, if (added) "Added to your orbit" else "Removed from your orbit", Toast.LENGTH_SHORT).show()
+                Notice.show(if (added) "Added to your orbit" else "Removed from your orbit")
             }
         ) {
             Box(
@@ -669,7 +671,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             fillIcon = Ph.BookmarkSimpleFill
         ) {
             if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
-            Toast.makeText(context, if (saved) "Removed from saved" else "Saved", Toast.LENGTH_SHORT).show()
+            Notice.show(if (saved) "Removed from saved" else "Saved")
         }
     }
 }

@@ -91,7 +91,6 @@ import android.net.Uri
 import android.util.Range
 import androidx.compose.foundation.Image
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,7 +166,7 @@ private const val TAB_LIVE = 2
 private val createTabs = listOf("Camera", "Templates", "Live")
 
 private fun soon(context: Context, what: String) {
-    Toast.makeText(context, "$what is coming soon", Toast.LENGTH_SHORT).show()
+    Notice.show("$what is coming soon")
 }
 
 private fun closeCreate(state: OrbitState) {
@@ -365,7 +364,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             try {
                 val post = SupabaseApi.publishVideo(context.contentResolver, uri, caption.trim(), handle) { progress = it }
                 state.posts = listOf(post) + state.posts.filter { it.key != post.key }
-                Toast.makeText(context, "Your video is live", Toast.LENGTH_SHORT).show()
+                Notice.show("Your video is live")
                 state.tab = 0
                 state.feed = 2
                 closeCreate(state)
@@ -634,7 +633,7 @@ private fun CameraCapture(state: OrbitState) {
                     camera = if (isPhoto) p.bindToLifecycle(owner, selector, preview, imageCapture)
                     else p.bindToLifecycle(owner, selector, preview, videoCapture)
                 }.onFailure {
-                    Toast.makeText(context, "Couldn't start the camera", Toast.LENGTH_SHORT).show()
+                    Notice.show("Couldn't start the camera")
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -699,10 +698,10 @@ private fun CameraCapture(state: OrbitState) {
         imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 photoTick++
-                Toast.makeText(context, "Photo saved to your gallery (Pictures/Orbit)", Toast.LENGTH_SHORT).show()
+                Notice.show("Photo saved to your gallery (Pictures/Orbit)")
             }
             override fun onError(exception: ImageCaptureException) {
-                Toast.makeText(context, "Couldn't take the photo", Toast.LENGTH_SHORT).show()
+                Notice.show("Couldn't take the photo")
             }
         })
     }
@@ -721,7 +720,7 @@ private fun CameraCapture(state: OrbitState) {
         if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
             pending = pending.withAudioEnabled()
         } else {
-            Toast.makeText(context, "Recording without sound: microphone access is off", Toast.LENGTH_SHORT).show()
+            Notice.show("Recording without sound: microphone access is off")
         }
         recording = true
         elapsedMs = 0L
@@ -736,7 +735,7 @@ private fun CameraCapture(state: OrbitState) {
                     val ok = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
                     if (alive[0]) {
                         if (ok) state.pickedVideo = event.outputResults.outputUri
-                        else Toast.makeText(context, "Couldn't save that video", Toast.LENGTH_SHORT).show()
+                        else Notice.show("Couldn't save that video")
                     }
                 }
                 else -> Unit
