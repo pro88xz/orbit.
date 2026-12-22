@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,16 @@ internal fun ProfileScreen(state: OrbitState) {
     val saved = videos.filter { it.key in state.savedPosts }
     val shown = when (tab) { 0 -> mine; 1 -> liked; else -> saved }
 
+    // Followers and likes come from the server. The last values are kept so they never flash back to 0.
+    var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
+    var likesReceived by remember { mutableIntStateOf(prefs.getInt("stat_likes", 0)) }
+    LaunchedEffect(handle, state.reloadTick) {
+        SupabaseApi.profileCounts(handle)?.let { (f, l) ->
+            followers = f; likesReceived = l
+            prefs.edit().putInt("stat_followers", f).putInt("stat_likes", l).apply()
+        }
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
@@ -126,8 +137,9 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Stat(mine.size.toString(), "Videos")
-                        Stat(saved.size.toString(), "Saved")
+                        Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                        Stat(SupabaseApi.compact(followers), "Followers")
+                        Stat(SupabaseApi.compact(likesReceived), "Likes")
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
