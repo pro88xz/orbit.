@@ -187,6 +187,8 @@ class OrbitState {
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
     var commentsFor by mutableStateOf<FeedPost?>(null)
+    /** The player on screen, for moment comments. */
+    var player: androidx.media3.exoplayer.ExoPlayer? = null
     val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
     var searchText by mutableStateOf("")
     /** Create hub: 0 = Camera, 1 = Templates (Live is a placeholder and never becomes a tab). */
@@ -226,7 +228,10 @@ private fun OrbitApp() {
                 }
                 return@Surface
             }
-            Column(Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())) {
+            Column(
+                Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())
+                    .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
+            ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
                         if (barVisible) Modifier else Modifier.navigationBarsPadding().imePadding()
@@ -244,15 +249,18 @@ private fun OrbitApp() {
                         }
                     }
                 }
-                if (barVisible) BottomBar(state)
-            }
-            state.commentsFor?.let { post ->
-                CommentsSheet(
-                    comments = state.comments.getOrPut(post.key) { mutableStateListOf() },
-                    orbit = state.orbit,
-                    creator = post.handle,
-                    onDismiss = { state.commentsFor = null }
-                )
+                val commenting = state.commentsFor
+                if (commenting != null) {
+                    CommentsSheet(
+                        comments = state.comments.getOrPut(commenting.key) { mutableStateListOf() },
+                        orbit = state.orbit,
+                        creator = commenting.handle,
+                        positionMs = { state.player?.currentPosition },
+                        onSeek = { state.player?.seekTo(it) },
+                        onDismiss = { state.commentsFor = null },
+                        modifier = Modifier.weight(1.7f)
+                    )
+                } else if (barVisible) BottomBar(state)
             }
             state.ringPickFor?.let { handle ->
                 AlertDialog(
@@ -351,7 +359,7 @@ private fun HomeScreen(state: OrbitState) {
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Black.copy(alpha = .55f), Color.Transparent)))
             )
         }
-        HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        if (state.commentsFor == null) HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
     }
 }
 
@@ -385,11 +393,13 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     // Keeps previous/current/next prepared; only the current page plays.
     LaunchedEffect(posts, currentPage, foreground, paused) {
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
+        state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
     }
     VerticalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize().padding(bottom = 4.dp),
         pageSpacing = 0.dp,
+        userScrollEnabled = state.commentsFor == null,
         beyondViewportPageCount = 1
     ) { page ->
         val p = posts[page]
@@ -426,6 +436,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             } else {
                 OrbitArtwork(Modifier.fillMaxSize())
             }
+            if (state.commentsFor == null) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
@@ -494,6 +505,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         )
                     }
                 )
+            }
             }
         }
     }
