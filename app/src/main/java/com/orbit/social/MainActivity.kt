@@ -642,7 +642,7 @@ private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        OrbitDiagram(0, 0, Modifier.size(190.dp))
+        OrbitDiagram(emptyList(), emptyList(), {}, Modifier.size(230.dp))
         Spacer(Modifier.height(26.dp))
         Text("Your orbit is empty", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
@@ -726,40 +726,109 @@ private fun OrbitArtwork(modifier: Modifier = Modifier) {
 
 // ───────────────────────────── Orbits ─────────────────────────────
 
-/** You in the middle, your inner circle on the near ring, your outer ring around it. */
+/** Most people drawn on each ring. The rest collapse into one "+N" dot so the diagram stays readable. */
+private const val INNER_SHOWN = 8
+private const val OUTER_SHOWN = 14
+
+/**
+ * You in the middle, your inner circle on the near ring, your outer ring around it. Every dot is a
+ * real person (tap one to change their ring), and each ring is named and counted.
+ */
 @Composable
-private fun OrbitDiagram(inner: Int, outer: Int, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val c = center
-        val r = size.minDimension / 2f
-        val innerR = r * .42f
-        val outerR = r * .8f
-        drawCircle(Color(0xFF2E2F38), outerR, c, style = Stroke(2.dp.toPx()))
-        drawCircle(Accent.copy(alpha = .55f), innerR, c, style = Stroke(2.dp.toPx()))
-        drawCircle(Accent, 13.dp.toPx(), c)
-        fun place(count: Int, radius: Float, start: Double, color: Color) {
-            for (i in 0 until count) {
-                val a = start + 2 * Math.PI * i / count
-                drawCircle(color, 9.dp.toPx(), Offset(c.x + (radius * cos(a)).toFloat(), c.y + (radius * sin(a)).toFloat()))
-            }
+private fun OrbitDiagram(
+    inner: List<String>, outer: List<String>,
+    onPick: (String) -> Unit, modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth, maxHeight)
+        val innerR = side * .27f
+        val outerR = side * .47f
+        Canvas(Modifier.size(side)) {
+            drawCircle(Color(0xFF3A3B45), outerR.toPx(), center, style = Stroke(1.5.dp.toPx()))
+            drawCircle(Accent.copy(alpha = .7f), innerR.toPx(), center, style = Stroke(1.5.dp.toPx()))
         }
-        place(inner, innerR, -Math.PI / 2, Accent)
-        place(outer, outerR, -Math.PI / 2 + .45, Muted)
+        Box(Modifier.size(46.dp).clip(CircleShape).background(Accent), Alignment.Center) {
+            Text("You", color = OrbitOnAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        RingTag("INNER · ${inner.size}", Accent, Modifier.offset(y = innerR))
+        RingTag("OUTER · ${outer.size}", Muted, Modifier.offset(y = outerR))
+        RingMembers(inner, INNER_SHOWN, innerR, 36, onPick)
+        RingMembers(outer, OUTER_SHOWN, outerR, 32, onPick)
+    }
+}
+
+/** Names a ring where it sits. The black fill hides the ring line behind the text. */
+@Composable
+private fun RingTag(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        modifier = modifier.background(Color.Black).padding(horizontal = 8.dp, vertical = 2.dp)
+    )
+}
+
+/** People spread evenly around a ring, leaving the bottom free for the ring's name. */
+@Composable
+private fun RingMembers(handles: List<String>, shown: Int, radius: Dp, dot: Int, onPick: (String) -> Unit) {
+    if (handles.isEmpty()) return
+    val overflow = handles.size > shown
+    val slots = if (overflow) shown else handles.size
+    for (i in 0 until slots) {
+        val a = Math.toRadians(118.0 + 304.0 * (i + .5) / slots)
+        val pos = Modifier.offset(radius * cos(a).toFloat(), radius * sin(a).toFloat())
+        if (overflow && i == slots - 1) {
+            Box(
+                pos.size(dot.dp).clip(CircleShape).background(Color(0xFF2B2B2D)),
+                Alignment.Center
+            ) {
+                Text("+${handles.size - (slots - 1)}", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            val handle = handles[i]
+            Box(pos.clickable { onPick(handle) }) { Avatar(handle, dot) }
+        }
+    }
+}
+
+/** One ring in the list: what it is, how many are on it, what it does, then its people. */
+private fun androidx.compose.foundation.lazy.LazyListScope.ringSection(
+    key: String, title: String, effect: String, accent: Color, handles: List<String>, onChange: (String) -> Unit
+) {
+    item(key = "h-$key") {
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)) {
+            Text("$title · ${handles.size}", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(effect, color = Muted, fontSize = 13.sp)
+        }
+    }
+    if (handles.isEmpty()) {
+        item(key = "e-$key") {
+            Text("Nobody here yet.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
+        }
+    }
+    items(handles, key = { "m-$it" }) { handle ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(handle, 44)
+            Spacer(Modifier.width(14.dp))
+            Text(handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Change", color = Muted, fontSize = 14.sp, modifier = Modifier.clickable { onChange(handle) }.padding(8.dp))
+        }
     }
 }
 
 @Composable
 private fun OrbitsScreen(state: OrbitState) {
-    val members = state.orbit.entries.sortedWith(compareBy({ it.value }, { it.key }))
-    val innerCount = members.count { it.value == RING_INNER }
+    val inner = state.orbit.filterValues { it == RING_INNER }.keys.sorted()
+    val outer = state.orbit.filterValues { it != RING_INNER }.keys.sorted()
     Column(Modifier.fillMaxSize()) {
         TopBar("Your orbit", { state.searchOpen = true }, { state.settingsOpen = true })
         Text(
-            "The people you keep close, in rings.",
+            "Inner circle posts come first in your Orbit feed, then the outer ring.",
             color = Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
-        OrbitDiagram(innerCount, members.size - innerCount, Modifier.fillMaxWidth().height(240.dp).padding(vertical = 12.dp))
-        if (members.isEmpty()) {
+        OrbitDiagram(
+            inner, outer, { state.ringPickFor = it },
+            Modifier.fillMaxWidth().height(320.dp).padding(vertical = 8.dp)
+        )
+        if (inner.isEmpty() && outer.isEmpty()) {
             Text(
                 "Nobody yet. Tap Add to orbit under a post on Discover to put someone in your inner circle or outer ring.",
                 color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
@@ -767,23 +836,8 @@ private fun OrbitsScreen(state: OrbitState) {
             )
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 20.dp)) {
-                items(members.toList(), key = { it.key }) { (handle, ring) ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Avatar(handle, 44)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (ring == RING_INNER) "Inner circle" else "Outer ring", color = if (ring == RING_INNER) Accent else Muted, fontSize = 13.sp)
-                        }
-                        Text(
-                            "Change", color = Muted, fontSize = 14.sp,
-                            modifier = Modifier.clickable { state.ringPickFor = handle }.padding(8.dp)
-                        )
-                    }
-                }
+                ringSection("inner", "Inner circle", "Their posts come first in your Orbit feed.", Accent, inner) { state.ringPickFor = it }
+                ringSection("outer", "Outer ring", "Their posts follow after the inner circle.", Muted, outer) { state.ringPickFor = it }
             }
         }
     }
