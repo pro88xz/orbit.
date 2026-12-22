@@ -169,7 +169,7 @@ data class FeedPost(
 // Shown only until real posts load (or if they can't). Counts are honest zeros, not invented numbers.
 private val samplePosts = listOf(
     FeedPost("orbit.hq", "", "", "Welcome. Swipe up for the next one.", "0", "0"),
-    FeedPost("first.light", "", "", "Use Add to orbit under any post to pull someone into your orbit.", "0", "0"),
+    FeedPost("first.light", "", "", "Tap the + on a creator's picture to add them to your orbit.", "0", "0"),
     FeedPost("loop.notes", "", "", "Your Orbit shows people you chose, closest first. Discover shows everyone.", "0", "0")
 )
 
@@ -184,8 +184,9 @@ class OrbitState {
     val savedPosts = mutableStateListOf<String>()
     /** The viewer's orbit: creator handle -> [RING_INNER] or [RING_OUTER]. */
     val orbit = mutableStateMapOf<String, Int>()
-    /** Handle waiting on the "which ring?" dialog. */
-    var ringPickFor by mutableStateOf<String?>(null)
+    /** + adds someone to your orbit, the tick takes them out again. No dialog. Returns true if now in orbit. */
+    fun toggleOrbit(handle: String): Boolean =
+        if (handle in orbit) { orbit.remove(handle); false } else { orbit[handle] = RING_OUTER; true }
     /** Post the feed should open on, set when you tap a video on the Orbit tab. */
     var startKey: String? = null
     var searchOpen by mutableStateOf(false)
@@ -282,36 +283,6 @@ private fun OrbitApp() {
                         )
                     )
                 } else if (barVisible) BottomBar(state)
-            }
-            state.ringPickFor?.let { handle ->
-                AlertDialog(
-                    onDismissRequest = { state.ringPickFor = null },
-                    containerColor = Panel,
-                    title = { Text("Add $handle to your orbit", color = White) },
-                    text = {
-                        Text(
-                            "Their videos show up in your orbit. Keep them close to see them first.",
-                            color = Muted
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { state.orbit[handle] = RING_INNER; state.ringPickFor = null }) {
-                            Text("Keep close", color = Accent, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        Row {
-                            if (handle in state.orbit) {
-                                TextButton(onClick = { state.orbit.remove(handle); state.ringPickFor = null }) {
-                                    Text("Remove", color = Muted)
-                                }
-                            }
-                            TextButton(onClick = { state.orbit[handle] = RING_OUTER; state.ringPickFor = null }) {
-                                Text("Add to orbit", color = White)
-                            }
-                        }
-                    }
-                )
             }
         }
     }
@@ -499,7 +470,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
+                        Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -554,8 +525,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // The badge hangs off the bottom of the avatar: + to add, a tick once they're in your orbit.
         Box(
             Modifier.size(width = 46.dp, height = 55.dp).clickable(
-                onClickLabel = if (inOrbit) "Change ${post.handle}'s ring" else "Add ${post.handle} to your orbit"
-            ) { state.ringPickFor = post.handle }
+                onClickLabel = if (inOrbit) "Remove ${post.handle} from your orbit" else "Add ${post.handle} to your orbit"
+            ) {
+                val added = state.toggleOrbit(post.handle)
+                Toast.makeText(context, if (added) "Added to your orbit" else "Removed from your orbit", Toast.LENGTH_SHORT).show()
+            }
         ) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
@@ -809,9 +783,9 @@ private fun OrbitsScreen(state: OrbitState) {
                     close, others,
                     { handle ->
                         val post = mine.firstOrNull { it.handle == handle }
-                        if (post != null) play(post, FEED_ORBIT) else state.ringPickFor = handle
+                        if (post != null) play(post, FEED_ORBIT) else { state.toggleOrbit(handle) }
                     },
-                    { state.ringPickFor = it },
+                    { state.toggleOrbit(it) },
                     Modifier.fillMaxWidth().height(280.dp)
                 )
                 Text(
@@ -819,7 +793,7 @@ private fun OrbitsScreen(state: OrbitState) {
                     color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
-                if (state.orbit.isNotEmpty()) Text("Tap a planet to watch. Hold it to move or remove.", color = Muted, fontSize = 13.sp)
+                if (state.orbit.isNotEmpty()) Text("Tap a planet to watch. Hold it to remove.", color = Muted, fontSize = 13.sp)
             }
             if (state.orbit.isNotEmpty()) {
                 items(mine, key = { "v" + it.key }) { post ->
@@ -833,7 +807,7 @@ private fun OrbitsScreen(state: OrbitState) {
             }
             items(suggested, key = { "s" + it.handle }) { post ->
                 OrbitRow(post.handle, post.description.ifBlank { "Tap to watch" }, { play(post, FEED_DISCOVER) }) {
-                    OrbitChip(null) { state.ringPickFor = post.handle }
+                    OrbitChip(null) { state.toggleOrbit(post.handle) }
                 }
             }
             if (videos.isEmpty()) item { Text("No videos loaded yet. Check your connection.", color = Muted, fontSize = 14.sp) }
