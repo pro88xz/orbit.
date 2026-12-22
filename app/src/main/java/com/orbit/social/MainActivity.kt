@@ -550,16 +550,29 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val inOrbit = post.handle in state.orbit
+        // The badge hangs off the bottom of the avatar: + to add, a tick once they're in your orbit.
         Box(
-            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape)
-                .clickable(onClickLabel = "Add ${post.handle} to your orbit") { state.ringPickFor = post.handle },
-            contentAlignment = Alignment.Center
+            Modifier.size(width = 46.dp, height = 55.dp).clickable(
+                onClickLabel = if (inOrbit) "Change ${post.handle}'s ring" else "Add ${post.handle} to your orbit"
+            ) { state.ringPickFor = post.handle }
         ) {
-            Text(
-                post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
-            )
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+                    .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                    color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(if (inOrbit) Ph.CheckBold else Ph.PlusBold, null, tint = OnAccent, modifier = Modifier.size(12.dp))
+            }
         }
         DockAction(
             icon = if (liked) Ph.HeartFill else Ph.HeartBold,
