@@ -144,5 +144,62 @@ object SupabaseApi {
         }
     }
 
-    private fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
+    fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
+
+    // ───────────── Follows, likes and profile counts ─────────────
+    // Changes go through database functions (see supabase/schema.sql). They are safe to repeat.
+    // Every call returns null/false when the phone is offline, so the caller simply tries again later.
+
+    private fun send(method: String, path: String, body: String? = null): String? {
+        val conn = URL("${BuildConfig.SUPABASE_URL}/rest/v1/$path").openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = method
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 10_000
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray()) }
+            }
+            if (conn.responseCode !in 200..299) null
+            else conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: java.io.IOException) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+
+    suspend fun setFollow(me: String, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        send("POST", "rpc/set_follow", JSONObject().put("p_follower", me).put("p_followed", other).put("p_on", on).toString()) != null
+    }
+
+    suspend fun setLike(videoUrl: String, me: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        send("POST", "rpc/set_like", JSONObject().put("p_video_url", videoUrl).put("p_liker", me).put("p_on", on).toString()) != null
+    }
+
+    /** Handles this person follows, as the server has them. Null if the server could not be reached. */
+    suspend fun remoteFollowing(me: String): Set<String>? = withContext(Dispatchers.IO) {
+        send("GET", "follows?follower_handle=eq.${q(me)}&select=followed_handle")?.let { t ->
+            val a = JSONArray(t); (0 until a.length()).map { a.getJSONObject(it).getString("followed_handle") }.toSet()
+        }
+    }
+
+    /** Video URLs this person has liked, as the server has them. Null if the server could not be reached. */
+    suspend fun remoteLikes(me: String): Set<String>? = withContext(Dispatchers.IO) {
+        send("GET", "post_likes?liker_handle=eq.${q(me)}&select=posts(video_url)")?.let { t ->
+            val a = JSONArray(t)
+            (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
+        }
+    }
+
+    /** (followers, likes received across all of this handle's videos), or null if offline. */
+    suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        send("POST", "rpc/profile_counts", JSONObject().put("p_handle", handle).toString())?.let { t ->
+            val o = JSONArray(t).getJSONObject(0); o.getInt("followers") to o.getInt("likes")
+        }
+    }
 }

@@ -118,6 +118,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.flow.collectLatest
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -256,6 +257,26 @@ private fun OrbitApp() {
     }
     LaunchedEffect(Unit) {
         snapshotFlow { state.savedPosts.toSet() }.collect { prefs.edit().putStringSet("saved", it).apply() }
+    }
+    // Follows and likes also live on the server, so other people's counts move. This phone is the source of
+    // truth for what you did: whenever it changes (and once at start-up) the difference is pushed. If the
+    // phone is offline nothing is lost, because the next change or launch pushes it again.
+    val myHandle = remember { deviceHandle(context) }
+    LaunchedEffect(Unit) {
+        var serverFollowing: Set<String>? = null
+        var serverLikes: Set<String>? = null
+        snapshotFlow { state.orbit.keys.toSet() to state.likedPosts.filter { it.startsWith("http") }.toSet() }
+            .collectLatest { (following, likes) ->
+                kotlinx.coroutines.delay(600)
+                var f = serverFollowing ?: SupabaseApi.remoteFollowing(myHandle) ?: return@collectLatest
+                for (h in following - f) if (SupabaseApi.setFollow(myHandle, h, true)) { f = f + h; serverFollowing = f }
+                for (h in f - following) if (SupabaseApi.setFollow(myHandle, h, false)) { f = f - h; serverFollowing = f }
+                serverFollowing = f
+                var l = serverLikes ?: SupabaseApi.remoteLikes(myHandle) ?: return@collectLatest
+                for (u in likes - l) if (SupabaseApi.setLike(u, myHandle, true)) { l = l + u; serverLikes = l }
+                for (u in l - likes) if (SupabaseApi.setLike(u, myHandle, false)) { l = l - u; serverLikes = l }
+                serverLikes = l
+            }
     }
     var showLaunch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {

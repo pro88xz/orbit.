@@ -50,6 +50,27 @@ jobs:
             -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | tee /tmp/feed.json
           test "$(jq length /tmp/feed.json)" -gt 0
 
+      - name: Verify follows and likes work end to end with the app's publishable key
+        run: |
+          rpc() { curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/$1" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H "Content-Type: application/json" -d "$2"; }
+          likes_of() { curl -fsS "$SUPABASE_URL/rest/v1/posts?video_url=eq.$1&select=like_count" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[0].like_count'; }
+          A="ci-a-$RANDOM"; B="ci-b-$RANDOM"
+          # follows: add, counted once even if repeated, removed again, self-follow ignored
+          rpc set_follow "{\"p_follower\":\"$A\",\"p_followed\":\"$B\",\"p_on\":true}"
+          rpc set_follow "{\"p_follower\":\"$A\",\"p_followed\":\"$B\",\"p_on\":true}"
+          rpc set_follow "{\"p_follower\":\"$B\",\"p_followed\":\"$B\",\"p_on\":true}"
+          f=$(rpc profile_counts "{\"p_handle\":\"$B\"}" | jq -r '.[0].followers'); echo "followers after follow: $f"; test "$f" = "1"
+          rpc set_follow "{\"p_follower\":\"$A\",\"p_followed\":\"$B\",\"p_on\":false}"
+          f=$(rpc profile_counts "{\"p_handle\":\"$B\"}" | jq -r '.[0].followers'); echo "followers after unfollow: $f"; test "$f" = "0"
+          # likes: +1 once, still +1 when repeated, back to the start when removed
+          U=$(curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url&limit=1" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[0].video_url')
+          E=$(printf %s "$U" | jq -sRr @uri); start=$(likes_of "$E"); echo "likes at start: $start"
+          rpc set_like "{\"p_video_url\":\"$U\",\"p_liker\":\"$A\",\"p_on\":true}"
+          rpc set_like "{\"p_video_url\":\"$U\",\"p_liker\":\"$A\",\"p_on\":true}"
+          now=$(likes_of "$E"); echo "likes after like x2: $now"; test "$now" = "$((start + 1))"
+          rpc set_like "{\"p_video_url\":\"$U\",\"p_liker\":\"$A\",\"p_on\":false}"
+          end=$(likes_of "$E"); echo "likes after unlike: $end"; test "$end" = "$start"
+
       - name: Check every video URL is reachable
         run: |
           curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[].video_url' | while read -r u; do

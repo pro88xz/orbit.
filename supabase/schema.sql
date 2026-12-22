@@ -45,3 +45,83 @@ update storage.buckets
 drop policy if exists "anyone can upload videos" on storage.objects;
 create policy "anyone can upload videos" on storage.objects for insert to anon, authenticated
   with check (bucket_id = 'videos' and name like 'uploads/%');
+
+-- ───────────── Follows and likes ─────────────
+-- There are no accounts yet, so a "person" is the handle their phone made up. Both tables are read-only
+-- to the app; every change goes through the functions below. They are idempotent (the same follow or
+-- like twice changes nothing), and nobody can follow themselves.
+
+create table if not exists public.follows (
+  follower_handle text not null check (char_length(follower_handle) between 1 and 40),
+  followed_handle text not null check (char_length(followed_handle) between 1 and 40),
+  created_at      timestamptz not null default now(),
+  primary key (follower_handle, followed_handle),
+  check (follower_handle <> followed_handle)
+);
+create index if not exists follows_followed_idx on public.follows (followed_handle);
+alter table public.follows enable row level security;
+drop policy if exists "follows are public" on public.follows;
+create policy "follows are public" on public.follows for select using (true);
+grant select on public.follows to anon, authenticated;
+
+create table if not exists public.post_likes (
+  post_id      uuid not null references public.posts(id) on delete cascade,
+  liker_handle text not null check (char_length(liker_handle) between 1 and 40),
+  created_at   timestamptz not null default now(),
+  primary key (post_id, liker_handle)
+);
+create index if not exists post_likes_liker_idx on public.post_likes (liker_handle);
+alter table public.post_likes enable row level security;
+drop policy if exists "likes are public" on public.post_likes;
+create policy "likes are public" on public.post_likes for select using (true);
+grant select on public.post_likes to anon, authenticated;
+
+create or replace function public.set_follow(p_follower text, p_followed text, p_on boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_follower is null or p_followed is null or p_follower = p_followed
+     or char_length(p_follower) not between 1 and 40
+     or char_length(p_followed) not between 1 and 40 then
+    return;
+  end if;
+  if p_on then
+    insert into public.follows (follower_handle, followed_handle) values (p_follower, p_followed)
+      on conflict do nothing;
+  else
+    delete from public.follows where follower_handle = p_follower and followed_handle = p_followed;
+  end if;
+end $$;
+
+-- Adds or removes one person's like and moves posts.like_count by exactly one, only when a row really
+-- changed. Seeded posts keep their starting count, so this adds to it rather than recounting.
+create or replace function public.set_like(p_video_url text, p_liker text, p_on boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare pid uuid; n int;
+begin
+  if p_liker is null or char_length(p_liker) not between 1 and 40 then return; end if;
+  select id into pid from public.posts where video_url = p_video_url;
+  if pid is null then return; end if;
+  if p_on then
+    insert into public.post_likes (post_id, liker_handle) values (pid, p_liker) on conflict do nothing;
+    get diagnostics n = row_count;
+    if n > 0 then update public.posts set like_count = like_count + 1 where id = pid; end if;
+  else
+    delete from public.post_likes where post_id = pid and liker_handle = p_liker;
+    get diagnostics n = row_count;
+    if n > 0 then update public.posts set like_count = greatest(like_count - 1, 0) where id = pid; end if;
+  end if;
+end $$;
+
+-- What the profile shows: people who follow this handle, and likes across all of their videos.
+create or replace function public.profile_counts(p_handle text)
+returns table (followers int, likes int) language sql stable security definer set search_path = public as $$
+  select (select count(*)::int from public.follows where followed_handle = p_handle),
+         (select coalesce(sum(like_count), 0)::int from public.posts where author_handle = p_handle);
+$$;
+
+revoke all on function public.set_follow(text, text, boolean) from public;
+revoke all on function public.set_like(text, text, boolean) from public;
+revoke all on function public.profile_counts(text) from public;
+grant execute on function public.set_follow(text, text, boolean) to anon, authenticated;
+grant execute on function public.set_like(text, text, boolean) to anon, authenticated;
+grant execute on function public.profile_counts(text) to anon, authenticated;
