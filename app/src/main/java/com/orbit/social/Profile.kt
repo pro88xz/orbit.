@@ -71,14 +71,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private val PfMuted = Color(0xFF9A9CA6)
-private val PfPanel = Color(0xFF16171C)
-private val PfTile = Color(0xFF1B1C22)
 private val profileTabs = listOf("Videos", "Liked", "Saved")
 
 /**
- * Your page. Black like the rest of Orbit (the feed is the stage, this is your room, so it keeps
- * the same dark). Everything on it is real: your videos, what you liked, what you saved, how many
+ * Your page. It follows the chosen theme (the feed is the stage and stays black; this is your room). Everything on it is real: your videos, what you liked, what you saved, how many
  * people are in your orbit. Name and bio are kept on this phone until accounts exist.
  */
 @Composable
@@ -120,20 +116,20 @@ internal fun ProfileScreen(state: OrbitState) {
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("@$handle", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text("@$handle", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.weight(1f))
-                    Icon(Ph.MagnifyingGlassBold, "Search", tint = Color.White, modifier = Modifier.size(26.dp).clickable { state.searchOpen = true })
+                    Icon(Ph.MagnifyingGlassBold, "Search", tint = OrbitTheme.colors.ink, modifier = Modifier.size(26.dp).clickable { state.searchOpen = true })
                     Spacer(Modifier.width(22.dp))
-                    Icon(Icons.Outlined.Tune, "Settings", tint = Color.White, modifier = Modifier.size(26.dp).clickable { state.settingsOpen = true })
+                    Icon(Icons.Outlined.Tune, "Settings", tint = OrbitTheme.colors.ink, modifier = Modifier.size(26.dp).clickable { state.settingsOpen = true })
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(8.dp))
                     OrbitAvatar(handle)
                     Spacer(Modifier.height(12.dp))
-                    Text(name.ifBlank { handle }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    if (name.isNotBlank()) Text("@$handle", color = PfMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text(name.ifBlank { handle }, color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    if (name.isNotBlank()) Text("@$handle", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
                     if (bio.isNotBlank()) {
-                        Text(bio, color = Color.White.copy(alpha = .85f), fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                        Text(bio, color = OrbitTheme.colors.ink.copy(alpha = .85f), fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -146,7 +142,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         Button(
                             onClick = { editing = true },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
                         OutlinedButton(
@@ -159,8 +155,8 @@ internal fun ProfileScreen(state: OrbitState) {
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF48484A)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OrbitTheme.colors.line),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbitTheme.colors.ink)
                         ) { Text("Share profile", fontWeight = FontWeight.Bold) }
                     }
                 }
@@ -172,10 +168,10 @@ internal fun ProfileScreen(state: OrbitState) {
                             Modifier.weight(1f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = i }.padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(label, color = if (tab == i) Color.White else PfMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(label, color = if (tab == i) OrbitTheme.colors.ink else OrbitTheme.colors.muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             // The planet: a single dot marks where you are.
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = on)))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(OrbitTheme.colors.ink.copy(alpha = on)))
                         }
                     }
                 }
@@ -187,7 +183,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (tab) { 0 -> "No videos yet"; 1 -> "Nothing liked yet"; else -> "Nothing saved yet" },
-                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                        color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
@@ -195,13 +191,13 @@ internal fun ProfileScreen(state: OrbitState) {
                             1 -> "Videos you like will gather here."
                             else -> "Saved videos stay private. Only you see them."
                         },
-                        color = PfMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
+                        color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
                     )
                     if (tab == 0) {
                         Spacer(Modifier.height(18.dp))
                         Button(
                             onClick = { state.createOpen = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Create a video", fontWeight = FontWeight.Bold) }
                     }
@@ -216,19 +212,19 @@ internal fun ProfileScreen(state: OrbitState) {
         var draftName by remember { mutableStateOf(name) }
         var draftBio by remember { mutableStateOf(bio) }
         val fieldColors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-            focusedBorderColor = Color.White, unfocusedBorderColor = Color(0xFF48484A),
-            cursorColor = Color.White, focusedLabelColor = Color.White, unfocusedLabelColor = PfMuted
+            focusedTextColor = OrbitTheme.colors.ink, unfocusedTextColor = OrbitTheme.colors.ink,
+            focusedBorderColor = OrbitTheme.colors.ink, unfocusedBorderColor = OrbitTheme.colors.line,
+            cursorColor = OrbitTheme.colors.ink, focusedLabelColor = OrbitTheme.colors.ink, unfocusedLabelColor = OrbitTheme.colors.muted
         )
         AlertDialog(
             onDismissRequest = { editing = false },
-            containerColor = PfPanel,
-            title = { Text("Edit profile", color = Color.White) },
+            containerColor = OrbitTheme.colors.panel,
+            title = { Text("Edit profile", color = OrbitTheme.colors.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(draftName, { draftName = it.take(30) }, label = { Text("Name") }, singleLine = true, colors = fieldColors)
                     OutlinedTextField(draftBio, { draftBio = it.take(120) }, label = { Text("Bio") }, maxLines = 4, colors = fieldColors)
-                    Text("Saved on this phone. Accounts are coming.", color = PfMuted, fontSize = 12.sp)
+                    Text("Saved on this phone. Accounts are coming.", color = OrbitTheme.colors.muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -236,9 +232,9 @@ internal fun ProfileScreen(state: OrbitState) {
                     name = draftName.trim(); bio = draftBio.trim()
                     prefs.edit().putString("profile_name", name).putString("profile_bio", bio).apply()
                     editing = false
-                }) { Text("Save", color = Color.White, fontWeight = FontWeight.Bold) }
+                }) { Text("Save", color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel", color = PfMuted) } }
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel", color = OrbitTheme.colors.muted) } }
         )
     }
 }
@@ -246,8 +242,8 @@ internal fun ProfileScreen(state: OrbitState) {
 @Composable
 private fun Stat(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = PfMuted, fontSize = 12.sp)
+        Text(value, color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = OrbitTheme.colors.muted, fontSize = 12.sp)
     }
 }
 
@@ -255,24 +251,25 @@ private fun Stat(value: String, label: String) {
 @Composable
 private fun OrbitAvatar(handle: String) {
     Box(Modifier.size(124.dp), contentAlignment = Alignment.Center) {
+        val ringInk = OrbitTheme.colors.ink
         Canvas(Modifier.size(124.dp)) {
             val r = size.minDimension / 2f - 2.dp.toPx()
-            drawCircle(Color.White.copy(alpha = .22f), radius = r, style = Stroke(1.dp.toPx()))
+            drawCircle(ringInk.copy(alpha = .22f), radius = r, style = Stroke(1.dp.toPx()))
             val a = Math.toRadians(-40.0)
-            drawCircle(Color.White, radius = 4.dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
+            drawCircle(ringInk, radius = 4.dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
         }
         Box(
-            Modifier.size(96.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).border(1.5.dp, Color.White.copy(alpha = .6f), CircleShape),
+            Modifier.size(96.dp).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.ink.copy(alpha = .6f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = 38.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
 private fun VideoTile(post: FeedPost, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(3f / 4f).background(PfTile).clickable(onClick = onClick)) {
+    Box(Modifier.aspectRatio(3f / 4f).background(OrbitTheme.colors.tile).clickable(onClick = onClick)) {
         Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
         Row(

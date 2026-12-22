@@ -77,6 +77,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -204,6 +205,8 @@ class OrbitState {
         if (handle in orbit) { orbit.remove(handle); false } else { orbit[handle] = RING_OUTER; true }
     /** Post the feed should open on, set when you tap a video on the Orbit tab. */
     var startKey: String? = null
+    /** Light / Dark / System, chosen in Settings and kept on this phone. */
+    var themeMode by mutableStateOf(ThemeMode.System)
     var searchOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
@@ -237,6 +240,7 @@ private fun OrbitApp() {
         }
     }
     val context = LocalContext.current
+    remember { state.themeMode = ThemeMode.load(context) }
     val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
     // Your orbit survives restarts. Stored as "ring|handle".
     remember {
@@ -286,8 +290,25 @@ private fun OrbitApp() {
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
     val immersive = barVisible && (state.tab == 0 || state.tab == 1)
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize(), color = Ink) {
+    // The feed and the create studio are always black. Every other screen follows the chosen theme.
+    val themedDark = resolveDark(state.themeMode)
+    val alwaysDark = immersive || state.createOpen
+    val screenDark = themedDark || alwaysDark
+    val statusDark = screenDark || showLaunch || !onboarded
+    val navDark = if (state.commentsFor != null) themedDark else statusDark
+    val activity = context as ComponentActivity
+    DisposableEffect(statusDark, navDark) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = if (statusDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = if (navDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
+        onDispose {}
+    }
+    OrbitTheme(screenDark) {
+    MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) {
+        Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg) {
             if (showLaunch) {
                 LaunchScreen()
                 return@Surface
@@ -322,7 +343,7 @@ private fun OrbitApp() {
                 }
                 val commenting = state.commentsFor
                 if (commenting != null) {
-                    CommentsSheet(
+                    OrbitTheme(themedDark) { CommentsSheet(
                         comments = state.comments.getOrPut(commenting.key) { mutableStateListOf() },
                         orbit = state.orbit,
                         creator = commenting.handle,
@@ -333,10 +354,11 @@ private fun OrbitApp() {
                         modifier = Modifier.weight(
                             if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.15f
                         )
-                    )
+                    ) }
                 } else if (barVisible) BottomBar(state)
             }
         }
+    }
     }
 }
 
@@ -346,18 +368,25 @@ private val FieldShape = RoundedCornerShape(12.dp)
 private val NavIconSize = 26.dp
 
 @Composable
-private fun accentButtonColors() = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
+private fun accentButtonColors() = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent)
+
+@Composable
+private fun orbitFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = OrbitTheme.colors.ink, unfocusedTextColor = OrbitTheme.colors.ink,
+    focusedBorderColor = OrbitTheme.colors.ink, unfocusedBorderColor = OrbitTheme.colors.line,
+    cursorColor = OrbitTheme.colors.ink
+)
 
 /** Shared screen title: 28sp Bold. */
 @Composable
 private fun ScreenTitle(text: String) {
-    Text(text, color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = OrbitTheme.colors.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
 }
 
 /** Shared top-right text action (Close / Done / Cancel). */
 @Composable
 private fun TitleAction(text: String, onClick: () -> Unit) {
-    Text(text, color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
+    Text(text, color = OrbitTheme.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClick))
 }
 
 @Composable
@@ -368,9 +397,9 @@ private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) 
     ) {
         ScreenTitle(title)
         Spacer(Modifier.weight(1f))
-        Icon(Ph.MagnifyingGlassBold, "Search", tint = White, modifier = Modifier.size(NavIconSize).clickable { onSearch() })
+        Icon(Ph.MagnifyingGlassBold, "Search", tint = OrbitTheme.colors.ink, modifier = Modifier.size(NavIconSize).clickable { onSearch() })
         Spacer(Modifier.width(22.dp))
-        Icon(Icons.Outlined.Tune, "Settings", tint = White, modifier = Modifier.size(NavIconSize).clickable { onSettings() })
+        Icon(Icons.Outlined.Tune, "Settings", tint = OrbitTheme.colors.ink, modifier = Modifier.size(NavIconSize).clickable { onSettings() })
     }
 }
 
@@ -700,7 +729,7 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
     val inOrbit = ring != null
     Row(
         Modifier.clip(RoundedCornerShape(20.dp))
-            .border(1.dp, Accent.copy(alpha = .8f), RoundedCornerShape(20.dp))
+            .border(1.dp, OrbitTheme.colors.accent.copy(alpha = .8f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -708,7 +737,7 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
         Icon(
             if (inOrbit) Ph.PlanetFill else Ph.PlanetBold,
             null,
-            tint = Accent,
+            tint = OrbitTheme.colors.accent,
             modifier = Modifier.size(14.dp)
         )
         Spacer(Modifier.width(5.dp))
@@ -718,7 +747,7 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
                 RING_OUTER -> "In orbit"
                 else -> "Add to orbit"
             },
-            color = Accent,
+            color = OrbitTheme.colors.accent,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -864,11 +893,12 @@ private fun OrbitSystem(
         val side = minOf(maxWidth, maxHeight)
         val near = side * .26f
         val far = side * .43f
+        val ringInk = OrbitTheme.colors.ink
         Canvas(Modifier.size(side)) {
-            drawCircle(Color.White.copy(alpha = .22f), near.toPx(), center, style = Stroke(1.dp.toPx()))
-            drawCircle(Color.White.copy(alpha = .10f), far.toPx(), center, style = Stroke(1.dp.toPx()))
+            drawCircle(ringInk.copy(alpha = .22f), near.toPx(), center, style = Stroke(1.dp.toPx()))
+            drawCircle(ringInk.copy(alpha = .10f), far.toPx(), center, style = Stroke(1.dp.toPx()))
         }
-        Icon(Ph.PlanetFill, "You", tint = White, modifier = Modifier.size(52.dp))
+        Icon(Ph.PlanetFill, "You", tint = OrbitTheme.colors.ink, modifier = Modifier.size(52.dp))
         listOf(Triple(close.take(6), near, 44), Triple(others.take(10), far, 36)).forEachIndexed { ring, (people, radius, dot) ->
             people.forEachIndexed { i, handle ->
                 val turn = if (ring == 0) spin else -spin
@@ -898,7 +928,7 @@ private fun OrbitsScreen(state: OrbitState) {
         TopBar("Your orbit", { state.searchOpen = true }, { state.settingsOpen = true })
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 20.dp)) {
             item {
-                Text("Your people. Their videos. Nothing else.", color = Muted, fontSize = 14.sp)
+                Text("Your people. Their videos. Nothing else.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
                 OrbitSystem(
                     close, others,
                     { handle ->
@@ -910,19 +940,19 @@ private fun OrbitsScreen(state: OrbitState) {
                 )
                 Text(
                     if (state.orbit.isEmpty()) "Pull someone in" else "From your people",
-                    color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
-                if (state.orbit.isNotEmpty()) Text("Tap a planet to watch. Hold it to remove.", color = Muted, fontSize = 13.sp)
+                if (state.orbit.isNotEmpty()) Text("Tap a planet to watch. Hold it to remove.", color = OrbitTheme.colors.muted, fontSize = 13.sp)
             }
             if (state.orbit.isNotEmpty()) {
                 items(mine, key = { "v" + it.key }) { post ->
                     OrbitRow(post.handle, post.description.ifBlank { "New video" }, { play(post, FEED_ORBIT) }) {
-                        Icon(Icons.Default.PlayArrow, "Play", tint = White, modifier = Modifier.size(30.dp))
+                        Icon(Icons.Default.PlayArrow, "Play", tint = OrbitTheme.colors.ink, modifier = Modifier.size(30.dp))
                     }
                 }
                 if (suggested.isNotEmpty()) item {
-                    Text("Pull in more", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+                    Text("Pull in more", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
                 }
             }
             items(suggested, key = { "s" + it.handle }) { post ->
@@ -930,7 +960,7 @@ private fun OrbitsScreen(state: OrbitState) {
                     OrbitChip(null) { state.toggleOrbit(post.handle) }
                 }
             }
-            if (videos.isEmpty()) item { Text("No videos loaded yet. Check your connection.", color = Muted, fontSize = 14.sp) }
+            if (videos.isEmpty()) item { Text("No videos loaded yet. Check your connection.", color = OrbitTheme.colors.muted, fontSize = 14.sp) }
         }
     }
 }
@@ -940,8 +970,8 @@ private fun OrbitRow(handle: String, line: String, onClick: () -> Unit, trailing
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(handle, 48)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(line, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(handle, color = OrbitTheme.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(line, color = OrbitTheme.colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing()
     }
@@ -958,10 +988,10 @@ private fun SearchScreen(state: OrbitState) {
         Spacer(Modifier.height(20.dp))
         OutlinedTextField(
             value = state.searchText, onValueChange = { state.searchText = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape,
-            placeholder = { Text("Search isn't live yet", color = Muted) }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape, colors = orbitFieldColors(),
+            placeholder = { Text("Search isn't live yet", color = OrbitTheme.colors.muted) }
         )
-        Text("Search is on the way. For now, add people from Discover to build your orbit.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
+        Text("Search is on the way. For now, add people from Discover to build your orbit.", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
 
@@ -972,12 +1002,12 @@ private fun InboxScreen() {
         Spacer(Modifier.height(24.dp))
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Icon(Icons.Outlined.Inbox, null, tint = Accent, modifier = Modifier.size(42.dp))
+                Icon(Icons.Outlined.Inbox, null, tint = OrbitTheme.colors.accent, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(14.dp))
-                Text("Nothing here yet.", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Nothing here yet.", color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Messages aren't live yet. When they are, replies from your orbit land here.",
-                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp)
                 )
             }
@@ -994,7 +1024,25 @@ private fun SettingsScreen(state: OrbitState) {
             TitleAction("Done") { state.settingsOpen = false }
         }
         Spacer(Modifier.height(24.dp))
-        Text("Settings aren't live yet. Accounts, privacy controls and notifications are coming.", color = Muted, fontSize = 14.sp)
+        Text("Appearance", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("The feed stays black so video looks its best.", color = OrbitTheme.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+        val context = LocalContext.current
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                val on = state.themeMode == mode
+                Box(
+                    Modifier.weight(1f).height(46.dp).clip(ButtonShape)
+                        .background(if (on) OrbitTheme.colors.accent else Color.Transparent)
+                        .border(1.dp, if (on) OrbitTheme.colors.accent else OrbitTheme.colors.line, ButtonShape)
+                        .clickable { state.themeMode = mode; ThemeMode.save(context, mode) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(mode.label, color = if (on) OrbitTheme.colors.onAccent else OrbitTheme.colors.ink, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Text("Accounts, privacy controls and notifications aren't live yet.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
     }
 }
 
@@ -1002,10 +1050,10 @@ private fun SettingsScreen(state: OrbitState) {
 @Composable
 private fun Avatar(handle: String, size: Int) {
     Box(
-        Modifier.size(size.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).border(1.5.dp, Accent.copy(alpha = .6f), CircleShape),
+        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.accent.copy(alpha = .6f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(handle.firstOrNull()?.uppercase() ?: "?", color = White, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
+        Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1038,7 +1086,7 @@ private fun NavItem(
     badge: Int = 0,
     onClick: () -> Unit
 ) {
-    val tint = White
+    val tint = OrbitTheme.colors.ink
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
@@ -1057,12 +1105,12 @@ private fun NavItem(
                         .offset(x = 9.dp, y = (-5).dp)
                         .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(CircleShape)
-                        .background(Accent),
+                        .background(OrbitTheme.colors.accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         if (badge > 9) "9+" else "$badge",
-                        color = OnAccent,
+                        color = OrbitTheme.colors.onAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -1093,18 +1141,20 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
+            val c = OrbitTheme.colors
+            val glow = if (c.isDark) .26f else .10f
             Canvas(Modifier.requiredSize(64.dp)) {
-                drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .26f), Color.Transparent)))
+                drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = glow), Color.Transparent)))
             }
-            Box(Modifier.requiredSize(36.dp).border(1.5.dp, Color.White.copy(alpha = .9f), CircleShape))
+            Box(Modifier.requiredSize(36.dp).border(1.5.dp, c.accent.copy(alpha = .9f), CircleShape))
             Box(
-                Modifier.requiredSize(27.dp).clip(CircleShape).background(Color.White),
+                Modifier.requiredSize(27.dp).clip(CircleShape).background(c.accent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Add, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text("Create", color = OrbitTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
