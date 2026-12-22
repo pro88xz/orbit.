@@ -502,17 +502,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-                                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                                color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
                         Text(
                             p.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
@@ -561,6 +550,17 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape)
+                .clickable(onClickLabel = "Add ${post.handle} to your orbit") { state.ringPickFor = post.handle },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
+            )
+        }
         DockAction(
             icon = if (liked) Ph.HeartFill else Ph.HeartBold,
             label = post.likes,
