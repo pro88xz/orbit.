@@ -1,25 +1,5 @@
 package com.orbit.social
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -185,61 +165,32 @@ fun rememberFeedPlayerPool(): FeedPlayerPool {
 @Composable
 fun VideoPlayer(
     player: ExoPlayer?,
-    modifier: Modifier = Modifier,
-    wholeFrame: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val viewRef = remember { arrayOfNulls<PlayerView>(1) }
-    var ratio by remember(player) { mutableFloatStateOf(player?.videoSize?.ratio() ?: 0f) }
-    var backdrop by remember(player) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    // A tiny copy of the current frame, stretched, makes a soft backdrop on every Android version.
-    LaunchedEffect(player, wholeFrame) {
-        while (wholeFrame && player != null) {
-            val texture = viewRef[0]?.videoSurfaceView as? android.view.TextureView
-            if (ratio > 0f) texture?.getBitmap(24, (24 / ratio).toInt().coerceAtLeast(1))?.let { backdrop = it }
-            kotlinx.coroutines.delay(400)
-        }
-    }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        val soft = backdrop
-        if (wholeFrame && soft != null) {
-            Image(
-                soft.asImageBitmap(), null, Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f), BlendMode.SrcAtop)
-            )
-        }
-        AndroidView(
-            // Same view in both modes, so opening comments never restarts the picture.
-            modifier = if (wholeFrame && ratio > 0f) {
-                Modifier.statusBarsPadding().padding(8.dp).aspectRatio(ratio).clip(RoundedCornerShape(20.dp))
-            } else Modifier.fillMaxSize(),
-            factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.feed_player_view, null) as PlayerView)
-                    .also { viewRef[0] = it }
-            },
-            update = { if (it.player !== player) it.player = player },
-            onRelease = { it.player = null }
-        )
-    }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            (LayoutInflater.from(ctx).inflate(R.layout.feed_player_view, null) as PlayerView)
+                .also { viewRef[0] = it }
+        },
+        update = { if (it.player !== player) it.player = player },
+        onRelease = { it.player = null }
+    )
     // Portrait clips fill the whole screen (full-bleed); anything wider stays letterboxed.
-    DisposableEffect(player, wholeFrame) {
+    DisposableEffect(player) {
         val p = player ?: return@DisposableEffect onDispose { }
         fun fit(size: VideoSize) {
             val view = viewRef[0] ?: return
             val portrait = size.width > 0 && size.height > 0 && size.width.toFloat() / size.height < 0.7f
             view.resizeMode =
-                if (portrait && !wholeFrame) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         fit(p.videoSize)
         val listener = object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                ratio = videoSize.ratio()
-                fit(videoSize)
-            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) = fit(videoSize)
         }
         p.addListener(listener)
         onDispose { p.removeListener(listener) }
     }
 }
-
-private fun VideoSize.ratio() = if (height > 0) width * pixelWidthHeightRatio / height else 0f

@@ -426,8 +426,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             if (p.videoUrl != null) {
                 VideoPlayer(
                     player = if (inWindow) pool.playerFor(page) else null,
-                    modifier = Modifier.fillMaxSize(),
-                    wholeFrame = state.commentsFor != null
+                    modifier = Modifier.fillMaxSize()
                 )
                 if (paused && page == currentPage) {
                     Box(
