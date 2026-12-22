@@ -179,6 +179,13 @@ private val samplePosts = listOf(
     FeedPost("loop.notes", "", "", "Your Orbit shows people you chose, closest first. Discover shows everyone.", "0", "0")
 )
 
+/** Open the feed on one specific video (used by the profile grid). */
+internal fun OrbitState.openInFeed(post: FeedPost) {
+    startKey = post.key
+    feed = FEED_DISCOVER
+    tab = 0
+}
+
 class OrbitState {
     var posts by mutableStateOf(samplePosts)
     var tab by mutableIntStateOf(0)
@@ -231,6 +238,16 @@ private fun OrbitApp() {
     LaunchedEffect(Unit) {
         snapshotFlow { state.orbit.map { "${it.value}|${it.key}" }.toSet() }
             .collect { prefs.edit().putStringSet("members", it).apply() }
+    }
+    remember {
+        state.likedPosts.addAll(prefs.getStringSet("liked", emptySet()).orEmpty())
+        state.savedPosts.addAll(prefs.getStringSet("saved", emptySet()).orEmpty())
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.likedPosts.toSet() }.collect { prefs.edit().putStringSet("liked", it).apply() }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.savedPosts.toSet() }.collect { prefs.edit().putStringSet("saved", it).apply() }
     }
     var showLaunch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -917,38 +934,6 @@ private fun InboxScreen() {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ProfileScreen(state: OrbitState) {
-    val context = LocalContext.current
-    val handle = remember { deviceHandle(context) }
-    val inner = state.orbit.values.count { it == RING_INNER }
-    Column(Modifier.fillMaxSize()) {
-        TopBar("You", { state.searchOpen = true }, { state.settingsOpen = true })
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(handle, 82)
-            Spacer(Modifier.height(14.dp))
-            Text(handle, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Original videos only.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                ProfileStat(inner.toString(), "Close")
-                ProfileStat((state.orbit.size - inner).toString(), "In orbit")
-                ProfileStat(state.savedPosts.size.toString(), "Saved")
-            }
-            Spacer(Modifier.height(26.dp))
-            Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Create a video") }
-        }
-    }
-}
-
-@Composable
-private fun ProfileStat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Muted, fontSize = 12.sp)
     }
 }
 
