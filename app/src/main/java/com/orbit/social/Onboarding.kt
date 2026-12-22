@@ -61,7 +61,7 @@ private val onboardingPages = listOf(
     ),
     OnboardingPage(
         "Your people, in rings",
-        "Put someone in your inner circle to see them first, or in your outer ring to keep them nearby. Your Orbit feed follows your rings."
+        "Pull people into your orbit to see their videos in one place. Keep your favourites close and they come first."
     ),
     OnboardingPage(
         "Only the real thing",
