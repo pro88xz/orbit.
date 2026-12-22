@@ -88,6 +88,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Range
+import androidx.compose.foundation.Image
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -586,6 +588,7 @@ private fun CameraCapture(state: OrbitState) {
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var zoomRange by remember { mutableStateOf(1f..1f) }
     var exposureIndex by remember { mutableIntStateOf(0) }
+    var photoTick by remember { mutableIntStateOf(0) }
     var exposureRange by remember { mutableStateOf(0..0) }
     var showBrightness by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -607,7 +610,7 @@ private fun CameraCapture(state: OrbitState) {
             .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
             .apply { if (mode.bitrate > 0) setTargetVideoEncodingBitRate(mode.bitrate) }
             .build()
-        VideoCapture.withOutput(recorder)
+        VideoCapture.Builder(recorder).setTargetFrameRate(Range(15, 30)).build()
     }
 
     DisposableEffect(Unit) {
@@ -624,7 +627,7 @@ private fun CameraCapture(state: OrbitState) {
             if (owner != null) {
                 val p = future.get()
                 provider = p
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val preview = Preview.Builder().setTargetFrameRate(Range(15, 30)).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val selector = CameraSelector.Builder().requireLensFacing(lens).build()
                 runCatching {
                     p.unbindAll()
@@ -695,6 +698,7 @@ private fun CameraCapture(state: OrbitState) {
         ).build()
         imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                photoTick++
                 Toast.makeText(context, "Photo saved to your gallery (Pictures/Orbit)", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
@@ -856,7 +860,7 @@ private fun CameraCapture(state: OrbitState) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
-                    if (!recording) CameraButton(Icons.Outlined.Image, "Gallery", 48.dp) {
+                    if (!recording) GalleryThumb(photoTick) {
                         pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                     }
                 }
@@ -893,6 +897,61 @@ private fun ToolItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     ) {
         Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
         Text(label, color = Color.White.copy(alpha = .85f), fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** Newest photo or video on the phone as a small thumbnail (Android 10+). Without media access it only sees Orbit's own captures. */
+private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
+    if (Build.VERSION.SDK_INT < 29) return null
+    return runCatching {
+        val cr = context.contentResolver
+        var bestUri: Uri? = null
+        var bestTime = -1L
+        for (base in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
+            cr.query(
+                base, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED),
+                null, null,
+                "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            )?.use { c ->
+                if (c.moveToFirst() && c.getLong(1) > bestTime) {
+                    bestTime = c.getLong(1)
+                    bestUri = android.content.ContentUris.withAppendedId(base, c.getLong(0))
+                }
+            }
+        }
+        bestUri?.let { cr.loadThumbnail(it, android.util.Size(200, 200), null) }
+    }.getOrNull()
+}
+
+/** Bottom-left of the camera: your latest capture in a rounded frame, or the gallery icon until you have one. */
+@Composable
+private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
+    val context = LocalContext.current
+    var thumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val mediaPerms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    var access by remember { mutableIntStateOf(0) }
+    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access++ }
+    // Ask once, so the thumbnail can show your latest photo like other camera apps; denying just keeps Orbit's own captures.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+        if (!mediaPerms.all { hasPermission(context, it) } && !prefs.getBoolean("askedMedia", false)) {
+            prefs.edit().putBoolean("askedMedia", true).apply()
+            askMedia.launch(mediaPerms)
+        }
+    }
+    LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
+    val bmp = thumb
+    if (bmp == null) {
+        CameraButton(Icons.Outlined.Image, "Gallery", 48.dp, onClick)
+    } else {
+        Image(
+            bmp.asImageBitmap(), "Gallery",
+            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                .border(1.5.dp, Color.White.copy(alpha = .9f), RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick),
+            contentScale = ContentScale.Crop
+        )
     }
 }
 
