@@ -1,5 +1,9 @@
 package com.orbit.social
 
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.vector.group
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.SolidColor
 import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
@@ -432,23 +436,59 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
+            if (p.videoUrl != null && page == currentPage) {
+                VideoProgress(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
+            }
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                // Creator row: the name on its own line, then room for a verification badge.
+                // Creator row: avatar and name (tap to add to your orbit or change ring), Share on the right.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (p.verified) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                    Row(
+                        Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(Accent.copy(alpha = .22f))
+                                .border(1.dp, Accent.copy(alpha = .75f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                                color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (p.verified) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                        }
                     }
+                    Icon(
+                        Icons.Outlined.Share, "Share", tint = White,
+                        modifier = Modifier.size(24.dp).clickable {
+                            val text = listOfNotNull(
+                                p.description.takeIf { it.isNotBlank() }, p.videoUrl, "On Orbit, by ${p.handle}"
+                            ).joinToString("\n")
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, text)
+                            }
+                            context.startActivity(
+                                android.content.Intent.createChooser(send, "Share")
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    )
                 }
                 if (p.description.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 20.sp,
+                        p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 19.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -456,6 +496,22 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 ActionRow(state, p)
             }
         }
+    }
+}
+
+/** Thin playback line along the bottom of the playing card. */
+@Composable
+private fun VideoProgress(player: androidx.media3.exoplayer.ExoPlayer, modifier: Modifier = Modifier) {
+    var frac by remember(player) { mutableFloatStateOf(0f) }
+    LaunchedEffect(player) {
+        while (true) {
+            val d = player.duration
+            frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            kotlinx.coroutines.delay(200)
+        }
+    }
+    Box(modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .22f))) {
+        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
     }
 }
 
@@ -530,7 +586,7 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
             },
             color = if (inOrbit) OnAccent else Accent,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -610,13 +666,13 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .62f), Accent, t),
+        color = lerp(White.copy(alpha = .78f), Accent, t),
         fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
         style = androidx.compose.ui.text.TextStyle(
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), Offset(0f, 2f), 8f)
         ),
         modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
     )
@@ -798,6 +854,20 @@ private fun Avatar(handle: String, size: Int) {
     }
 }
 
+/** Orbit tab icon: a planet with a tilted ring and a small moon. Outlined until selected, then the planet fills. */
+private fun orbitIcon(filled: Boolean): ImageVector =
+    ImageVector.Builder("OrbitTab", 24.dp, 24.dp, 24f, 24f).apply {
+        group(rotate = -30f, pivotX = 12f, pivotY = 12f) {
+            addPath(addPathNodes("M2,12 a10,4 0 1,0 20,0 a10,4 0 1,0 -20,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f)
+        }
+        if (filled) addPath(addPathNodes("M8.5,12 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z"), fill = SolidColor(Color.Black))
+        else addPath(addPathNodes("M8.5,12 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f)
+        addPath(addPathNodes("M19.1,7 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 z"), fill = SolidColor(Color.Black))
+    }.build()
+
+private val OrbitIconOutline: ImageVector by lazy { orbitIcon(false) }
+private val OrbitIconFilled: ImageVector by lazy { orbitIcon(true) }
+
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -805,10 +875,10 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Default.ViewCarousel, Icons.Outlined.ViewCarousel, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Icons.Default.TrackChanges, Icons.Outlined.TrackChanges, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Icons.Default.Home, Icons.Outlined.Home, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
+            NavItem(OrbitIconFilled, OrbitIconOutline, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Icons.Default.Inbox, Icons.Outlined.Inbox, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+            NavItem(Icons.Default.ChatBubble, Icons.Outlined.ChatBubbleOutline, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
                 state.unread = 0
             }
@@ -827,7 +897,7 @@ private fun NavItem(
     badge: Int = 0,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) White else White.copy(alpha = .55f)
+    val tint = White
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
@@ -860,7 +930,7 @@ private fun NavItem(
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -894,6 +964,6 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text("Create", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
