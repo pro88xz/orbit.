@@ -28,8 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,8 +60,8 @@ private val onboardingPages = listOf(
         "Share original videos with the people you keep close."
     ),
     OnboardingPage(
-        "Your friends first",
-        "Tap + to add people. Their videos gather in Friends, close friends first."
+        "Your people, in rings",
+        "Pull people into your orbit to see their videos in one place. Keep your favourites close and they come first."
     ),
     OnboardingPage(
         "Only the real thing",
@@ -141,8 +139,49 @@ internal fun OnboardingScreen(onDone: () -> Unit) {
 /** Slowly turning rings. Each page changes who is on them. */
 @Composable
 private fun OnboardingArt(page: Int, modifier: Modifier = Modifier) {
-    val icon = when (page) { 0 -> Icons.Filled.PlayArrow; 1 -> Icons.Filled.Group; else -> Icons.Outlined.Videocam }
+    val transition = rememberInfiniteTransition(label = "orbit")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing)),
+        label = "angle"
+    )
     Box(modifier, contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = OrbitAccent, modifier = Modifier.size(128.dp))
+        Canvas(Modifier.fillMaxSize()) {
+            val c = center
+            val r = size.minDimension / 2f
+            val innerR = r * .42f
+            val outerR = r * .82f
+            val accentRing = if (page == 2) OnbRing else OrbitAccent.copy(alpha = .55f)
+            drawCircle(OnbRing, outerR, c, style = Stroke(2.dp.toPx()))
+            drawCircle(accentRing, innerR, c, style = Stroke(2.dp.toPx()))
+            if (page != 2) drawCircle(OrbitAccent, 14.dp.toPx(), c)
+
+            fun dots(count: Int, radius: Float, offsetDeg: Float, dotRadius: Float, color: Color) {
+                for (i in 0 until count) {
+                    val a = Math.toRadians((offsetDeg + i * 360f / count).toDouble())
+                    drawCircle(
+                        color, dotRadius,
+                        Offset(c.x + (radius * cos(a)).toFloat(), c.y + (radius * sin(a)).toFloat())
+                    )
+                }
+            }
+            when (page) {
+                0 -> {
+                    dots(1, outerR, angle, 10.dp.toPx(), Color.White)
+                    dots(1, innerR, -angle * 1.6f, 8.dp.toPx(), OrbitAccent)
+                }
+                1 -> {
+                    dots(3, innerR, -angle * 1.6f, 9.dp.toPx(), OrbitAccent)
+                    dots(5, outerR, angle, 9.dp.toPx(), OnbMuted)
+                }
+                else -> {
+                    dots(1, outerR, angle, 7.dp.toPx(), OnbMuted)
+                }
+            }
+        }
+        if (page == 2) {
+            Icon(Icons.Outlined.Videocam, null, tint = OrbitAccent, modifier = Modifier.size(64.dp))
+        }
     }
 }
