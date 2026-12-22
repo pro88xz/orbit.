@@ -647,7 +647,11 @@ private fun CameraCapture(state: OrbitState) {
         exposureRange = if (ex != null && ex.isExposureCompensationSupported) {
             ex.exposureCompensationRange.lower..ex.exposureCompensationRange.upper
         } else 0..0
-        exposureIndex = 0
+        // Start about +0.8 EV brighter: CameraX previews run darker than the stock camera in dim rooms.
+        val step = ex?.exposureCompensationStep?.toFloat() ?: 0f
+        val lift = if (exposureRange.endInclusive > 0 && step > 0f) (0.8f / step + 0.5f).toInt().coerceIn(0, exposureRange.endInclusive) else 0
+        exposureIndex = lift
+        if (lift != 0) camera?.cameraControl?.setExposureCompensationIndex(lift)
         showBrightness = false
     }
     LaunchedEffect(flashOn, camera, isPhoto) {
@@ -757,22 +761,9 @@ private fun CameraCapture(state: OrbitState) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)))
-        // Raised viewfinder: a soft sheen from the top and an edge lit from above, so the frame reads as a surface even in a dark room.
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(220.dp)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent)))
-        )
-        Box(
-            Modifier.fillMaxSize().border(
-                1.dp,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = .34f), Color.White.copy(alpha = .10f))),
-                RoundedCornerShape(28.dp)
-            )
-        )
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(280.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(240.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f))))
         )
         // Top row: close, soundtrack (or the timer while recording), flash.
         Row(
@@ -797,7 +788,6 @@ private fun CameraCapture(state: OrbitState) {
             } else {
                 Row(
                     Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(Color.Black.copy(alpha = .45f))
-                        .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(21.dp))
                         .clickable { soon(context, "Soundtrack") }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -814,7 +804,7 @@ private fun CameraCapture(state: OrbitState) {
             Row(
                 Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
                     .clip(RoundedCornerShape(26.dp)).background(Color.Black.copy(alpha = .45f))
-                    .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(26.dp)).padding(4.dp),
+                    .padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (toolsOpen) {
@@ -1105,8 +1095,8 @@ private fun TextMomentScreen(state: OrbitState) {
 @Composable
 private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-            .border(1.dp, Color.White.copy(alpha = .14f), CircleShape).clickable(onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .4f))
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * .5f))
