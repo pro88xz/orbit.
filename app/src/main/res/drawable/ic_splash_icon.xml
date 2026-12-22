@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's ring, drawn on a 288dp canvas for the system launch screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M38.16,54.00a15.84,15.84 0 1,0 31.68,0a15.84,15.84 0 1,0 -31.68,0z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9.24"
+        android:fillColor="#00000000" />
+</vector>
