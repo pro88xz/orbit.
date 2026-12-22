@@ -1,5 +1,7 @@
 package com.orbit.social
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.addPathNodes
@@ -398,6 +400,12 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
         state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
     }
+    var menuFor by remember { mutableStateOf<FeedPost?>(null) }
+    var heartOn by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(heartOn) { if (heartOn != null) { kotlinx.coroutines.delay(700); heartOn = null } }
+    menuFor?.let { post ->
+        PostMenu(context, post.videoUrl, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+    }
     VerticalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize().padding(bottom = 4.dp),
@@ -412,14 +420,18 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             Modifier.fillMaxSize()
                 .clip(RoundedCornerShape(28.dp))
                 .background(Ink)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) {
-                    // Tap = play/pause on the video that is on screen.
-                    if (page == currentPage && p.videoUrl != null) {
-                        pausedPage = if (paused) -1 else page
-                    }
+                .pointerInput(p.key, page == currentPage) {
+                    detectTapGestures(
+                        // Tap = play/pause, double-tap = like (never unlike), hold = options.
+                        onTap = {
+                            if (page == currentPage && p.videoUrl != null) pausedPage = if (pausedPage == page) -1 else page
+                        },
+                        onDoubleTap = {
+                            if (p.key !in state.likedPosts) state.likedPosts.add(p.key)
+                            heartOn = p.key
+                        },
+                        onLongPress = { menuFor = p }
+                    )
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -444,9 +456,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
-            if (p.videoUrl != null && page == currentPage) {
-                VideoProgress(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(start = 22.dp, end = 22.dp, bottom = 6.dp))
-            }
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
                 // Creator row: the name (tap to add to your orbit or change ring). Avatar and Share sit in the stack on the right.
                 Row(
@@ -465,15 +474,30 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 }
                 if (p.description.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
+                    var expanded by remember(p.key) { mutableStateOf(false) }
+                    var long by remember(p.key) { mutableStateOf(false) }
                     Text(
                         p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 19.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expanded) long = it.hasVisualOverflow },
                         modifier = Modifier.padding(end = 56.dp)
                     )
+                    if (long) Text(
+                        if (expanded) "less" else "more", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp)
+                    )
                 }
+                Spacer(Modifier.height(4.dp))
+                // Posts carry no music data yet, so every clip is credited to its creator.
+                Text("♪ Original sound · ${p.handle}", color = White.copy(alpha = .8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
             }
+            if (p.videoUrl != null && page == currentPage) {
+                SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
+                BufferingSpinner(pool.playerFor(page))
+            }
+            if (heartOn == p.key) Icon(Ph.HeartFill, null, tint = White, modifier = Modifier.size(96.dp))
             // Right-hand stack: the creator's avatar on top, Share to your people underneath.
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 66.dp),
@@ -511,22 +535,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             }
             }
         }
-    }
-}
-
-/** Thin playback line along the bottom of the playing card. */
-@Composable
-private fun VideoProgress(player: androidx.media3.exoplayer.ExoPlayer, modifier: Modifier = Modifier) {
-    var frac by remember(player) { mutableFloatStateOf(0f) }
-    LaunchedEffect(player) {
-        while (true) {
-            val d = player.duration
-            frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
-            kotlinx.coroutines.delay(200)
-        }
-    }
-    Box(modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f))) {
-        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White))
     }
 }
 
