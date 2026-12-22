@@ -260,7 +260,7 @@ private fun OrbitApp() {
                         onDismiss = { state.commentsFor = null },
                         // Takes more of the space while the keyboard is up.
                         modifier = Modifier.weight(
-                            if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.7f
+                            if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.15f
                         )
                     )
                 } else if (barVisible) BottomBar(state)
@@ -357,7 +357,7 @@ private fun HomeScreen(state: OrbitState) {
             // Re-key on the tab so switching feeds starts again at the first card.
             key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
             // Soft shade so the header stays readable over bright video.
-            Box(
+            if (state.commentsFor == null) Box(
                 Modifier.fillMaxWidth().height(180.dp)
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Black.copy(alpha = .55f), Color.Transparent)))
             )
