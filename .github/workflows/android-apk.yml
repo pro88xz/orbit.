@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build signed release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -28,24 +28,16 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
+      - name: Build signed release APK
         run: |
           set +e
-          gradle :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          gradle :app:assembleRelease --stacktrace 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ $rc -ne 0 ]; then
             msg=$(grep -E '^e: |What went wrong|error:|Could not' -A2 build.log | head -14 | cut -c1-260 | sed 's/%/%25/g' | paste -sd'~' -)
             echo "::error title=Build errors::$msg"
           fi
           exit $rc
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: orbit-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
@@ -60,9 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/*.apk orbit-debug.apk
           cp app/build/outputs/apk/release/*.apk orbit-release.apk
-          gh release upload v0.1.0-debug orbit-debug.apk orbit-release.apk --clobber
+          gh release upload v0.1.0-debug orbit-release.apk --clobber
 
       - name: Publish PR preview APK
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -72,7 +63,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           TAG="preview-$(echo "$HEAD_REF" | tr '/' '-')"
-          cp app/build/outputs/apk/debug/*.apk orbit-preview.apk
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Debug build of branch $HEAD_REF. Not on main."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Signed release build of branch $HEAD_REF (temporary placeholder key). Not on main."
           cp app/build/outputs/apk/release/*.apk orbit-preview-release.apk
-          gh release upload "$TAG" orbit-preview.apk orbit-preview-release.apk --clobber
+          gh release upload "$TAG" orbit-preview-release.apk --clobber
