@@ -468,7 +468,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             }
             // Right-hand stack: the creator's avatar on top, Share to your people underneath.
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 66.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 66.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
@@ -485,8 +485,8 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 }
                 Spacer(Modifier.height(16.dp))
                 Icon(
-                    Ph.UsersThreeBold, "Share", tint = White,
-                    modifier = Modifier.size(30.dp).clickable {
+                    Ph.PaperPlaneTiltBold, "Share", tint = White,
+                    modifier = Modifier.size(28.dp).clickable {
                         val text = listOfNotNull(
                             p.description.takeIf { it.isNotBlank() }, p.videoUrl, "On Orbit, by ${p.handle}"
                         ).joinToString("\n")
@@ -672,13 +672,13 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
     Text(
         label,
-        color = lerp(White.copy(alpha = .78f), Accent, t),
+        color = lerp(White.copy(alpha = .62f), Accent, t),
         fontSize = 15.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
         style = androidx.compose.ui.text.TextStyle(
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), Offset(0f, 2f), 8f)
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
         ),
         modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
     )
