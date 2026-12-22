@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -86,7 +85,7 @@ private fun saveVideo(context: Context, url: String) {
     if (Build.VERSION.SDK_INT >= 29) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
     else request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MOVIES, name)
     val ok = runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request) }.isSuccess
-    Toast.makeText(context, if (ok) "Saving video…" else "Couldn't save this video", Toast.LENGTH_SHORT).show()
+    Notice.show(if (ok) "Saving video…" else "Couldn't save this video")
 }
 
 /** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
@@ -105,7 +104,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, onHide: () -> Unit, o
                 Item("Not interested") { onHide() }
                 Item("Report") {
                     onHide()
-                    Toast.makeText(context, "Hidden on this phone. Reports aren't sent yet.", Toast.LENGTH_LONG).show()
+                    Notice.show("Hidden on this phone. Reports aren't sent yet.")
                 }
             }
         }
