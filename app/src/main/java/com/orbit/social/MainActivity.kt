@@ -185,7 +185,9 @@ class OrbitState {
     var createOpen by mutableStateOf(false)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
-    var commentsOpen by mutableStateOf(false)
+    /** The post whose comments are open, and this session's comments per post. */
+    var commentsFor by mutableStateOf<FeedPost?>(null)
+    val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
     var searchText by mutableStateOf("")
     /** Create hub: 0 = Camera, 1 = Templates (Live is a placeholder and never becomes a tab). */
     var createTab by mutableIntStateOf(0)
@@ -244,15 +246,12 @@ private fun OrbitApp() {
                 }
                 if (barVisible) BottomBar(state)
             }
-            if (state.commentsOpen) {
-                AlertDialog(
-                    onDismissRequest = { state.commentsOpen = false },
-                    containerColor = Panel,
-                    title = { Text("Comments", color = White) },
-                    text = { Text("Comments aren't live yet. They'll show up here once they are.", color = Muted) },
-                    confirmButton = {
-                        TextButton(onClick = { state.commentsOpen = false }) { Text("Close", color = Accent) }
-                    }
+            state.commentsFor?.let { post ->
+                CommentsSheet(
+                    comments = state.comments.getOrPut(post.key) { mutableStateListOf() },
+                    orbit = state.orbit,
+                    creator = post.handle,
+                    onDismiss = { state.commentsFor = null }
                 )
             }
             state.ringPickFor?.let { handle ->
@@ -534,7 +533,9 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
             tint = if (liked) Accent else White
         ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
         Spacer(Modifier.width(18.dp))
-        DockAction(Ph.ChatCircleBold, post.comments, White) { state.commentsOpen = true }
+        val added = state.comments[post.key]?.size ?: 0
+        val count = post.comments.toIntOrNull()?.let { (it + added).toString() } ?: post.comments
+        DockAction(Ph.ChatCircleBold, count, White) { state.commentsFor = post }
         Spacer(Modifier.width(18.dp))
         DockAction(
             icon = if (saved) Ph.BookmarkSimpleFill else Ph.BookmarkSimpleBold,
