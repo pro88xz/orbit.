@@ -591,8 +591,8 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
 
 /**
  * One action in the right-hand column. Like and save have an "on" state that is Orbit's own: the icon
- * keeps its outline with a soft white fill, and a thin orbit ring draws itself around it while a
- * small dot travels once round the ring and settles on it. Black and white, no colour to borrow.
+ * keeps its outline with a soft white fill, and a single ring ripples out from it once. Black and
+ * white, and nothing lingers around the icon, so the column stays clean.
  */
 @Composable
 private fun DockAction(
@@ -605,12 +605,12 @@ private fun DockAction(
 ) {
     val haptic = LocalHapticFeedback.current
     val amount by animateFloatAsState(if (active) 1f else 0f, tween(350), label = "dockActive")
-    val lap = remember { Animatable(1f) }
+    val pulse = remember { Animatable(1f) }
     var seen by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
         // The first composition is not a tap: only animate when it flips on.
         if (!seen) { seen = true; return@LaunchedEffect }
-        if (active) { lap.snapTo(0f); lap.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+        if (active) { pulse.snapTo(0f); pulse.animateTo(1f, tween(480, easing = FastOutSlowInEasing)) }
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -625,24 +625,14 @@ private fun DockAction(
             }
             Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(30.dp))
             if (fillIcon != null) {
-                Canvas(Modifier.requiredSize(52.dp)) {
-                    val centre = Offset(size.width / 2f, size.height / 2f)
-                    val r = 22.dp.toPx()
-                    if (amount > 0f) {
-                        drawArc(
-                            color = White.copy(alpha = .65f),
-                            startAngle = -90f,
-                            sweepAngle = 360f * amount,
-                            useCenter = false,
-                            topLeft = Offset(centre.x - r, centre.y - r),
-                            size = Size(r * 2, r * 2),
-                            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        val angle = Math.toRadians((-90.0 + 360.0 * lap.value))
+                // One quick ring that widens and fades the moment it turns on. Nothing stays on screen.
+                Canvas(Modifier.requiredSize(48.dp)) {
+                    val p = pulse.value
+                    if (p < 1f) {
                         drawCircle(
-                            color = White.copy(alpha = amount),
-                            radius = 3.2.dp.toPx(),
-                            center = Offset(centre.x + r * cos(angle).toFloat(), centre.y + r * sin(angle).toFloat())
+                            color = White.copy(alpha = .7f * (1f - p)),
+                            radius = (14.dp + 10.dp * p).toPx(),
+                            style = Stroke(width = 1.5.dp.toPx())
                         )
                     }
                 }

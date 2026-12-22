@@ -471,7 +471,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             if (scanning) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = OrbitAccent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    OrbitLoader(diameter = 26.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("Checking your video…", color = CfMuted, fontSize = 14.sp)
                 }
