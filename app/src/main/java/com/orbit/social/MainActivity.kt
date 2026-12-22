@@ -232,7 +232,7 @@ private fun OrbitApp() {
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
-    val immersive = barVisible && state.tab == 0
+    val immersive = barVisible && (state.tab == 0 || state.tab == 1)
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = Ink) {
             if (showLaunch) {
@@ -261,7 +261,7 @@ private fun OrbitApp() {
                         state.createOpen -> CreateFlow(state)
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
-                            1 -> OrbitsScreen(state)
+                            1 -> FriendsScreen(state)
                             2 -> InboxScreen()
                             else -> ProfileScreen(state)
                         }
@@ -384,6 +384,29 @@ private fun HomeScreen(state: OrbitState) {
     }
 }
 
+/** Videos from the people you added, closest first, under a simple title. */
+@Composable
+private fun FriendsScreen(state: OrbitState) {
+    val videos = state.posts.filter { it.videoUrl != null }
+    val mine = videos.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] }
+    // With no friend videos yet, show everyone's so the screen is never empty.
+    val shown = mine.ifEmpty { videos }.ifEmpty { state.posts }
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        key(mine.isEmpty()) { FeedPager(state, shown, Modifier.fillMaxSize()) }
+        if (state.commentsFor == null) Box(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent)))
+                .statusBarsPadding().height(56.dp).padding(horizontal = 22.dp)
+        ) {
+            Text("Friends", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            Icon(
+                Ph.MagnifyingGlassBold, "Search", tint = White,
+                modifier = Modifier.align(Alignment.CenterEnd).size(NavIconSize).clickable { state.searchOpen = true }
+            )
+        }
+    }
+}
+
 /**
  * Posts are rounded, full-width cards you swipe up through. The card on screen plays; its actions
  * (Add to orbit, like, comment, save) sit in a horizontal row on the card itself.
@@ -473,23 +496,12 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-                                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                                color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
                         Text(
                             p.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
@@ -499,8 +511,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                             Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
                         }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    OrbitChip(state.orbit[p.handle]) { state.ringPickFor = p.handle }
                 }
                 Spacer(Modifier.height(4.dp))
                 if (p.description.isNotBlank()) {
@@ -518,7 +528,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     )
                 }
             }
-            ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 150.dp))
+            ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 24.dp))
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
                 BufferingSpinner(pool.playerFor(page))
@@ -540,6 +550,17 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape)
+                .clickable(onClickLabel = "Add ${post.handle} to your orbit") { state.ringPickFor = post.handle },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
+            )
+        }
         DockAction(
             icon = if (liked) Ph.HeartFill else Ph.HeartBold,
             label = post.likes,
@@ -921,7 +942,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Ph.PlanetFill, Ph.PlanetBold, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
