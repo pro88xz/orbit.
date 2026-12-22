@@ -287,7 +287,9 @@ private fun OrbitApp() {
                 AlertDialog(
                     onDismissRequest = { state.ringPickFor = null },
                     containerColor = Panel,
-                    title = { Text("Add $handle to your orbit", color = White) },
+                    title = {
+                        Text(if (handle in state.orbit) "Move or remove $handle" else "Add $handle to your orbit", color = White)
+                    },
                     text = {
                         Text(
                             "Their videos show up in your orbit. Keep them close to see them first.",
@@ -307,7 +309,7 @@ private fun OrbitApp() {
                                 }
                             }
                             TextButton(onClick = { state.orbit[handle] = RING_OUTER; state.ringPickFor = null }) {
-                                Text("Add to orbit", color = White)
+                                Text(if (handle in state.orbit) "Keep in orbit" else "Add to orbit", color = White)
                             }
                         }
                     }
@@ -734,6 +736,9 @@ private fun OrbitSystem(
     val spin by rememberInfiniteTransition(label = "sky").animateFloat(
         0f, 360f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "spin"
     )
+    // Planets keep their gesture detector, so it must always call the latest lambdas.
+    val play by rememberUpdatedState(onPlay)
+    val hold by rememberUpdatedState(onHold)
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)
         val near = side * .26f
@@ -743,14 +748,23 @@ private fun OrbitSystem(
             drawCircle(Color.White.copy(alpha = .10f), far.toPx(), center, style = Stroke(1.dp.toPx()))
         }
         Icon(Ph.PlanetFill, "You", tint = White, modifier = Modifier.size(52.dp))
-        listOf(Triple(close.take(6), near, 44), Triple(others.take(10), far, 36)).forEachIndexed { ring, (people, radius, dot) ->
+        // A full ring gives up its last slot to a "+N" dot so nobody silently disappears.
+        listOf(Triple(close, near, 44) to 6, Triple(others, far, 36) to 10).forEachIndexed { ring, (spec, slots) ->
+            val (members, radius, dot) = spec
+            val people: List<String?> = if (members.size > slots) members.take(slots - 1) + null else members
             people.forEachIndexed { i, handle ->
                 val turn = if (ring == 0) spin else -spin
                 val a = Math.toRadians((turn + 360f * i / people.size + ring * 40f).toDouble())
-                Box(
-                    Modifier.offset(radius * cos(a).toFloat(), radius * sin(a).toFloat())
-                        .pointerInput(handle) { detectTapGestures(onTap = { onPlay(handle) }, onLongPress = { onHold(handle) }) }
-                ) { Avatar(handle, dot) }
+                val place = Modifier.offset(radius * cos(a).toFloat(), radius * sin(a).toFloat())
+                if (handle == null) {
+                    Box(place.size(dot.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
+                        Text("+${members.size - (slots - 1)}", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Box(
+                        place.pointerInput(handle) { detectTapGestures(onTap = { play(handle) }, onLongPress = { hold(handle) }) }
+                    ) { Avatar(handle, dot) }
+                }
             }
         }
     }
@@ -762,6 +776,7 @@ private fun OrbitsScreen(state: OrbitState) {
     val others = state.orbit.filterValues { it != RING_INNER }.keys.sorted()
     val videos = state.posts.filter { it.videoUrl != null }
     val mine = videos.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] }
+    val quiet = (close + others).filter { handle -> mine.none { it.handle == handle } }
     val suggested = videos.filter { it.handle !in state.orbit }.distinctBy { it.handle }.take(6)
     fun play(post: FeedPost, feed: Int) {
         state.startKey = post.key
@@ -783,7 +798,7 @@ private fun OrbitsScreen(state: OrbitState) {
                     Modifier.fillMaxWidth().height(280.dp)
                 )
                 Text(
-                    if (state.orbit.isEmpty()) "Pull someone in" else "From your people",
+                    if (state.orbit.isEmpty()) "Pull someone in" else "Your people",
                     color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
@@ -793,6 +808,11 @@ private fun OrbitsScreen(state: OrbitState) {
                 items(mine, key = { "v" + it.key }) { post ->
                     OrbitRow(post.handle, post.description.ifBlank { "New video" }, { play(post, FEED_ORBIT) }) {
                         Icon(Icons.Default.PlayArrow, "Play", tint = White, modifier = Modifier.size(30.dp))
+                    }
+                }
+                items(quiet, key = { "m$it" }) { handle ->
+                    OrbitRow(handle, "No videos to show yet", { state.ringPickFor = handle }) {
+                        OrbitChip(state.orbit[handle]) { state.ringPickFor = handle }
                     }
                 }
                 if (suggested.isNotEmpty()) item {
