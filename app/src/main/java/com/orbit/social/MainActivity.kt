@@ -456,7 +456,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
@@ -501,8 +501,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                // Posts carry no music data yet, so every clip is credited to its creator.
-                Text("♪ Original sound · ${p.handle}", color = White.copy(alpha = .8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
             }
@@ -575,29 +573,26 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
     val inOrbit = ring != null
     Row(
         Modifier.clip(RoundedCornerShape(20.dp))
-            .then(
-                if (inOrbit) Modifier.background(Accent)
-                else Modifier.border(1.5.dp, Accent, RoundedCornerShape(20.dp))
-            )
+            .border(1.dp, Accent.copy(alpha = .8f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             if (inOrbit) Ph.PlanetFill else Ph.PlanetBold,
             null,
-            tint = if (inOrbit) OnAccent else Accent,
-            modifier = Modifier.size(16.dp)
+            tint = Accent,
+            modifier = Modifier.size(14.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             when (ring) {
                 RING_INNER -> "Inner circle"
                 RING_OUTER -> "Outer ring"
                 else -> "Add to orbit"
             },
-            color = if (inOrbit) OnAccent else Accent,
-            fontSize = 14.sp,
+            color = Accent,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
