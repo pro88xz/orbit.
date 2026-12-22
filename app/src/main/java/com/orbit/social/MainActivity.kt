@@ -129,8 +129,8 @@ private val Accent = OrbitAccent
 private val OnAccent = OrbitOnAccent
 
 /** The two rings around you. Inner circle posts come first in "Your Orbit". */
-private const val RING_INNER = 0
-private const val RING_OUTER = 1
+internal const val RING_INNER = 0
+internal const val RING_OUTER = 1
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
