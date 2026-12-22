@@ -440,60 +440,66 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 VideoProgress(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
             }
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                // Creator row: avatar and name (tap to add to your orbit or change ring), Share on the right.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape)
-                                .background(Accent.copy(alpha = .22f))
-                                .border(1.dp, Accent.copy(alpha = .75f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                                color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (p.verified) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
-                        }
-                    }
-                    Icon(
-                        Icons.Outlined.Share, "Share", tint = White,
-                        modifier = Modifier.size(24.dp).clickable {
-                            val text = listOfNotNull(
-                                p.description.takeIf { it.isNotBlank() }, p.videoUrl, "On Orbit, by ${p.handle}"
-                            ).joinToString("\n")
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(android.content.Intent.EXTRA_TEXT, text)
-                            }
-                            context.startActivity(
-                                android.content.Intent.createChooser(send, "Share")
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                // Creator row: the name (tap to add to your orbit or change ring). Avatar and Share sit in the stack on the right.
+                Row(
+                    Modifier.padding(end = 56.dp).clickable { state.ringPickFor = p.handle },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (p.verified) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                    }
                 }
                 if (p.description.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 19.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 56.dp)
                     )
                 }
                 Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
+            }
+            // Right-hand stack: the creator's avatar on top, Share to your people underneath.
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 66.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape)
+                        .background(Accent.copy(alpha = .22f))
+                        .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape)
+                        .clickable { state.ringPickFor = p.handle },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                        color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Icon(
+                    Ph.UsersThreeBold, "Share", tint = White,
+                    modifier = Modifier.size(30.dp).clickable {
+                        val text = listOfNotNull(
+                            p.description.takeIf { it.isNotBlank() }, p.videoUrl, "On Orbit, by ${p.handle}"
+                        ).joinToString("\n")
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(
+                            android.content.Intent.createChooser(send, "Share")
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                )
             }
         }
     }
@@ -528,15 +534,15 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
         OrbitChip(state.orbit[post.handle]) { state.ringPickFor = post.handle }
         Spacer(Modifier.weight(1f))
         DockAction(
-            icon = if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+            icon = if (liked) Ph.HeartFill else Ph.HeartBold,
             label = post.likes,
             tint = if (liked) Accent else White
         ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
         Spacer(Modifier.width(18.dp))
-        DockAction(Icons.Outlined.ChatBubbleOutline, post.comments, White) { state.commentsOpen = true }
+        DockAction(Ph.ChatCircleBold, post.comments, White) { state.commentsOpen = true }
         Spacer(Modifier.width(18.dp))
         DockAction(
-            icon = if (saved) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+            icon = if (saved) Ph.BookmarkSimpleFill else Ph.BookmarkSimpleBold,
             label = "",
             tint = if (saved) Accent else White
         ) {
@@ -858,11 +864,11 @@ private fun Avatar(handle: String, size: Int) {
 private fun orbitIcon(filled: Boolean): ImageVector =
     ImageVector.Builder("OrbitTab", 24.dp, 24.dp, 24f, 24f).apply {
         group(rotate = -30f, pivotX = 12f, pivotY = 12f) {
-            addPath(addPathNodes("M2,12 a10,4 0 1,0 20,0 a10,4 0 1,0 -20,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f)
+            addPath(addPathNodes("M2,12 a10,4.4 0 1,0 20,0 a10,4.4 0 1,0 -20,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
         }
-        if (filled) addPath(addPathNodes("M8.5,12 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z"), fill = SolidColor(Color.Black))
-        else addPath(addPathNodes("M8.5,12 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f)
-        addPath(addPathNodes("M19.1,7 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 z"), fill = SolidColor(Color.Black))
+        if (filled) addPath(addPathNodes("M7.6,12 a4.4,4.4 0 1,0 8.8,0 a4.4,4.4 0 1,0 -8.8,0 z"), fill = SolidColor(Color.Black))
+        else addPath(addPathNodes("M8.4,12 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
+        addPath(addPathNodes("M18.66,7 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 z"), fill = SolidColor(Color.Black))
     }.build()
 
 private val OrbitIconOutline: ImageVector by lazy { orbitIcon(false) }
@@ -875,14 +881,14 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Icons.Default.Home, Icons.Outlined.Home, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
+            NavItem(Ph.CardsFill, Ph.CardsBold, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
             NavItem(OrbitIconFilled, OrbitIconOutline, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Icons.Default.ChatBubble, Icons.Outlined.ChatBubbleOutline, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
                 state.unread = 0
             }
-            NavItem(Icons.Default.Person, Icons.Outlined.Person, "You", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
         }
     }
 }
