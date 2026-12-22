@@ -900,7 +900,7 @@ private fun ToolItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Newest photo or video Orbit saved on this phone, as a small thumbnail (Android 10+, no permission needed for our own files). */
+/** Newest photo or video on the phone as a small thumbnail (Android 10+). Without media access it only sees Orbit's own captures. */
 private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
     if (Build.VERSION.SDK_INT < 29) return null
     return runCatching {
@@ -910,7 +910,7 @@ private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
         for (base in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
             cr.query(
                 base, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_ADDED),
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?", arrayOf("orbit_%"),
+                null, null,
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             )?.use { c ->
                 if (c.moveToFirst() && c.getLong(1) > bestTime) {
@@ -928,7 +928,19 @@ private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
 private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     val context = LocalContext.current
     var thumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(refresh) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
+    val mediaPerms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    var access by remember { mutableIntStateOf(0) }
+    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access++ }
+    // Ask once, so the thumbnail can show your latest photo like other camera apps; denying just keeps Orbit's own captures.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+        if (!mediaPerms.all { hasPermission(context, it) } && !prefs.getBoolean("askedMedia", false)) {
+            prefs.edit().putBoolean("askedMedia", true).apply()
+            askMedia.launch(mediaPerms)
+        }
+    }
+    LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
         CameraButton(Icons.Outlined.Image, "Gallery", 48.dp, onClick)
