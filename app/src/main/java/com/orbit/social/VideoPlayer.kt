@@ -165,7 +165,8 @@ fun rememberFeedPlayerPool(): FeedPlayerPool {
 @Composable
 fun VideoPlayer(
     player: ExoPlayer?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    wholeFrame: Boolean = false
 ) {
     val viewRef = remember { arrayOfNulls<PlayerView>(1) }
     AndroidView(
@@ -178,13 +179,13 @@ fun VideoPlayer(
         onRelease = { it.player = null }
     )
     // Portrait clips fill the whole screen (full-bleed); anything wider stays letterboxed.
-    DisposableEffect(player) {
+    DisposableEffect(player, wholeFrame) {
         val p = player ?: return@DisposableEffect onDispose { }
         fun fit(size: VideoSize) {
             val view = viewRef[0] ?: return
             val portrait = size.width > 0 && size.height > 0 && size.width.toFloat() / size.height < 0.7f
             view.resizeMode =
-                if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                if (portrait && !wholeFrame) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         fit(p.videoSize)
         val listener = object : Player.Listener {

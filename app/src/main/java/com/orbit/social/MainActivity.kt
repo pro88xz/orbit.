@@ -258,7 +258,10 @@ private fun OrbitApp() {
                         positionMs = { state.player?.currentPosition },
                         onSeek = { state.player?.seekTo(it) },
                         onDismiss = { state.commentsFor = null },
-                        modifier = Modifier.weight(1.7f)
+                        // Takes more of the space while the keyboard is up.
+                        modifier = Modifier.weight(
+                            if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.7f
+                        )
                     )
                 } else if (barVisible) BottomBar(state)
             }
@@ -423,7 +426,8 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
             if (p.videoUrl != null) {
                 VideoPlayer(
                     player = if (inWindow) pool.playerFor(page) else null,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    wholeFrame = state.commentsFor != null
                 )
                 if (paused && page == currentPage) {
                     Box(
