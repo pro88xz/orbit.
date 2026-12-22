@@ -860,20 +860,6 @@ private fun Avatar(handle: String, size: Int) {
     }
 }
 
-/** Orbit tab icon: a planet with a tilted ring and a small moon. Outlined until selected, then the planet fills. */
-private fun orbitIcon(filled: Boolean): ImageVector =
-    ImageVector.Builder("OrbitTab", 24.dp, 24.dp, 24f, 24f).apply {
-        group(rotate = -30f, pivotX = 12f, pivotY = 12f) {
-            addPath(addPathNodes("M2,12 a10,4.4 0 1,0 20,0 a10,4.4 0 1,0 -20,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
-        }
-        if (filled) addPath(addPathNodes("M7.6,12 a4.4,4.4 0 1,0 8.8,0 a4.4,4.4 0 1,0 -8.8,0 z"), fill = SolidColor(Color.Black))
-        else addPath(addPathNodes("M8.4,12 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 z"), stroke = SolidColor(Color.Black), strokeLineWidth = 2.3f)
-        addPath(addPathNodes("M18.66,7 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 z"), fill = SolidColor(Color.Black))
-    }.build()
-
-private val OrbitIconOutline: ImageVector by lazy { orbitIcon(false) }
-private val OrbitIconFilled: ImageVector by lazy { orbitIcon(true) }
-
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -882,7 +868,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             NavItem(Ph.CardsFill, Ph.CardsBold, "Feed", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(OrbitIconFilled, OrbitIconOutline, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            NavItem(Ph.PlanetFill, Ph.PlanetBold, "Orbit", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
                 state.tab = 2
