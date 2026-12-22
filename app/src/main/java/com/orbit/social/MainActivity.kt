@@ -172,15 +172,16 @@ data class FeedPost(
     val key: String get() = videoUrl ?: "$handle|$title"
 }
 
-// Shown only until real posts load (or if they can't). Counts are honest zeros, not invented numbers.
-private val samplePosts = listOf(
-    FeedPost("orbit.hq", "", "", "Welcome. Swipe up for the next one.", "0", "0"),
-    FeedPost("first.light", "", "", "Tap the + on a creator's picture to add them to your orbit.", "0", "0"),
-    FeedPost("loop.notes", "", "", "Your Orbit shows people you chose, closest first. Discover shows everyone.", "0", "0")
-)
+private const val LOAD_LOADING = 0
+private const val LOAD_FAILED = 1
+private const val LOAD_READY = 2
 
 class OrbitState {
-    var posts by mutableStateOf(samplePosts)
+    /** Real posts only. Empty until the first load finishes; see [loadState]. */
+    var posts by mutableStateOf<List<FeedPost>>(emptyList())
+    var loadState by mutableIntStateOf(LOAD_LOADING)
+    var reloadTick by mutableIntStateOf(0)
+    fun reload() { reloadTick++ }
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(0)
     /** 0 = Your Orbit (only people you added), 1 = Nearby (not live yet), 2 = Discover (everyone). */
@@ -216,9 +217,16 @@ class OrbitState {
 @Composable
 private fun OrbitApp() {
     val state = remember { OrbitState() }
-    LaunchedEffect(Unit) {
-        runCatching { SupabaseApi.fetchPosts() }
-            .onSuccess { if (it.isNotEmpty()) state.posts = it }
+    LaunchedEffect(state.reloadTick) {
+        state.loadState = LOAD_LOADING
+        try {
+            state.posts = SupabaseApi.fetchPosts()
+            state.loadState = LOAD_READY
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            state.loadState = LOAD_FAILED
+        }
     }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
@@ -346,6 +354,8 @@ private fun HomeScreen(state: OrbitState) {
     Box(Modifier.fillMaxSize().background(Ink)) {
         if (state.feed == FEED_NEARBY) {
             NearbyNotLive(Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
+        } else if (state.posts.isEmpty()) {
+            FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
         } else if (shown.isEmpty()) {
             EmptyOrbitFeed(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
         } else {
@@ -369,7 +379,8 @@ private fun FriendsScreen(state: OrbitState) {
     // With no friend videos yet, show everyone's so the screen is never empty.
     val shown = mine.ifEmpty { videos }.ifEmpty { state.posts }
     Box(Modifier.fillMaxSize().background(Ink)) {
-        key(mine.isEmpty()) { FeedPager(state, shown, Modifier.fillMaxSize()) }
+        if (state.posts.isEmpty()) FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
+        else key(mine.isEmpty()) { FeedPager(state, shown, Modifier.fillMaxSize()) }
         if (state.commentsFor == null) Box(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent)))
@@ -466,7 +477,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     }
                 }
             } else {
-                OrbitArtwork(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Ink))
             }
             if (state.commentsFor == null) {
             Box(
@@ -767,20 +778,36 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** Placeholder art for posts without a video: the app's own rings, not stock scenery. */
+/** What the feed shows when there are no posts yet: the planet loader, a retry, or an honest "nothing here". */
 @Composable
-private fun OrbitArtwork(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val c = center
-        val base = size.minDimension
-        for (i in 1..4) {
-            drawCircle(
-                if (i == 2) Accent.copy(alpha = .5f) else Color.White.copy(alpha = .08f),
-                base * (0.12f * i + 0.02f), c, style = Stroke(1.5.dp.toPx())
-            )
+private fun FeedStatus(state: OrbitState, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        when (state.loadState) {
+            LOAD_FAILED -> {
+                Text("Can't load videos", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Check your connection and try again.",
+                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
+                )
+                Button(onClick = { state.reload() }, colors = accentButtonColors(), shape = ButtonShape) {
+                    Text("Try again", fontWeight = FontWeight.Bold)
+                }
+            }
+            LOAD_READY -> {
+                Text("No videos yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Tap Create to post the first one.",
+                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            else -> OrbitLoader(diameter = 80.dp)
         }
-        drawCircle(Accent, 10.dp.toPx(), c)
-        drawCircle(Color.White.copy(alpha = .85f), 6.dp.toPx(), Offset(c.x + base * .26f, c.y - base * .09f))
     }
 }
 
