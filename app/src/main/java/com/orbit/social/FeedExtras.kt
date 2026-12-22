@@ -55,7 +55,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         Box(
             Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
                 .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
-        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White)) }
+        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color(0xFF8E8E93))) }
     }
 }
 

@@ -517,10 +517,8 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 2.dp)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Spacer(Modifier.height(10.dp))
-                ActionRow(state, p)
             }
+            ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 150.dp))
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
                 BufferingSpinner(pool.playerFor(page))
@@ -531,16 +529,16 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     }
 }
 
-/** Everything you can do to a post, in one row on the card itself. */
+/** Everything you can do to a post, in a column down the right edge. */
 @Composable
-private fun ActionRow(state: OrbitState, post: FeedPost) {
+private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val liked = post.key in state.likedPosts
     val saved = post.key in state.savedPosts
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         DockAction(
             icon = if (liked) Ph.HeartFill else Ph.HeartBold,
@@ -575,10 +573,10 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
 
 @Composable
 private fun DockAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onClick() }) {
-        Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(24.dp))
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
+        Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(30.dp))
         if (label.isNotBlank()) {
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.height(3.dp))
             Text(label, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
