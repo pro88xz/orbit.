@@ -323,9 +323,18 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             WatermarkCheck.Result.Clear
         }
     }
-    val scanning = scan == null
+    val quality by produceState<String?>(null, uri) {
+        value = try {
+            QualityCheck.problem(context, uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+    }
+    val scanning = scan == null || quality == null
     val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
-    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear
+    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear && quality == ""
 
     // Live preview: the real file, looping, silent until tapped. Paused when the app goes to the background.
     val player = remember(uri) {
@@ -482,6 +491,10 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                 )
             }
+            quality?.takeIf { it.isNotEmpty() }?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
             if (tooBig) {
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -517,7 +530,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Text(
                     when {
                         progress == null && scanning -> "Checking video…"
-                        progress == null && blockedBrand != null -> "Can't share this video"
+                        progress == null && (blockedBrand != null || !quality.isNullOrEmpty()) -> "Can't share this video"
                         progress == null -> if (error != null) "Try again" else "Share"
                         progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
                         else -> "Going live…"
