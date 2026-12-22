@@ -208,6 +208,7 @@ class OrbitState {
     /** Light / Dark / System, chosen in Settings and kept on this phone. */
     var themeMode by mutableStateOf(ThemeMode.System)
     var searchOpen by mutableStateOf(false)
+    var authOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
@@ -294,7 +295,7 @@ private fun OrbitApp() {
     val themedDark = resolveDark(state.themeMode)
     val alwaysDark = immersive || state.createOpen
     val screenDark = themedDark || alwaysDark
-    val statusDark = screenDark || showLaunch || !onboarded
+    val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null) themedDark else statusDark
     val activity = context as ComponentActivity
     DisposableEffect(statusDark, navDark) {
@@ -313,10 +314,18 @@ private fun OrbitApp() {
                 LaunchScreen()
                 return@Surface
             }
+            if (state.authOpen) {
+                androidx.activity.compose.BackHandler { state.authOpen = false }
+                AuthScreen { signedIn -> state.authOpen = false; if (signedIn) activity.recreate() }
+                return@Surface
+            }
             if (!onboarded) {
-                OnboardingScreen {
+                var joining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                if (!joining) OnboardingScreen { joining = true }
+                else AuthScreen { signedIn ->
                     prefs.edit().putBoolean("onboarded", true).apply()
                     onboarded = true
+                    if (signedIn) activity.recreate()
                 }
                 return@Surface
             }
@@ -1042,7 +1051,15 @@ private fun SettingsScreen(state: OrbitState) {
             }
         }
         Spacer(Modifier.height(28.dp))
-        Text("Accounts, privacy controls and notifications aren't live yet.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
+        Text("Account", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        val email = Auth.email(context)
+        if (email != null) Text(email, color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        TextButton(onClick = {
+            if (email == null) { state.settingsOpen = false; state.authOpen = true }
+            else { Auth.signOut(context); (context as ComponentActivity).recreate() }
+        }) { Text(if (email == null) "Sign in or create account" else "Sign out", color = OrbitTheme.colors.ink, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(16.dp))
+        Text("Privacy controls and notifications aren't live yet.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
     }
 }
 
