@@ -74,7 +74,7 @@ internal object OrbitTheme {
 }
 
 /** What the person chose in Settings. */
-internal enum class ThemeMode(val label: String) {
+enum class ThemeMode(val label: String) {
     System("System"), Light("Light"), Dark("Dark");
 
     companion object {
