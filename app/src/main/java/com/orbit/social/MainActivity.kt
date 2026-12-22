@@ -456,22 +456,36 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                // Creator row: the name (tap to add to your orbit or change ring). Avatar and Share sit in the stack on the right.
-                Row(
-                    Modifier.padding(end = 56.dp).clickable { state.ringPickFor = p.handle },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        p.handle, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (p.verified) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).clickable { state.ringPickFor = p.handle },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+                                .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                                color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            p.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (p.verified) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                        }
                     }
+                    Spacer(Modifier.width(10.dp))
+                    OrbitChip(state.orbit[p.handle]) { state.ringPickFor = p.handle }
                 }
+                Spacer(Modifier.height(4.dp))
                 if (p.description.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     var expanded by remember(p.key) { mutableStateOf(false) }
@@ -479,8 +493,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     Text(
                         p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 19.sp,
                         maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expanded) long = it.hasVisualOverflow },
-                        modifier = Modifier.padding(end = 56.dp)
+                        onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
                     )
                     if (long) Text(
                         if (expanded) "less" else "more", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -488,8 +501,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                // Posts carry no music data yet, so every clip is credited to its creator.
-                Text("♪ Original sound · ${p.handle}", color = White.copy(alpha = .8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
                 ActionRow(state, p)
             }
@@ -498,41 +509,6 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 BufferingSpinner(pool.playerFor(page))
             }
             if (heartOn == p.key) Icon(Ph.HeartFill, null, tint = White, modifier = Modifier.size(96.dp))
-            // Right-hand stack: the creator's avatar on top, Share to your people underneath.
-            Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 66.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    Modifier.size(42.dp).clip(CircleShape)
-                        .background(Color.Black.copy(alpha = .45f))
-                        .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape)
-                        .clickable { state.ringPickFor = p.handle },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        p.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                        color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Icon(
-                    Ph.PaperPlaneTiltBold, "Share", tint = White,
-                    modifier = Modifier.size(28.dp).clickable {
-                        val text = listOfNotNull(
-                            p.description.takeIf { it.isNotBlank() }, p.videoUrl, "On Orbit, by ${p.handle}"
-                        ).joinToString("\n")
-                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, text)
-                        }
-                        context.startActivity(
-                            android.content.Intent.createChooser(send, "Share")
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                )
-            }
             }
         }
     }
@@ -545,21 +521,30 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
     val liked = post.key in state.likedPosts
     val saved = post.key in state.savedPosts
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        OrbitChip(state.orbit[post.handle]) { state.ringPickFor = post.handle }
-        Spacer(Modifier.weight(1f))
         DockAction(
             icon = if (liked) Ph.HeartFill else Ph.HeartBold,
             label = post.likes,
             tint = if (liked) Accent else White
         ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
-        Spacer(Modifier.width(18.dp))
         val added = state.comments[post.key]?.size ?: 0
         val count = post.comments.toIntOrNull()?.let { (it + added).toString() } ?: post.comments
         DockAction(Ph.ChatCircleBold, count, White) { state.commentsFor = post }
-        Spacer(Modifier.width(18.dp))
+        DockAction(Ph.PaperPlaneTiltBold, "", White) {
+            val text = listOfNotNull(
+                post.description.takeIf { it.isNotBlank() }, post.videoUrl, "On Orbit, by ${post.handle}"
+            ).joinToString("\n")
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(
+                android.content.Intent.createChooser(send, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
         DockAction(
             icon = if (saved) Ph.BookmarkSimpleFill else Ph.BookmarkSimpleBold,
             label = "",
@@ -574,7 +559,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost) {
 @Composable
 private fun DockAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onClick() }) {
-        Icon(icon, label.ifBlank { null }, tint = tint, modifier = Modifier.size(24.dp))
+        Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(24.dp))
         if (label.isNotBlank()) {
             Spacer(Modifier.width(5.dp))
             Text(label, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -588,29 +573,26 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
     val inOrbit = ring != null
     Row(
         Modifier.clip(RoundedCornerShape(20.dp))
-            .then(
-                if (inOrbit) Modifier.background(Accent)
-                else Modifier.border(1.5.dp, Accent, RoundedCornerShape(20.dp))
-            )
+            .border(1.dp, Accent.copy(alpha = .8f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             if (inOrbit) Ph.PlanetFill else Ph.PlanetBold,
             null,
-            tint = if (inOrbit) OnAccent else Accent,
-            modifier = Modifier.size(16.dp)
+            tint = Accent,
+            modifier = Modifier.size(14.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             when (ring) {
                 RING_INNER -> "Inner circle"
                 RING_OUTER -> "Outer ring"
                 else -> "Add to orbit"
             },
-            color = if (inOrbit) OnAccent else Accent,
-            fontSize = 14.sp,
+            color = Accent,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
     }
