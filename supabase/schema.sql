@@ -125,3 +125,20 @@ revoke all on function public.profile_counts(text) from public;
 grant execute on function public.set_follow(text, text, boolean) to anon, authenticated;
 grant execute on function public.set_like(text, text, boolean) to anon, authenticated;
 grant execute on function public.profile_counts(text) to anon, authenticated;
+
+-- Accounts: one username per person. Run this in the Supabase SQL editor.
+create table if not exists public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  username text not null unique
+);
+alter table public.profiles enable row level security;
+drop policy if exists "profiles are public" on public.profiles;
+create policy "profiles are public" on public.profiles for select using (true);
+create or replace function public.add_profile() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, username) values (new.id, coalesce(new.raw_user_meta_data->>'username', new.id::text));
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.add_profile();
