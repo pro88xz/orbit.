@@ -127,7 +127,6 @@ internal fun ProfileScreen(state: OrbitState) {
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         Stat(mine.size.toString(), "Videos")
-                        Stat(state.orbit.size.toString(), "In orbit")
                         Stat(saved.size.toString(), "Saved")
                     }
                     Spacer(Modifier.height(20.dp))
