@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +89,7 @@ private val Soft = Color(0xFF9A9CA6)
 
 /** Create account, sign in, or skip. Always black, like the rest of onboarding. */
 @Composable
-internal fun AuthScreen(onDone: (signedIn: Boolean) -> Unit) {
+internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var create by remember { mutableStateOf<Boolean?>(null) }
@@ -100,17 +101,29 @@ internal fun AuthScreen(onDone: (signedIn: Boolean) -> Unit) {
     val mode = create
     androidx.activity.compose.BackHandler(mode != null) { create = null; message = null }
 
+    val pool = rememberFeedPlayerPool()
+    LaunchedEffect(video, mode) {
+        pool.sync({ page -> if (page == 0) video else null }, 0, mode == null)
+        pool.playerFor(0).volume = 0f
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val screen = maxHeight
+    if (mode == null && video != null) {
+        VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .5f), Color.Black))))
+    }
     Column(
-        Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding()
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(48.dp))
-        Icon(Ph.PlanetFill, null, tint = Color.White, modifier = Modifier.size(72.dp))
-        Spacer(Modifier.height(24.dp))
+        // On the first screen the buttons sit low, so the video has the room.
+        Spacer(Modifier.height(if (mode == null) screen * .5f else 48.dp))
+        Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
+        Spacer(Modifier.height(8.dp))
         Text(
-            when (mode) { true -> "Create your account"; false -> "Welcome back"; null -> "Join orbit" },
-            color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+            when (mode) { true -> "Create your account"; false -> "Welcome back"; null -> "Original videos only." },
+            color = Color.White, fontSize = if (mode == null) 18.sp else 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(32.dp))
         if (mode != null) {
@@ -144,7 +157,8 @@ internal fun AuthScreen(onDone: (signedIn: Boolean) -> Unit) {
         TextButton(onClick = { create = mode == false; message = null }, enabled = !busy) {
             Text(if (mode == false) "New here? Create account" else "I already have an account", color = Color.White)
         }
-        TextButton(onClick = { onDone(false) }, enabled = !busy) { Text("Skip for now", color = Soft) }
+        TextButton(onClick = { onDone(false) }, enabled = !busy) { Text("Just watch", color = Soft) }
+    }
     }
 }
 

@@ -320,9 +320,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             if (!onboarded) {
-                var joining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                if (!joining) OnboardingScreen { joining = true }
-                else AuthScreen { signedIn ->
+                AuthScreen(state.posts.firstOrNull { it.videoUrl != null }?.videoUrl) { signedIn ->
                     prefs.edit().putBoolean("onboarded", true).apply()
                     onboarded = true
                     if (signedIn) activity.recreate()
