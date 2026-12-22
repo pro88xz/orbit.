@@ -270,7 +270,7 @@ private fun OrbitAvatar(handle: String) {
 @Composable
 private fun VideoTile(post: FeedPost, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(3f / 4f).background(OrbitTheme.colors.tile).clickable(onClick = onClick)) {
-        Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
+        Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
