@@ -14,6 +14,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
@@ -549,9 +555,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             }
         }
         DockAction(
-            icon = if (liked) Ph.HeartFill else Ph.HeartBold,
+            icon = Ph.HeartBold,
             label = post.likes,
-            tint = if (liked) Accent else White
+            tint = White,
+            active = liked,
+            fillIcon = Ph.HeartFill
         ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
         val added = state.comments[post.key]?.size ?: 0
         val count = post.comments.toIntOrNull()?.let { (it + added).toString() } ?: post.comments
@@ -569,9 +577,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             )
         }
         DockAction(
-            icon = if (saved) Ph.BookmarkSimpleFill else Ph.BookmarkSimpleBold,
+            icon = Ph.BookmarkSimpleBold,
             label = "",
-            tint = if (saved) Accent else White
+            tint = White,
+            active = saved,
+            fillIcon = Ph.BookmarkSimpleFill
         ) {
             if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
             Toast.makeText(context, if (saved) "Removed from saved" else "Saved", Toast.LENGTH_SHORT).show()
@@ -579,13 +589,58 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
     }
 }
 
+/**
+ * One action in the right-hand column. Like and save have an "on" state that is Orbit's own: the icon
+ * keeps its outline with a soft white fill, and a single ring ripples out from it once. Black and
+ * white, and nothing lingers around the icon, so the column stays clean.
+ */
 @Composable
-private fun DockAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
-        Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(30.dp))
+private fun DockAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    active: Boolean = false,
+    fillIcon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val amount by animateFloatAsState(if (active) 1f else 0f, tween(350), label = "dockActive")
+    val pulse = remember { Animatable(1f) }
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        // The first composition is not a tap: only animate when it flips on.
+        if (!seen) { seen = true; return@LaunchedEffect }
+        if (active) { pulse.snapTo(0f); pulse.animateTo(1f, tween(480, easing = FastOutSlowInEasing)) }
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable {
+            if (fillIcon != null && !active) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onClick()
+        }
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            if (fillIcon != null) {
+                Icon(fillIcon, null, tint = White.copy(alpha = .4f * amount), modifier = Modifier.size(30.dp))
+            }
+            Icon(icon, label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" }, tint = tint, modifier = Modifier.size(30.dp))
+            if (fillIcon != null) {
+                // One quick ring that widens and fades the moment it turns on. Nothing stays on screen.
+                Canvas(Modifier.requiredSize(48.dp)) {
+                    val p = pulse.value
+                    if (p < 1f) {
+                        drawCircle(
+                            color = White.copy(alpha = .7f * (1f - p)),
+                            radius = (14.dp + 10.dp * p).toPx(),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
         if (label.isNotBlank()) {
             Spacer(Modifier.height(3.dp))
-            Text(label, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = White, fontSize = 13.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold)
         }
     }
 }

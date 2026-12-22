@@ -59,7 +59,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
     }
 }
 
-/** Spinner while the clip on screen is waiting for data. */
+/** Orbit's planet loader while the clip on screen is waiting for data. */
 @Composable
 internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) {
     var loading by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
@@ -73,7 +73,7 @@ internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) 
         loading = player.playbackState == Player.STATE_BUFFERING
         onDispose { player.removeListener(listener) }
     }
-    if (loading) CircularProgressIndicator(modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
+    if (loading) OrbitLoader(modifier, 56.dp)
 }
 
 private fun saveVideo(context: Context, url: String) {
