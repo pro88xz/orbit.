@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +95,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var create by remember { mutableStateOf<Boolean?>(null) }
-    var username by remember { mutableStateOf(deviceHandle(context)) }
+    var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -101,78 +103,113 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     val mode = create
     androidx.activity.compose.BackHandler(mode != null) { create = null; message = null }
 
+    var reveal by remember { mutableStateOf(false) }
     val pool = rememberFeedPlayerPool()
-    LaunchedEffect(video, mode) {
-        pool.sync({ page -> if (page == 0) video else null }, 0, mode == null)
+    LaunchedEffect(video) {
+        pool.sync({ page -> if (page == 0) video else null }, 0, true)
         pool.playerFor(0).volume = 0f
     }
+    val ready = mode == null || (!busy && "@" in email && password.length >= 6 && (!mode || username.length >= 3))
+    fun send() {
+        if (mode == null || !ready) return
+        busy = true; message = null
+        scope.launch {
+            message = Auth.submit(context, mode, email, password, username)
+            busy = false
+            if (message == null) onDone(true)
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-    val screen = maxHeight
-    if (mode == null && video != null) {
-        VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .5f), Color.Black))))
-    }
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // On the first screen the buttons sit low, so the video has the room.
-        Spacer(Modifier.height(if (mode == null) screen * .5f else 48.dp))
-        Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            when (mode) { true -> "Create your account"; false -> "Welcome back"; null -> "Original videos only." },
-            color = Color.White, fontSize = if (mode == null) 18.sp else 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(32.dp))
-        if (mode != null) {
-            if (mode) Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24) }, "Username")
-            Field(email, { email = it.trim() }, "Email", KeyboardType.Email)
-            Field(password, { password = it }, "Password (6 or more)", KeyboardType.Password)
-        }
-        message?.let { Text(it, color = Color.White, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp)) }
-        Spacer(Modifier.height(12.dp))
-        val ready = mode == null || (!busy && "@" in email && password.length >= 6 && (!mode || username.length >= 3))
-        Button(
-            onClick = {
-                if (mode == null) create = true
-                else {
-                    busy = true; message = null
-                    scope.launch {
-                        message = Auth.submit(context, mode, email, password, username)
-                        busy = false
-                        if (message == null) onDone(true)
-                    }
-                }
-            },
-            enabled = ready,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.White, contentColor = Color.Black,
-                disabledContainerColor = Color(0xFF3A3B44), disabledContentColor = Soft
+        val screen = maxHeight
+        if (video != null) VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
+        // The same film carries on behind the forms, dimmed so the words lead.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    if (mode == null) listOf(Color.Transparent, Color.Black.copy(alpha = .5f), Color.Black)
+                    else listOf(Color.Black.copy(alpha = .45f), Color.Black.copy(alpha = .88f), Color.Black)
+                )
             )
-        ) { Text(if (busy) "Please wait…" else if (mode == false) "Sign in" else "Create account", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
-        TextButton(onClick = { create = mode == false; message = null }, enabled = !busy) {
-            Text(if (mode == false) "New here? Create account" else "I already have an account", color = Color.White)
+        )
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 16.dp),
+            horizontalAlignment = if (mode == null) Alignment.CenterHorizontally else Alignment.Start
+        ) {
+            if (mode == null) {
+                Spacer(Modifier.height(screen * .5f))
+                Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Original videos only.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(44.dp))
+                Primary("Create account", true) { create = true }
+                TextButton(onClick = { create = false }) { Text("I already have an account", color = Color.White) }
+                TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
+            } else {
+                Text(
+                    "\u2190", color = Color.White, fontSize = 26.sp,
+                    modifier = Modifier.clickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
+                )
+                Spacer(Modifier.height(screen * .12f))
+                Text(
+                    if (mode) "Claim your\nname." else "Welcome\nback.",
+                    color = Color.White, fontSize = 44.sp, lineHeight = 46.sp,
+                    fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp
+                )
+                Spacer(Modifier.height(32.dp))
+                if (mode) Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24) }, "Username", prefix = "@")
+                Field(email, { email = it.trim() }, "Email", KeyboardType.Email)
+                Field(
+                    password, { password = it }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
+                    hidden = !reveal, done = { send() }, action = if (reveal) "Hide" else "Show", onAction = { reveal = !reveal }
+                )
+                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                Spacer(Modifier.height(28.dp))
+                Primary(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Sign in", ready) { send() }
+                TextButton(
+                    onClick = { create = !mode; message = null }, enabled = !busy,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) { Text(if (mode) "I already have an account" else "New here? Create account", color = Color.White) }
+            }
         }
-        TextButton(onClick = { onDone(false) }, enabled = !busy) { Text("Just watch", color = Soft) }
-    }
     }
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType = KeyboardType.Ascii) {
-    OutlinedTextField(
+private fun Primary(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().height(54.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.White, contentColor = Color.Black,
+            disabledContainerColor = Color.White.copy(alpha = .28f), disabledContentColor = Color.White.copy(alpha = .7f)
+        )
+    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+}
+
+/** A line to write on rather than a box. */
+@Composable
+private fun Field(
+    value: String, onChange: (String) -> Unit, label: String, type: KeyboardType = KeyboardType.Ascii,
+    prefix: String? = null, hidden: Boolean = false, done: (() -> Unit)? = null,
+    action: String? = null, onAction: () -> Unit = {}
+) {
+    TextField(
         value, onChange, label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = type),
-        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 19.sp),
+        prefix = prefix?.let { p -> { Text(p, color = Soft, fontSize = 19.sp) } },
+        trailingIcon = action?.let { a -> { TextButton(onClick = onAction) { Text(a, color = Color.White) } } },
+        keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (done == null) ImeAction.Next else ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { done?.invoke() }),
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
+        colors = TextFieldDefaults.colors(
             focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
-            focusedBorderColor = Color.White, unfocusedBorderColor = Color(0xFF48484A),
-            focusedLabelColor = Color.White, unfocusedLabelColor = Soft
+            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.White, unfocusedIndicatorColor = Color.White.copy(alpha = .3f),
+            focusedLabelColor = Soft, unfocusedLabelColor = Soft
         ),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
     )
 }
