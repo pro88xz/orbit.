@@ -1,5 +1,16 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -138,7 +149,7 @@ internal fun ProfileScreen(state: OrbitState) {
     cropping?.let { picture ->
         val target = column
         val round = target == "avatar"
-        CropDialog(picture, if (round) 1f else 3f, round, if (round) 512 else 1280, { cropping = null }) { cut ->
+        CropDialog(picture, if (round) 1f else COVER_ASPECT, round, if (round) 512 else 1280, { cropping = null }) { cut ->
             cropping = null
             scope.launch {
                 uploading = true
@@ -178,7 +189,21 @@ internal fun ProfileScreen(state: OrbitState) {
         }
     }
 
+    val grid = rememberLazyGridState()
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // While the cover is under the status bar its icons are white; after scrolling, a plain strip takes over.
+    val statusPx = with(LocalDensity.current) { statusBar.roundToPx() }
+    val scrolled by remember(statusPx) {
+        derivedStateOf { grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > statusPx * 3 }
+    }
+    DisposableEffect(scrolled) {
+        state.coverUnderStatus = !scrolled
+        onDispose { state.coverUnderStatus = false }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
+        state = grid,
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
@@ -187,58 +212,57 @@ internal fun ProfileScreen(state: OrbitState) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth()) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(3f).background(OrbitTheme.colors.tile)
-                        .clickable(onClickLabel = "Change cover") { pick("cover") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
-                    else Text("Add a cover", color = OrbitTheme.colors.muted, fontSize = 13.sp)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val coverHeight = maxWidth / COVER_ASPECT
+                    Box(
+                        Modifier.fillMaxWidth().height(coverHeight).background(OrbitTheme.colors.tile)
+                            .clickable(onClickLabel = "Change cover") { pick("cover") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
+                        else Text("Add a cover", color = OrbitTheme.colors.muted, fontSize = 13.sp)
+                        // Keeps the status bar and the two buttons readable over any picture.
+                        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(statusBar + 40.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent))))
+                    }
+                    Row(Modifier.align(Alignment.TopEnd).padding(top = statusBar + 6.dp, end = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CoverButton(Ph.MagnifyingGlassBold, "Search") { state.searchOpen = true }
+                        CoverButton(Icons.Outlined.Tune, "Settings") { state.settingsOpen = true }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = coverHeight - 40.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        OrbitAvatar(handle, avatar, uploading) { pick("avatar") }
+                        Row(Modifier.weight(1f).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                            Stat(SupabaseApi.compact(followers), "Followers")
+                            Stat(SupabaseApi.compact(likesReceived), "Likes")
+                        }
+                    }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("@$handle", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.weight(1f))
-                    Icon(Ph.MagnifyingGlassBold, "Search", tint = OrbitTheme.colors.ink, modifier = Modifier.size(26.dp).clickable { state.searchOpen = true })
-                    Spacer(Modifier.width(22.dp))
-                    Icon(Icons.Outlined.Tune, "Settings", tint = OrbitTheme.colors.ink, modifier = Modifier.size(26.dp).clickable { state.settingsOpen = true })
-                }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(8.dp))
-                    OrbitAvatar(handle, avatar) { pick("avatar") }
-                    Text(
-                        if (uploading) "Uploading…" else "Change photo", color = OrbitTheme.colors.muted, fontSize = 12.sp,
-                        modifier = Modifier.clickable { pick("avatar") }.padding(6.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(name.ifBlank { handle }, color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    if (name.isNotBlank()) Text("@$handle", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    Text(name.ifBlank { handle }, color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                    if (name.isNotBlank() && name != handle) Text("@$handle", color = OrbitTheme.colors.muted, fontSize = 14.sp)
                     if (bio.isNotBlank()) {
-                        Text(bio, color = OrbitTheme.colors.ink.copy(alpha = .85f), fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                        Text(bio, color = OrbitTheme.colors.ink.copy(alpha = .85f), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     }
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Text(
                             link.substringAfter("://"), color = OrbitTheme.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { runCatching { opener.openUri(link) } }.padding(top = 8.dp)
+                            modifier = Modifier.clickable { runCatching { opener.openUri(link) } }.padding(top = 4.dp)
                         )
                     }
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                        Stat(SupabaseApi.compact(followers), "Followers")
-                        Stat(SupabaseApi.compact(likesReceived), "Likes")
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { editing = true },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
                         OutlinedButton(
                             onClick = {
@@ -248,14 +272,15 @@ internal fun ProfileScreen(state: OrbitState) {
                                 }
                                 context.startActivity(android.content.Intent.createChooser(send, "Share profile").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                             },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, OrbitTheme.colors.line),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbitTheme.colors.ink)
                         ) { Text("Share profile", fontWeight = FontWeight.Bold) }
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth()) {
                     profileTabs.forEachIndexed { i, (label, icon) ->
                         val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "tab")
@@ -275,7 +300,7 @@ internal fun ProfileScreen(state: OrbitState) {
         }
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (tab) { 0 -> "No videos yet"; 1 -> "Nothing liked yet"; else -> "Nothing saved yet" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
@@ -304,6 +329,9 @@ internal fun ProfileScreen(state: OrbitState) {
                 VideoTile(post, pinned = tab == 0 && url in pins, onLongClick = if (tab == 0) ({ togglePin(url) }) else null) { state.openInFeed(post) }
             }
         }
+    }
+
+    if (scrolled) Box(Modifier.fillMaxWidth().height(statusBar).background(OrbitTheme.colors.bg))
     }
 
     if (editing) {
@@ -357,26 +385,42 @@ private fun Stat(value: String, label: String) {
     }
 }
 
-/** Your picture: your initial inside Orbit's ring, with one small planet on the ring. */
+/** Your picture inside Orbit's ring, with one small planet on it and a camera to change it. */
 @Composable
-private fun OrbitAvatar(handle: String, photo: String, onClick: () -> Unit) {
-    Box(Modifier.size(124.dp).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
+private fun OrbitAvatar(handle: String, photo: String, uploading: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(100.dp).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
         val ringInk = OrbitTheme.colors.ink
-        Canvas(Modifier.size(124.dp)) {
-            val r = size.minDimension / 2f - 2.dp.toPx()
-            drawCircle(ringInk.copy(alpha = .22f), radius = r, style = Stroke(1.dp.toPx()))
+        val ground = OrbitTheme.colors.bg
+        Canvas(Modifier.size(100.dp)) {
+            val r = size.minDimension / 2f - 4.dp.toPx()
+            drawCircle(ground, radius = r)
+            drawCircle(ringInk.copy(alpha = .3f), radius = r, style = Stroke(1.dp.toPx()))
             val a = Math.toRadians(-40.0)
             drawCircle(ringInk, radius = 4.dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
         }
-        Box(
-            Modifier.size(96.dp).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.ink.copy(alpha = .6f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(82.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {
+            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
             if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
+            if (uploading) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            }
         }
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(OrbitTheme.colors.accent),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.PhotoCamera, null, tint = OrbitTheme.colors.onAccent, modifier = Modifier.size(14.dp)) }
     }
 }
+
+@Composable
+private fun CoverButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Width to height of the cover, used by both the page and the crop screen. */
+private const val COVER_ASPECT = 2.25f
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)

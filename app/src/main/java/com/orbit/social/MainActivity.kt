@@ -194,6 +194,8 @@ class OrbitState {
     var reloadTick by mutableIntStateOf(0)
     fun reload() { reloadTick++ }
     var tab by mutableIntStateOf(0)
+    /** True while the profile cover sits behind the status bar. */
+    var coverUnderStatus by mutableStateOf(false)
     var unread by mutableIntStateOf(0)
     /** 0 = Your Orbit (only people you added), 1 = Nearby (not live yet), 2 = Discover (everyone). */
     var feed by mutableIntStateOf(2)
@@ -297,8 +299,9 @@ private fun OrbitApp() {
     val themedDark = resolveDark(state.themeMode)
     val alwaysDark = immersive || state.createOpen
     val screenDark = themedDark || alwaysDark
-    val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
-    val navDark = if (state.commentsFor != null) themedDark else statusDark
+    val profile = barVisible && state.tab > 2
+    val statusDark = (profile && state.coverUnderStatus) || screenDark || showLaunch || !onboarded || state.authOpen
+    val navDark = if (state.commentsFor != null || profile) screenDark || !onboarded || showLaunch || state.authOpen else statusDark
     val activity = context as ComponentActivity
     DisposableEffect(statusDark, navDark) {
         activity.enableEdgeToEdge(
@@ -334,7 +337,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || profile) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
