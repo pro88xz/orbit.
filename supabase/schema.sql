@@ -160,3 +160,39 @@ begin
   end;
   return new;
 end $$;
+
+
+-- Profile details: name, bio, link, photo, cover and up to three pinned videos.
+alter table public.profiles add column if not exists display_name text;
+alter table public.profiles add column if not exists bio text;
+alter table public.profiles add column if not exists link text;
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists cover_url text;
+alter table public.profiles add column if not exists pinned text[] not null default '{}';
+alter table public.profiles drop constraint if exists profiles_details_ck;
+alter table public.profiles add constraint profiles_details_ck check (
+  char_length(display_name) <= 30
+  and char_length(bio) <= 150
+  and char_length(link) <= 100 and (link is null or link ~* '^https?://[^ ]+\.[^ ]+$')
+  and cardinality(pinned) <= 3
+  -- A photo or cover can only point at a file in the owner's own folder of the profiles bucket.
+  and (avatar_url is null or position('/storage/v1/object/public/profiles/' || id::text || '/' in avatar_url) > 0)
+  and (cover_url is null or position('/storage/v1/object/public/profiles/' || id::text || '/' in cover_url) > 0)
+);
+drop policy if exists "own profile update" on public.profiles;
+create policy "own profile update" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+
+-- Photos and covers: public to read, but only the signed-in owner can write inside their own folder (<user id>/...).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profiles', 'profiles', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "own folder insert" on storage.objects;
+create policy "own folder insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "own folder update" on storage.objects;
+create policy "own folder update" on storage.objects for update to authenticated
+  using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "own folder delete" on storage.objects;
+create policy "own folder delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
