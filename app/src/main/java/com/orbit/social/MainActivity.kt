@@ -1029,45 +1029,6 @@ private fun InboxScreen() {
     }
 }
 
-@Composable
-private fun SettingsScreen(state: OrbitState) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle("Settings")
-            Spacer(Modifier.weight(1f))
-            TitleAction("Done") { state.settingsOpen = false }
-        }
-        Spacer(Modifier.height(24.dp))
-        Text("Appearance", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("The feed stays black so video looks its best.", color = OrbitTheme.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-        val context = LocalContext.current
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ThemeMode.entries.forEach { mode ->
-                val on = state.themeMode == mode
-                Box(
-                    Modifier.weight(1f).height(46.dp).clip(ButtonShape)
-                        .background(if (on) OrbitTheme.colors.accent else Color.Transparent)
-                        .border(1.dp, if (on) OrbitTheme.colors.accent else OrbitTheme.colors.line, ButtonShape)
-                        .clickable { state.themeMode = mode; ThemeMode.save(context, mode) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(mode.label, color = if (on) OrbitTheme.colors.onAccent else OrbitTheme.colors.ink, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-        Text("Account", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        val email = Auth.email(context)
-        if (email != null) Text(email, color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        TextButton(onClick = {
-            if (email == null) { state.settingsOpen = false; state.authOpen = true }
-            else { Auth.signOut(context); (context as ComponentActivity).recreate() }
-        }) { Text(if (email == null) "Sign in or create account" else "Sign out", color = OrbitTheme.colors.ink, fontWeight = FontWeight.SemiBold) }
-        Spacer(Modifier.height(16.dp))
-        Text("Privacy controls and notifications aren't live yet.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
-    }
-}
-
 /** A plain circle with the person's photo, or the first letter of the handle. */
 @Composable
 private fun Avatar(handle: String, size: Int) {
