@@ -208,3 +208,8 @@ create policy "own folder delete" on storage.objects for delete to authenticated
 insert into public.orbit_profiles (id, username)
   select id, coalesce(raw_user_meta_data->>'username', id::text) from auth.users
   on conflict do nothing;
+
+-- Table permissions, stated outright: without them a signed-in save is refused with 403.
+-- Row level security above still limits each account to its own row; id can never be changed.
+grant select on public.orbit_profiles to anon, authenticated;
+grant update (username, display_name, bio, link, avatar_url, cover_url, pinned) on public.orbit_profiles to authenticated;
