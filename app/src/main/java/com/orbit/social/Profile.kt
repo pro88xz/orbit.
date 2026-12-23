@@ -1,6 +1,20 @@
 package com.orbit.social
 
 import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,7 +85,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private val profileTabs = listOf("Videos", "Liked", "Saved")
+private val profileTabs = listOf("Videos" to Icons.Outlined.GridView, "Liked" to Icons.Outlined.FavoriteBorder, "Saved" to Icons.Outlined.BookmarkBorder)
 
 /**
  * Your page. It follows the chosen theme (the feed is the stage and stays black; this is your room). Everything on it is real: your videos, what you liked, what you saved, how many
@@ -91,7 +105,68 @@ internal fun ProfileScreen(state: OrbitState) {
     val mine = videos.filter { it.handle == handle }
     val liked = videos.filter { it.key in state.likedPosts }
     val saved = videos.filter { it.key in state.savedPosts }
-    val shown = when (tab) { 0 -> mine; 1 -> liked; else -> saved }
+
+    // Server copy of the profile. Signed out, only the name and bio kept on this phone are used.
+    val signedIn = Auth.email(context) != null
+    val scope = rememberCoroutineScope()
+    var link by remember { mutableStateOf(prefs.getString("profile_link", "").orEmpty()) }
+    var avatar by remember { mutableStateOf(prefs.getString("profile_avatar", "").orEmpty()) }
+    var cover by remember { mutableStateOf(prefs.getString("profile_cover", "").orEmpty()) }
+    var pins by remember { mutableStateOf(emptyList<String>()) }
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    LaunchedEffect(handle, signedIn, state.reloadTick) {
+        if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
+        val p = ProfileData.fetch(handle) ?: return@LaunchedEffect
+        fun text(k: String) = if (p.isNull(k)) "" else p.optString(k)
+        if (!p.isNull("display_name")) name = text("display_name")
+        if (!p.isNull("bio")) bio = text("bio")
+        link = text("link"); avatar = text("avatar_url"); cover = text("cover_url")
+        Avatars.set(handle, avatar)
+        pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+        prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover).apply()
+    }
+    var column by remember { mutableStateOf("avatar") }
+    var uploading by remember { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf<Bitmap?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            // Large enough that zooming in still looks sharp.
+            val picture = ProfileData.load(context, uri, 2048)
+            if (picture == null) say("Couldn't open that picture") else cropping = picture
+        }
+    }
+    cropping?.let { picture ->
+        val target = column
+        val round = target == "avatar"
+        CropDialog(picture, if (round) 1f else 3f, round, if (round) 512 else 1280, { cropping = null }) { cut ->
+            cropping = null
+            scope.launch {
+                uploading = true
+                val url = ProfileData.upload(context, cut, target)
+                uploading = false
+                if (url == null) say("Couldn't upload. Check your connection, or sign in again.")
+                else {
+                    if (round) { avatar = url; Avatars.set(handle, url) } else cover = url
+                    prefs.edit().putString("profile_$target", url).apply()
+                }
+            }
+        }
+    }
+    fun pick(target: String) {
+        if (!signedIn) say("Sign in to add a photo")
+        else if (!uploading) { column = target; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    }
+    fun togglePin(url: String) {
+        if (!signedIn) return say("Sign in to pin videos")
+        if (url !in pins && pins.size >= 3) return say("You can pin up to 3 videos")
+        val next = if (url in pins) pins - url else pins + url
+        scope.launch {
+            if (ProfileData.save(context, JSONObject().put("pinned", JSONArray(next)))) {
+                pins = next; say(if (url in next) "Pinned" else "Unpinned")
+            } else say("Couldn't save. Try again.")
+        }
+    }
+    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 1 -> liked; else -> saved }
 
     // Followers and likes come from the server. The last values are kept so they never flash back to 0.
     var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
@@ -112,6 +187,14 @@ internal fun ProfileScreen(state: OrbitState) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(3f).background(OrbitTheme.colors.tile)
+                        .clickable(onClickLabel = "Change cover") { pick("cover") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
+                    else Text("Add a cover", color = OrbitTheme.colors.muted, fontSize = 13.sp)
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -124,12 +207,24 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(8.dp))
-                    OrbitAvatar(handle)
+                    OrbitAvatar(handle, avatar) { pick("avatar") }
+                    Text(
+                        if (uploading) "Uploading…" else "Change photo", color = OrbitTheme.colors.muted, fontSize = 12.sp,
+                        modifier = Modifier.clickable { pick("avatar") }.padding(6.dp)
+                    )
                     Spacer(Modifier.height(12.dp))
                     Text(name.ifBlank { handle }, color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     if (name.isNotBlank()) Text("@$handle", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
                     if (bio.isNotBlank()) {
                         Text(bio, color = OrbitTheme.colors.ink.copy(alpha = .85f), fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                    }
+                    if (link.isNotBlank()) {
+                        val opener = LocalUriHandler.current
+                        Text(
+                            link.substringAfter("://"), color = OrbitTheme.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { runCatching { opener.openUri(link) } }.padding(top = 8.dp)
+                        )
                     }
                     Spacer(Modifier.height(20.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -162,13 +257,13 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Spacer(Modifier.height(22.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    profileTabs.forEachIndexed { i, label ->
+                    profileTabs.forEachIndexed { i, (label, icon) ->
                         val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "tab")
                         Column(
                             Modifier.weight(1f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = i }.padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(label, color = if (tab == i) OrbitTheme.colors.ink else OrbitTheme.colors.muted, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Icon(icon, label, tint = if (tab == i) OrbitTheme.colors.ink else OrbitTheme.colors.muted, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.height(6.dp))
                             // The planet: a single dot marks where you are.
                             Box(Modifier.size(6.dp).clip(CircleShape).background(OrbitTheme.colors.ink.copy(alpha = on)))
@@ -204,13 +299,17 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
             }
         } else {
-            items(shown, key = { it.key }) { post -> VideoTile(post) { state.openInFeed(post) } }
+            items(shown, key = { it.key }) { post ->
+                val url = post.videoUrl.orEmpty()
+                VideoTile(post, pinned = tab == 0 && url in pins, onLongClick = if (tab == 0) ({ togglePin(url) }) else null) { state.openInFeed(post) }
+            }
         }
     }
 
     if (editing) {
         var draftName by remember { mutableStateOf(name) }
         var draftBio by remember { mutableStateOf(bio) }
+        var draftLink by remember { mutableStateOf(link) }
         val fieldColors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = OrbitTheme.colors.ink, unfocusedTextColor = OrbitTheme.colors.ink,
             focusedBorderColor = OrbitTheme.colors.ink, unfocusedBorderColor = OrbitTheme.colors.line,
@@ -223,15 +322,26 @@ internal fun ProfileScreen(state: OrbitState) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(draftName, { draftName = it.take(30) }, label = { Text("Name") }, singleLine = true, colors = fieldColors)
-                    OutlinedTextField(draftBio, { draftBio = it.take(120) }, label = { Text("Bio") }, maxLines = 4, colors = fieldColors)
-                    Text("Saved on this phone. Accounts are coming.", color = OrbitTheme.colors.muted, fontSize = 12.sp)
+                    OutlinedTextField(draftBio, { draftBio = it.take(150) }, label = { Text("Bio") }, maxLines = 4, colors = fieldColors)
+                    if (signedIn) OutlinedTextField(draftLink, { draftLink = it.trim().take(92) }, label = { Text("Link") }, singleLine = true, colors = fieldColors)
+                    Text(if (signedIn) "Visible to everyone." else "Saved on this phone. Sign in to save it to your account.", color = OrbitTheme.colors.muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    name = draftName.trim(); bio = draftBio.trim()
-                    prefs.edit().putString("profile_name", name).putString("profile_bio", bio).apply()
-                    editing = false
+                    val n = draftName.trim(); val d = draftBio.trim()
+                    val l = draftLink.let { if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+                    if (l.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(l)) return@TextButton say("That link doesn't look right")
+                    scope.launch {
+                        val ok = !signedIn || ProfileData.save(
+                            context,
+                            JSONObject().put("display_name", n).put("bio", d).put("link", if (l.isBlank()) JSONObject.NULL else l)
+                        )
+                        if (!ok) return@launch say("Couldn't save. Check your connection, or sign in again.")
+                        name = n; bio = d; if (signedIn) link = l
+                        prefs.edit().putString("profile_name", n).putString("profile_bio", d).putString("profile_link", link).apply()
+                        editing = false
+                    }
                 }) { Text("Save", color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel", color = OrbitTheme.colors.muted) } }
@@ -249,8 +359,8 @@ private fun Stat(value: String, label: String) {
 
 /** Your picture: your initial inside Orbit's ring, with one small planet on the ring. */
 @Composable
-private fun OrbitAvatar(handle: String) {
-    Box(Modifier.size(124.dp), contentAlignment = Alignment.Center) {
+private fun OrbitAvatar(handle: String, photo: String, onClick: () -> Unit) {
+    Box(Modifier.size(124.dp).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
         val ringInk = OrbitTheme.colors.ink
         Canvas(Modifier.size(124.dp)) {
             val r = size.minDimension / 2f - 2.dp.toPx()
@@ -263,15 +373,22 @@ private fun OrbitAvatar(handle: String) {
             contentAlignment = Alignment.Center
         ) {
             Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+            if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
         }
     }
 }
 
 @Composable
-private fun VideoTile(post: FeedPost, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(3f / 4f).background(OrbitTheme.colors.tile).clickable(onClick = onClick)) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+    Box(Modifier.aspectRatio(3f / 4f).background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
+        if (pinned) Text(
+            "Pinned", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp)
+        )
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f))))

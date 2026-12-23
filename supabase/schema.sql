@@ -127,32 +127,35 @@ grant execute on function public.set_like(text, text, boolean) to anon, authenti
 grant execute on function public.profile_counts(text) to anon, authenticated;
 
 -- Accounts: one username per person. Run this in the Supabase SQL editor.
-create table if not exists public.profiles (
+create table if not exists public.orbit_profiles (
   id uuid primary key references auth.users on delete cascade,
   username text not null unique
 );
-alter table public.profiles enable row level security;
-drop policy if exists "profiles are public" on public.profiles;
-create policy "profiles are public" on public.profiles for select using (true);
-create or replace function public.add_profile() returns trigger
+alter table public.orbit_profiles enable row level security;
+drop policy if exists "profiles are public" on public.orbit_profiles;
+create policy "profiles are public" on public.orbit_profiles for select using (true);
+create or replace function public.add_orbit_profile() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, username) values (new.id, coalesce(new.raw_user_meta_data->>'username', new.id::text));
+  insert into public.orbit_profiles (id, username) values (new.id, coalesce(new.raw_user_meta_data->>'username', new.id::text));
   return new;
 end $$;
+-- The live project already had a differently shaped "profiles" table, so sign-ups failed against it.
+-- Orbit keeps its own table and leaves that one alone.
 drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created after insert on auth.users for each row execute function public.add_profile();
+drop trigger if exists on_orbit_user_created on auth.users;
+create trigger on_orbit_user_created after insert on auth.users for each row execute function public.add_orbit_profile();
 
 -- Lets people choose or change their own username. Run after the accounts block.
-drop policy if exists "own profile update" on public.profiles;
-create policy "own profile update" on public.profiles for update using (auth.uid() = id);
+drop policy if exists "own profile update" on public.orbit_profiles;
+create policy "own profile update" on public.orbit_profiles for update using (auth.uid() = id);
 
 -- A profile problem must never block a Google sign-up, which arrives without a username.
-create or replace function public.add_profile() returns trigger
+create or replace function public.add_orbit_profile() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   begin
-    insert into public.profiles (id, username)
+    insert into public.orbit_profiles (id, username)
     values (new.id, coalesce(new.raw_user_meta_data->>'username', new.id::text))
     on conflict (id) do nothing;
   exception when others then
@@ -160,3 +163,53 @@ begin
   end;
   return new;
 end $$;
+
+
+-- Profile details: name, bio, link, photo, cover and up to three pinned videos.
+alter table public.orbit_profiles add column if not exists display_name text;
+alter table public.orbit_profiles add column if not exists bio text;
+alter table public.orbit_profiles add column if not exists link text;
+alter table public.orbit_profiles add column if not exists avatar_url text;
+alter table public.orbit_profiles add column if not exists cover_url text;
+alter table public.orbit_profiles add column if not exists pinned text[] not null default '{}';
+alter table public.orbit_profiles drop constraint if exists profiles_details_ck;
+alter table public.orbit_profiles add constraint profiles_details_ck check (
+  char_length(display_name) <= 30
+  and char_length(bio) <= 150
+  and char_length(link) <= 100 and (link is null or link ~* '^https?://[^ ]+\.[^ ]+$')
+  and cardinality(pinned) <= 3
+  -- A photo or cover can only point at a file in the owner's own folder of the profiles bucket.
+  and (avatar_url is null or position('/storage/v1/object/public/profiles/' || id::text || '/' in avatar_url) > 0)
+  and (cover_url is null or position('/storage/v1/object/public/profiles/' || id::text || '/' in cover_url) > 0)
+);
+drop policy if exists "own profile update" on public.orbit_profiles;
+create policy "own profile update" on public.orbit_profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+
+-- Photos and covers: public to read, but only the signed-in owner can write inside their own folder (<user id>/...).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profiles', 'profiles', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+-- Replacing or deleting a file also needs permission to see it.
+drop policy if exists "own folder select" on storage.objects;
+create policy "own folder select" on storage.objects for select to authenticated
+  using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "own folder insert" on storage.objects;
+create policy "own folder insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "own folder update" on storage.objects;
+create policy "own folder update" on storage.objects for update to authenticated
+  using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "own folder delete" on storage.objects;
+create policy "own folder delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Accounts made before this table existed.
+insert into public.orbit_profiles (id, username)
+  select id, coalesce(raw_user_meta_data->>'username', id::text) from auth.users
+  on conflict do nothing;
+
+-- Table permissions, stated outright: without them a signed-in save is refused with 403.
+-- Row level security above still limits each account to its own row; id can never be changed.
+grant select on public.orbit_profiles to anon, authenticated;
+grant update (username, display_name, bio, link, avatar_url, cover_url, pinned) on public.orbit_profiles to authenticated;

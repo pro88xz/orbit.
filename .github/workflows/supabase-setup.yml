@@ -71,6 +71,53 @@ jobs:
           rpc set_like "{\"p_video_url\":\"$U\",\"p_liker\":\"$A\",\"p_on\":false}"
           end=$(likes_of "$E"); echo "likes after unlike: $end"; test "$end" = "$start"
 
+      - name: Verify profile photos, covers and details (own account only)
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -uE
+          # Say which check failed in the run summary.
+          code=""
+          trap 'echo "::error title=Profile check failed::line $LINENO, last status $code: ${BASH_COMMAND:0:120}"' ERR
+          ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json")
+          PUB=(-H "apikey: $SUPABASE_PUBLISHABLE_KEY")
+          N="cip$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"
+          mk() {
+            local r body id
+            r=$(curl -sS -w '\n%{http_code}' -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}")
+            body=$(sed '$d' <<<"$r"); id=$(jq -r '.id // empty' <<<"$body")
+            if [ -z "$id" ]; then echo "::error title=Could not create test account::HTTP ${r##*$'\n'} ${body:0:300}" >&2; fi
+            echo "$id"
+          }
+          login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -r .access_token; }
+          A="${N}a"; B="${N}b"; IA=$(mk "$A"); IB=$(mk "$B")
+          cleanup() {
+            for u in "$IA" "$IB"; do
+              for f in avatar.png cover.png; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/profiles/$u/$f" "${ADMIN[@]}"; done
+              curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}"
+            done
+          }
+          trap cleanup EXIT
+          test -n "$IA" -a "$IA" != null -a -n "$IB" -a "$IB" != null
+          TA=$(login "$A"); TB=$(login "$B"); test -n "$TA" -a "$TA" != null
+          printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' | base64 -d > /tmp/p.png
+          up() { curl -s -o /dev/null -w '%{http_code}' -X POST "$SUPABASE_URL/storage/v1/object/profiles/$2" "${PUB[@]}" ${1:+-H "Authorization: Bearer $1"} -H "Content-Type: ${3:-image/png}" -H "x-upsert: true" --data-binary @/tmp/p.png; }
+          code=$(up "$TA" "$IA/avatar.png"); echo "own avatar upload: $code"; test "$code" = 200
+          code=$(up "$TA" "$IA/avatar.png"); echo "own avatar replace: $code"; test "$code" = 200
+          code=$(up "$TA" "$IB/avatar.png"); echo "upload into someone else's folder: $code"; test "$code" -ge 400
+          code=$(up "" "$IA/anon.png"); echo "upload with no account: $code"; test "$code" -ge 400
+          code=$(up "$TA" "$IA/x.html" text/html); echo "upload of a non-image: $code"; test "$code" -ge 400
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/storage/v1/object/public/profiles/$IA/avatar.png"); echo "public read: $code"; test "$code" = 200
+          URL="$SUPABASE_URL/storage/v1/object/public/profiles/$IA/avatar.png"
+          patch() { curl -s -o /dev/null -w '%{http_code}' -X PATCH "$SUPABASE_URL/rest/v1/orbit_profiles?id=eq.$2" "${PUB[@]}" -H "Authorization: Bearer $1" -H "Content-Type: application/json" -d "$3"; }
+          code=$(patch "$TA" "$IA" "{\"display_name\":\"CI Test\",\"bio\":\"hello\",\"link\":\"https://example.com\",\"avatar_url\":\"$URL\",\"pinned\":[\"a\",\"b\",\"c\"]}"); echo "own details: $code"; test "$code" -lt 300
+          code=$(patch "$TA" "$IA" '{"pinned":["a","b","c","d"]}'); echo "4 pins: $code"; test "$code" -ge 400
+          code=$(patch "$TA" "$IA" '{"link":"javascript:alert(1)"}'); echo "bad link: $code"; test "$code" -ge 400
+          code=$(patch "$TA" "$IA" '{"avatar_url":"https://evil.example/x.png"}'); echo "photo from another host: $code"; test "$code" -ge 400
+          code=$(patch "$TA" "$IA" "{\"avatar_url\":\"$SUPABASE_URL/storage/v1/object/public/profiles/$IB/avatar.png\"}"); echo "photo from someone else's folder: $code"; test "$code" -ge 400
+          patch "$TB" "$IA" '{"bio":"hacked"}' > /dev/null
+          bio=$(curl -fsS "$SUPABASE_URL/rest/v1/orbit_profiles?id=eq.$IA&select=bio" "${PUB[@]}" | jq -r '.[0].bio'); echo "bio after another account tried to edit it: $bio"; test "$bio" = hello
+
       - name: Check every video URL is reachable
         run: |
           curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[].video_url' | while read -r u; do

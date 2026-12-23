@@ -637,6 +637,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                     post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
                     color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
+                AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
             }
             Box(
                 Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent),
@@ -1067,7 +1068,7 @@ private fun SettingsScreen(state: OrbitState) {
     }
 }
 
-/** A plain circle with the first letter of the handle; real photos arrive with accounts. */
+/** A plain circle with the person's photo, or the first letter of the handle. */
 @Composable
 private fun Avatar(handle: String, size: Int) {
     Box(
@@ -1075,6 +1076,7 @@ private fun Avatar(handle: String, size: Int) {
         contentAlignment = Alignment.Center
     ) {
         Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
+        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
     }
 }
 
