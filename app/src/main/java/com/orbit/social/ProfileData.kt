@@ -58,13 +58,13 @@ internal object ProfileData {
     }
 
     suspend fun fetch(username: String): JSONObject? = withContext(Dispatchers.IO) {
-        val path = "rest/v1/profiles?username=eq.${Uri.encode(username)}&select=display_name,bio,link,avatar_url,cover_url,pinned"
+        val path = "rest/v1/orbit_profiles?username=eq.${Uri.encode(username)}&select=display_name,bio,link,avatar_url,cover_url,pinned"
         call("GET", path, null, null, null)?.let { JSONArray(it).optJSONObject(0) }
     }
 
     private fun patch(s: Session, changes: JSONObject): Boolean {
         val reply = call(
-            "PATCH", "rest/v1/profiles?id=eq.${s.id}", s.token, "application/json",
+            "PATCH", "rest/v1/orbit_profiles?id=eq.${s.id}", s.token, "application/json",
             changes.toString().toByteArray(), mapOf("Prefer" to "return=representation")
         )
         return reply != null && JSONArray(reply).length() == 1

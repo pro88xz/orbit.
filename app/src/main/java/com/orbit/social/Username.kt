@@ -59,7 +59,7 @@ private suspend fun claim(c: Context, name: String): String? = withContext(Dispa
         p.edit().putString("auth_access", token).putString("auth_refresh", session.getString("refresh_token")).apply()
         val id = session.getJSONObject("user").getString("id")
         // The profiles table refuses a name somebody else holds.
-        if (send("PATCH", "/rest/v1/profiles?id=eq.$id", token, JSONObject().put("username", name)).first == 409) {
+        if (send("PATCH", "/rest/v1/orbit_profiles?id=eq.$id", token, JSONObject().put("username", name)).first == 409) {
             return@withContext "That username is taken."
         }
         val saved = send("PUT", "/auth/v1/user", token, JSONObject().put("data", JSONObject().put("username", name))).first
