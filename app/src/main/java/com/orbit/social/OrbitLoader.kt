@@ -16,17 +16,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val PlanetDark = Color(0xFF2C2D33)
-private val PlanetLight = Color(0xFFB4B6BE)
+private val PlanetDark = Color(0xFF34363F)
+private val PlanetLight = Color(0xFFFFFFFF)
 
 /**
- * Orbit's loader: a grey planet that fills with light, like a moon going from new to full, inside a
- * faint orbit ring. [progress] fills it for real (0..1); with null it loops while we wait.
+ * Orbit's loader: a planet that fills with light, from crescent to full; the app icon is one frame of it.
+ [progress] fills it for real (0..1); with null it loops while we wait.
  */
 @Composable
 internal fun OrbitLoader(modifier: Modifier = Modifier, diameter: Dp = 48.dp, progress: Float? = null) {
@@ -41,8 +40,7 @@ internal fun OrbitLoader(modifier: Modifier = Modifier, diameter: Dp = 48.dp, pr
     val lit = if (progress != null) 1f else 1f - ((loop - 0.88f) / 0.12f).coerceIn(0f, 1f)
     Canvas(modifier.size(diameter)) {
         val c = center
-        val r = this.size.minDimension * 0.30f
-        drawCircle(Color.White.copy(alpha = .16f), radius = this.size.minDimension * 0.46f, style = Stroke(1.dp.toPx()))
+        val r = this.size.minDimension * 0.44f
         drawCircle(PlanetDark, radius = r, center = c)
         val planet = Path().apply { addOval(Rect(c, r)) }
         clipPath(planet) {
