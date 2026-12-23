@@ -1,6 +1,17 @@
 package com.orbit.social
 
 import android.content.Context
+import androidx.credentials.CreatePasswordRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPasswordOption
+import androidx.credentials.PasswordCredential
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.security.MessageDigest
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,11 +49,54 @@ internal object Auth {
     fun email(c: Context): String? = prefs(c).getString("auth_email", null)
 
     /** Returns null when signed in, otherwise a message to show. [username] is only used for new accounts. */
-    suspend fun submit(c: Context, create: Boolean, email: String, password: String, username: String): String? =
+    suspend fun submit(c: Context, create: Boolean, email: String, password: String, username: String): String? {
+        val body = JSONObject().put("email", email).put("password", password)
+        if (create) body.put("data", JSONObject().put("username", username))
+        return post(c, if (create) "signup" else "token?grant_type=password", body)
+    }
+
+    /** Shows Google's account sheet, then hands the token to Supabase. Null means signed in; "" means cancelled. */
+    suspend fun google(c: Context): String? {
+        if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) return "Google sign-in isn't set up yet."
+        val nonce = UUID.randomUUID().toString()
+        val hashed = MessageDigest.getInstance("SHA-256").digest(nonce.toByteArray()).joinToString("") { "%02x".format(it) }
+        val token = try {
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_CLIENT_ID).setNonce(hashed).build())
+                .build()
+            val credential = CredentialManager.create(c).getCredential(c, request).credential
+            GoogleIdTokenCredential.createFrom(credential.data).idToken
+        } catch (e: GetCredentialCancellationException) {
+            return ""
+        } catch (e: Exception) {
+            return "Google sign-in didn't work on this phone. Use email instead."
+        }
+        return post(c, "token?grant_type=id_token", JSONObject().put("provider", "google").put("id_token", token).put("nonce", nonce))
+    }
+
+    /** Offers to keep the password in the phone's password manager. Declining is fine. */
+    suspend fun savePassword(c: Context, email: String, password: String) {
+        try {
+            CredentialManager.create(c).createCredential(c, CreatePasswordRequest(email, password))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // No password manager, or the person said no.
+        }
+    }
+
+    /** A saved email and password, if the person picks one. */
+    suspend fun savedPassword(c: Context): Pair<String, String>? = try {
+        val request = GetCredentialRequest.Builder().addCredentialOption(GetPasswordOption()).build()
+        (CredentialManager.create(c).getCredential(c, request).credential as? PasswordCredential)?.let { it.id to it.password }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private suspend fun post(c: Context, path: String, body: JSONObject): String? =
         withContext(Dispatchers.IO) {
-            val body = JSONObject().put("email", email).put("password", password)
-            if (create) body.put("data", JSONObject().put("username", username))
-            val path = if (create) "signup" else "token?grant_type=password"
             var conn: HttpURLConnection? = null
             try {
                 conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/$path").openConnection() as HttpURLConnection
@@ -62,9 +116,10 @@ internal object Auth {
                 if (json.optString("access_token").isBlank()) {
                     return@withContext "Check your email to confirm your account, then sign in."
                 }
-                val name = json.getJSONObject("user").optJSONObject("user_metadata")?.optString("username").orEmpty()
+                val user = json.getJSONObject("user")
+                val name = user.optJSONObject("user_metadata")?.optString("username").orEmpty()
                 prefs(c).edit().apply {
-                    putString("auth_email", email)
+                    putString("auth_email", user.optString("email"))
                     putString("auth_access", json.getString("access_token"))
                     putString("auth_refresh", json.optString("refresh_token"))
                     if (name.isNotBlank()) putString("handle", name)
@@ -116,8 +171,26 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         scope.launch {
             message = Auth.submit(context, mode, email, password, username)
             busy = false
-            if (message == null) onDone(true)
+            if (message == null) {
+                Auth.savePassword(context, email, password)
+                onDone(true)
+            }
         }
+    }
+
+    fun google() {
+        if (busy) return
+        busy = true; message = null
+        scope.launch {
+            val result = Auth.google(context)
+            busy = false
+            if (result == null) onDone(true) else message = result.ifEmpty { null }
+        }
+    }
+
+    // On the sign-in form, offer a password the phone already has.
+    LaunchedEffect(mode) {
+        if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -142,8 +215,14 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
                 Spacer(Modifier.height(8.dp))
                 Text("Original videos only.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(44.dp))
-                Primary("Create account", true) { create = true }
+                Spacer(Modifier.height(28.dp))
+                Primary("Continue with Google", !busy) { google() }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { create = true }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Sign up with email", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
                 TextButton(onClick = { create = false }) { Text("I already have an account", color = Color.White) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
             } else {
