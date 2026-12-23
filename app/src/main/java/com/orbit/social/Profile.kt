@@ -209,6 +209,8 @@ internal fun ProfileScreen(state: OrbitState) {
     val barH = 64.dp
     val tabsH = 52.dp
     var headerPx by remember { mutableIntStateOf(0) }
+    var viewW by remember { mutableIntStateOf(0) }
+    var viewH by remember { mutableIntStateOf(0) }
     val scrolled by remember {
         derivedStateOf { if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE }
     }
@@ -217,7 +219,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val collapse = if (headerPx == 0) 0f else ((scrolled - (pinAt - fade)) / fade).coerceIn(0f, 1f)
     val tabsPinned = headerPx > 0 && scrolled >= pinAt
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onSizeChanged { viewW = it.width; viewH = it.height }) {
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(3),
@@ -249,11 +251,11 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 48.dp)) {
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 76.dp)) {
                         OrbitAvatar(handle, avatar, 96.dp) { pick("avatar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                     Spacer(Modifier.width(96.dp + 14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -322,7 +324,7 @@ internal fun ProfileScreen(state: OrbitState) {
         }
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().heightIn(min = with(density) { viewH.toDp() } - barH - tabsH).padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (tab) { 0 -> "No videos yet"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
@@ -363,6 +365,12 @@ internal fun ProfileScreen(state: OrbitState) {
             items(shown, key = { it.key }) { post ->
                 val url = post.videoUrl.orEmpty()
                 VideoTile(post, pinned = tab == 0 && url in pins, onLongClick = if (tab == 0) ({ togglePin(url) }) else null) { state.openInFeed(post) }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val rows = (shown.size + 2) / 3
+                val used = rows * (viewW / 3f) * 4f / 3f
+                val need = (viewH - with(density) { (barH + tabsH).toPx() } - used).coerceAtLeast(0f)
+                Spacer(Modifier.height(with(density) { need.toDp() }))
             }
         }
     }
