@@ -118,6 +118,15 @@ jobs:
           patch "$TB" "$IA" '{"bio":"hacked"}' > /dev/null
           bio=$(curl -fsS "$SUPABASE_URL/rest/v1/profiles?id=eq.$IA&select=bio" "${PUB[@]}" | jq -r '.[0].bio'); echo "bio after another account tried to edit it: $bio"; test "$bio" = hello
 
+      - name: Diagnose profiles (temporary)
+        if: always()
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          q="select string_agg(x, ' ; ') as d from (select 'col '||column_name||' '||data_type||' null='||is_nullable||' def='||coalesce(column_default,'-') as x from information_schema.columns where table_schema='public' and table_name='profiles' union all select 'con '||conname||' '||pg_get_constraintdef(oid) from pg_constraint where conrelid='public.profiles'::regclass union all select 'idx '||indexdef from pg_indexes where tablename='profiles' union all select 'trg '||tgname||' -> '||tgfoid::regproc::text from pg_trigger where tgrelid in ('auth.users'::regclass,'public.profiles'::regclass) and not tgisinternal) t"
+          out=$(curl -sS -X POST "https://api.supabase.com/v1/projects/$SUPABASE_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$(jq -n --arg q "$q" '{query:$q}')")
+          echo "::error title=profiles schema::$(jq -r '.[0].d // .' <<<"$out" | tr '\n' ' ')"
+
       - name: Check every video URL is reachable
         run: |
           curl -fsS "$SUPABASE_URL/rest/v1/posts?select=video_url" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" | jq -r '.[].video_url' | while read -r u; do
