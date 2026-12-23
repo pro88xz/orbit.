@@ -221,11 +221,11 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 Primary("Continue with Google", !busy) { google() }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
-                    onClick = { create = true }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                    onClick = { create = true; message = null }, modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) { Text("Sign up with email", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                 message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
-                TextButton(onClick = { create = false }) { Text("I already have an account", color = Color.White) }
+                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = Color.White) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
             } else {
                 Text(
