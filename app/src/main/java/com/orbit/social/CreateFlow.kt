@@ -894,7 +894,6 @@ private fun CameraCapture(state: OrbitState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                RailItem(Icons.Outlined.FlipCameraAndroid, "Flip", false) { flip() }
                 RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
