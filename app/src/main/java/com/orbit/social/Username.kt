@@ -31,10 +31,7 @@ internal fun needsUsername(c: Context): Boolean {
 private fun send(method: String, path: String, token: String?, body: JSONObject): Pair<Int, String> {
     val conn = URL(BuildConfig.SUPABASE_URL + path).openConnection() as HttpURLConnection
     try {
-        if (method == "PATCH") {
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("X-HTTP-Method-Override", "PATCH")
-        } else conn.requestMethod = method
+        conn.requestMethod = method
         conn.connectTimeout = 10_000
         conn.readTimeout = 15_000
         conn.doOutput = true
