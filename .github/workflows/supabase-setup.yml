@@ -75,7 +75,10 @@ jobs:
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: |
-          set -u
+          set -uE
+          # Say which check failed in the run summary.
+          code=""
+          trap 'echo "::error title=Profile check failed::line $LINENO, last status $code: ${BASH_COMMAND:0:120}"' ERR
           ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json")
           PUB=(-H "apikey: $SUPABASE_PUBLISHABLE_KEY")
           N="cip$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"
