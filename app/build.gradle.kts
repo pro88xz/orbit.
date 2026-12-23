@@ -18,6 +18,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
+        // The "Web application" OAuth client ID from Google Cloud. A public identifier, not a secret.
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")
     }
 
     // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Replace with a real private
@@ -81,5 +83,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.0")
     // On-device text recognition, used to refuse videos that carry another app's watermark.
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
