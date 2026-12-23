@@ -471,20 +471,20 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
 
 /** Your picture: your initial inside Orbit's ring, with one small planet on the ring. */
 @Composable
-private fun OrbitAvatar(handle: String, photo: String, size: Dp = 124.dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
+private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, onClick: () -> Unit) {
+    Box(Modifier.size(diameter).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
         val ringInk = OrbitTheme.colors.ink
-        Canvas(Modifier.size(size)) {
+        Canvas(Modifier.size(diameter)) {
             val r = size.minDimension / 2f - 2.dp.toPx()
             drawCircle(ringInk.copy(alpha = .22f), radius = r, style = Stroke(1.dp.toPx()))
             val a = Math.toRadians(-40.0)
-            drawCircle(ringInk, radius = (size.value / 31f).dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
+            drawCircle(ringInk, radius = (diameter.value / 31f).dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
         }
         Box(
-            Modifier.size(size * 0.774f).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.ink.copy(alpha = .6f), CircleShape),
+            Modifier.size(diameter * 0.774f).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.ink.copy(alpha = .6f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size.value * 0.306f).sp, fontWeight = FontWeight.Bold)
+            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (diameter.value * 0.306f).sp, fontWeight = FontWeight.Bold)
             if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
         }
     }
