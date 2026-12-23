@@ -562,7 +562,6 @@ private val captureModes = listOf(
     CaptureMode("3m", 180_000L, 1_800_000),
     CaptureMode("Photo", 0L, 0)
 )
-)
 
 private fun hasPermission(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
