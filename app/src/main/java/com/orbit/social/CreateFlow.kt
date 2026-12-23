@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
@@ -199,9 +200,9 @@ internal fun CreateFlow(state: OrbitState) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
-            picked != null -> PostVideoScreen(state, picked)
-            state.textOpen -> TextMomentScreen(state)
-            state.createTab == TAB_TEMPLATES -> TemplatesScreen(state)
+            picked != null -> Box(Modifier.statusBarsPadding()) { PostVideoScreen(state, picked) }
+            state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
+            state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
             else -> CameraScreen(state)
         }
     }
@@ -576,7 +577,7 @@ private fun CameraScreen(state: OrbitState) {
     }
     val ask = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
     LaunchedEffect(Unit) { if (!cameraGranted) ask() }
-    if (cameraGranted) CameraCapture(state) else ChooseVideoScreen(state, onAllowCamera = { ask() })
+    if (cameraGranted) CameraCapture(state) else Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
 }
 
 @Composable
@@ -784,7 +785,7 @@ private fun CameraCapture(state: OrbitState) {
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ previewView }, Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)))
+        AndroidView({ previewView }, Modifier.fillMaxSize())
         // Tap to focus, pinch to zoom.
         Box(
             Modifier.fillMaxSize()
@@ -812,7 +813,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         // Shade the top (logo, buttons) and fade the bottom into black for the controls.
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp)
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(180.dp)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
@@ -825,14 +826,14 @@ private fun CameraCapture(state: OrbitState) {
         )
         // Thin progress track at the top; the dot rides along as you record.
         val fraction = if (mode.limitMs > 0) (elapsedMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).width(60.dp).height(6.dp)) {
+        Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp).width(60.dp).height(6.dp)) {
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)))
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color.White))
             Box(Modifier.align(Alignment.CenterStart).offset(x = 54.dp * fraction).size(6.dp).clip(CircleShape).background(Color.White))
         }
         // Header: Orbit mark (tap to close) on the left; flash and a menu on the right. While recording it shows the timer instead.
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (recording) {
@@ -901,29 +902,12 @@ private fun CameraCapture(state: OrbitState) {
                 RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
             }
         }
-        // Bottom: originality check, lengths, gallery / shutter / flip, then Create - Saved - Drafts.
+        // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!recording) {
-                Row(
-                    Modifier.fillMaxWidth(.8f).height(54.dp).clip(RoundedCornerShape(27.dp))
-                        .background(Color.Black.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .25f), RoundedCornerShape(27.dp))
-                        .clickable { soon(context, "Originality Check") }.padding(start = 10.dp, end = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(36.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = .3f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Originality Check", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("See how your idea stands out", color = Color.White.copy(alpha = .7f), fontSize = 12.sp, maxLines = 1)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     captureModes.forEachIndexed { i, m ->
                         val selected = i == modeIndex

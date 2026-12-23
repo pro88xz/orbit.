@@ -334,7 +334,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || state.createOpen) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
