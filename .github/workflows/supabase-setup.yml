@@ -82,7 +82,13 @@ jobs:
           ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json")
           PUB=(-H "apikey: $SUPABASE_PUBLISHABLE_KEY")
           N="cip$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"
-          mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -r .id; }
+          mk() {
+            local r body id
+            r=$(curl -sS -w '\n%{http_code}' -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}")
+            body=$(sed '$d' <<<"$r"); id=$(jq -r '.id // empty' <<<"$body")
+            if [ -z "$id" ]; then echo "::error title=Could not create test account::HTTP ${r##*$'\n'} ${body:0:300}" >&2; fi
+            echo "$id"
+          }
           login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -r .access_token; }
           A="${N}a"; B="${N}b"; IA=$(mk "$A"); IB=$(mk "$B")
           cleanup() {
