@@ -98,7 +98,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold, "Playlists" to Ph.CardsBold)
+private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Playlists" to Ph.CardsBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
 
 /**
  * Your page. It follows the chosen theme (the feed is the stage and stays black; this is your room). Everything on it is real: your videos, what you liked, what you saved, how many
@@ -181,7 +181,7 @@ internal fun ProfileScreen(state: OrbitState) {
             } else say("Couldn't save. Try again.")
         }
     }
-    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 1 -> liked; 2 -> saved; else -> emptyList() }
+    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 2 -> liked; 3 -> saved; else -> emptyList() }
 
     // Followers and likes come from the server. The last values are kept so they never flash back to 0.
     var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
@@ -230,13 +230,14 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(2f).background(colors.tile)
+                        Modifier.fillMaxWidth().aspectRatio(2.6f).background(colors.tile)
                             .clickable(onClickLabel = "Change cover") { pick("cover") },
                         contentAlignment = Alignment.Center
                     ) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         else Text("Add a cover", color = colors.muted, fontSize = 13.sp)
                     }
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .45f to Color.Transparent)))
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
@@ -248,16 +249,16 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 54.dp)) {
-                        OrbitAvatar(handle, avatar, 108.dp) { pick("avatar") }
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 48.dp)) {
+                        OrbitAvatar(handle, avatar, 96.dp) { pick("avatar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
-                    Spacer(Modifier.width(108.dp + 14.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                    Spacer(Modifier.width(96.dp + 14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                name.ifBlank { handle }, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                name.ifBlank { handle }, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                             )
                             if (verified) {
@@ -267,7 +268,11 @@ internal fun ProfileScreen(state: OrbitState) {
                                 }
                             }
                         }
-                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ProfileChip("Add your role", null) { say("Roles are coming soon") }
+                            ProfileChip("Originality proof", androidx.compose.material.icons.Icons.Outlined.VerifiedUser) { say("Originality proof: not checked yet. Coming soon.") }
+                        }
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -287,11 +292,12 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ProfileChip("Add your role", null) { say("Roles are coming soon") }
-                        ProfileChip("Add location", androidx.compose.material.icons.Icons.Outlined.LocationOn) { say("Location is coming soon") }
+                    Row(Modifier.padding(top = 10.dp).clickable { say("Location is coming soon") }, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.LocationOn, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add location", color = colors.muted, fontSize = 15.sp)
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Stat(SupabaseApi.compact(state.orbit.size), "Following")
                         StatDivider()
@@ -309,20 +315,6 @@ internal fun ProfileScreen(state: OrbitState) {
                             contentAlignment = Alignment.Center
                         ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(24.dp)) }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    // Placeholder: nothing checks originality yet, so it says so instead of claiming a date.
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.tile)
-                            .clickable { say("Originality proof is coming soon") }.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.VerifiedUser, null, tint = colors.ink, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Originality proof", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Not checked yet. Coming soon.", color = colors.muted, fontSize = 13.sp)
-                        }
-                    }
                     Spacer(Modifier.height(16.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
@@ -332,14 +324,14 @@ internal fun ProfileScreen(state: OrbitState) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        when (tab) { 0 -> "No videos yet"; 1 -> "Nothing liked yet"; 2 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
+                        when (tab) { 0 -> "No videos yet"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
                             0 -> "Original videos only. Tap Create to post your first."
-                            1 -> "Videos you like will gather here."
-                            2 -> "Saved videos stay private. Only you see them."
+                            2 -> "Videos you like will gather here."
+                            3 -> "Saved videos stay private. Only you see them."
                             else -> "Group your videos into playlists and pin your favourite one to the top."
                         },
                         color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
@@ -352,7 +344,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Create a video", fontWeight = FontWeight.Bold) }
                     }
-                    if (tab == 3) {
+                    if (tab == 1) {
                         Spacer(Modifier.height(20.dp))
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.tile)
@@ -522,14 +514,14 @@ private fun ProfileChip(label: String, icon: androidx.compose.ui.graphics.vector
     val c = OrbitTheme.colors
     Row(
         Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = c.muted, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
+            Icon(icon, null, tint = c.muted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
         }
-        Text(label, color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
