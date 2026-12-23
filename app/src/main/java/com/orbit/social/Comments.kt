@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -182,7 +183,10 @@ private fun CommentRow(
                 .then(if (ring == RING_INNER) Modifier.border(1.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
                 .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
             contentAlignment = Alignment.Center
-        ) { Text(c.handle.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        ) {
+            Text(c.handle.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            AvatarPhoto(c.handle, Modifier.fillMaxSize().clip(CircleShape))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(if (isCreator) "${c.handle} · creator" else c.handle, color = OrbitTheme.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

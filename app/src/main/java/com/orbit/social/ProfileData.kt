@@ -74,10 +74,9 @@ internal object ProfileData {
         runCatching { session(c)?.let { patch(it, changes) } ?: false }.getOrDefault(false)
     }
 
-    /** Shrinks the picked picture, uploads it to the owner's folder and returns its address. */
-    suspend fun upload(c: Context, picked: Uri, column: String, maxSide: Int): String? = withContext(Dispatchers.IO) {
+    /** Uploads the cropped picture to the owner's folder and returns its address. */
+    suspend fun upload(c: Context, bitmap: Bitmap, column: String): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val bitmap = decode(c, picked, maxSide) ?: return@runCatching null
             val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
             val s = session(c) ?: return@runCatching null
             val path = "profiles/${s.id}/$column.jpg"
@@ -86,6 +85,11 @@ internal object ProfileData {
             val url = "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/$path?v=${System.currentTimeMillis()}"
             url.takeIf { patch(s, JSONObject().put("${column}_url", url)) }
         }.getOrNull()
+    }
+
+    /** Reads the picked picture, shrunk so the longest side is about [maxSide]. */
+    suspend fun load(c: Context, uri: Uri, maxSide: Int): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching { decode(c, uri, maxSide) }.getOrNull()
     }
 
     private fun decode(c: Context, uri: Uri, maxSide: Int): Bitmap? =
@@ -114,4 +118,31 @@ internal fun RemotePicture(url: String, modifier: Modifier = Modifier) {
         }?.also { pictureCache.put(url, it) }
     }
     picture?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+}
+
+/** Other people's photos, looked up by username and remembered for five minutes. */
+internal object Avatars {
+    private val urls = mutableStateMapOf<String, String>()
+    private val checked = HashMap<String, Long>()
+
+    fun url(handle: String): String = urls[handle].orEmpty()
+
+    fun set(handle: String, url: String) {
+        urls[handle] = url
+        checked[handle] = System.currentTimeMillis()
+    }
+
+    suspend fun refresh(handle: String) {
+        if (System.currentTimeMillis() - (checked[handle] ?: 0L) < 300_000) return
+        val p = ProfileData.fetch(handle) ?: return
+        set(handle, if (p.isNull("avatar_url")) "" else p.optString("avatar_url"))
+    }
+}
+
+/** Draws a person's photo over whatever is behind it (their initial), if they have one. */
+@Composable
+internal fun AvatarPhoto(handle: String, modifier: Modifier = Modifier) {
+    LaunchedEffect(handle) { Avatars.refresh(handle) }
+    val url = Avatars.url(handle)
+    if (url.isNotBlank()) RemotePicture(url, modifier)
 }

@@ -121,21 +121,34 @@ internal fun ProfileScreen(state: OrbitState) {
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
         link = text("link"); avatar = text("avatar_url"); cover = text("cover_url")
+        Avatars.set(handle, avatar)
         pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
         prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover).apply()
     }
     var column by remember { mutableStateOf("avatar") }
     var uploading by remember { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf<Bitmap?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val target = column
-            uploading = true
-            val url = ProfileData.upload(context, uri, target, if (target == "avatar") 512 else 1280)
-            uploading = false
-            if (url == null) say("Couldn't upload. Check your connection, or sign in again.")
-            else {
-                if (target == "avatar") avatar = url else cover = url
-                prefs.edit().putString("profile_$target", url).apply()
+            // Large enough that zooming in still looks sharp.
+            val picture = ProfileData.load(context, uri, 2048)
+            if (picture == null) say("Couldn't open that picture") else cropping = picture
+        }
+    }
+    cropping?.let { picture ->
+        val target = column
+        val round = target == "avatar"
+        CropDialog(picture, if (round) 1f else 3f, round, if (round) 512 else 1280, { cropping = null }) { cut ->
+            cropping = null
+            scope.launch {
+                uploading = true
+                val url = ProfileData.upload(context, cut, target)
+                uploading = false
+                if (url == null) say("Couldn't upload. Check your connection, or sign in again.")
+                else {
+                    if (round) { avatar = url; Avatars.set(handle, url) } else cover = url
+                    prefs.edit().putString("profile_$target", url).apply()
+                }
             }
         }
     }
@@ -175,7 +188,7 @@ internal fun ProfileScreen(state: OrbitState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth()) {
                 Box(
-                    Modifier.fillMaxWidth().height(120.dp).background(OrbitTheme.colors.tile)
+                    Modifier.fillMaxWidth().aspectRatio(3f).background(OrbitTheme.colors.tile)
                         .clickable(onClickLabel = "Change cover") { pick("cover") },
                     contentAlignment = Alignment.Center
                 ) {
