@@ -1,5 +1,10 @@
 package com.orbit.social
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.VerifiedUser
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +37,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +46,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -54,7 +57,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -96,7 +98,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
+private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold, "Playlists" to Ph.CardsBold)
 
 /**
  * Your page. It follows the chosen theme (the feed is the stage and stays black; this is your room). Everything on it is real: your videos, what you liked, what you saved, how many
@@ -110,6 +112,8 @@ internal fun ProfileScreen(state: OrbitState) {
     var name by remember { mutableStateOf(prefs.getString("profile_name", "").orEmpty()) }
     var bio by remember { mutableStateOf(prefs.getString("profile_bio", "Original videos only.").orEmpty()) }
     var editing by remember { mutableStateOf(false) }
+    // No verification field exists yet, so the tick stays hidden. Flip this from the profile data once there is one.
+    val verified = false
     var tab by remember { mutableIntStateOf(0) }
 
     val videos = state.posts.filter { it.videoUrl != null }
@@ -177,7 +181,7 @@ internal fun ProfileScreen(state: OrbitState) {
             } else say("Couldn't save. Try again.")
         }
     }
-    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 1 -> liked; else -> saved }
+    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 1 -> liked; 2 -> saved; else -> emptyList() }
 
     // Followers and likes come from the server. The last values are kept so they never flash back to 0.
     var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
@@ -251,7 +255,18 @@ internal fun ProfileScreen(state: OrbitState) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
                     Spacer(Modifier.width(108.dp + 14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(name.ifBlank { handle }, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                name.ifBlank { handle }, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (verified) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.size(22.dp).clip(CircleShape).background(colors.ink), contentAlignment = Alignment.Center) {
+                                    Icon(Ph.CheckBold, "Verified", tint = colors.bg, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -272,6 +287,10 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileChip("Add your role", null) { say("Roles are coming soon") }
+                        ProfileChip("Add location", androidx.compose.material.icons.Icons.Outlined.LocationOn) { say("Location is coming soon") }
+                    }
                     Spacer(Modifier.height(18.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Stat(SupabaseApi.compact(state.orbit.size), "Following")
@@ -290,6 +309,20 @@ internal fun ProfileScreen(state: OrbitState) {
                             contentAlignment = Alignment.Center
                         ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(24.dp)) }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    // Placeholder: nothing checks originality yet, so it says so instead of claiming a date.
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.tile)
+                            .clickable { say("Originality proof is coming soon") }.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.VerifiedUser, null, tint = colors.ink, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Originality proof", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("Not checked yet. Coming soon.", color = colors.muted, fontSize = 13.sp)
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
@@ -297,16 +330,17 @@ internal fun ProfileScreen(state: OrbitState) {
         }
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        when (tab) { 0 -> "No videos yet"; 1 -> "Nothing liked yet"; else -> "Nothing saved yet" },
+                        when (tab) { 0 -> "No videos yet"; 1 -> "Nothing liked yet"; 2 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
                             0 -> "Original videos only. Tap Create to post your first."
                             1 -> "Videos you like will gather here."
-                            else -> "Saved videos stay private. Only you see them."
+                            2 -> "Saved videos stay private. Only you see them."
+                            else -> "Group your videos into playlists and pin your favourite one to the top."
                         },
                         color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
                     )
@@ -317,6 +351,19 @@ internal fun ProfileScreen(state: OrbitState) {
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Create a video", fontWeight = FontWeight.Bold) }
+                    }
+                    if (tab == 3) {
+                        Spacer(Modifier.height(20.dp))
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.tile)
+                                .clickable { say("Playlists are coming soon") }.padding(vertical = 26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text("New playlist", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("Your pinned playlist will show here", color = colors.muted, fontSize = 13.sp)
+                        }
                     }
                 }
             }
@@ -457,9 +504,9 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, color = lerp(c.muted, c.ink, on), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, color = lerp(c.muted, c.ink, on), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                     Box(Modifier.align(Alignment.BottomCenter).width(40.dp).height(2.dp).background(c.ink.copy(alpha = on)))
                 }
@@ -469,23 +516,50 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     }
 }
 
-/** Your picture: your initial inside Orbit's ring, with one small planet on the ring. */
+/** A small outlined chip that invites you to fill in something Orbit doesn't store yet. */
+@Composable
+private fun ProfileChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
+    val c = OrbitTheme.colors
+    Row(
+        Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, c.line, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = c.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(label, color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/**
+ * Your picture. It fills its circle, with a margin in the page colour so it stands clear of the cover,
+ * and Orbit's thin ring (with one small planet) runs in that margin.
+ */
 @Composable
 private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, onClick: () -> Unit) {
-    Box(Modifier.size(diameter).clip(CircleShape).clickable(onClickLabel = "Change photo", onClick = onClick), contentAlignment = Alignment.Center) {
-        val ringInk = OrbitTheme.colors.ink
-        Canvas(Modifier.size(diameter)) {
-            val r = size.minDimension / 2f - 2.dp.toPx()
-            drawCircle(ringInk.copy(alpha = .22f), radius = r, style = Stroke(1.dp.toPx()))
-            val a = Math.toRadians(-40.0)
-            drawCircle(ringInk, radius = (diameter.value / 31f).dp.toPx(), center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
-        }
+    val colors = OrbitTheme.colors
+    val margin = (diameter.value * 0.05f).dp
+    Box(Modifier.size(diameter)) {
         Box(
-            Modifier.size(diameter * 0.774f).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.ink.copy(alpha = .6f), CircleShape),
+            Modifier.fillMaxSize().clip(CircleShape).background(colors.bg).clickable(onClickLabel = "Change photo", onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (diameter.value * 0.306f).sp, fontWeight = FontWeight.Bold)
-            if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
+            Box(Modifier.size(diameter - margin * 2).clip(CircleShape).background(colors.tile), contentAlignment = Alignment.Center) {
+                Text(
+                    handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                    color = colors.ink, fontSize = (diameter.value * 0.34f).sp, fontWeight = FontWeight.Bold
+                )
+                if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
+            }
+        }
+        val ink = colors.ink
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f - margin.toPx() * 0.6f
+            drawCircle(ink.copy(alpha = .45f), radius = r, style = Stroke(1.5.dp.toPx()))
+            val a = Math.toRadians(-40.0)
+            drawCircle(ink, radius = margin.toPx() * 0.6f, center = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
         }
     }
 }
