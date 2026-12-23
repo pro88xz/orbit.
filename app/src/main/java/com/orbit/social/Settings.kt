@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Language
@@ -99,15 +100,17 @@ internal fun SettingsScreen(state: OrbitState) {
     fun soon(what: String) = Toast.makeText(context, "$what is coming soon", Toast.LENGTH_SHORT).show()
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", color = c.ink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-            Spacer(Modifier.weight(1f))
-            Text("Done", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { state.settingsOpen = false }.padding(8.dp))
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.ink,
+                modifier = Modifier.align(Alignment.CenterStart).clickable { state.settingsOpen = false }.padding(16.dp).size(24.dp)
+            )
+            Text("Settings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // Who you are. Tapping it opens your profile.
             Row(
-                Modifier.fillMaxWidth().background(c.panel).clickable { state.settingsOpen = false; state.tab = 3 }.padding(16.dp),
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(settingsCard()).clickable { state.settingsOpen = false; state.tab = 3 }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(c.tile), contentAlignment = Alignment.Center) {
@@ -152,113 +155,80 @@ internal fun SettingsScreen(state: OrbitState) {
                         ) { Text(mode.label, color = if (on) c.onAccent else c.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
                     }
                 }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.PlayCircleOutline, "Playback", "Autoplay and captions") { soon("Playback") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.HighQuality, "Video quality", "Auto, adapts to your connection") { soon("Video quality") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Language, "Language", "App language") { soon("Language") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Accessibility, "Accessibility", "Text size, motion, captions") { soon("Accessibility") }
+                SettingsRow(Icons.Outlined.PlayCircleOutline, "Playback") { soon("Playback") }
+                SettingsRow(Icons.Outlined.HighQuality, "Video quality") { soon("Video quality") }
+                SettingsRow(Icons.Outlined.Language, "Language") { soon("Language") }
+                SettingsRow(Icons.Outlined.Accessibility, "Accessibility") { soon("Accessibility") }
             }
 
             SettingsSection("Account") {
-                SettingsRow(Icons.Outlined.Person, "Edit profile", "Name, photo and bio") { state.settingsOpen = false; state.tab = 3 }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Info, "Account information", email ?: "Username, email, phone") { soon("Account information") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Link, "Linked accounts", "Google, Apple") { soon("Linked accounts") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Key, "Password & security", "Change password, two-factor") { soon("Password and security") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.VideoLibrary, "Manage posts", "Edit, hide or delete your videos") { soon("Manage posts") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Analytics, "Analytics", "Views, followers and reach") { soon("Analytics") }
+                SettingsRow(Icons.Outlined.Person, "Edit profile") { state.settingsOpen = false; state.tab = 3 }
+                SettingsRow(Icons.Outlined.Info, "Account information") { soon("Account information") }
+                SettingsRow(Icons.Outlined.Link, "Linked accounts") { soon("Linked accounts") }
+                SettingsRow(Icons.Outlined.Key, "Password & security") { soon("Password and security") }
+                SettingsRow(Icons.Outlined.VideoLibrary, "Manage posts") { soon("Manage posts") }
+                SettingsRow(Icons.Outlined.Analytics, "Analytics") { soon("Analytics") }
             }
 
             SettingsSection("Privacy") {
-                SettingsSwitch(prefs, "private", false, Icons.Outlined.Lock, "Private account", "Only approved followers can see your videos") { soon("Private accounts") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.StarBorder, "Close Friends", "Share with a smaller circle") { soon("Close Friends") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Block, "Blocked accounts", "People you've blocked") { soon("Blocked accounts") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Download, "Downloads", "Who can save your videos") { soon("Download controls") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Group, "Following list", "Who can see who you follow") { soon("Following list privacy") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.FavoriteBorder, "Liked videos", "Who can see what you like") { soon("Liked videos privacy") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Visibility, "Viewers", "Who viewed your profile") { soon("Viewers") }
+                SettingsSwitch(prefs, "private", false, Icons.Outlined.Lock, "Private account") { soon("Private accounts") }
+                SettingsRow(Icons.Outlined.StarBorder, "Close Friends") { soon("Close Friends") }
+                SettingsRow(Icons.Outlined.Block, "Blocked accounts") { soon("Blocked accounts") }
+                SettingsRow(Icons.Outlined.Download, "Downloads") { soon("Download controls") }
+                SettingsRow(Icons.Outlined.Group, "Following list") { soon("Following list privacy") }
+                SettingsRow(Icons.Outlined.FavoriteBorder, "Liked videos") { soon("Liked videos privacy") }
+                SettingsRow(Icons.Outlined.Visibility, "Viewers") { soon("Viewers") }
             }
 
             SettingsSection("Interactions") {
-                SettingsRow(Icons.Outlined.ChatBubbleOutline, "Comments", "Who can comment on your videos") { soon("Comment controls") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.AlternateEmail, "Mentions", "Who can mention you") { soon("Mentions") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.MailOutline, "Direct messages", "Who can message you") { soon("Direct message controls") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Repeat, "Reuse of content", "Duets and remixes of your videos") { soon("Reuse of content") }
+                SettingsRow(Icons.Outlined.ChatBubbleOutline, "Comments") { soon("Comment controls") }
+                SettingsRow(Icons.Outlined.AlternateEmail, "Mentions") { soon("Mentions") }
+                SettingsRow(Icons.Outlined.MailOutline, "Direct messages") { soon("Direct message controls") }
+                SettingsRow(Icons.Outlined.Repeat, "Reuse of content") { soon("Reuse of content") }
             }
 
             SettingsSection("Notifications") {
-                SettingsSwitch(prefs, "push", true, Icons.Outlined.Notifications, "Push notifications", "Likes, follows and mentions") { soon("Push notifications") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.ChatBubbleOutline, "Comment notifications", "From people you follow") { soon("Comment notifications") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.PersonAdd, "New followers", "When someone follows you") { soon("Follower notifications") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.History, "Activity centre", "Your recent activity") { soon("Activity centre") }
+                SettingsSwitch(prefs, "push", true, Icons.Outlined.Notifications, "Push notifications") { soon("Push notifications") }
+                SettingsRow(Icons.Outlined.ChatBubbleOutline, "Comment notifications") { soon("Comment notifications") }
+                SettingsRow(Icons.Outlined.PersonAdd, "New followers") { soon("Follower notifications") }
+                SettingsRow(Icons.Outlined.History, "Activity centre") { soon("Activity centre") }
             }
 
             SettingsSection("Originality & content") {
-                SettingsRow(Icons.Outlined.VerifiedUser, "Originality protection", "Watermark and repost detection on your videos") { soon("Originality protection") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.AutoAwesome, "Content preferences", "Not interested, sensitive content") { soon("Content preferences") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Group, "Audience control", "Who your videos are shown to") { soon("Audience control") }
-                SettingsDivider()
-                SettingsSwitch(prefs, "mark_downloads", true, Icons.Outlined.Download, "Watermark on downloads", "Your Orbit mark on saved videos") { soon("Download watermark") }
+                SettingsRow(Icons.Outlined.VerifiedUser, "Originality protection") { soon("Originality protection") }
+                SettingsRow(Icons.Outlined.AutoAwesome, "Content preferences") { soon("Content preferences") }
+                SettingsRow(Icons.Outlined.Group, "Audience control") { soon("Audience control") }
+                SettingsSwitch(prefs, "mark_downloads", true, Icons.Outlined.Download, "Watermark on downloads") { soon("Download watermark") }
             }
 
             SettingsSection("Time & safety") {
-                SettingsRow(Icons.Outlined.Timer, "Time and well-being", "Screen time and breaks") { soon("Time and well-being") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Group, "Family Pairing", "Link a parent and teen account") { soon("Family Pairing") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.LocationOn, "Contacts and location", "Find friends, nearby") { soon("Contacts and location") }
+                SettingsRow(Icons.Outlined.Timer, "Time and well-being") { soon("Time and well-being") }
+                SettingsRow(Icons.Outlined.Group, "Family Pairing") { soon("Family Pairing") }
+                SettingsRow(Icons.Outlined.LocationOn, "Contacts and location") { soon("Contacts and location") }
             }
 
             SettingsSection("Data") {
-                SettingsRow(Icons.Outlined.CloudDownload, "Offline videos", "Videos saved to watch without a connection") { soon("Offline videos") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Storage, "Storage & downloads", "Manage saved videos") { soon("Storage") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.DeleteOutline, "Free up space", "Clear cache without losing your data") { soon("Free up space") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.DataSaverOn, "Data Saver", "Use less mobile data") { soon("Data Saver") }
+                SettingsRow(Icons.Outlined.CloudDownload, "Offline videos") { soon("Offline videos") }
+                SettingsRow(Icons.Outlined.Storage, "Storage & downloads") { soon("Storage") }
+                SettingsRow(Icons.Outlined.DeleteOutline, "Free up space") { soon("Free up space") }
+                SettingsRow(Icons.Outlined.DataSaverOn, "Data Saver") { soon("Data Saver") }
             }
 
             SettingsSection("Support & about") {
-                SettingsRow(Icons.Outlined.SupportAgent, "Help Centre", "Answers and contact") { soon("Help Centre") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Flag, "Report a problem", "Tell us what's wrong") { soon("Report a problem") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.PrivacyTip, "Privacy Centre", "How Orbit uses your data") { soon("Privacy Centre") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.Description, "Terms and policies", "Terms of use, community guidelines") { soon("Terms and policies") }
+                SettingsRow(Icons.Outlined.SupportAgent, "Help Centre") { soon("Help Centre") }
+                SettingsRow(Icons.Outlined.Flag, "Report a problem") { soon("Report a problem") }
+                SettingsRow(Icons.Outlined.PrivacyTip, "Privacy Centre") { soon("Privacy Centre") }
+                SettingsRow(Icons.Outlined.Description, "Terms and policies") { soon("Terms and policies") }
             }
 
             SettingsSection("Login") {
-                SettingsRow(Icons.Outlined.SwapHoriz, "Switch account", "Use another Orbit account") { soon("Switch account") }
-                SettingsDivider()
-                SettingsRow(Icons.Outlined.DeleteForever, "Delete or deactivate account", "Remove your account and videos") { soon("Deleting your account") }
+                SettingsRow(Icons.Outlined.SwapHoriz, "Switch account") { soon("Switch account") }
+                SettingsRow(Icons.Outlined.DeleteForever, "Delete or deactivate account") { soon("Deleting your account") }
             }
 
             Spacer(Modifier.height(24.dp))
             Row(
-                Modifier.fillMaxWidth().height(54.dp).background(c.panel)
+                Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(54.dp).clip(RoundedCornerShape(14.dp)).background(settingsCard())
                     .clickable {
                         if (email == null) { state.settingsOpen = false; state.authOpen = true }
                         else { Auth.signOut(context); (context as ComponentActivity).recreate() }
@@ -281,57 +251,41 @@ internal fun SettingsScreen(state: OrbitState) {
 @Composable
 private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
-    Text(
-        title.uppercase(), color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.2.sp,
-        modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)
-    )
-    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-    Column(Modifier.fillMaxWidth().background(c.panel)) { content() }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+    Text(title, color = c.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 8.dp))
+    Column(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(settingsCard())) { content() }
 }
 
+/** Cards are lighter than the page in the light theme, so they read as raised, not as grey bars. */
 @Composable
-private fun SettingsDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(OrbitTheme.colors.line))
-}
+private fun settingsCard(): Color = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White
 
 @Composable
-private fun SettingsRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun SettingsRow(icon: ImageVector, title: String, onClick: () -> Unit) {
     val c = OrbitTheme.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = c.ink, modifier = Modifier.size(24.dp))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.ink.copy(alpha = .55f), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Outlined.ChevronRight, null, tint = c.muted)
+        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Outlined.ChevronRight, null, tint = c.muted, modifier = Modifier.size(22.dp))
     }
 }
 
 /** A switch that remembers its position on this phone. It doesn't change anything yet. */
 @Composable
-private fun SettingsSwitch(
-    prefs: android.content.SharedPreferences, key: String, default: Boolean,
-    icon: ImageVector, title: String, subtitle: String, onFlip: () -> Unit
-) {
+private fun SettingsSwitch(prefs: android.content.SharedPreferences, key: String, default: Boolean, icon: ImageVector, title: String, onFlip: () -> Unit) {
     val c = OrbitTheme.colors
     var on by remember { mutableStateOf(prefs.getBoolean("setting_$key", default)) }
     Row(
-        Modifier.fillMaxWidth().clickable { on = !on; prefs.edit().putBoolean("setting_$key", on).apply(); onFlip() }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable { on = !on; prefs.edit().putBoolean("setting_$key", on).apply(); onFlip() }.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = c.ink, modifier = Modifier.size(24.dp))
+        Icon(icon, null, tint = c.ink.copy(alpha = .55f), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = c.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(8.dp))
+        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         Switch(
             checked = on, onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = c.bg, checkedTrackColor = c.ink, checkedBorderColor = c.ink,
+                checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = c.accent,
                 uncheckedThumbColor = c.muted, uncheckedTrackColor = c.tile, uncheckedBorderColor = c.line
             )
         )
