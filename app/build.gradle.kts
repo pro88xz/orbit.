@@ -18,8 +18,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
-        // The "Web application" OAuth client ID from Google Cloud. Empty until you create one.
-        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"\"")
+        // The "Web application" OAuth client ID from Google Cloud. A public identifier, not a secret.
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")
     }
 
     // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Replace with a real private
