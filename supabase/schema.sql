@@ -142,3 +142,7 @@ begin
 end $$;
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.add_profile();
+
+-- Lets people choose or change their own username. Run after the accounts block.
+drop policy if exists "own profile update" on public.profiles;
+create policy "own profile update" on public.profiles for update using (auth.uid() = id);

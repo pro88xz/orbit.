@@ -321,6 +321,10 @@ private fun OrbitApp() {
                 AuthScreen { signedIn -> state.authOpen = false; if (signedIn) activity.recreate() }
                 return@Surface
             }
+            if (onboarded && needsUsername(activity)) {
+                UsernameScreen { activity.recreate() }
+                return@Surface
+            }
             if (!onboarded) {
                 AuthScreen(state.posts.firstOrNull { it.videoUrl != null }?.videoUrl) { signedIn ->
                     prefs.edit().putBoolean("onboarded", true).apply()

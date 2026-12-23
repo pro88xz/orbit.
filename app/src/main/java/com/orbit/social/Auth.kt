@@ -123,6 +123,8 @@ internal object Auth {
                     putString("auth_access", json.getString("access_token"))
                     putString("auth_refresh", json.optString("refresh_token"))
                     if (name.isNotBlank()) putString("handle", name)
+                    putBoolean("has_name", name.isNotBlank())
+                    putString("auth_name", user.optJSONObject("user_metadata")?.optString("full_name"))
                     remove("stat_followers"); remove("stat_likes")
                 }.apply()
                 null
@@ -136,7 +138,7 @@ internal object Auth {
     /** Forgets the account and everything tied to it on this phone. */
     fun signOut(c: Context) {
         prefs(c).edit().apply {
-            listOf("auth_email", "auth_access", "auth_refresh", "handle", "members", "profile_name", "profile_bio", "stat_followers", "stat_likes")
+            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "handle", "members", "profile_name", "profile_bio", "stat_followers", "stat_likes")
                 .forEach { remove(it) }
         }.apply()
     }
