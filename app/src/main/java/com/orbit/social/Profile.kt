@@ -247,107 +247,61 @@ internal fun ProfileScreen(state: OrbitState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT).background(Color.Black)
-                            .clickable(onClickLabel = "Change cover") { pick("cover") },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
-                        else EclipseCover(Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
+                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent, .8f to Color.Transparent, 1f to colors.bg)))
-                    val onCoverText = androidx.compose.ui.text.TextStyle(
-                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
-                    )
-                    Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 11.5.dp, top = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(30.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("orbit", color = Color.White, style = onCoverText, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
-                        }
-                        Text("VIDEO • ORIGINALS", color = Color.White.copy(alpha = .85f), style = onCoverText, fontSize = 8.sp, letterSpacing = 1.6.sp)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .45f), .4f to Color.Transparent, .55f to Color.Transparent, 1f to colors.bg)))
+                    Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 8.dp, start = 12.dp)) {
+                        RoundButton(Ph.PencilSimpleLineBold, "Edit profile", true) { state.editingProfile = true }
                     }
-                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 13.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RoundButton(Ph.UserPlusBold, "Find people", true) { state.tab = 1 }
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
                 }
+                // Name and numbers on the left, photo on the right, pulled up over the cover.
                 Row(
                     Modifier.fillMaxWidth()
                         .layout { measurable, constraints ->
                             val placed = measurable.measure(constraints)
-                            val pull = 18.dp.roundToPx()
+                            val pull = 40.dp.roundToPx()
                             layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
                         }
-                        // The ring sits 2.6 dp inside the picture's box, so 13.4 lines it up with the 16 dp margin below.
-                        .padding(start = 9.dp, end = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") }
-                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                name.ifBlank { handle }, color = colors.ink, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (verified) {
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.size(22.dp).clip(CircleShape).background(colors.ink), contentAlignment = Alignment.Center) {
-                                    Icon(Ph.CheckBold, "Verified", tint = colors.bg, modifier = Modifier.size(14.dp))
-                                }
-                            }
+                        Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                            Stat(SupabaseApi.compact(followers), "Followers")
+                            Stat(SupabaseApi.compact(likesReceived), "Likes")
                         }
-                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(
-                            Modifier.padding(top = 6.dp).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Ph.PlanetBold, null, tint = colors.muted, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(if (followers < 100) "Creator • New Orbit" else "Creator", color = colors.muted, fontSize = 12.sp, lineHeight = 14.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.clickable(onClickLabel = "Change photo") { pick("avatar") }, contentAlignment = Alignment.BottomEnd) {
+                        Box(Modifier.size(96.dp).clip(CircleShape).background(colors.tile), contentAlignment = Alignment.Center) {
+                            if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
+                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp)) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.offset(x = (-1.5).dp), verticalAlignment = Alignment.CenterVertically) {
-                        Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                        StatDivider()
-                        Stat(SupabaseApi.compact(followers), "Followers")
-                        StatDivider()
-                        Stat(SupabaseApi.compact(likesReceived), "Likes")
-                    }
-                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, modifier = Modifier.offset(x = (-1.5).dp).padding(top = 12.dp), color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
-                        Row(
-                            Modifier.padding(top = 10.dp).clickable { runCatching { opener.openUri(link) } },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Ph.PlanetBold, null, tint = colors.muted, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                link.substringAfter("://"), color = colors.ink, fontSize = 15.sp, textDecoration = TextDecoration.Underline,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            link.substringAfter("://"), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp).clickable { runCatching { opener.openUri(link) } }
+                        )
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1f).layout { m, k ->
-                            // Reach 1 dp further left without moving the right edge.
-                            val extra = 1.dp.roundToPx()
-                            val placed = m.measure(k.copy(minWidth = k.maxWidth + extra, maxWidth = k.maxWidth + extra))
-                            layout(k.maxWidth, placed.height) { placed.place(-extra, 0) }
-                        }) { state.editingProfile = true }
-                        Box(
-                            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.line, RoundedCornerShape(12.dp))
-                                .clickable(onClickLabel = "Find people") { state.tab = 1 },
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(20.dp)) }
-                    }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
@@ -509,20 +463,16 @@ private fun PillButton(
 private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.fillMaxSize().padding(start = 9.5.dp, end = 13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxSize()) {
             profileTabs.forEachIndexed { i, (label, icon) ->
                 val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "profileTab")
                 Box(
-                    Modifier.width(IntrinsicSize.Max).fillMaxHeight()
+                    Modifier.weight(1f).fillMaxHeight()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTab(i) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(label, color = lerp(c.muted, c.ink, on), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = if (i == 0) 2.5.dp else 0.dp).height(2.dp).background(c.ink.copy(alpha = on)))
+                    Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(24.dp))
+                    Box(Modifier.align(Alignment.BottomCenter).width(48.dp).height(2.dp).background(c.ink.copy(alpha = on)))
                 }
             }
         }
