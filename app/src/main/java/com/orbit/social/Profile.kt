@@ -1,5 +1,8 @@
 package com.orbit.social
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -13,7 +16,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.VerifiedUser
 import android.content.Context
@@ -30,7 +32,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.lerp
@@ -271,9 +272,11 @@ internal fun ProfileScreen(state: OrbitState) {
                     Column(Modifier.weight(1f)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                            StatDivider()
                             Stat(SupabaseApi.compact(followers), "Followers")
+                            StatDivider()
                             Stat(SupabaseApi.compact(likesReceived), "Likes")
                         }
                     }
@@ -288,17 +291,25 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
-                        Text(
-                            link.substringAfter("://"), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 8.dp).clickable { runCatching { opener.openUri(link) } }
-                        )
+                        Row(
+                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 12.dp else 0.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { runCatching { opener.openUri(link) } },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Link, "Link", tint = colors.muted, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                link.substringAfter("://"), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                textDecoration = TextDecoration.Underline, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
@@ -472,7 +483,7 @@ private fun Stat(value: String, label: String) {
 
 @Composable
 private fun StatDivider() {
-    Box(Modifier.padding(horizontal = 22.dp).width(1.dp).height(34.dp).background(OrbitTheme.colors.line))
+    Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(34.dp).background(OrbitTheme.colors.line))
 }
 
 /** Round button on the cover (translucent black) or on the page (tile colour). */
