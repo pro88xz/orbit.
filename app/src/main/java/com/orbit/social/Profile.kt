@@ -312,7 +312,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                     Spacer(Modifier.height(16.dp))
                 }
-                ProfileTabs(tab, tabsH, showLine = true) { tab = it }
+                ProfileTabs(tab, tabsH) { tab = it }
             }
         }
         if (shown.isEmpty()) {
@@ -390,7 +390,7 @@ internal fun ProfileScreen(state: OrbitState) {
     }
     if (tabsPinned) {
         Box(Modifier.align(Alignment.TopStart).offset(y = barH + statusTop).fillMaxWidth().background(colors.bg)) {
-            ProfileTabs(tab, tabsH) { tab = it }
+            ProfileTabs(tab, tabsH, showLine = true) { tab = it }
         }
     }
     }
