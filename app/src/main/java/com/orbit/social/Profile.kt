@@ -265,7 +265,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     Modifier.fillMaxWidth()
                         .layout { measurable, constraints ->
                             val placed = measurable.measure(constraints)
-                            val pull = 40.dp.roundToPx()
+                            val pull = 0
                             layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
                         }
                         .padding(horizontal = 16.dp),
@@ -292,6 +292,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(16.dp))
                     if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current

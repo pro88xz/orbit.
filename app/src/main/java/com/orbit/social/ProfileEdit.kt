@@ -51,7 +51,7 @@ internal enum class ProfileField(val label: String, val hint: String, val limit:
     Link("Link", "Add a website", 92)
 }
 
-/** Edit profile: cover, photo, then each field on the orbit line. Each one opens its own page and saves on its own. */
+/** One page: cover, photo, then every field editable in place with a single Save. */
 @Composable
 internal fun EditProfileScreen(
     handle: String, name: String, bio: String, link: String, photo: String,
@@ -61,71 +61,82 @@ internal fun EditProfileScreen(
     onSave: suspend (ProfileField, String) -> Boolean
 ) {
     val c = OrbitTheme.colors
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-    var editing by remember { mutableStateOf<ProfileField?>(null) }
-    BackHandler(onBack = onClose)
-
-    // Orbit's editor: your picture sits inside its rings, and each detail is a stop on one orbit line.
-    Column(Modifier.fillMaxSize().background(c.bg).swallowTaps()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val coverHeight = maxWidth / COVER_ASPECT
-            Box(Modifier.fillMaxWidth().height(coverHeight).background(Color.Black).clickable(onClickLabel = "Change cover", onClick = onCover)) {
-                cover()
-                Box(Modifier.fillMaxWidth().height(90.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
-            }
-            CircleIcon(Icons.Filled.ArrowBack, "Back", Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp), onClose)
-            CircleIcon(Icons.Filled.PhotoCamera, "Change cover", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 8.dp), onCover)
-
-            Row(Modifier.padding(start = 12.dp, end = 16.dp, top = coverHeight - 56.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.size(128.dp).clickable(onClickLabel = "Change photo", onClick = onPhoto), contentAlignment = Alignment.Center) {
-                    val ink = c.ink
-                    val ground = c.bg
-                    Canvas(Modifier.fillMaxSize()) {
-                        val r = size.minDimension / 2f - 5.dp.toPx()
-                        drawCircle(ground, r)
-                        drawCircle(ink.copy(alpha = .35f), r, style = Stroke(1.2.dp.toPx()))
-                        val a = Math.toRadians(-35.0)
-                        drawCircle(ink, 5.dp.toPx(), Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
-                    }
-                    Box(Modifier.size(104.dp).clip(CircleShape).background(c.tile), contentAlignment = Alignment.Center) {
-                        Text(handle.take(1).uppercase(), color = c.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                        if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
-                        if (uploading) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
-                        }
-                    }
-                    Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.PhotoCamera, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
-                    }
-                }
-                Column(Modifier.padding(start = 6.dp, bottom = 14.dp)) {
-                    Text("Your orbit", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp)
-                    Text("Tap anything to change it", color = c.muted, fontSize = 13.sp)
-                }
-            }
-        }
-
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 24.dp)) {
-            Stop("Name", name, "Add your name") { editing = ProfileField.Name }
-            Stop("Username", "@$handle", "", icon = Icons.Outlined.ContentCopy) {
-                clipboard.setText(AnnotatedString("@$handle")); say("Username copied")
-            }
-            Stop("Bio", bio, "Add a bio", lines = 5) { editing = ProfileField.Bio }
-            Stop("Link", link.substringAfter("://"), if (signedIn) "Add a website" else "Sign in to add one", last = true) {
-                if (signedIn) editing = ProfileField.Link else say("Sign in to add a link")
-            }
-            Text(
-                if (signedIn) "Everyone can see your profile." else "Saved on this phone. Sign in to save it to your account.",
-                color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 38.dp, top = 14.dp)
-            )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var n by androidx.compose.runtime.remember(name) { androidx.compose.runtime.mutableStateOf(name) }
+    var b by androidx.compose.runtime.remember(bio) { androidx.compose.runtime.mutableStateOf(bio) }
+    var l by androidx.compose.runtime.remember(link) { androidx.compose.runtime.mutableStateOf(link) }
+    fun say(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
+    fun save() {
+        val site = l.trim().let { if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        if (site.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(site)) return say("That link doesn't look right")
+        scope.launch {
+            var ok = true
+            if (n.trim() != name) ok = onSave(ProfileField.Name, n.trim())
+            if (ok && b.trim() != bio) ok = onSave(ProfileField.Bio, b.trim())
+            if (ok && site != link) ok = onSave(ProfileField.Link, site)
+            if (ok) onClose() else say("Couldn't save. Check your connection.")
         }
     }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Column(
+        Modifier.fillMaxSize().background(c.bg).swallowTaps().statusBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("←", color = c.ink, fontSize = 26.sp, modifier = Modifier.clickable(onClickLabel = "Back", onClick = onClose).padding(end = 20.dp))
+            Text("Edit profile", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text("Save", color = c.onAccent, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(c.accent).clickable { save() }.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT).clip(RoundedCornerShape(20.dp)).background(Color.Black)) { cover() }
+            Text("Change cover", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = .6f)).clickable(onClick = onCover).padding(horizontal = 12.dp, vertical = 10.dp))
+        }
+        Column(Modifier.fillMaxWidth().clickable(onClick = onPhoto).padding(top = 12.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(96.dp).clip(CircleShape).background(c.tile)) { if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize()) }
+            Text(if (uploading) "Uploading…" else "Change photo", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+        }
+        EditGroup("IDENTITY") {
+            EditLine("Name", n, "Your name") { n = it.take(30) }
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Username", color = c.muted, modifier = Modifier.width(96.dp))
+                Text("@$handle", color = c.muted, maxLines = 1, modifier = Modifier.weight(1f))
+                val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                Text("Copy", color = c.ink, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { clip.setText(androidx.compose.ui.text.AnnotatedString("@$handle")); say("Copied") })
+            }
+        }
+        EditGroup("ABOUT") {
+            EditLine("Bio", b, "Say something about you", count = "${b.length}/150") { b = it.take(150) }
+            if (signedIn) EditLine("Link", l, "Add a website") { l = it.trim().take(92) }
+        }
+        Text(if (signedIn) "Visible to everyone." else "Sign in to save this to your account.", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+    }
+}
 
-    editing?.let { field ->
-        val current = when (field) { ProfileField.Name -> name; ProfileField.Bio -> bio; ProfileField.Link -> link }
-        FieldPage(field, current, onSave) { editing = null }
+@Composable
+private fun EditGroup(title: String, content: @Composable () -> Unit) {
+    Text(title, color = OrbitTheme.colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(OrbitTheme.colors.tile)) { content() }
+}
+
+@Composable
+private fun EditLine(label: String, value: String, hint: String, count: String? = null, onChange: (String) -> Unit) {
+    val c = OrbitTheme.colors
+    Row(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.width(96.dp)) {
+            Text(label, color = c.muted)
+            if (count != null) Text(count, color = c.muted, fontSize = 11.sp)
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            value, onChange, modifier = Modifier.weight(1f),
+            textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 16.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(c.ink),
+            decorationBox = { field -> Box { if (value.isEmpty()) Text(hint, color = c.muted); field() } }
+        )
     }
 }
 
