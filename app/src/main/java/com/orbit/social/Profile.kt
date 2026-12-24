@@ -1,5 +1,12 @@
 package com.orbit.social
 
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -214,10 +221,13 @@ internal fun ProfileScreen(state: OrbitState) {
     val scrolled by remember {
         derivedStateOf { if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE }
     }
-    val pinAt = with(density) { (headerPx - tabsH.toPx() - barH.toPx()).coerceAtLeast(1f) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pinAt = with(density) { (headerPx - tabsH.toPx() - (barH + statusTop).toPx()).coerceAtLeast(1f) }
     val fade = with(density) { 90.dp.toPx() }
     val collapse = if (headerPx == 0) 0f else ((scrolled - (pinAt - fade)) / fade).coerceIn(0f, 1f)
     val tabsPinned = headerPx > 0 && scrolled >= pinAt
+
+    SideEffect { state.coverUnderStatus = collapse < .5f }
 
     Box(Modifier.fillMaxSize().onSizeChanged { viewW = it.width; viewH = it.height }) {
     LazyVerticalGrid(
@@ -232,30 +242,34 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(2.6f).background(colors.tile)
+                        Modifier.fillMaxWidth().aspectRatio(1.85f).background(Color.Black)
                             .clickable(onClickLabel = "Change cover") { pick("cover") },
                         contentAlignment = Alignment.Center
                     ) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
-                        else Text("Add a cover", color = colors.muted, fontSize = 13.sp)
+                        else EclipseCover(Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .45f to Color.Transparent)))
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .6f), .45f to Color.Transparent, .72f to Color.Transparent, 1f to colors.bg)))
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
-                    Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 12.dp)) {
+                    Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("orbit", color = Color.White, style = onCoverText, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+                        }
                         Text("VIDEO • ORIGINALS", color = Color.White.copy(alpha = .85f), style = onCoverText, fontSize = 8.sp, letterSpacing = 1.6.sp)
                     }
-                    Row(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 76.dp)) {
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 58.dp)) {
                         OrbitAvatar(handle, avatar, 96.dp) { pick("avatar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(start = 16.dp, end = 16.dp)) {
                     Spacer(Modifier.width(96.dp + 14.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -271,9 +285,13 @@ internal fun ProfileScreen(state: OrbitState) {
                             }
                         }
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ProfileChip("Add your role", null) { say("Roles are coming soon") }
-                            ProfileChip("Originality proof", androidx.compose.material.icons.Icons.Outlined.VerifiedUser) { say("Originality proof: not checked yet. Coming soon.") }
+                        Row(
+                            Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(colors.tile).padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Ph.PlanetBold, null, tint = colors.muted, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (followers < 100) "Creator • New Orbit" else "Creator", color = colors.muted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -294,11 +312,6 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
-                    Row(Modifier.padding(top = 10.dp).clickable { say("Location is coming soon") }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.LocationOn, null, tint = colors.muted, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add location", color = colors.muted, fontSize = 15.sp)
-                    }
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Stat(SupabaseApi.compact(state.orbit.size), "Following")
@@ -307,17 +320,17 @@ internal fun ProfileScreen(state: OrbitState) {
                         StatDivider()
                         Stat(SupabaseApi.compact(likesReceived), "Likes")
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1.1f)) { editing = true }
                         PillButton(Ph.ShareNetworkBold, "Share profile", false, Modifier.weight(1f)) { shareProfile() }
                         Box(
-                            Modifier.size(50.dp).clip(RoundedCornerShape(25.dp)).background(colors.tile)
+                            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, colors.line, RoundedCornerShape(14.dp))
                                 .clickable(onClickLabel = "Find people") { state.tab = 1 },
                             contentAlignment = Alignment.Center
-                        ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(24.dp)) }
+                        ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(20.dp)) }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(4.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
@@ -369,7 +382,7 @@ internal fun ProfileScreen(state: OrbitState) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val rows = (shown.size + 2) / 3
                 val used = rows * (viewW / 3f) * 4f / 3f
-                val need = (viewH - with(density) { (barH + tabsH).toPx() } - used).coerceAtLeast(0f)
+                val need = (viewH - with(density) { (barH + statusTop + tabsH).toPx() } - used).coerceAtLeast(0f)
                 Spacer(Modifier.height(with(density) { need.toDp() }))
             }
         }
@@ -377,8 +390,8 @@ internal fun ProfileScreen(state: OrbitState) {
 
     if (collapse > 0f) {
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().height(barH)
-                .graphicsLayer { alpha = collapse }.background(colors.bg).padding(horizontal = 16.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth().height(barH + statusTop)
+                .graphicsLayer { alpha = collapse }.background(colors.bg).statusBarsPadding().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OrbitAvatar(handle, avatar, 44.dp) { pick("avatar") }
@@ -395,7 +408,7 @@ internal fun ProfileScreen(state: OrbitState) {
         }
     }
     if (tabsPinned) {
-        Box(Modifier.align(Alignment.TopStart).offset(y = barH).fillMaxWidth().background(colors.bg)) {
+        Box(Modifier.align(Alignment.TopStart).offset(y = barH + statusTop).fillMaxWidth().background(colors.bg)) {
             ProfileTabs(tab, tabsH) { tab = it }
         }
     }
@@ -475,18 +488,19 @@ private fun PillButton(
     modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit
 ) {
     val c = OrbitTheme.colors
-    val h = if (compact) 38.dp else 50.dp
+    val h = if (compact) 36.dp else 42.dp
     Row(
         modifier.height(h).clip(RoundedCornerShape(h / 2))
-            .background(if (filled) c.accent else c.tile)
+            .background(if (filled) c.accent else Color.Transparent)
+            .border(1.dp, if (filled) c.accent else c.line, RoundedCornerShape(h / 2))
             .clickable(onClickLabel = label, onClick = onClick)
             .padding(horizontal = if (compact) 14.dp else 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = if (filled) c.onAccent else c.ink, modifier = Modifier.size(if (compact) 18.dp else 21.dp))
+        Icon(icon, null, tint = if (filled) c.onAccent else c.ink, modifier = Modifier.size(if (compact) 17.dp else 18.dp))
         Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
-        Text(label, color = if (filled) c.onAccent else c.ink, fontSize = if (compact) 14.sp else 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = if (filled) c.onAccent else c.ink, fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -516,20 +530,21 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     }
 }
 
-/** A small outlined chip that invites you to fill in something Orbit doesn't store yet. */
+/** Shown until you add your own cover: a crescent in eclipse with two orbits. */
 @Composable
-private fun ProfileChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    Row(
-        Modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Icon(icon, null, tint = c.muted, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
+private fun EclipseCover(modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val c = Offset(size.width * .72f, size.height * .5f)
+        val r = size.height * .24f
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .18f), Color.Transparent), c, r * 2.6f), r * 2.6f, c)
+        drawCircle(Color.White, r, c)
+        drawCircle(Color.Black, r, c + Offset(r * .18f, -r * .1f))
+        rotate(-16f, c) {
+            listOf(2.3f to .75f, 3.1f to 1.05f).forEachIndexed { i, (w, h) ->
+                drawOval(Color.White.copy(alpha = if (i == 0) .5f else .25f), c - Offset(r * w, r * h), Size(r * w * 2, r * h * 2), style = Stroke(1.dp.toPx()))
+            }
+            drawCircle(Color.White, 3.dp.toPx(), c + Offset(-r * 2.3f, 0f))
         }
-        Text(label, color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
