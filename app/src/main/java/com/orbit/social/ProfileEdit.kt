@@ -1,6 +1,9 @@
 package com.orbit.social
 
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +32,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 internal enum class ProfileField(val label: String, val hint: String, val limit: Int) {
@@ -47,7 +51,7 @@ internal enum class ProfileField(val label: String, val hint: String, val limit:
     Link("Link", "Add a website", 92)
 }
 
-/** Edit profile: cover, photo, then one row per field. Each row opens its own page and saves on its own. */
+/** Edit profile: cover, photo, then each field on the orbit line. Each one opens its own page and saves on its own. */
 @Composable
 internal fun EditProfileScreen(
     handle: String, name: String, bio: String, link: String, photo: String,
@@ -61,67 +65,61 @@ internal fun EditProfileScreen(
     val clipboard = LocalClipboardManager.current
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     var editing by remember { mutableStateOf<ProfileField?>(null) }
-    val card = if (c.bg.luminance() > .5f) Color.White else c.panel
     BackHandler(onBack = onClose)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg).swallowTaps()) {
-        val coverHeight = maxWidth / COVER_ASPECT
-        val sheetTop = coverHeight - 22.dp
-        Box(Modifier.fillMaxWidth().height(coverHeight).background(Color.Black).clickable(onClickLabel = "Change cover", onClick = onCover)) {
-            cover()
-            Box(Modifier.fillMaxWidth().height(90.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
-        }
-        Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(22.dp))
-        }
-        Text(
-            "Change cover", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 9.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = .5f)).clickable(onClick = onCover)
-                .padding(horizontal = 14.dp, vertical = 9.dp)
-        )
+    // Orbit's editor: your picture sits inside its rings, and each detail is a stop on one orbit line.
+    Column(Modifier.fillMaxSize().background(c.bg).swallowTaps()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val coverHeight = maxWidth / COVER_ASPECT
+            Box(Modifier.fillMaxWidth().height(coverHeight).background(Color.Black).clickable(onClickLabel = "Change cover", onClick = onCover)) {
+                cover()
+                Box(Modifier.fillMaxWidth().height(90.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
+            }
+            CircleIcon(Icons.Filled.ArrowBack, "Back", Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp), onClose)
+            CircleIcon(Icons.Filled.PhotoCamera, "Change cover", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 8.dp), onCover)
 
-        Box(Modifier.fillMaxSize().padding(top = sheetTop).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.bg).swallowTaps()) {
-            Column(Modifier.fillMaxSize().padding(top = 66.dp)) {
-                Text(
-                    if (uploading) "Uploading…" else "Change photo", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable(onClick = onPhoto).padding(10.dp)
-                )
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
-                    Spacer(Modifier.height(8.dp))
-                    Card(card) {
-                        Line("Name", name, "Add your name") { editing = ProfileField.Name }
-                        Line("Username", handle, "", icon = Icons.Outlined.ContentCopy) {
-                            clipboard.setText(AnnotatedString("@$handle")); say("Username copied")
+            Row(Modifier.padding(start = 12.dp, end = 16.dp, top = coverHeight - 56.dp), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.size(128.dp).clickable(onClickLabel = "Change photo", onClick = onPhoto), contentAlignment = Alignment.Center) {
+                    val ink = c.ink
+                    val ground = c.bg
+                    Canvas(Modifier.fillMaxSize()) {
+                        val r = size.minDimension / 2f - 5.dp.toPx()
+                        drawCircle(ground, r)
+                        drawCircle(ink.copy(alpha = .35f), r, style = Stroke(1.2.dp.toPx()))
+                        val a = Math.toRadians(-35.0)
+                        drawCircle(ink, 5.dp.toPx(), Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
+                    }
+                    Box(Modifier.size(104.dp).clip(CircleShape).background(c.tile), contentAlignment = Alignment.Center) {
+                        Text(handle.take(1).uppercase(), color = c.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
+                        if (uploading) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
                         }
                     }
-                    Text("Basic info", color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
-                    Card(card) {
-                        Line("Bio", bio, "Add a bio", lines = 5) { editing = ProfileField.Bio }
-                        Line("Link", link.substringAfter("://"), if (signedIn) "Add a website" else "Sign in to add one") {
-                            if (signedIn) editing = ProfileField.Link else say("Sign in to add a link")
-                        }
+                    Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.PhotoCamera, null, tint = c.onAccent, modifier = Modifier.size(16.dp))
                     }
-                    Text(
-                        if (signedIn) "Everyone can see your profile." else "Saved on this phone. Sign in to save it to your account.",
-                        color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 12.dp)
-                    )
+                }
+                Column(Modifier.padding(start = 6.dp, bottom = 14.dp)) {
+                    Text("Your orbit", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp)
+                    Text("Tap anything to change it", color = c.muted, fontSize = 13.sp)
                 }
             }
         }
 
-        // Drawn last so it sits over both the cover and the sheet.
-        Box(
-            Modifier.align(Alignment.TopCenter).offset(y = sheetTop - 48.dp).size(108.dp).clip(CircleShape)
-                .background(c.tile).border(3.dp, c.bg, CircleShape).clickable(onClickLabel = "Change photo", onClick = onPhoto),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(handle.take(1).uppercase(), color = c.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize().padding(3.dp).clip(CircleShape))
-            Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape).background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
-                if (uploading) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
-                else Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(34.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 24.dp)) {
+            Stop("Name", name, "Add your name") { editing = ProfileField.Name }
+            Stop("Username", "@$handle", "", icon = Icons.Outlined.ContentCopy) {
+                clipboard.setText(AnnotatedString("@$handle")); say("Username copied")
             }
+            Stop("Bio", bio, "Add a bio", lines = 5) { editing = ProfileField.Bio }
+            Stop("Link", link.substringAfter("://"), if (signedIn) "Add a website" else "Sign in to add one", last = true) {
+                if (signedIn) editing = ProfileField.Link else say("Sign in to add a link")
+            }
+            Text(
+                if (signedIn) "Everyone can see your profile." else "Saved on this phone. Sign in to save it to your account.",
+                color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 38.dp, top = 14.dp)
+            )
         }
     }
 
@@ -135,22 +133,32 @@ internal fun EditProfileScreen(
 private fun Modifier.swallowTaps() = clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
 
 @Composable
-private fun Card(color: Color, rows: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color).padding(vertical = 4.dp), content = rows)
+private fun CircleIcon(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .5f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
 }
 
+/** One detail on the orbit line: a planet (filled once set), its name above, its value below. */
 @Composable
-private fun Line(label: String, value: String, hint: String, lines: Int = 1, icon: ImageVector = Icons.Filled.KeyboardArrowRight, onClick: () -> Unit) {
+private fun Stop(label: String, value: String, hint: String, lines: Int = 1, last: Boolean = false, icon: ImageVector = Icons.Filled.KeyboardArrowRight, onClick: () -> Unit) {
     val c = OrbitTheme.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(label, color = c.muted, fontSize = 15.sp, modifier = Modifier.width(112.dp))
-        Text(
-            value.ifBlank { hint }, color = if (value.isBlank()) c.muted.copy(alpha = .7f) else c.ink,
-            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (value.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
-            maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-        )
-        Spacer(Modifier.width(8.dp))
-        Icon(icon, null, tint = c.muted, modifier = Modifier.size(20.dp))
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClick = onClick)) {
+        Canvas(Modifier.width(18.dp).fillMaxHeight()) {
+            val dot = Offset(size.width / 2f, 17.dp.toPx())
+            if (!last) drawLine(c.line, Offset(dot.x, dot.y + 11.dp.toPx()), Offset(dot.x, size.height + 6.dp.toPx()), 1.5.dp.toPx())
+            if (value.isBlank()) drawCircle(c.muted, 5.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
+            else drawCircle(c.ink, 6.dp.toPx(), dot)
+        }
+        Column(Modifier.weight(1f).padding(start = 20.dp, top = 6.dp, bottom = 18.dp)) {
+            Text(label.uppercase(), color = c.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+            Text(
+                value.ifBlank { hint }, color = if (value.isBlank()) c.muted else c.ink, fontSize = 17.sp, lineHeight = 22.sp,
+                fontWeight = if (value.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Icon(icon, null, tint = c.muted, modifier = Modifier.padding(top = 18.dp).size(20.dp))
     }
 }
 

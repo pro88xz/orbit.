@@ -305,7 +305,7 @@ private fun OrbitApp() {
     val navDark = if (state.commentsFor != null) themedDark else statusDark
     // The You tab runs its cover to the very top of the screen.
     val onProfile = barVisible && state.tab >= 3
-    val topDark = statusDark || (onProfile && state.coverUnderStatus)
+    val topDark = statusDark || ((onProfile || state.editingProfile) && state.coverUnderStatus)
     val activity = context as ComponentActivity
     DisposableEffect(topDark, navDark) {
         activity.enableEdgeToEdge(
@@ -341,7 +341,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onProfile) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onProfile || state.editingProfile) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
