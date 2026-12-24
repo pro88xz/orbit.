@@ -256,7 +256,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
-                    Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.5.dp, top = 10.dp)) {
+                    Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 11.5.dp, top = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(30.dp))
                         Spacer(Modifier.width(8.dp))
@@ -264,7 +264,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                         Text("VIDEO • ORIGINALS", color = Color.White.copy(alpha = .85f), style = onCoverText, fontSize = 8.sp, letterSpacing = 1.6.sp)
                     }
-                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 13.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
@@ -277,7 +277,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
                         }
                         // The ring sits 2.6 dp inside the picture's box, so 13.4 lines it up with the 16 dp margin below.
-                        .padding(start = 12.dp, end = 16.dp),
+                        .padding(start = 9.dp, end = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") }
@@ -306,7 +306,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp)) {
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.offset(x = (-1.5).dp), verticalAlignment = Alignment.CenterVertically) {
                         Stat(SupabaseApi.compact(state.orbit.size), "Following")
@@ -560,7 +560,7 @@ private fun PillButton(
 private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.fillMaxSize().padding(start = 12.5.dp, end = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxSize().padding(start = 9.5.dp, end = 13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             profileTabs.forEachIndexed { i, (label, icon) ->
                 val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "profileTab")
                 Box(
