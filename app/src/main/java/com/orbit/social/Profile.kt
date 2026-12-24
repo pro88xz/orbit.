@@ -306,7 +306,15 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, modifier = Modifier.padding(top = 12.dp), color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.offset(x = (-1.5).dp), verticalAlignment = Alignment.CenterVertically) {
+                        Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                        StatDivider()
+                        Stat(SupabaseApi.compact(followers), "Followers")
+                        StatDivider()
+                        Stat(SupabaseApi.compact(likesReceived), "Likes")
+                    }
+                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, modifier = Modifier.offset(x = (-1.5).dp).padding(top = 12.dp), color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
@@ -322,18 +330,10 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                        StatDivider()
-                        Stat(SupabaseApi.compact(followers), "Followers")
-                        StatDivider()
-                        Stat(SupabaseApi.compact(likesReceived), "Likes")
-                    }
-                    Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1f)) { editing = true }
                         Box(
-                            Modifier.size(42.dp).clip(CircleShape).border(1.dp, colors.line, CircleShape)
+                            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.line, RoundedCornerShape(12.dp))
                                 .clickable(onClickLabel = "Find people") { state.tab = 1 },
                             contentAlignment = Alignment.Center
                         ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(20.dp)) }
@@ -498,9 +498,9 @@ private fun PillButton(
     val c = OrbitTheme.colors
     val h = if (compact) 36.dp else 42.dp
     Row(
-        modifier.height(h).clip(RoundedCornerShape(h / 2))
+        modifier.height(h).clip(RoundedCornerShape(12.dp))
             .background(if (filled) c.accent else Color.Transparent)
-            .border(1.dp, if (filled) c.accent else c.line, RoundedCornerShape(h / 2))
+            .border(1.dp, if (filled) c.accent else c.line, RoundedCornerShape(12.dp))
             .clickable(onClickLabel = label, onClick = onClick)
             .padding(horizontal = if (compact) 14.dp else 16.dp),
         horizontalArrangement = Arrangement.Center,
@@ -517,7 +517,7 @@ private fun PillButton(
 private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxSize().padding(start = 13.5.dp, end = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             profileTabs.forEachIndexed { i, (label, icon) ->
                 val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "profileTab")
                 Box(
@@ -530,7 +530,7 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Text(label, color = lerp(c.muted, c.ink, on), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(c.ink.copy(alpha = on)))
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = if (i == 0) 2.5.dp else 0.dp).height(2.dp).background(c.ink.copy(alpha = on)))
                 }
             }
         }
