@@ -250,7 +250,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         else EclipseCover(Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent)))
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent, .8f to Color.Transparent, 1f to colors.bg)))
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
