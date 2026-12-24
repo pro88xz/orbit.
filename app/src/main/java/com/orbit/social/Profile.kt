@@ -109,6 +109,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+/** Width to height of the cover, shared by the page, the editor and the crop screen. */
+internal const val COVER_ASPECT = 2.35f
+
 private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Playlists" to Ph.CardsBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
 
 /**
@@ -163,7 +166,7 @@ internal fun ProfileScreen(state: OrbitState) {
     cropping?.let { picture ->
         val target = column
         val round = target == "avatar"
-        CropDialog(picture, if (round) 1f else 3f, round, if (round) 512 else 1280, { cropping = null }) { cut ->
+        CropDialog(picture, if (round) 1f else COVER_ASPECT, round, if (round) 512 else 1280, { cropping = null }) { cut ->
             cropping = null
             scope.launch {
                 uploading = true
@@ -230,7 +233,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val collapse = if (headerPx == 0) 0f else ((scrolled - (pinAt - fade)) / fade).coerceIn(0f, 1f)
     val tabsPinned = headerPx > 0 && scrolled >= pinAt
 
-    SideEffect { state.coverUnderStatus = collapse < .5f }
+    SideEffect { state.coverUnderStatus = state.editingProfile || collapse < .5f }
 
     Box(Modifier.fillMaxSize().onSizeChanged { viewW = it.width; viewH = it.height }) {
     LazyVerticalGrid(
@@ -245,7 +248,7 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black)
+                        Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT).background(Color.Black)
                             .clickable(onClickLabel = "Change cover") { pick("cover") },
                         contentAlignment = Alignment.Center
                     ) {
@@ -429,82 +432,28 @@ internal fun ProfileScreen(state: OrbitState) {
     }
 
     if (state.editingProfile) {
-        var draftName by remember { mutableStateOf(name) }
-        var draftBio by remember { mutableStateOf(if (bio == "Original videos only.") "" else bio) }
-        var draftLink by remember { mutableStateOf(link) }
-        var saving by remember { mutableStateOf(false) }
-        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        fun close() { state.editingProfile = false }
-        fun save() {
-            val n = draftName.trim(); val d = draftBio.trim()
-            val l = draftLink.let { if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
-            if (l.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(l)) return say("That link doesn't look right")
-            saving = true
-            scope.launch {
-                val ok = !signedIn || ProfileData.save(
-                    context,
-                    JSONObject().put("display_name", n).put("bio", d).put("link", if (l.isBlank()) JSONObject.NULL else l)
-                )
-                saving = false
-                if (!ok) return@launch say("Couldn't save. Check your connection, or sign in again.")
-                name = n; bio = d; if (signedIn) link = l
-                prefs.edit().putString("profile_name", n).putString("profile_bio", d).putString("profile_link", link).apply()
-                close()
-            }
-        }
-        androidx.activity.compose.BackHandler { close() }
-        val c = OrbitTheme.colors
-        Column(
-            Modifier.fillMaxSize().background(c.bg)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.clickable { close() }.padding(end = 14.dp))
-                Text("Edit profile", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp, modifier = Modifier.weight(1f))
-                Text(
-                    if (saving) "Saving\u2026" else "Save", color = c.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.accent)
-                        .clickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
-                )
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                Box(Modifier.fillMaxWidth().height(206.dp)) {
-                    Box(
-                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
-                            .clickable(onClickLabel = "Change cover") { pick("cover") }
-                    ) {
-                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
-                        Text(
-                            "Change cover", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = .6f)).padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
+        EditProfileScreen(
+            handle = handle, name = name, bio = if (bio == "Original videos only.") "" else bio, link = link,
+            photo = avatar, uploading = uploading, signedIn = signedIn,
+            cover = { if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize()) },
+            onClose = { state.editingProfile = false },
+            onPhoto = { pick("avatar") },
+            onCover = { pick("cover") },
+            onSave = { field, value ->
+                val key = if (field == ProfileField.Name) "display_name" else if (field == ProfileField.Bio) "bio" else "link"
+                val sent: Any = if (field == ProfileField.Link && value.isBlank()) JSONObject.NULL else value
+                val ok = !signedIn || ProfileData.save(context, JSONObject().put(key, sent))
+                if (ok) {
+                    when (field) {
+                        ProfileField.Name -> name = value
+                        ProfileField.Bio -> bio = value
+                        ProfileField.Link -> link = value
                     }
-                    Box(Modifier.align(Alignment.BottomCenter)) { OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") } }
+                    prefs.edit().putString("profile_name", name).putString("profile_bio", bio).putString("profile_link", link).apply()
                 }
-                Text(
-                    if (uploading) "Uploading\u2026" else "Change photo", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { pick("avatar") }.padding(10.dp)
-                )
-                EditCard("Identity") {
-                    EditRow("Name") { EditField(draftName, { draftName = it.take(30) }, "Your name") }
-                    EditRow("Username") {
-                        Text("@$handle", color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("Copy", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString("@$handle")); say("Copied")
-                        }.padding(start = 10.dp))
-                    }
-                }
-                EditCard("About") {
-                    EditRow("Bio") { EditField(draftBio, { draftBio = it.take(150) }, "Say something about you", lines = 4) }
-                    if (signedIn) EditRow("Link") { EditField(draftLink, { draftLink = it.trim().take(92) }, "Add a website") }
-                }
-                Text(
-                    if (signedIn) "${draftBio.length}/150 \u00b7 Visible to everyone." else "Saved on this phone. Sign in to save it to your account.",
-                    color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp)
-                )
+                ok
             }
-        }
+        )
     }
 }
 
@@ -681,36 +630,4 @@ private fun grabFrame(url: String): Bitmap? {
     } finally {
         runCatching { retriever.release() }
     }
-}
-
-@Composable
-private fun EditCard(title: String, rows: @Composable () -> Unit) {
-    val c = OrbitTheme.colors
-    Text(title.uppercase(), color = c.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.panel).padding(horizontal = 16.dp, vertical = 4.dp)) { rows() }
-}
-
-@Composable
-private fun EditRow(label: String, value: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 14.dp)) {
-        Text(label, color = OrbitTheme.colors.muted, fontSize = 15.sp, modifier = Modifier.width(92.dp))
-        value()
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.EditField(value: String, onChange: (String) -> Unit, hint: String, lines: Int = 1) {
-    val c = OrbitTheme.colors
-    androidx.compose.foundation.text.BasicTextField(
-        value, onChange, singleLine = lines == 1, maxLines = lines,
-        textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.ink),
-        modifier = Modifier.weight(1f),
-        decorationBox = { field ->
-            Box {
-                if (value.isEmpty()) Text(hint, color = c.muted.copy(alpha = .7f), fontSize = 15.sp)
-                field()
-            }
-        }
-    )
 }
