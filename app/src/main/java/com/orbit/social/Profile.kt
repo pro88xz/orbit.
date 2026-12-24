@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.SideEffect
@@ -249,7 +250,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         else EclipseCover(Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent, .72f to Color.Transparent, 1f to colors.bg)))
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent)))
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
@@ -265,16 +266,24 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 68.dp)) {
-                        OrbitAvatar(handle, avatar, 116.dp) { pick("avatar") }
-                    }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 16.dp)) {
-                    Spacer(Modifier.width(116.dp + 12.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val placed = measurable.measure(constraints)
+                            val pull = 18.dp.roundToPx()
+                            layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
+                        }
+                        // The ring sits 3.5 dp inside the picture's box, so 12.5 lines it up with the 16 dp margin below.
+                        .padding(start = 12.5.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") }
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                name.ifBlank { handle }, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                                name.ifBlank { handle }, color = colors.ink, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                             )
                             if (verified) {
@@ -284,20 +293,19 @@ internal fun ProfileScreen(state: OrbitState) {
                                 }
                             }
                         }
-                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(
-                            Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(colors.tile).padding(horizontal = 9.dp, vertical = 3.dp),
+                            Modifier.padding(top = 6.dp).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Ph.PlanetBold, null, tint = colors.muted, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(if (followers < 100) "Creator • New Orbit" else "Creator", color = colors.muted, fontSize = 12.sp)
+                            Text(if (followers < 100) "Creator • New Orbit" else "Creator", color = colors.muted, fontSize = 12.sp, lineHeight = 14.sp)
                         }
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(8.dp))
-                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, modifier = Modifier.padding(top = 12.dp), color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
@@ -320,7 +328,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         StatDivider()
                         Stat(SupabaseApi.compact(likesReceived), "Likes")
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1f)) { editing = true }
                         Box(
@@ -329,7 +337,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             contentAlignment = Alignment.Center
                         ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(20.dp)) }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
