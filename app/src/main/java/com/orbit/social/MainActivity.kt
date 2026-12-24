@@ -211,6 +211,8 @@ class OrbitState {
     var themeMode by mutableStateOf(ThemeMode.System)
     var searchOpen by mutableStateOf(false)
     var authOpen by mutableStateOf(false)
+    /** The full-screen profile editor hides the bottom bar. */
+    var editingProfile by mutableStateOf(false)
     /** True while the profile cover sits under the status bar, so its icons stay light. */
     var coverUnderStatus by mutableStateOf(true)
     var settingsOpen by mutableStateOf(false)
@@ -293,7 +295,7 @@ private fun OrbitApp() {
         showLaunch = false
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
-    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen
+    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile
     val immersive = barVisible && (state.tab == 0 || state.tab == 1)
     // The feed and the create studio are always black. Every other screen follows the chosen theme.
     val themedDark = resolveDark(state.themeMode)
