@@ -600,7 +600,7 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .5f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)
     )
     Box(
-        Modifier.padding(3.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(10.dp))
+        Modifier.padding(3.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(10.dp))
             .background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
@@ -625,7 +625,10 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
 }
 
 // A frame from the video itself, fetched a few at a time and kept in memory so scrolling doesn't re-download.
-private val thumbCache = android.util.LruCache<String, Bitmap>(60)
+// Sized by bytes, not by count, so sharper previews can't push the app out of memory.
+private val thumbCache = object : android.util.LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt().coerceAtMost(96 * 1024 * 1024)) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
 private val thumbGate = Semaphore(3)
 
 @Composable
@@ -635,7 +638,7 @@ private fun VideoThumb(url: String, modifier: Modifier = Modifier) {
             value = thumbGate.withPermit { withContext(Dispatchers.IO) { grabFrame(url) } }?.also { thumbCache.put(url, it) }
         }
     }
-    frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+    frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
 }
 
 private fun grabFrame(url: String): Bitmap? {
@@ -643,7 +646,7 @@ private fun grabFrame(url: String): Bitmap? {
     return try {
         retriever.setDataSource(url, HashMap())
         val full = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-        val w = 270
+        val w = minOf(full.width, 540)
         val h = (full.height * w / full.width.toFloat()).toInt().coerceAtLeast(1)
         Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }
     } catch (e: Exception) {
