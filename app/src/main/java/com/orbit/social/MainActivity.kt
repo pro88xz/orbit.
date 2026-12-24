@@ -211,6 +211,8 @@ class OrbitState {
     var themeMode by mutableStateOf(ThemeMode.System)
     var searchOpen by mutableStateOf(false)
     var authOpen by mutableStateOf(false)
+    /** True while the profile cover sits under the status bar, so its icons stay light. */
+    var coverUnderStatus by mutableStateOf(true)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
@@ -299,10 +301,13 @@ private fun OrbitApp() {
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null) themedDark else statusDark
+    // The You tab runs its cover to the very top of the screen.
+    val onProfile = barVisible && state.tab >= 3
+    val topDark = statusDark || (onProfile && state.coverUnderStatus)
     val activity = context as ComponentActivity
-    DisposableEffect(statusDark, navDark) {
+    DisposableEffect(topDark, navDark) {
         activity.enableEdgeToEdge(
-            statusBarStyle = if (statusDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = if (topDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = if (navDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
@@ -334,7 +339,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || state.createOpen) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onProfile) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
