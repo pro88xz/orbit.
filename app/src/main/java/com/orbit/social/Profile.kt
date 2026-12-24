@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.material.icons.filled.KeyboardArrowRight
