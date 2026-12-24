@@ -1,6 +1,8 @@
 package com.orbit.social
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.verticalScroll
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -239,8 +240,8 @@ internal fun ProfileScreen(state: OrbitState) {
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
@@ -311,7 +312,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                     Spacer(Modifier.height(16.dp))
                 }
-                ProfileTabs(tab, tabsH) { tab = it }
+                ProfileTabs(tab, tabsH, showLine = true) { tab = it }
             }
         }
         if (shown.isEmpty()) {
@@ -354,6 +355,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
             }
         } else {
+            item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(10.dp)) }
             items(shown, key = { it.key }) { post ->
                 val url = post.videoUrl.orEmpty()
                 VideoTile(post, pinned = tab == 0 && url in pins, onLongClick = if (tab == 0) ({ togglePin(url) }) else null) { state.openInFeed(post) }
@@ -522,7 +524,7 @@ private fun PillButton(
 
 /** Videos / Liked / Saved. Used in the header and again, pinned, once the header has collapsed. */
 @Composable
-private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
+private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: (Int) -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(height)) {
         Row(Modifier.fillMaxSize()) {
@@ -534,11 +536,11 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(24.dp))
-                    Box(Modifier.align(Alignment.BottomCenter).width(48.dp).height(2.dp).background(c.ink.copy(alpha = on)))
+                    Box(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
                 }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(c.line))
+        if (showLine) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(c.line))
     }
 }
 
@@ -594,24 +596,31 @@ private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, on
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(3f / 4f).background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    val shadow = androidx.compose.ui.text.TextStyle(
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .5f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)
+    )
+    Box(
+        Modifier.padding(3.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(10.dp))
+            .background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
-        if (pinned) Text(
-            "Pinned", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp)
+        // A soft fade rather than a dark strip, so the picture isn't cut off by a hard edge.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
         )
-        Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f))))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Ph.HeartBold, null, tint = Color.White, modifier = Modifier.size(13.dp))
+        Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ph.HeartBold, null, tint = Color.White, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text(post.likes, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(post.likes, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
         }
+        // Pinned is a small glass badge with a pin, not a text label.
+        if (pinned) Box(
+            Modifier.align(Alignment.TopStart).padding(7.dp).size(24.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = .45f)).border(1.dp, Color.White.copy(alpha = .2f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.PushPin, "Pinned", tint = Color.White, modifier = Modifier.size(13.dp)) }
     }
 }
 
