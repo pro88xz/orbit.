@@ -1,5 +1,20 @@
 package com.orbit.social
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -233,7 +248,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val collapse = if (headerPx == 0) 0f else ((scrolled - (pinAt - fade)) / fade).coerceIn(0f, 1f)
     val tabsPinned = headerPx > 0 && scrolled >= pinAt
 
-    SideEffect { state.coverUnderStatus = state.editingProfile || collapse < .5f }
+    SideEffect { state.coverUnderStatus = collapse < .5f }
 
     Box(Modifier.fillMaxSize().onSizeChanged { viewW = it.width; viewH = it.height }) {
     LazyVerticalGrid(
@@ -432,28 +447,88 @@ internal fun ProfileScreen(state: OrbitState) {
     }
 
     if (state.editingProfile) {
-        EditProfileScreen(
-            handle = handle, name = name, bio = if (bio == "Original videos only.") "" else bio, link = link,
-            photo = avatar, uploading = uploading, signedIn = signedIn,
-            cover = { if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize()) },
-            onClose = { state.editingProfile = false },
-            onPhoto = { pick("avatar") },
-            onCover = { pick("cover") },
-            onSave = { field, value ->
-                val key = if (field == ProfileField.Name) "display_name" else if (field == ProfileField.Bio) "bio" else "link"
-                val sent: Any = if (field == ProfileField.Link && value.isBlank()) JSONObject.NULL else value
-                val ok = !signedIn || ProfileData.save(context, JSONObject().put(key, sent))
-                if (ok) {
-                    when (field) {
-                        ProfileField.Name -> name = value
-                        ProfileField.Bio -> bio = value
-                        ProfileField.Link -> link = value
-                    }
-                    prefs.edit().putString("profile_name", name).putString("profile_bio", bio).putString("profile_link", link).apply()
-                }
-                ok
+        var draftName by remember { mutableStateOf(name) }
+        var draftBio by remember { mutableStateOf(if (bio == "Original videos only.") "" else bio) }
+        var draftLink by remember { mutableStateOf(link) }
+        var saving by remember { mutableStateOf(false) }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        fun close() { state.editingProfile = false }
+        fun save() {
+            val n = draftName.trim(); val d = draftBio.trim()
+            val l = draftLink.let { if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+            if (l.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(l)) return say("That link doesn't look right")
+            saving = true
+            scope.launch {
+                val ok = !signedIn || ProfileData.save(
+                    context,
+                    JSONObject().put("display_name", n).put("bio", d).put("link", if (l.isBlank()) JSONObject.NULL else l)
+                )
+                saving = false
+                if (!ok) return@launch say("Couldn't save. Check your connection, or sign in again.")
+                name = n; bio = d; if (signedIn) link = l
+                prefs.edit().putString("profile_name", n).putString("profile_bio", d).putString("profile_link", link).apply()
+                close()
             }
-        )
+        }
+        androidx.activity.compose.BackHandler { close() }
+        val c = OrbitTheme.colors
+        Column(
+            Modifier.fillMaxSize().background(c.bg)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.clickable { close() }.padding(end = 14.dp))
+                Text("Edit profile", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp, modifier = Modifier.weight(1f))
+                Text(
+                    if (saving) "Saving\u2026" else "Save", color = c.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.accent)
+                        .clickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
+                )
+            }
+            Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Box(Modifier.fillMaxWidth().height(206.dp)) {
+                    Box(
+                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                            .clickable(onClickLabel = "Change cover") { pick("cover") }
+                    ) {
+                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
+                        Text(
+                            "Change cover", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = .6f)).padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter)) { OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") } }
+                }
+                Text(
+                    if (uploading) "Uploading\u2026" else "Change photo", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { pick("avatar") }.padding(10.dp)
+                )
+                EditCard("Identity") {
+                    EditRow(Icons.Outlined.Person, "Name", draftName, { draftName = it.take(30) }, "Your name")
+                    RowLine()
+                    EditRow(Icons.Outlined.AlternateEmail, "Username", "@$handle", null, "", trailing = {
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape).clickable {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString("@$handle")); say("Copied")
+                            },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Outlined.ContentCopy, "Copy username", tint = c.ink, modifier = Modifier.size(18.dp)) }
+                    })
+                }
+                EditCard("About") {
+                    EditRow(Icons.Outlined.Notes, "Bio", draftBio, { draftBio = it.take(150) }, "Say something about you", lines = 4, limit = 150)
+                    if (signedIn) {
+                        RowLine()
+                        EditRow(Icons.Outlined.Link, "Link", draftLink, { draftLink = it.trim().take(92) }, "Add a website")
+                    }
+                }
+                Text(
+                    if (signedIn) "Visible to everyone." else "Saved on this phone. Sign in to save it to your account.",
+                    color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp)
+                )
+            }
+        }
     }
 }
 
@@ -629,5 +704,66 @@ private fun grabFrame(url: String): Bitmap? {
         null
     } finally {
         runCatching { retriever.release() }
+    }
+}
+
+@Composable
+private fun EditCard(title: String, rows: @Composable () -> Unit) {
+    val c = OrbitTheme.colors
+    val shape = RoundedCornerShape(22.dp)
+    val surface = if (c.bg.luminance() > .5f) Color.White else c.panel
+    Text(title.uppercase(), color = c.muted, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 10.dp))
+    Column(
+        Modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = .35f), spotColor = Color.Black.copy(alpha = .35f))
+            .clip(shape).background(surface).border(1.dp, c.line.copy(alpha = .5f), shape).padding(vertical = 4.dp)
+    ) { rows() }
+}
+
+@Composable
+private fun RowLine() {
+    Box(Modifier.padding(start = 68.dp, end = 14.dp).fillMaxWidth().height(1.dp).background(OrbitTheme.colors.line.copy(alpha = .6f)))
+}
+
+/** One detail: an icon that lights up while you type, a small label and the value. Read-only when [onChange] is null. */
+@Composable
+private fun EditRow(
+    icon: ImageVector, label: String, value: String, onChange: ((String) -> Unit)?, hint: String,
+    lines: Int = 1, limit: Int = 0, trailing: @Composable () -> Unit = {}
+) {
+    val c = OrbitTheme.colors
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(enabled = onChange != null, interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(if (focused) c.accent else c.ink.copy(alpha = .07f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = if (focused) c.onAccent else c.ink, modifier = Modifier.size(20.dp)) }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                if (focused && limit > 0) Text("${value.length}/$limit", color = c.muted, fontSize = 11.sp)
+            }
+            val style = TextStyle(color = if (onChange == null) c.muted else c.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (onChange == null) {
+                Text(value, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            } else {
+                BasicTextField(
+                    value, onChange, singleLine = lines == 1, maxLines = lines, textStyle = style, cursorBrush = SolidColor(c.ink),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                    decorationBox = { field ->
+                        Box {
+                            if (value.isEmpty()) Text(hint, color = c.muted.copy(alpha = .6f), fontSize = 16.sp)
+                            field()
+                        }
+                    }
+                )
+            }
+        }
+        trailing()
     }
 }
