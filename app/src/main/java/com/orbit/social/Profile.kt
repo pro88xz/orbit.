@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.Size
@@ -243,7 +244,7 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(1.85f).background(Color.Black)
+                        Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black)
                             .clickable(onClickLabel = "Change cover") { pick("cover") },
                         contentAlignment = Alignment.Center
                     ) {
@@ -262,7 +263,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                         Text("VIDEO • ORIGINALS", color = Color.White.copy(alpha = .85f), style = onCoverText, fontSize = 8.sp, letterSpacing = 1.6.sp)
                     }
-                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
@@ -274,8 +275,8 @@ internal fun ProfileScreen(state: OrbitState) {
                             val pull = 18.dp.roundToPx()
                             layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
                         }
-                        // The ring sits 3.5 dp inside the picture's box, so 12.5 lines it up with the 16 dp margin below.
-                        .padding(start = 12.5.dp, end = 16.dp),
+                        // The ring sits 2.6 dp inside the picture's box, so 13.4 lines it up with the 16 dp margin below.
+                        .padding(start = 13.4.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OrbitAvatar(handle, avatar, 112.dp) { pick("avatar") }
@@ -516,11 +517,11 @@ private fun PillButton(
 private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             profileTabs.forEachIndexed { i, (label, icon) ->
                 val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "profileTab")
                 Box(
-                    Modifier.weight(1f).fillMaxHeight()
+                    Modifier.width(IntrinsicSize.Max).fillMaxHeight()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTab(i) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -529,7 +530,7 @@ private fun ProfileTabs(tab: Int, height: Dp, onTab: (Int) -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Text(label, color = lerp(c.muted, c.ink, on), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
-                    Box(Modifier.align(Alignment.BottomCenter).width(40.dp).height(2.dp).background(c.ink.copy(alpha = on)))
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(c.ink.copy(alpha = on)))
                 }
             }
         }
