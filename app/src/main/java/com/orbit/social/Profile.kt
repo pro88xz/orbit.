@@ -117,7 +117,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val prefs = remember { context.getSharedPreferences("orbit", Context.MODE_PRIVATE) }
     val handle = remember { deviceHandle(context) }
     var name by remember { mutableStateOf(prefs.getString("profile_name", "").orEmpty()) }
-    var bio by remember { mutableStateOf(prefs.getString("profile_bio", "Original videos only.").orEmpty()) }
+    var bio by remember { mutableStateOf(prefs.getString("profile_bio", "").orEmpty()) }
     var editing by remember { mutableStateOf(false) }
     // No verification field exists yet, so the tick stays hidden. Flip this from the profile data once there is one.
     val verified = false
@@ -249,7 +249,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         else EclipseCover(Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .6f), .45f to Color.Transparent, .72f to Color.Transparent, 1f to colors.bg)))
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .8f), .5f to Color.Transparent, .72f to Color.Transparent, 1f to colors.bg)))
                     val onCoverText = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 2f), 6f)
                     )
@@ -265,12 +265,12 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 58.dp)) {
-                        OrbitAvatar(handle, avatar, 96.dp) { pick("avatar") }
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp).offset(y = 68.dp)) {
+                        OrbitAvatar(handle, avatar, 116.dp) { pick("avatar") }
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(start = 16.dp, end = 16.dp)) {
-                    Spacer(Modifier.width(96.dp + 14.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 16.dp)) {
+                    Spacer(Modifier.width(116.dp + 12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -297,7 +297,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(8.dp))
-                    if (bio.isNotBlank()) Text(bio, color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink.copy(alpha = .9f), fontSize = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
@@ -322,10 +322,9 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1.1f)) { editing = true }
-                        PillButton(Ph.ShareNetworkBold, "Share profile", false, Modifier.weight(1f)) { shareProfile() }
+                        PillButton(Ph.PencilSimpleLineBold, "Edit profile", true, Modifier.weight(1f)) { editing = true }
                         Box(
-                            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, colors.line, RoundedCornerShape(14.dp))
+                            Modifier.size(42.dp).clip(CircleShape).border(1.dp, colors.line, CircleShape)
                                 .clickable(onClickLabel = "Find people") { state.tab = 1 },
                             contentAlignment = Alignment.Center
                         ) { Icon(Ph.UserPlusBold, "Find people", tint = colors.ink, modifier = Modifier.size(20.dp)) }
@@ -344,7 +343,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     )
                     Text(
                         when (tab) {
-                            0 -> "Original videos only. Tap Create to post your first."
+                            0 -> "Tap Create to post your first."
                             2 -> "Videos you like will gather here."
                             3 -> "Saved videos stay private. Only you see them."
                             else -> "Group your videos into playlists and pin your favourite one to the top."
@@ -356,7 +355,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         Button(
                             onClick = { state.createOpen = true },
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = CircleShape
                         ) { Text("Create a video", fontWeight = FontWeight.Bold) }
                     }
                     if (tab == 1) {
