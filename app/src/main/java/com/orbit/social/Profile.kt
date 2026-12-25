@@ -250,7 +250,7 @@ internal fun ProfileScreen(state: OrbitState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2.46f).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
                     }
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .45f), .4f to Color.Transparent, .55f to Color.Transparent, 1f to colors.bg)))
@@ -264,14 +264,15 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                 }
                 // The name sits below the cover. The photo is pulled up over the cover's edge, with a page-coloured ring.
-                Box(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 16.dp)) {
+                Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 16.dp)) {
                     Column(Modifier.align(Alignment.TopStart).padding(top = 8.dp, end = 108.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     // requiredSize: the photo is taller than this strip, and must keep its full round shape.
                     Box(
-                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-41).dp).requiredSize(96.dp)
+                        // requiredSize centres the 96 dp photo in the 68 dp strip (17 dp up), so -17 more puts its top 34 dp above the cover's edge.
+                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-17).dp).requiredSize(96.dp)
                             .clickable(onClickLabel = "Change photo") { pick("avatar") },
                         contentAlignment = Alignment.BottomEnd
                     ) {
@@ -300,7 +301,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
-                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 12.dp else 0.dp)
+                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 7.dp else 0.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { runCatching { opener.openUri(link) } },
                             verticalAlignment = Alignment.CenterVertically
@@ -313,7 +314,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
                 ProfileTabs(tab, tabsH, showLine = true) { tab = it }
             }
@@ -483,24 +484,24 @@ internal fun ProfileScreen(state: OrbitState) {
 private fun ProfileBio(bio: String) {
     val c = OrbitTheme.colors
     var expanded by remember(bio) { mutableStateOf(false) }
-    var short by remember(bio) { mutableStateOf<String?>(null) }
+    // -1 = not measured yet. Once the bio is known to overflow, this is how many characters we keep before "… more".
+    var keep by remember(bio) { mutableIntStateOf(-1) }
     val more = SpanStyle(color = c.muted, fontWeight = FontWeight.SemiBold)
     val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded }
-    val cut = short
     when {
         expanded -> Text(
             buildAnnotatedString { append(bio); append("  "); withStyle(more) { append("less") } },
             color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, modifier = tap
         )
-        cut != null -> Text(
-            buildAnnotatedString { append(cut); withStyle(more) { append(" more") } },
-            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, modifier = tap
+        keep >= 0 -> Text(
+            buildAnnotatedString { append(bio.take(keep).trimEnd()); append("… "); withStyle(more) { append("more") } },
+            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, modifier = tap,
+            // Too long still? Take one more character off until "… more" fits the second line.
+            onTextLayout = { r -> if (r.hasVisualOverflow && keep > 1) keep -= 1 }
         )
         else -> Text(
             bio, color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2,
-            onTextLayout = { r ->
-                if (r.hasVisualOverflow) short = bio.substring(0, (r.getLineEnd(1, visibleEnd = true) - 10).coerceAtLeast(0)).trimEnd() + "…"
-            }
+            onTextLayout = { r -> if (r.hasVisualOverflow) keep = (r.getLineEnd(1, visibleEnd = true) - 2).coerceAtLeast(1) }
         )
     }
 }
