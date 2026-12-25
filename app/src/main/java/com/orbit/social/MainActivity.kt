@@ -1438,7 +1438,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp).padding(top = 6.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
@@ -1473,21 +1473,24 @@ private fun NavItem(
             interactionSource = interaction,
             indication = null,
             onClick = onClick
-        ).padding(vertical = 2.dp),
+        ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+        Box(
+            Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(20.dp)
             )
             if (badge > 0) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
-                        .offset(x = 9.dp, y = (-5).dp)
-                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .offset(x = 4.dp, y = (-1).dp)
+                        .defaultMinSize(minWidth = 12.dp, minHeight = 12.dp)
                         .clip(CircleShape)
                         .background(indicator),
                     contentAlignment = Alignment.Center
@@ -1495,21 +1498,19 @@ private fun NavItem(
                     Text(
                         if (badge > 9) "9+" else "$badge",
                         color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        fontSize = 11.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 3.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.height(1.dp))
         Box(
-            Modifier.size(width = 20.dp, height = 2.dp)
+            Modifier.padding(top = 2.dp).size(width = 16.dp, height = 2.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(if (selected) indicator else Color.Transparent)
         )
-        Spacer(Modifier.height(1.dp))
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1523,27 +1524,24 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .88f else 1f, label = "createPress")
     Column(
-        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 2.dp),
+        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Laid out at icon size so the label lines up with the other tabs; the ring overflows it.
         Box(
-            Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
             val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
             val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
-            Box(Modifier.requiredSize(36.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
+            Box(Modifier.size(28.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
             Box(
-                Modifier.requiredSize(27.dp).clip(CircleShape).background(ink),
+                Modifier.size(20.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, null, tint = onInk, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Add, null, tint = onInk, modifier = Modifier.size(14.dp))
             }
         }
-        Spacer(Modifier.height(1.dp))
-        Box(Modifier.size(width = 20.dp, height = 2.dp))
-        Spacer(Modifier.height(1.dp))
-        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Box(Modifier.padding(top = 2.dp).size(width = 16.dp, height = 2.dp))
+        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
