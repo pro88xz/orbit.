@@ -304,7 +304,9 @@ private fun OrbitApp() {
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null) themedDark else statusDark
     // The You tab runs its cover to the very top of the screen.
-    val onProfile = barVisible && state.tab >= 3
+    // Inbox and your profile need an account.
+    val signedIn = Auth.email(activity) != null
+    val onProfile = barVisible && state.tab >= 3 && signedIn
     val topDark = statusDark || (onProfile && state.coverUnderStatus)
     val activity = context as ComponentActivity
     DisposableEffect(topDark, navDark) {
@@ -356,8 +358,8 @@ private fun OrbitApp() {
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
                             1 -> FriendsScreen(state)
-                            2 -> InboxScreen()
-                            else -> ProfileScreen(state)
+                            2 -> if (signedIn) InboxScreen() else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
+                            else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
                         }
                     }
                 }
@@ -1058,7 +1060,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) {
                 state.tab = 2
                 state.unread = 0
             }
