@@ -600,7 +600,7 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .5f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)
     )
     Box(
-        Modifier.padding(2.dp).aspectRatio(.6f).clip(RoundedCornerShape(10.dp))
+        Modifier.padding(.5.dp).aspectRatio(.6f).clip(RoundedCornerShape(10.dp))
             .background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
