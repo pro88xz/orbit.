@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -179,6 +180,25 @@ object SupabaseApi {
             throw UploadException("That video is ${size / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
         }
 
+        val copied = File(context.cacheDir, "upload-${UUID.randomUUID()}.$ext")
+        val ready = try {
+            resolver.openInputStream(uri)?.use { input -> copied.outputStream().use { input.copyTo(it) } }
+                ?: throw UploadException("Couldn't open that video.")
+            if (ext == "mp4") Mp4FastStart.ensureFastStart(copied) else copied
+        } catch (e: UploadException) {
+            copied.delete()
+            throw e
+        } catch (e: Exception) {
+            copied.delete()
+            throw UploadException("Couldn't open that video.")
+        }
+        val uploadSize = ready.length()
+        if (uploadSize > MAX_VIDEO_BYTES) {
+            if (ready != copied) ready.delete()
+            copied.delete()
+            throw UploadException("That video is ${uploadSize / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
+        }
+
         val path = "uploads/${session.id}/${UUID.randomUUID()}.$ext"
         val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
         try {
@@ -189,10 +209,10 @@ object SupabaseApi {
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
             conn.setRequestProperty("Authorization", "Bearer ${session.token}")
             conn.setRequestProperty("Content-Type", mime)
+            conn.setRequestProperty("Cache-Control", "public, max-age=31536000, immutable")
             conn.setRequestProperty("x-upsert", "false")
-            if (size > 0) conn.setFixedLengthStreamingMode(size) else conn.setChunkedStreamingMode(64 * 1024)
-            val input = resolver.openInputStream(uri) ?: throw UploadException("Couldn't open that video.")
-            input.use { src ->
+            if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
+            ready.inputStream().use { src ->
                 conn.outputStream.use { out ->
                     val buf = ByteArray(64 * 1024)
                     var sent = 0L
@@ -203,8 +223,8 @@ object SupabaseApi {
                         if (n < 0) break
                         out.write(buf, 0, n)
                         sent += n
-                        if (size > 0) {
-                            val p = (sent.toFloat() / size).coerceIn(0f, 1f)
+                        if (uploadSize > 0) {
+                            val p = (sent.toFloat() / uploadSize).coerceIn(0f, 1f)
                             if (p - lastReport >= 0.01f) { lastReport = p; onProgress(p) }
                         }
                     }
@@ -213,6 +233,8 @@ object SupabaseApi {
             if (conn.responseCode !in 200..299) throw UploadException(describe("Upload", conn))
         } finally {
             conn.disconnect()
+            if (ready != copied) ready.delete()
+            copied.delete()
         }
         onProgress(1f)
 

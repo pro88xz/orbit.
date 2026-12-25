@@ -676,8 +676,9 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     var pausedPage by remember { mutableIntStateOf(-1) }
     val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
+    var playbackError by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
-        pool.onError = { code -> Notice.show("Video error: $code") }
+        pool.onError = { playbackError = true }
         val lifecycle = (context as? ComponentActivity)?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -691,6 +692,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     }
     // Keeps previous/current/next prepared; only the current page plays.
     LaunchedEffect(posts, currentPage, foreground, paused) {
+        playbackError = false
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
         state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
     }
@@ -829,7 +831,35 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             }
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
-                BufferingSpinner(pool.playerFor(page))
+                BufferingSpinner(
+                    pool.playerFor(page),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                )
+            }
+            if (playbackError && page == currentPage) {
+                Column(
+                    Modifier.align(Alignment.Center)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = .72f))
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("Couldn't load video", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Retry",
+                        color = Color.Black,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White)
+                            .noRippleClickable {
+                                val url = p.videoUrl ?: return@noRippleClickable
+                                playbackError = false
+                                pool.retry(url)
+                            }
+                            .padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
             }
             Box(Modifier.fillMaxSize()) {
                 hearts.forEach { burst ->

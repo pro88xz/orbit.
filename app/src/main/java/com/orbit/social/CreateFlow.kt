@@ -600,8 +600,8 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
 private data class CaptureMode(val label: String, val limitMs: Long, val bitrate: Int)
 
 private val captureModes = listOf(
-    CaptureMode("15s", 15_000L, 6_000_000),
-    CaptureMode("60s", 60_000L, 3_500_000),
+    CaptureMode("15s", 15_000L, 2_500_000),
+    CaptureMode("60s", 60_000L, 2_200_000),
     CaptureMode("3m", 180_000L, 1_800_000),
     CaptureMode("Photo", 0L, 0)
 )

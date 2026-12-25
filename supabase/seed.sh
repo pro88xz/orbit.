@@ -78,8 +78,15 @@ add_row() { # name handle caption likes comments (file is /tmp/$name.mp4)
   else acodec="unchecked"; fi
   size=$(stat -c %s "/tmp/$name.mp4")
   if [ "$size" -gt 52428800 ]; then echo "::warning title=too big $name::$size bytes"; return 0; fi
-  call "upload $name" -X POST "$SUPABASE_URL/storage/v1/object/videos/$name.mp4" "${KEY[@]}" \
-    -H "Content-Type: video/mp4" -H "x-upsert: true" --data-binary "@/tmp/$name.mp4"
+  local existing
+  existing=$(curl -sS -o /dev/null -w '%{http_code}' -I "$SUPABASE_URL/storage/v1/object/public/videos/$name.mp4" || echo 000)
+  if [ "$existing" = "200" ]; then
+    echo "::notice title=kept $name::already in storage, skip re-upload"
+  else
+    call "upload $name" -X POST "$SUPABASE_URL/storage/v1/object/videos/$name.mp4" "${KEY[@]}" \
+      -H "Content-Type: video/mp4" -H "Cache-Control: public, max-age=31536000, immutable" \
+      -H "x-upsert: true" --data-binary "@/tmp/$name.mp4"
+  fi
   ts=$(date -u -d "@$((NOW - IDX * 90))" +%Y-%m-%dT%H:%M:%SZ); IDX=$((IDX + 1))
   echo "::notice title=added $name::$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "/tmp/$name.mp4" 2>/dev/null) audio=$acodec size=$size"
   rows=$(jq -c --arg h "$handle" --arg c "$caption" --arg u "$SUPABASE_URL/storage/v1/object/public/videos/$name.mp4" \

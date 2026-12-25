@@ -5,6 +5,12 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -59,21 +65,40 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
     }
 }
 
-/** Orbit's planet loader while the clip on screen is waiting for data. */
+/** Hairline progress above the bottom bar, shown only after a stall lasts longer than 500 ms. */
 @Composable
 internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) {
-    var loading by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var show by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                loading = playbackState == Player.STATE_BUFFERING
+                buffering = playbackState == Player.STATE_BUFFERING
             }
         }
         player.addListener(listener)
-        loading = player.playbackState == Player.STATE_BUFFERING
+        buffering = player.playbackState == Player.STATE_BUFFERING
         onDispose { player.removeListener(listener) }
     }
-    if (loading) OrbitLoader(modifier, 56.dp)
+    LaunchedEffect(buffering) {
+        if (!buffering) {
+            show = false
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(500)
+        show = buffering
+    }
+    if (!show) return
+    val pulse by rememberInfiniteTransition(label = "bufferHairline").animateFloat(
+        0.28f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+        label = "bufferPulse"
+    )
+    Box(
+        modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(Modifier.fillMaxWidth(pulse).fillMaxHeight().background(Color.White))
+    }
 }
 
 private fun saveVideo(context: Context, url: String) {
