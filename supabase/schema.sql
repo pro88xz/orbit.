@@ -1156,10 +1156,7 @@ create policy "posts visible" on public.posts for select
       status = 'published'
       and moderation_status = 'published'
       and public.can_view_author(author_id)
-      and (
-        coalesce(visibility, 'public') = 'public'
-        or (coalesce(visibility, 'public') = 'friends' and public.is_mutual_friend((select auth.uid()), author_id))
-      )
+      and public.can_view_visibility(id)
     )
     or ((select auth.uid()) is not null and (select auth.uid()) = author_id)
   );
@@ -1281,6 +1278,7 @@ revoke all on function public.profile_counts(text) from public;
 revoke all on function public.profile_stats(text) from public;
 revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) from public;
 revoke all on function public.can_view_visibility(uuid) from public;
+grant execute on function public.can_view_visibility(uuid) to anon, authenticated;
 revoke all on function public.generate_unique_username() from public;
 
 grant execute on function public.set_follow(text, boolean) to authenticated;
