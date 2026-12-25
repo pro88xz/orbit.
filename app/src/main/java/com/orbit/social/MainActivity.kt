@@ -697,7 +697,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     // Plays the current page and warms only the next clip after the first frame.
     LaunchedEffect(posts, currentPage, foreground, paused) {
         playbackError = false
-        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
+        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, feedShouldPlay(foreground, paused))
         state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
     }
     var menuFor by remember { mutableStateOf<FeedPost?>(null) }

@@ -222,7 +222,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     val pool = rememberFeedPlayerPool()
     LaunchedEffect(video) {
         pool.sync({ page -> if (page == 0) video else null }, 0, true)
-        pool.playerFor(0).volume = 0f
+        pool.setForceSilent(true)
     }
     val ready = mode == null || !busy
     fun send() {

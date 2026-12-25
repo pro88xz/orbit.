@@ -69,7 +69,24 @@ class FeedPlayerPool(context: Context) {
     private var released = false
     private var playWhenReady = false
     private var activeReady = false
+    private var forceSilent = false
+    private var focusGranted = true
     private var urlOf: (Int) -> String? = { null }
+    private val audioFocus = FeedAudioFocus(app) { granted ->
+        focusGranted = granted
+        applyActiveVolume()
+    }
+    private val recoverFocus = object : Runnable {
+        override fun run() {
+            if (released || !playWhenReady) return
+            val next = audioFocus.available()
+            if (next != focusGranted) {
+                focusGranted = next
+                applyActiveVolume()
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
 
     /** Called on the main thread when the *visible* video fails after recovery. */
     var onError: (String) -> Unit = {}
@@ -89,12 +106,13 @@ class FeedPlayerPool(context: Context) {
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 playWhenReady = false
+                // Do not let ExoPlayer pause the feed when a call or another app holds audio focus.
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                         .setUsage(C.USAGE_MEDIA)
                         .build(),
-                    true
+                    false
                 )
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -120,6 +138,13 @@ class FeedPlayerPool(context: Context) {
         if (released) return
         this.urlOf = urlOf
         playWhenReady = play
+        main.removeCallbacks(recoverFocus)
+        if (play) {
+            focusGranted = audioFocus.available()
+            main.postDelayed(recoverFocus, 1000)
+        } else {
+            audioFocus.abandon()
+        }
         val becameCurrent = current != lastCurrent
         lastCurrent = current
         val activeSlot = Math.floorMod(current, SIZE)
@@ -144,12 +169,19 @@ class FeedPlayerPool(context: Context) {
         activeReady = false
         releaseSlot(Math.floorMod(lastCurrent + 1, SIZE))
         prepare(slot, url, fromNetwork = true)
-        players[slot].volume = 1f
+        applyActiveVolume()
         players[slot].playWhenReady = playWhenReady
+    }
+
+    fun setForceSilent(silent: Boolean) {
+        forceSilent = silent
+        applyActiveVolume()
     }
 
     fun release() {
         released = true
+        audioFocus.abandon()
+        main.removeCallbacks(recoverFocus)
         main.removeCallbacksAndMessages(null)
         players.forEach { it.release() }
     }
@@ -177,9 +209,17 @@ class FeedPlayerPool(context: Context) {
         } else if (becameCurrent && p.currentPosition > 80) {
             p.seekTo(0)
         }
-        p.volume = 1f
+        applyActiveVolume()
         p.playWhenReady = play
         if (p.playbackState == Player.STATE_READY) activeReady = true
+    }
+
+    private fun applyActiveVolume() {
+        if (released || lastCurrent < 0) return
+        val startMuted = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+            .getBoolean("setting_start_muted", false)
+        players[Math.floorMod(lastCurrent, SIZE)].volume =
+            feedPlaybackVolume(focusGranted, startMuted, forceSilent)
     }
 
     private fun bindStandby(slot: Int, url: String?) {
