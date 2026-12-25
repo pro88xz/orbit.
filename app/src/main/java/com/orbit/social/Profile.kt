@@ -259,18 +259,10 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
                 }
-                // Name and numbers on the left, photo on the right, pulled up over the cover.
-                Row(
-                    Modifier.fillMaxWidth()
-                        .layout { measurable, constraints ->
-                            val placed = measurable.measure(constraints)
-                            val pull = 40.dp.roundToPx()
-                            layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(Modifier.weight(1f)) {
+                // Name and numbers on the left, photo on the right. The name starts just under the banner edge;
+                // the photo straddles that edge (about a third on the banner, the rest below it), as in the design.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -282,13 +274,26 @@ internal fun ProfileScreen(state: OrbitState) {
                         }
                     }
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.clickable(onClickLabel = "Change photo") { pick("avatar") }, contentAlignment = Alignment.BottomEnd) {
-                        Box(Modifier.size(96.dp).clip(CircleShape).background(colors.tile), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            // Lift the photo 33 dp over the banner without moving the text beside it.
+                            .layout { measurable, constraints ->
+                                val placed = measurable.measure(constraints)
+                                val lift = 33.dp.roundToPx()
+                                layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
+                            }
+                            .clickable(onClickLabel = "Change photo") { pick("avatar") },
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        Box(
+                            Modifier.size(104.dp).border(3.dp, colors.bg, CircleShape).padding(3.dp).clip(CircleShape).background(colors.tile),
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
-                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 36.sp, fontWeight = FontWeight.Bold)
                         }
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
+                        Box(Modifier.size(30.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
