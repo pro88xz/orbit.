@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -52,6 +53,19 @@ data class ChatMessage(
     val mine: Boolean
 )
 
+data class PublicProfile(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val bio: String,
+    val link: String,
+    val avatarUrl: String,
+    val pinned: List<String>,
+    val privateAccount: Boolean,
+    val canView: Boolean,
+    val following: Int
+)
+
 data class SocialPerson(
     val id: String,
     val username: String,
@@ -91,6 +105,13 @@ object SupabaseApi {
 
     fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
 
+    /** Map leftover orbit / inner_circle privacy values onto Friends. */
+    fun normalizeAudience(value: String) = when (value) {
+        "orbit", "inner_circle" -> "friends"
+        "friends", "none", "everyone" -> value
+        else -> "everyone"
+    }
+
     fun parsePost(o: JSONObject) = FeedPost(
         handle = o.getString("author_handle"),
         subtitle = "",
@@ -102,7 +123,9 @@ object SupabaseApi {
         id = o.optString("id").takeIf { it.isNotBlank() },
         views = compact(o.optInt("view_count")),
         authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" },
-        status = o.optString("status").ifBlank { "published" }
+        status = o.optString("status").ifBlank { "published" },
+        likeCount = o.optInt("like_count"),
+        viewCount = o.optInt("view_count")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -139,6 +162,7 @@ object SupabaseApi {
         qualityOk: Boolean,
         geohash: String?,
         region: String?,
+        visibility: String = "public",
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         val session = Session.refresh(context) ?: throw UploadException("Sign in to share a video.")
@@ -157,6 +181,25 @@ object SupabaseApi {
             throw UploadException("That video is ${size / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
         }
 
+        val copied = File(context.cacheDir, "upload-${UUID.randomUUID()}.$ext")
+        val ready = try {
+            resolver.openInputStream(uri)?.use { input -> copied.outputStream().use { input.copyTo(it) } }
+                ?: throw UploadException("Couldn't open that video.")
+            if (ext == "mp4") Mp4FastStart.ensureFastStart(copied) else copied
+        } catch (e: UploadException) {
+            copied.delete()
+            throw e
+        } catch (e: Exception) {
+            copied.delete()
+            throw UploadException("Couldn't open that video.")
+        }
+        val uploadSize = ready.length()
+        if (uploadSize > MAX_VIDEO_BYTES) {
+            if (ready != copied) ready.delete()
+            copied.delete()
+            throw UploadException("That video is ${uploadSize / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
+        }
+
         val path = "uploads/${session.id}/${UUID.randomUUID()}.$ext"
         val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
         try {
@@ -167,10 +210,10 @@ object SupabaseApi {
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
             conn.setRequestProperty("Authorization", "Bearer ${session.token}")
             conn.setRequestProperty("Content-Type", mime)
+            conn.setRequestProperty("Cache-Control", "public, max-age=31536000, immutable")
             conn.setRequestProperty("x-upsert", "false")
-            if (size > 0) conn.setFixedLengthStreamingMode(size) else conn.setChunkedStreamingMode(64 * 1024)
-            val input = resolver.openInputStream(uri) ?: throw UploadException("Couldn't open that video.")
-            input.use { src ->
+            if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
+            ready.inputStream().use { src ->
                 conn.outputStream.use { out ->
                     val buf = ByteArray(64 * 1024)
                     var sent = 0L
@@ -181,8 +224,8 @@ object SupabaseApi {
                         if (n < 0) break
                         out.write(buf, 0, n)
                         sent += n
-                        if (size > 0) {
-                            val p = (sent.toFloat() / size).coerceIn(0f, 1f)
+                        if (uploadSize > 0) {
+                            val p = (sent.toFloat() / uploadSize).coerceIn(0f, 1f)
                             if (p - lastReport >= 0.01f) { lastReport = p; onProgress(p) }
                         }
                     }
@@ -191,6 +234,8 @@ object SupabaseApi {
             if (conn.responseCode !in 200..299) throw UploadException(describe("Upload", conn))
         } finally {
             conn.disconnect()
+            if (ready != copied) ready.delete()
+            copied.delete()
         }
         onProgress(1f)
 
@@ -206,6 +251,10 @@ object SupabaseApi {
             .put("quality_ok", qualityOk)
         if (!geohash.isNullOrBlank()) payload.put("geohash", geohash)
         if (!region.isNullOrBlank()) payload.put("region", region)
+        payload.put("visibility", when (visibility) {
+            "friends", "orbit" -> visibility
+            else -> "public"
+        })
 
         val fn = Session.call(
             "POST", "functions/v1/publish-video", session.token, "application/json",
@@ -236,7 +285,7 @@ object SupabaseApi {
     suspend fun fetchPosts(context: Context? = null): List<FeedPost> = withContext(Dispatchers.IO) {
         val published = rest(
             "GET",
-            "posts?select=*&status=eq.published&moderation_status=eq.published&order=created_at.desc&limit=50",
+            "posts?select=*&status=eq.published&moderation_status=eq.published&visibility=eq.public&order=created_at.desc&limit=50",
             token = token(context)
         )
         val (code, text) = if (published.first in 200..299) published else rest(
@@ -357,6 +406,30 @@ object SupabaseApi {
         (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
     }
 
+    /** Liked videos for the profile grid, including posts outside the latest Discover window. */
+    suspend fun fetchLikedPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        fetchJoinedPosts(context, "post_likes")
+    }
+
+    /** Saved videos for the profile grid, including posts outside the latest Discover window. */
+    suspend fun fetchSavedPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        fetchJoinedPosts(context, "post_saves")
+    }
+
+    private fun fetchJoinedPosts(context: Context, table: String): List<FeedPost> {
+        val s = Session.refresh(context) ?: return emptyList()
+        val (code, text) = rest(
+            "GET",
+            "$table?user_id=eq.${s.id}&select=created_at,posts(*)&order=created_at.desc",
+            token = s.token
+        )
+        if (code !in 200..299) return emptyList()
+        val a = JSONArray(text)
+        return (0 until a.length()).mapNotNull { i ->
+            a.getJSONObject(i).optJSONObject("posts")?.let { parsePost(it) }
+        }.filter { it.videoUrl != null }
+    }
+
     suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {
         val (code, text) = rest("POST", "rpc/profile_counts", JSONObject().put("p_handle", handle).toString())
         if (code !in 200..299) return@withContext null
@@ -369,6 +442,71 @@ object SupabaseApi {
         if (code !in 200..299) return@withContext profileCounts(handle)?.let { Triple(it.first, it.second, 0) }
         val o = JSONArray(text).getJSONObject(0)
         Triple(o.getInt("followers"), o.getInt("likes"), o.optInt("views"))
+    }
+
+    suspend fun fetchPublicProfile(context: Context?, handle: String): PublicProfile? = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "POST", "rpc/public_profile",
+            JSONObject().put("p_handle", handle).toString(),
+            token = token(context)
+        )
+        if (code in 200..299) {
+            val o = JSONArray(text).optJSONObject(0) ?: return@withContext null
+            return@withContext PublicProfile(
+                id = o.optString("id"),
+                username = o.optString("username").ifBlank { handle },
+                displayName = o.optString("display_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                bio = o.optString("bio").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                link = o.optString("link").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                avatarUrl = o.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                pinned = o.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+                privateAccount = o.optBoolean("private_account"),
+                canView = o.optBoolean("can_view", true),
+                following = o.optInt("following")
+            )
+        }
+        val fallback = ProfileData.fetch(handle, token(context)) ?: return@withContext null
+        PublicProfile(
+            id = fallback.optString("id"),
+            username = fallback.optString("username").ifBlank { handle },
+            displayName = fallback.optString("display_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            bio = fallback.optString("bio").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            link = fallback.optString("link").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            avatarUrl = fallback.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            pinned = fallback.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+            privateAccount = false,
+            canView = true,
+            following = followingCount(handle)
+        )
+    }
+
+    suspend fun followingCount(handle: String): Int = withContext(Dispatchers.IO) {
+        val (code, text) = rest("GET", "follows?follower_handle=eq.${q(handle)}&select=followed_id")
+        if (code !in 200..299) return@withContext 0
+        JSONArray(text).length()
+    }
+
+    suspend fun followRelation(context: Context, otherId: String): Pair<Boolean, Boolean> = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext false to false
+        fun linked(follower: String, followed: String): Boolean {
+            val (code, text) = rest(
+                "GET",
+                "follows?follower_id=eq.$follower&followed_id=eq.$followed&select=follower_id",
+                token = s.token
+            )
+            return code in 200..299 && JSONArray(text).length() > 0
+        }
+        linked(s.id, otherId) to linked(otherId, s.id)
+    }
+
+    suspend fun fetchPublicPosts(context: Context?, handle: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "GET",
+            "posts?author_handle=eq.${q(handle)}&status=eq.published&moderation_status=eq.published&select=*&order=created_at.desc",
+            token = token(context)
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        parsePosts(text).filter { it.status == "published" && it.videoUrl != null }
     }
 
     suspend fun usernameAvailable(name: String): Boolean? = withContext(Dispatchers.IO) {
@@ -472,8 +610,8 @@ object SupabaseApi {
         val o = JSONArray(text).optJSONObject(0) ?: return@withContext PrivacySettings()
         PrivacySettings(
             privateAccount = o.optBoolean("private_account"),
-            whoCanMessage = o.optString("who_can_message", "everyone"),
-            whoCanComment = o.optString("who_can_comment", "everyone"),
+            whoCanMessage = normalizeAudience(o.optString("who_can_message", "everyone")),
+            whoCanComment = normalizeAudience(o.optString("who_can_comment", "everyone")),
             hideLiked = o.optBoolean("hide_liked"),
             nearbyOptIn = o.optBoolean("nearby_opt_in")
         )
@@ -484,8 +622,8 @@ object SupabaseApi {
         val body = JSONObject()
             .put("user_id", s.id)
             .put("private_account", settings.privateAccount)
-            .put("who_can_message", settings.whoCanMessage)
-            .put("who_can_comment", settings.whoCanComment)
+            .put("who_can_message", normalizeAudience(settings.whoCanMessage))
+            .put("who_can_comment", normalizeAudience(settings.whoCanComment))
             .put("hide_liked", settings.hideLiked)
             .put("nearby_opt_in", settings.nearbyOptIn)
             .toString()
@@ -624,6 +762,34 @@ object SupabaseApi {
 
     suspend fun markConversationRead(context: Context, conversationId: String): Boolean = withContext(Dispatchers.IO) {
         ok(rpc(context, "mark_conversation_read", JSONObject().put("p_conversation", conversationId)))
+    }
+
+    internal suspend fun searchProfiles(context: Context?, query: String): List<SearchCreator> = withContext(Dispatchers.IO) {
+        val qtext = query.trim().replace("%", "").replace("*", "")
+        if (qtext.length < 2) return@withContext emptyList()
+        val (code, text) = rest(
+            "GET",
+            "orbit_profiles?or=(username.ilike.*${q(qtext)}*,display_name.ilike.*${q(qtext)}*)&select=username,display_name,bio&limit=20",
+            token = token(context)
+        )
+        if (code !in 200..299) error("Supabase HTTP $code")
+        val arr = JSONArray(text)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SearchCreator(o.optString("username"), o.optString("display_name"), o.optString("bio"))
+        }.filter { it.username.isNotBlank() }
+    }
+
+    internal suspend fun searchPosts(context: Context?, query: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val qtext = query.trim().replace("%", "").replace("*", "")
+        if (qtext.length < 2) return@withContext emptyList()
+        val (code, text) = rest(
+            "GET",
+            "posts?select=*&status=eq.published&or=(caption.ilike.*${q(qtext)}*,author_handle.ilike.*${q(qtext)}*)&order=created_at.desc&limit=30",
+            token = token(context)
+        )
+        if (code !in 200..299) error("Supabase HTTP $code")
+        parsePosts(text).filter { it.status == "published" }
     }
 
     suspend fun lookupUserId(handle: String, context: Context? = null): String? = withContext(Dispatchers.IO) {

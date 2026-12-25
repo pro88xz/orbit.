@@ -1,0 +1,107 @@
+package com.orbit.social
+
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Locked Void / Bone / Signal tokens plus the shared spacing, radius, type and motion grammar. */
+internal object OrbitTokens {
+    val Void = OrbitVoid
+    val Bone = OrbitBone
+    val Signal = OrbitSignal
+    val SignalDark = OrbitSignalDark
+    val Clay = OrbitClay
+}
+
+internal object OrbitSpace {
+    val xxs = 4.dp
+    val xs = 8.dp
+    val sm = 12.dp
+    val md = 16.dp
+    val lg = 20.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val gutter = 20.dp
+    val touch = 48.dp
+}
+
+internal object OrbitRadius {
+    val compact = 8.dp
+    val input = 12.dp
+    val sheet = 18.dp
+    val pill = 999.dp
+}
+
+internal object OrbitType {
+    val display = 28.sp
+    val title = 22.sp
+    val section = 18.sp
+    val body = 15.sp
+    val label = 13.sp
+    val meta = 12.sp
+    val tabular = TextStyle(fontFeatureSettings = "tnum")
+}
+
+internal object OrbitMotion {
+    const val MICRO_MS = 120
+    const val COMPONENT_MS = 180
+    const val ROUTE_MS = 260
+    const val MEDIA_MS = 320
+    const val PRESS_SCALE = 0.98f
+    val easeOut: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+    val easeIn: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val standard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    fun micro() = tween<Float>(MICRO_MS, easing = standard)
+    fun component() = tween<Float>(COMPONENT_MS, easing = easeOut)
+    fun route() = tween<Float>(ROUTE_MS, easing = easeOut)
+}
+
+/** Frozen navigation. Labels, order and destinations stay exactly as implemented. */
+internal object OrbitNav {
+    val bottomTabs = listOf("Home", "Friends", "Create", "Inbox", "You")
+    val homeFilters = listOf("Your Orbit", "Nearby", "Discover")
+    const val ICON_DP = 26
+    const val LABEL_SP = 12
+    const val ICON_LABEL_GAP_DP = 3
+    const val CREATE_RING_DP = 36
+    const val CREATE_DISC_DP = 27
+    const val CREATE_PLUS_DP = 20
+    const val VISIBLE_LABELS = true
+    const val CREATE_VISIBLE_LABEL = false
+    const val CREATE_CONTENT_DESCRIPTION = "Create"
+}
+
+/** Signal scrubber stays hidden during clean playback, and returns for pause, drag, or a stall. */
+internal fun seekBarVisible(playing: Boolean, dragging: Boolean, stalled: Boolean): Boolean =
+    dragging || !playing || stalled
+
+/** Tabular clock used while scrubbing, matching `00:15 / 00:27`. */
+internal fun formatScrubTime(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds)
+    else "%02d:%02d".format(minutes, seconds)
+}
+
+internal enum class ScreenPhase { Loading, Empty, Ready, Error, Offline, PermissionDenied }
+
+internal enum class SafetyAction { Report, Block, Mute }
+
+@Composable
+internal fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember {
+        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        scale == 0f
+    }
+}

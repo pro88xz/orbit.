@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build signed release APK
@@ -111,6 +115,12 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           TAG="preview-$(echo "$HEAD_REF" | tr '/' '-')"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Signed release build of branch $HEAD_REF. Not on main."
+          TIP=$(git ls-remote origin "refs/heads/$HEAD_REF" | awk '{print $1}')
+          if [ -n "$TIP" ] && [ "$TIP" != "$HEAD_SHA" ]; then
+            echo "Skipping preview upload: $HEAD_SHA is behind $TIP."
+            exit 0
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Signed release build of branch $HEAD_REF at $HEAD_SHA. Not on main."
+          gh release edit "$TAG" --notes "Signed release build of branch $HEAD_REF at $HEAD_SHA. Not on main."
           cp app/build/outputs/apk/release/*.apk orbit-preview-release.apk
           gh release upload "$TAG" orbit-preview-release.apk --clobber

@@ -35,11 +35,11 @@ internal fun LaunchScreen() {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val wordmarkAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(500), label = "wordmark")
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         Canvas(Modifier.align(Alignment.Center).size(288.dp)) {
             val scale = size.width / 108f
             drawCircle(
-                Color.White,
+                OrbitBone,
                 radius = 21.92f * scale,
                 center = center,
                 style = Stroke(10.46f * scale)
@@ -47,7 +47,7 @@ internal fun LaunchScreen() {
         }
         Text(
             "orbit",
-            color = Color.White,
+            color = OrbitBone,
             fontSize = 30.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = (-1.8).sp,

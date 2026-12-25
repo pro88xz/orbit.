@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app's normal theme, with a black window so nothing flashes white between screens. -->
+    <!-- The app's normal theme, with a Void window so nothing flashes a mismatched colour between screens. -->
     <style name="Theme.Orbit" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">#0B0B0C</item>
     </style>
 
-    <!-- Launch screen: pure black with the ring icon in the centre. The wordmark is drawn by LaunchScreen. -->
+    <!-- Launch screen: Void with the ring icon in the centre. The wordmark is drawn by LaunchScreen. -->
     <style name="Theme.Orbit.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#000000</item>
+        <item name="windowSplashScreenBackground">#0B0B0C</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.Orbit</item>
     </style>

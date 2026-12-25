@@ -146,6 +146,49 @@ internal object Auth {
             }
         }
 
+    /** Sends a password-reset email. Null means the request was accepted. */
+    suspend fun recover(c: Context, email: String): String? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/recover").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("email", email).toString().toByteArray()) }
+            if (conn.responseCode in 200..299) null
+            else "Couldn't send a reset email. Try again."
+        } catch (_: Exception) {
+            "Can't reach Orbit. Check your connection."
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** Changes the signed-in password. Null means it saved. */
+    suspend fun updatePassword(c: Context, password: String): String? = withContext(Dispatchers.IO) {
+        val session = Session.refresh(c) ?: return@withContext "Sign in to change your password."
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/user").openConnection() as HttpURLConnection
+            conn.requestMethod = "PUT"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.setRequestProperty("Authorization", "Bearer ${session.token}")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("password", password).toString().toByteArray()) }
+            if (conn.responseCode in 200..299) null else "Couldn't change the password. Try again."
+        } catch (_: Exception) {
+            "Can't reach Orbit. Check your connection."
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /** Forgets the account and everything tied to it on this phone. */
     fun signOut(c: Context) {
         prefs(c).edit().apply {
@@ -155,7 +198,7 @@ internal object Auth {
     }
 }
 
-private val Soft = Color(0xFF9A9CA6)
+private val Soft = OrbitBone.copy(alpha = 0.60f)
 
 /** Create account, sign in, or skip. Always black, like the rest of onboarding. */
 @Composable
@@ -167,19 +210,26 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    var fieldErrors by remember { mutableStateOf(AuthFieldErrors()) }
+    var resetMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val mode = create
-    androidx.activity.compose.BackHandler(mode != null) { create = null; message = null }
+    androidx.activity.compose.BackHandler(mode != null || resetMode) {
+        if (resetMode) { resetMode = false; message = null } else { create = null; message = null; fieldErrors = AuthFieldErrors() }
+    }
 
     var reveal by remember { mutableStateOf(false) }
     val pool = rememberFeedPlayerPool()
     LaunchedEffect(video) {
         pool.sync({ page -> if (page == 0) video else null }, 0, true)
-        pool.playerFor(0).volume = 0f
+        pool.setForceSilent(true)
     }
-    val ready = mode == null || (!busy && "@" in email && password.length >= 6 && (!mode || username.length >= 3))
+    val ready = mode == null || !busy
     fun send() {
-        if (mode == null || !ready) return
+        if (mode == null || busy) return
+        val errors = AuthValidation.validate(mode, email, password, username)
+        fieldErrors = errors
+        if (errors.any) return
         busy = true; message = null
         scope.launch {
             message = Auth.submit(context, mode, email, password, username)
@@ -188,6 +238,18 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 Auth.savePassword(context, email, password)
                 onDone(true)
             }
+        }
+    }
+    fun sendReset() {
+        if (!AuthValidation.emailOk(email)) {
+            fieldErrors = AuthFieldErrors(email = "Enter a valid email address.")
+            return
+        }
+        busy = true; message = null
+        scope.launch {
+            val result = Auth.recover(context, email)
+            busy = false
+            message = result ?: "Check your email for a reset link. Your other fields were kept."
         }
     }
 
@@ -206,15 +268,15 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitVoid)) {
         val screen = maxHeight
         if (video != null) VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
         // The same film carries on behind the forms, dimmed so the words lead.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    if (mode == null) listOf(Color.Transparent, Color.Black.copy(alpha = .5f), Color.Black)
-                    else listOf(Color.Black.copy(alpha = .45f), Color.Black.copy(alpha = .88f), Color.Black)
+                    if (mode == null) listOf(Color.Transparent, OrbitVoid.copy(alpha = .5f), OrbitVoid)
+                    else listOf(OrbitVoid.copy(alpha = .45f), OrbitVoid.copy(alpha = .88f), OrbitVoid)
                 )
             )
         )
@@ -225,44 +287,67 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         ) {
             if (mode == null) {
                 Spacer(Modifier.height(screen * .5f))
-                Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
+                Text("orbit", color = OrbitBone, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Original videos only.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Original videos only.", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(28.dp))
                 Primary("Continue with Google", !busy) { google() }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { create = true; message = null }, modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(14.dp)
-                ) { Text("Sign up with email", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
-                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
-                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = Color.White) }
+                ) { Text("Sign up with email", color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
+            } else if (resetMode) {
+                Text(
+                    "\u2190", color = OrbitBone, fontSize = 26.sp,
+                    modifier = Modifier.noRippleClickable(enabled = !busy) { resetMode = false; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
+                )
+                Spacer(Modifier.height(screen * .12f))
+                Text("Reset your\npassword.", color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
+                Spacer(Modifier.height(32.dp))
+                Field(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                Spacer(Modifier.height(28.dp))
+                Primary(if (busy) "Please wait\u2026" else "Send reset link", !busy) { sendReset() }
             } else {
                 Text(
-                    "\u2190", color = Color.White, fontSize = 26.sp,
-                    modifier = Modifier.clickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
+                    "\u2190", color = OrbitBone, fontSize = 26.sp,
+                    modifier = Modifier.noRippleClickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
                 )
                 Spacer(Modifier.height(screen * .12f))
                 Text(
                     if (mode) "Claim your\nname." else "Welcome\nback.",
-                    color = Color.White, fontSize = 44.sp, lineHeight = 46.sp,
+                    color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp,
                     fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp
                 )
                 Spacer(Modifier.height(32.dp))
-                if (mode) Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24) }, "Username", prefix = "@")
-                Field(email, { email = it.trim() }, "Email", KeyboardType.Email)
+                if (mode) {
+                    Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24); fieldErrors = fieldErrors.copy(username = null) }, "Username", prefix = "@")
+                    fieldErrors.username?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                }
+                Field(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
                 Field(
-                    password, { password = it }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
+                    password, { password = it; fieldErrors = fieldErrors.copy(password = null) }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
                     hidden = !reveal, done = { send() }, action = if (reveal) "Hide" else "Show", onAction = { reveal = !reveal }
                 )
-                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                fieldErrors.password?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                message?.let { Text(it, color = OrbitClay, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
                 Spacer(Modifier.height(28.dp))
                 Primary(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Sign in", ready) { send() }
+                if (mode == false) {
+                    TextButton(onClick = { resetMode = true; message = null }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Forgot password", color = OrbitBone)
+                    }
+                }
                 TextButton(
                     onClick = { create = !mode; message = null }, enabled = !busy,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) { Text(if (mode) "I already have an account" else "New here? Create account", color = Color.White) }
+                ) { Text(if (mode) "I already have an account" else "New here? Create account", color = OrbitBone) }
             }
         }
     }
@@ -275,8 +360,8 @@ private fun Primary(label: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(54.dp),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.White, contentColor = Color.Black,
-            disabledContainerColor = Color.White.copy(alpha = .28f), disabledContentColor = Color.White.copy(alpha = .7f)
+            containerColor = OrbitBone, contentColor = OrbitVoid,
+            disabledContainerColor = OrbitBone.copy(alpha = .28f), disabledContentColor = OrbitBone.copy(alpha = .7f)
         )
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 }
@@ -292,14 +377,14 @@ private fun Field(
         value, onChange, label = { Text(label) }, singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 19.sp),
         prefix = prefix?.let { p -> { Text(p, color = Soft, fontSize = 19.sp) } },
-        trailingIcon = action?.let { a -> { TextButton(onClick = onAction) { Text(a, color = Color.White) } } },
+        trailingIcon = action?.let { a -> { TextButton(onClick = onAction) { Text(a, color = OrbitBone) } } },
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (done == null) ImeAction.Next else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { done?.invoke() }),
         visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         colors = TextFieldDefaults.colors(
-            focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+            focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone, cursorColor = OrbitBone,
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.White, unfocusedIndicatorColor = Color.White.copy(alpha = .3f),
+            focusedIndicatorColor = OrbitBone, unfocusedIndicatorColor = OrbitBone.copy(alpha = .3f),
             focusedLabelColor = Soft, unfocusedLabelColor = Soft
         ),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)

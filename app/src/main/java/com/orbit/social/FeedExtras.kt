@@ -5,6 +5,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,25 +21,66 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.launch
 
 /** Playback line you can tap or drag to move through the clip. It thickens while held. */
 @Composable
-internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
+internal fun SeekBar(
+    player: ExoPlayer,
+    modifier: Modifier = Modifier,
+    paused: Boolean = false,
+    onDragging: (Boolean) -> Unit = {}
+) {
     var frac by remember(player) { mutableFloatStateOf(0f) }
     var dragging by remember(player) { mutableStateOf(false) }
+    var durationMs by remember(player) { mutableLongStateOf(0L) }
+    var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var playing by remember(player) { mutableStateOf(player.isPlaying) }
+    var showBuffer by remember(player) { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
-            val d = player.duration
+            val d = player.duration.coerceAtLeast(0L)
+            durationMs = d
             if (!dragging) frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            playing = player.isPlaying
             kotlinx.coroutines.delay(200)
         }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        player.addListener(listener)
+        buffering = player.playbackState == Player.STATE_BUFFERING
+        playing = player.isPlaying
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(buffering) {
+        if (!buffering) {
+            showBuffer = false
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(400)
+        showBuffer = buffering
     }
     fun seek(x: Float, width: Int) {
         val d = player.duration
@@ -40,40 +88,103 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         frac = (x / width).coerceIn(0f, 1f)
         player.seekTo((frac * d).toLong())
     }
-    Box(
-        modifier.fillMaxWidth().height(16.dp)
-            .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
-            .pointerInput(player) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; seek(it.x, size.width) },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false }
-                ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
-            },
-        contentAlignment = Alignment.BottomStart
-    ) {
-        Box(
-            Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
-        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color(0xFF8E8E93))) }
+    val shimmer = rememberInfiniteTransition(label = "seekShimmer").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "seekShimmerX"
+    )
+    val pulse = rememberInfiniteTransition(label = "seekPulse").animateFloat(
+        0.42f, 0.92f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+        label = "seekPulseA"
+    )
+    val visible = seekBarVisible(playing = playing && !paused, dragging = dragging, stalled = showBuffer)
+    val shown by animateFloatAsState(if (visible) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "seekReveal")
+    val scrubShown by animateFloatAsState(if (dragging) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "scrubReveal")
+    val trackHeight by animateFloatAsState(if (dragging) 8f else 3f, tween(OrbitMotion.COMPONENT_MS), label = "seekTrack")
+    fun setDragging(on: Boolean) {
+        dragging = on
+        onDragging(on)
     }
-}
-
-/** Orbit's planet loader while the clip on screen is waiting for data. */
-@Composable
-internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) {
-    var loading by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                loading = playbackState == Player.STATE_BUFFERING
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (scrubShown > 0.01f) {
+            val positionMs = (frac * durationMs).toLong()
+            Row(
+                Modifier.padding(bottom = 10.dp).alpha(scrubShown),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    formatScrubTime(positionMs),
+                    color = OrbitBone,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Text(
+                    " / ",
+                    color = OrbitBone.copy(alpha = 0.60f),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Text(
+                    formatScrubTime(durationMs),
+                    color = OrbitBone.copy(alpha = 0.60f),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
             }
         }
-        player.addListener(listener)
-        loading = player.playbackState == Player.STATE_BUFFERING
-        onDispose { player.removeListener(listener) }
+        Box(
+            Modifier.fillMaxWidth().height(if (dragging) 22.dp else 16.dp)
+                .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
+                .pointerInput(player) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { setDragging(true); seek(it.x, size.width) },
+                        onDragEnd = { setDragging(false) },
+                        onDragCancel = { setDragging(false) }
+                    ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val bufferingLine = showBuffer && !dragging
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown)
+                    .clip(CircleShape).background(OrbitBone.copy(alpha = if (dragging) 0.28f else 0.22f))
+                    .then(
+                        if (!bufferingLine) Modifier
+                        else Modifier.drawBehind {
+                            val band = size.width * 0.38f
+                            val x = shimmer.value * (size.width + band) - band
+                            drawRect(OrbitSignal.copy(alpha = 0.18f * pulse.value))
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        OrbitSignal.copy(alpha = pulse.value),
+                                        Color.Transparent
+                                    ),
+                                    startX = x,
+                                    endX = x + band
+                                ),
+                                topLeft = Offset(x, 0f),
+                                size = Size(band, size.height)
+                            )
+                        }
+                    )
+            ) {
+                if (!bufferingLine) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(OrbitSignal))
+                }
+                if (dragging) {
+                    val thumb = 16.dp
+                    val x = (maxWidth - thumb) * frac
+                    Box(
+                        Modifier.offset(x = x).size(thumb).clip(CircleShape).background(OrbitBone)
+                    )
+                }
+            }
+        }
     }
-    if (loading) OrbitLoader(modifier, 56.dp)
 }
 
 private fun saveVideo(context: Context, url: String) {
@@ -89,16 +200,46 @@ private fun saveVideo(context: Context, url: String) {
     Notice.show(if (ok) "Saving video…" else "Couldn't save this video")
 }
 
-/** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
+/** Long-press menu. Report, block and mute confirm first and stay reversible on this phone. */
 @Composable
 internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<SafetyAction?>(null) }
     @Composable
     fun Item(label: String, action: () -> Unit) =
-        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
+        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = OrbitBone) }
+    pending?.let { action ->
+        val on = when (action) {
+            SafetyAction.Block -> SafetyStore.isBlocked(context, handle)
+            SafetyAction.Mute -> SafetyStore.isMuted(context, handle)
+            SafetyAction.Report -> false
+        }
+        SafetyConfirmDialog(action, handle, on, onConfirm = {
+            when (action) {
+                SafetyAction.Report -> {
+                    SafetyStore.report(context, handle, "video")
+                    onHide()
+                    Notice.show("Report saved. This video is hidden on this phone.")
+                }
+                SafetyAction.Block -> {
+                    if (on) SafetyStore.unblock(context, handle) else SafetyStore.block(context, handle)
+                    if (!on) onHide()
+                    Notice.show(if (on) "Unblocked @$handle" else "Blocked @$handle")
+                }
+                SafetyAction.Mute -> {
+                    if (on) SafetyStore.unmute(context, handle) else SafetyStore.mute(context, handle)
+                    if (!on) onHide()
+                    Notice.show(if (on) "Unmuted @$handle" else "Muted @$handle")
+                }
+            }
+            pending = null
+            onDismiss()
+        }, onDismiss = { pending = null })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16171C),
+        containerColor = OrbitVoid,
         confirmButton = {},
         text = {
             Column {
@@ -136,9 +277,10 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
                     }
                 }
                 Item("Not interested") { onHide() }
-                Item("Report") {
-                    onHide()
-                    Notice.show("Hidden on this phone. Reports aren't sent yet.")
+                if (!mine) {
+                    Item("Report") { pending = SafetyAction.Report }
+                    Item(if (SafetyStore.isMuted(context, handle)) "Unmute" else "Mute") { pending = SafetyAction.Mute }
+                    Item(if (SafetyStore.isBlocked(context, handle)) "Unblock" else "Block") { pending = SafetyAction.Block }
                 }
             }
         }

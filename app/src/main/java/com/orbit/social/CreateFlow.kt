@@ -33,7 +33,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import android.content.Intent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
@@ -119,10 +127,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
@@ -150,6 +165,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -163,9 +179,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CfMuted = Color(0xFF8E8E93)
-private val CfError = Color(0xFFFF6B6B)
-private val CfChip = Color(0xFF1F1F1F)
+private val CfMuted = OrbitBone.copy(alpha = 0.60f)
+private val CfError = OrbitClay
+private val CfChip = OrbitVoid
 
 private const val TAB_CAMERA = 0
 private const val TAB_TEMPLATES = 1
@@ -176,7 +192,7 @@ private fun soon(context: Context, what: String) {
     Notice.show("$what is coming soon")
 }
 
-private fun closeCreate(state: OrbitState) {
+internal fun closeCreate(state: OrbitState) {
     state.pickedVideo = null
     state.textOpen = false
     state.createTab = TAB_CAMERA
@@ -199,9 +215,9 @@ internal fun CreateFlow(state: OrbitState) {
             else -> closeCreate(state)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
-            picked != null -> Box(Modifier.statusBarsPadding()) { PostVideoScreen(state, picked) }
+            picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
             else -> CameraScreen(state)
@@ -218,8 +234,8 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
             Icon(
-                Icons.Outlined.Close, "Close", tint = Color.White,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).clickable { closeCreate(state) }
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
+                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
             )
         }
         Column(
@@ -227,19 +243,19 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(Modifier.size(200.dp).clickable { choose() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(200.dp).noRippleClickable { choose() }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val r = size.minDimension / 2
-                    drawCircle(Color(0xFF2E2F38), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    drawCircle(OrbitBone.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent.copy(alpha = .55f), r * .66f, style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent, 7.dp.toPx(), Offset(center.x + r * .66f * .7f, center.y - r * .66f * .7f))
                 }
                 Icon(Icons.Outlined.Image, "Choose a video", tint = OrbitAccent, modifier = Modifier.size(44.dp))
             }
             Spacer(Modifier.height(28.dp))
-            Text("Share something original", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Create an original video", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Pick a video from your phone. Videos that carry another app's watermark are blocked.",
+                "Record in Orbit, or import a video you already made. Camera access is only requested if you choose to record.",
                 color = CfMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -248,12 +264,18 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
                 onClick = { choose() },
                 colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
                 shape = RoundedCornerShape(12.dp)
-            ) { Text("Choose a video", fontWeight = FontWeight.Bold) }
+            ) { Text("Import a video", fontWeight = FontWeight.Bold) }
             if (onAllowCamera != null) {
                 Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { onAllowCamera() },
+                    colors = ButtonDefaults.buttonColors(containerColor = OrbitSignal, contentColor = OrbitVoid),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Record in Orbit", fontWeight = FontWeight.Bold) }
                 Text(
-                    "Allow camera to record in Orbit", color = OrbitAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onAllowCamera() }.padding(10.dp)
+                    "Orbit asks for camera and microphone only after you choose Record.",
+                    color = CfMuted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
         }
@@ -278,312 +300,13 @@ private val suggestedTags = listOf("#orbit", "#discover", "#community", "#funny"
 @Composable
 private fun TagChip(label: String, onClick: () -> Unit) {
     Text(
-        label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip).clickable(onClick = onClick)
+        label, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip)
+            .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .noRippleClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     )
 }
-
-/**
- * "New video": the chosen video plays live (looping) so you see exactly what people will see, with a
- * caption and quick hashtags. Share uploads it and puts it at the top of the feed.
- */
-@Composable
-private fun PostVideoScreen(state: OrbitState, uri: Uri) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var caption by remember { mutableStateOf("") }
-    var progress by remember { mutableStateOf<Float?>(null) } // null = not uploading
-    var error by remember { mutableStateOf<String?>(null) }
-    var muted by remember { mutableStateOf(true) }
-    val uploading = progress != null
-    val handle = remember { deviceHandle(context) }
-
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked != null && progress == null) state.pickedVideo = picked
-    }
-    val info by produceState<VideoInfo?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
-            } ?: -1L
-            val meta = runCatching {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(context, uri)
-                    Triple(
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    )
-                } finally { r.release() }
-            }.getOrDefault(Triple(0L, 0, 0))
-            VideoInfo(meta.first, size, meta.second, meta.third)
-        }
-    }
-    val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
-
-    // Orbit is for original videos: scan before anything is uploaded for another app's watermark.
-    val scan by produceState<WatermarkCheck.Result?>(null, uri) {
-        value = try {
-            WatermarkCheck.scan(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // If the scan itself cannot run on this phone, don't lock people out of posting.
-            WatermarkCheck.Result.Clear
-        }
-    }
-    val quality by produceState<String?>(null, uri) {
-        value = try {
-            QualityCheck.problem(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ""
-        }
-    }
-    val scanning = scan == null || quality == null
-    val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
-    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear && quality == ""
-
-    // Live preview: the real file, looping, silent until tapped. Paused when the app goes to the background.
-    val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            playWhenReady = true
-            prepare()
-        }
-    }
-    DisposableEffect(player) {
-        val lifecycle = (context as? ComponentActivity)?.lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
-            else if (event == Lifecycle.Event.ON_START) player.play()
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); player.release() }
-    }
-    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
-
-    fun addTag(tag: String) {
-        if (uploading) return
-        if (tag == "@") { caption = (caption + "@").take(2200); return }
-        if (caption.split(" ", "\n").contains(tag)) return
-        val gap = if (caption.isEmpty() || caption.endsWith(" ") || caption.endsWith("\n")) "" else " "
-        caption = (caption + gap + tag + " ").take(2200)
-    }
-
-    fun publish() {
-        if (uploading || !canPost) return
-        if (Auth.email(context) == null) {
-            error = "Sign in to share a video."
-            return
-        }
-        error = null
-        progress = 0f
-        scope.launch {
-            try {
-                val privacy = SupabaseApi.loadPrivacy(context)
-                val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
-                val meta = info ?: withContext(Dispatchers.IO) {
-                    val r = MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(context, uri)
-                        VideoInfo(
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                            -1L,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                        )
-                    } finally { r.release() }
-                }
-                val post = SupabaseApi.publishVideo(
-                    context = context,
-                    resolver = context.contentResolver,
-                    uri = uri,
-                    caption = caption.trim(),
-                    width = meta.width,
-                    height = meta.height,
-                    durationMs = meta.durationMs,
-                    watermarkClear = scan is WatermarkCheck.Result.Clear,
-                    qualityOk = quality == "",
-                    geohash = hash,
-                    region = null
-                ) { progress = it }
-                state.posts = listOf(post) + state.posts.filter { it.key != post.key }
-                state.yourOrbitPosts = listOf(post) + state.yourOrbitPosts.filter { it.key != post.key }
-                Notice.show("Your video is live")
-                state.tab = 0
-                state.feed = 0
-                closeCreate(state)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = (e as? UploadException)?.message ?: "Couldn't upload. Check your connection and try again."
-                progress = null
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
-            Icon(
-                Icons.Outlined.Close, "Back", tint = Color.White,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).clickable { state.pickedVideo = null }
-            )
-            Text("New video", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(
-                    Modifier.width(168.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { muted = !muted }
-                ) {
-                    VideoPlayer(player, Modifier.fillMaxSize())
-                    Box(
-                        Modifier.align(Alignment.BottomStart).padding(10.dp).size(34.dp).clip(CircleShape)
-                            .background(Color.Black.copy(alpha = .55f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            if (muted) "Sound off" else "Sound on",
-                            tint = Color.White, modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Creating as", color = CfMuted, fontSize = 13.sp)
-                    Text(handle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(14.dp))
-                    info?.let { i ->
-                        val parts = buildList {
-                            if (i.durationMs > 0) add(formatDuration(i.durationMs))
-                            if (i.sizeBytes > 0) add("%.1f MB".format(i.sizeBytes / 1_048_576.0))
-                        }
-                        if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Tap the video to turn sound on or off.", color = CfMuted, fontSize = 13.sp)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Change video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp))
-                            .clickable(enabled = !uploading) {
-                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            }
-                            .padding(horizontal = 16.dp, vertical = 9.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            OutlinedTextField(
-                value = caption,
-                onValueChange = { if (!uploading) caption = it.take(2200) },
-                placeholder = { Text("Say something about your video…", color = CfMuted) },
-                minLines = 3,
-                maxLines = 6,
-                enabled = !uploading,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    disabledTextColor = CfMuted,
-                    focusedBorderColor = OrbitAccent,
-                    unfocusedBorderColor = Color(0xFF48484A),
-                    cursorColor = OrbitAccent
-                )
-            )
-            Text(
-                "${caption.length}/2200", color = CfMuted, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TagChip("@ mention") { addTag("@") }
-                suggestedTags.forEach { tag -> TagChip(tag) { addTag(tag) } }
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "Public: anyone can watch it as soon as you share it. Only share original videos: ones with another app's watermark, like TikTok's, aren't allowed.",
-                color = CfMuted, fontSize = 13.sp
-            )
-            if (scanning) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OrbitLoader(diameter = 26.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Checking your video…", color = CfMuted, fontSize = 14.sp)
-                }
-            }
-            blockedBrand?.let { brand ->
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "This video has a $brand watermark, so it can't be shared on Orbit. Share your original version without the logo, or pick a different video.",
-                    color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-            quality?.takeIf { it.isNotEmpty() }?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (tooBig) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "This video is ${(info?.sizeBytes ?: 0) / 1_048_576} MB. Orbit accepts videos up to 50 MB, so pick a shorter one.",
-                    color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-            error?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            progress?.let { p ->
-                LinearProgressIndicator(
-                    progress = { p },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = OrbitAccent,
-                    trackColor = Color(0xFF2B2B2D)
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            Button(
-                onClick = { publish() },
-                enabled = !uploading && canPost,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbitAccent, contentColor = OrbitOnAccent, disabledContainerColor = Color(0xFF2B2B2D), disabledContentColor = CfMuted
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    when {
-                        progress == null && scanning -> "Checking video…"
-                        progress == null && (blockedBrand != null || !quality.isNullOrEmpty()) -> "Can't share this video"
-                        progress == null -> if (error != null) "Try again" else "Share"
-                        progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
-                        else -> "Going live…"
-                    },
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
 
 // ───────────────────────────── Camera ─────────────────────────────
 
@@ -594,14 +317,16 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
 private data class CaptureMode(val label: String, val limitMs: Long, val bitrate: Int)
 
 private val captureModes = listOf(
-    CaptureMode("15s", 15_000L, 6_000_000),
-    CaptureMode("60s", 60_000L, 3_500_000),
+    CaptureMode("15s", 15_000L, 2_500_000),
+    CaptureMode("60s", 60_000L, 2_200_000),
     CaptureMode("3m", 180_000L, 1_800_000),
     CaptureMode("Photo", 0L, 0)
 )
 
 private fun hasPermission(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+private data class RecordedClip(val uri: Uri, val durationMs: Long)
 
 /** Asks for camera access; until it's granted, the gallery picker is still available. */
 @Composable
@@ -611,9 +336,45 @@ private fun CameraScreen(state: OrbitState) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         cameraGranted = hasPermission(context, Manifest.permission.CAMERA)
     }
-    val ask = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
-    LaunchedEffect(Unit) { if (!cameraGranted) ask() }
-    if (cameraGranted) CameraCapture(state) else Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+    var asked by remember { mutableStateOf(false) }
+    val ask = {
+        asked = true
+        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    }
+    when {
+        cameraGranted -> CameraCapture(state)
+        asked -> Column(Modifier.fillMaxSize().statusBarsPadding().background(OrbitVoid)) {
+            Icon(
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
+                modifier = Modifier.padding(16.dp).size(28.dp).noRippleClickable { closeCreate(state) }
+            )
+            PermissionState(
+                title = "Camera and microphone are off",
+                body = "Orbit needs the camera to record and the microphone for sound. You can still import a video you already made.",
+                action = "Try camera again",
+                onAction = { ask() },
+                secondary = "Open system settings",
+                onSecondary = {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                    )
+                },
+                ink = OrbitBone,
+                mute = CfMuted
+            )
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) state.pickedVideo = uri
+            }
+            Text(
+                "Import a video", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
+                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }.padding(12.dp)
+            )
+        }
+        else -> Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+    }
 }
 
 @Composable
@@ -633,6 +394,18 @@ private fun CameraCapture(state: OrbitState) {
     var menuOpen by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
+    var clips by remember { mutableStateOf(listOf<RecordedClip>()) }
+    var finishing by remember { mutableStateOf(false) }
+    val clipsRef = remember { arrayOf(listOf<RecordedClip>()) }
+    val finishAfterStop = remember { booleanArrayOf(false) }
+    val discardAfterStop = remember { booleanArrayOf(false) }
+    fun setClips(next: List<RecordedClip>) {
+        clipsRef[0] = next
+        clips = next
+    }
+    val clipsMs = clips.sumOf { it.durationMs }
+    val sessionMs = clipsMs + if (recording) elapsedMs else 0L
+    val inSession = recording || clips.isNotEmpty() || finishing
     var camera by remember { mutableStateOf<Camera?>(null) }
     // Tools: timer, grid, zoom, brightness, tap-to-focus.
     var timerSeconds by remember { mutableIntStateOf(0) }
@@ -671,6 +444,7 @@ private fun CameraCapture(state: OrbitState) {
             alive[0] = false
             countdownJob[0]?.cancel()
             holder[0]?.stop()
+            clipsRef[0].forEach { deleteCapturedClip(context, it.uri) }
         }
     }
     DisposableEffect(lens, isPhoto, videoCapture) {
@@ -760,7 +534,29 @@ private fun CameraCapture(state: OrbitState) {
         })
     }
 
+    fun finishSession() {
+        val ready = clipsRef[0]
+        if (ready.isEmpty() || finishing) return
+        finishing = true
+        scope.launch {
+            val merged = withContext(Dispatchers.IO) { mergeRecordedClips(context, ready.map { it.uri }) }
+            finishing = false
+            if (!alive[0]) return@launch
+            if (merged == null) Notice.show("Couldn't finish that recording")
+            else {
+                if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
+                setClips(emptyList())
+                state.pickedVideo = merged
+            }
+        }
+    }
+
     fun startRecording() {
+        val remaining = (mode.limitMs - clipsRef[0].sumOf { it.durationMs }).coerceAtLeast(0L)
+        if (remaining < 400L) {
+            Notice.show("That's the full length for this mode")
+            return
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, stamp())
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -768,7 +564,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
-            .setDurationLimitMillis(mode.limitMs)
+            .setDurationLimitMillis(remaining)
             .build()
         var pending = videoCapture.output.prepareRecording(context, output)
         if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
@@ -782,14 +578,28 @@ private fun CameraCapture(state: OrbitState) {
             when (event) {
                 is VideoRecordEvent.Status -> elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000
                 is VideoRecordEvent.Finalize -> {
+                    val recorded = elapsedMs
                     holder[0] = null
                     recording = false
                     elapsedMs = 0L
                     // Hitting the length limit ends the clip normally; the file is fine.
                     val ok = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
-                    if (alive[0]) {
-                        if (ok) state.pickedVideo = event.outputResults.outputUri
-                        else Notice.show("Couldn't save that video")
+                    if (!alive[0]) return@start
+                    val uri = event.outputResults.outputUri
+                    if (!ok) {
+                        Notice.show("Couldn't save that video")
+                        return@start
+                    }
+                    if (discardAfterStop[0]) {
+                        discardAfterStop[0] = false
+                        deleteCapturedClip(context, uri)
+                        return@start
+                    }
+                    val duration = recorded.takeIf { it > 0 } ?: clipDurationMs(context, uri)
+                    setClips(clipsRef[0] + RecordedClip(uri, duration.coerceAtLeast(1L)))
+                    if (finishAfterStop[0]) {
+                        finishAfterStop[0] = false
+                        finishSession()
                     }
                 }
                 else -> Unit
@@ -799,9 +609,34 @@ private fun CameraCapture(state: OrbitState) {
 
     fun capture() { if (isPhoto) takePhoto() else startRecording() }
 
+    fun discardLastClip() {
+        if (finishing) return
+        if (recording) {
+            discardAfterStop[0] = true
+            holder[0]?.stop()
+            return
+        }
+        val current = clipsRef[0]
+        if (current.isEmpty()) return
+        val last = current.last()
+        deleteCapturedClip(context, last.uri)
+        setClips(current.dropLast(1))
+    }
+
+    fun completeRecording() {
+        if (finishing) return
+        if (recording) {
+            finishAfterStop[0] = true
+            holder[0]?.stop()
+            return
+        }
+        finishSession()
+    }
+
     // Shutter: stop if recording, cancel if counting down, otherwise count down (if a timer is set) and capture.
     fun onShutter() {
         when {
+            finishing -> Unit
             recording -> holder[0]?.stop()
             countdown > 0 -> { countdownJob[0]?.cancel(); countdown = 0 }
             timerSeconds == 0 -> capture()
@@ -820,7 +655,7 @@ private fun CameraCapture(state: OrbitState) {
         lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
         // Tap to focus, pinch to zoom.
         Box(
@@ -829,7 +664,7 @@ private fun CameraCapture(state: OrbitState) {
                 .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
         )
         if (gridOn) Canvas(Modifier.fillMaxSize()) {
-            val line = Color.White.copy(alpha = .35f)
+            val line = OrbitBone.copy(alpha = .35f)
             for (i in 1..2) {
                 drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
                 drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
@@ -837,7 +672,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         focusPoint?.let { p ->
             Canvas(Modifier.fillMaxSize()) {
-                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = Color.White
+                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
                 for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
                     val corner = Offset(p.x + sx * half, p.y + sy * half)
                     drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
@@ -850,69 +685,65 @@ private fun CameraCapture(state: OrbitState) {
         // Shade the top (logo, buttons) and fade the bottom into black for the controls.
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(180.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Black.copy(alpha = .7f), 1f to Color.Black.copy(alpha = .92f)))
+                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = .7f), 1f to OrbitVoid.copy(alpha = .92f)))
         )
         if (countdown > 0) Text(
-            "$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold,
+            "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.Center)
         )
-        // Thin progress track at the top; the dot rides along as you record.
-        val fraction = if (mode.limitMs > 0) (elapsedMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
-        if (recording) Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp).width(60.dp).height(6.dp)) {
-            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)))
-            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color.White))
-            Box(Modifier.align(Alignment.CenterStart).offset(x = 54.dp * fraction).size(6.dp).clip(CircleShape).background(Color.White))
-        }
-        if (!recording) Box(
+        val fraction = if (mode.limitMs > 0) (sessionMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
+        if (!inSession) Box(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).height(44.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
-                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .35f))
-                    .border(1.dp, Color.White.copy(alpha = .2f), RoundedCornerShape(20.dp))
-                    .clickable { soon(context, "Add sound") }.padding(horizontal = 16.dp),
+                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(OrbitVoid.copy(alpha = .35f))
+                    .border(1.dp, OrbitBone.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                    .noRippleClickable { soon(context, "Add sound") }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Ph.MusicNotesFill, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(Ph.MusicNotesFill, null, tint = OrbitBone, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add sound", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
+                Text("Add sound", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
             }
         }
-        // Header: Orbit mark (tap to close) on the left; flash and a menu on the right. While recording it shows the timer instead.
+        // Header: close / flash / more at rest. While a recording is in progress, only the timer and flash stay.
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (recording) {
+            if (inSession) {
                 Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .5f))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitAccent))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitSignal))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        formatDuration(elapsedMs) + " / " + formatDuration(mode.limitMs),
-                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                        formatDuration(sessionMs) + " / " + formatDuration(mode.limitMs),
+                        color = OrbitBone,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
                 Spacer(Modifier.weight(1f))
             } else {
-                // Close on the left, the Add sound pill in the middle, flash and more on the right: bare icons, no discs.
                 BareIcon(Icons.Outlined.Close, "Close") { closeCreate(state) }
                 Spacer(Modifier.weight(1f))
             }
-            BareIcon(Ph.LightningFill, "Flash", highlight = flashOn) { flashOn = !flashOn }
-            if (!recording) {
+            BareIcon(
+                if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                if (flashOn) "Flash on" else "Flash off",
+                highlight = flashOn
+            ) { flashOn = !flashOn }
+            if (!inSession) {
                 Spacer(Modifier.width(6.dp))
                 Box {
                     BareIcon(Icons.Outlined.MoreHoriz, "More") { menuOpen = true }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF1F1F1F))) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(OrbitVoid)) {
                         listOf<Pair<String, () -> Unit>>(
                             "Soundtrack" to { soon(context, "Soundtrack") },
                             "Layout" to { soon(context, "Layouts") },
@@ -923,86 +754,109 @@ private fun CameraCapture(state: OrbitState) {
                             "Live" to { soon(context, "Live") },
                             "Close" to { closeCreate(state) }
                         ).forEach { (label, action) ->
-                            DropdownMenuItem(text = { Text(label, color = Color.White) }, onClick = { menuOpen = false; action() })
+                            DropdownMenuItem(text = { Text(label, color = OrbitBone) }, onClick = { menuOpen = false; action() })
                         }
                     }
                 }
             }
         }
         // Right rail: flip, timer, grid, looks.
-        if (!recording) {
+        if (!inSession) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .3f))
-                    .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(22.dp)).background(OrbitVoid.copy(alpha = .3f))
+                    .border(1.dp, OrbitBone.copy(alpha = .12f), RoundedCornerShape(22.dp))
                     .padding(horizontal = 3.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
-                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.GridView, "Grid", gridOn) { gridOn = !gridOn }
-                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
             }
         }
         // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 14.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (!recording) {
+            if (!inSession) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     captureModes.forEachIndexed { i, m ->
                         val selected = i == modeIndex
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                                .clickable {
+                                .noRippleClickable {
                                     modeIndex = i
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 .padding(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                m.label, color = if (selected) Color.White else Color.White.copy(alpha = .6f),
+                                m.label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .6f),
                                 fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
                             )
                             Spacer(Modifier.height(4.dp))
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
                         }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 28.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
-                    if (!recording) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (inSession) {
+                        SessionSideButton(
+                            background = OrbitVoid.copy(alpha = .45f),
+                            border = OrbitBone.copy(alpha = .28f),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                discardLastClip()
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                        }
+                    } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         GalleryThumb(photoTick) {
                             pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("Upload", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("Upload", color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 ShutterRing(
                     isPhoto = isPhoto,
                     recording = recording,
+                    paused = inSession && !recording,
                     progress = fraction
                 ) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onShutter()
                 }
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
-                    if (!recording) CameraButton(Icons.Outlined.Cameraswitch, "Flip camera", 56.dp) { flip() }
+                    if (inSession) {
+                        SessionSideButton(
+                            background = OrbitBone,
+                            border = Color.Transparent,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                completeRecording()
+                            }
+                        ) {
+                            Icon(Icons.Filled.Check, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
+                        }
+                    } else CameraButton(Icons.Outlined.Cameraswitch, "Flip camera", 56.dp) { flip() }
                 }
             }
-            if (!recording) {
+            if (!inSession) {
                 Spacer(Modifier.height(12.dp))
                 CameraTabs(state, Modifier.fillMaxWidth())
             }
@@ -1018,10 +872,10 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, label, tint = if (active) OrbitAccent else Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else Color.White, fontSize = 10.sp,
+            label, color = if (active) OrbitAccent else OrbitBone, fontSize = 10.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -1031,10 +885,10 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
 @Composable
 private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) Color.White.copy(alpha = .25f) else Color.Transparent)
-            .clickable(onClickLabel = description, onClick = onClick),
+        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) OrbitBone.copy(alpha = .25f) else Color.Transparent)
+            .noRippleClickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(26.dp)) }
+    ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
 /** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
@@ -1052,16 +906,16 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (label == "Live") {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF2D55)))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(OrbitSignal))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
+                        label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .5f),
                         fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
             }
         }
     }
@@ -1098,25 +952,25 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     val mediaPerms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     var access by remember { mutableIntStateOf(0) }
-    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access++ }
-    // Ask once, so the thumbnail can show your latest photo like other camera apps; denying just keeps Orbit's own captures.
-    LaunchedEffect(Unit) {
-        val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-        if (!mediaPerms.all { hasPermission(context, it) } && !prefs.getBoolean("askedMedia", false)) {
-            prefs.edit().putBoolean("askedMedia", true).apply()
-            askMedia.launch(mediaPerms)
-        }
+    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access++
+        if (mediaPerms.all { hasPermission(context, it) }) onClick()
+    }
+    // Media access is requested only when the person opens the gallery, never on camera launch.
+    val openGallery = {
+        if (mediaPerms.all { hasPermission(context, it) }) onClick()
+        else askMedia.launch(mediaPerms)
     }
     LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, onClick)
+        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, openGallery)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
             Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
-                .border(1.5.dp, Color.White, RoundedCornerShape(13.dp))
-                .clickable(onClick = onClick),
+                .border(1.5.dp, OrbitBone, RoundedCornerShape(13.dp))
+                .noRippleClickable(onClick = openGallery),
             contentScale = ContentScale.Crop
         )
     }
@@ -1140,7 +994,7 @@ private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
                 }
             ) {
                 Text(
-                    label, color = if (selected) OrbitAccent else Color.White.copy(alpha = .6f),
+                    label, color = if (selected) OrbitAccent else OrbitBone.copy(alpha = .6f),
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, softWrap = false
                 )
                 Spacer(Modifier.height(4.dp))
@@ -1155,14 +1009,14 @@ private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
 private data class Template(val name: String, val height: Int, val top: Color, val bottom: Color)
 
 private val templates = listOf(
-    Template("Golden hour", 250, Color(0xFFFFB36B), Color(0xFF9A3B2E)),
-    Template("Glow up", 210, Color(0xFF6FC3FF), Color(0xFF2E5E9A)),
-    Template("Beat drop", 230, Color(0xFF7BE0A0), Color(0xFF14503A)),
-    Template("Slow motion", 200, Color(0xFF4CC8C2), Color(0xFF16405A)),
-    Template("Day in my life", 240, Color(0xFFFF8A5B), Color(0xFFB0243F)),
-    Template("Sunset loop", 190, Color(0xFFFFD36B), Color(0xFFE0568C)),
-    Template("Mirror mix", 220, Color(0xFFE0E0E8), Color(0xFF1F2430)),
-    Template("City lights", 260, Color(0xFF5B8CFF), Color(0xFF0F1B2E))
+    Template("Golden hour", 250, OrbitBone, OrbitVoid),
+    Template("Glow up", 210, OrbitBone, OrbitVoid),
+    Template("Beat drop", 230, OrbitBone, OrbitVoid),
+    Template("Slow motion", 200, OrbitBone, OrbitVoid),
+    Template("Day in my life", 240, OrbitBone, OrbitVoid),
+    Template("Sunset loop", 190, OrbitBone, OrbitVoid),
+    Template("Mirror mix", 220, OrbitBone, OrbitVoid),
+    Template("City lights", 260, OrbitBone, OrbitVoid)
 )
 private val templateTabs = listOf("For You", "Songs", "Trending", "AI", "Recaps")
 private val editTools = listOf(
@@ -1181,10 +1035,10 @@ private fun TemplatesScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
             Icon(
-                Icons.Outlined.Close, "Close", tint = Color.White,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).clickable { closeCreate(state) }
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
+                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
             )
-            Text("Create", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            Text("Create", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             editTools.forEach { (icon, label) ->
@@ -1197,14 +1051,14 @@ private fun TemplatesScreen(state: OrbitState) {
                         contentAlignment = Alignment.Center
                     ) { Icon(icon, label, tint = OrbitAccent, modifier = Modifier.size(26.dp)) }
                     Spacer(Modifier.height(8.dp))
-                    Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, softWrap = false)
+                    Text(label, color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Medium, softWrap = false)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp).height(86.dp)) {
             Column(
                 Modifier.weight(3.2f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(OrbitAccent)
-                    .clickable { state.createTab = TAB_CAMERA },
+                    .noRippleClickable { state.createTab = TAB_CAMERA },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -1217,22 +1071,24 @@ private fun TemplatesScreen(state: OrbitState) {
             Spacer(Modifier.width(12.dp))
             Column(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(CfChip)
-                    .border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp))
-                    .clickable { soon(context, "Drafts") },
+                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .noRippleClickable { soon(context, "Drafts") },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Outlined.Folder, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Outlined.Folder, null, tint = OrbitBone, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(4.dp))
-                Text("Drafts", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Drafts", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Templates", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Templates", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).clickable { soon(context, "Template search") },
+                Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid)
+                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape)
+                    .noRippleClickable { soon(context, "Template search") },
                 contentAlignment = Alignment.Center
-            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = Color.White, modifier = Modifier.size(24.dp)) }
+            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = OrbitBone, modifier = Modifier.size(24.dp)) }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1263,13 +1119,13 @@ private fun TemplatesScreen(state: OrbitState) {
             verticalItemSpacing = 14.dp
         ) {
             items(list) { t ->
-                Column(Modifier.clickable { soon(context, "Templates") }) {
+                Column(Modifier.noRippleClickable { soon(context, "Templates") }) {
                     Box(
                         Modifier.fillMaxWidth().height(t.height.dp).clip(RoundedCornerShape(20.dp))
                             .background(Brush.verticalGradient(listOf(t.top, t.bottom)))
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text(t.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(t.name, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("Coming soon", color = CfMuted, fontSize = 13.sp, maxLines = 1)
                 }
             }
@@ -1284,11 +1140,11 @@ private fun TextMomentScreen(state: OrbitState) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Text", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Text", color = OrbitBone, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(
                 "Close", color = OrbitAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { state.textOpen = false }
+                modifier = Modifier.noRippleClickable { state.textOpen = false }
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -1300,7 +1156,7 @@ private fun TextMomentScreen(state: OrbitState) {
             placeholder = { Text("What's on your mind?", color = CfMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = OrbitAccent, cursorColor = OrbitAccent,
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White
+                focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone
             )
         )
         Spacer(Modifier.height(12.dp))
@@ -1321,52 +1177,103 @@ private fun TextMomentScreen(state: OrbitState) {
 @Composable
 private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .4f))
-            .clickable(onClick = onClick),
+        Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = .4f))
+            .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * .5f))
+        Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(size * .5f))
     }
+}
+
+@Composable
+private fun SessionSideButton(
+    background: Color,
+    border: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(background)
+            .border(1.dp, border, CircleShape)
+            .noRippleClickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 /** Orbit's shutter: a ring that fills in white as you record, instead of a red record dot. */
 @Composable
-private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, onClick: () -> Unit) {
-    val inner by animateDpAsState(if (recording) 28.dp else 0.dp, label = "shutterInner")
-    val corner by animateDpAsState(if (recording) 8.dp else 27.dp, label = "shutterCorner")
+private fun ShutterRing(
+    isPhoto: Boolean,
+    recording: Boolean,
+    paused: Boolean = false,
+    progress: Float,
+    onClick: () -> Unit
+) {
+    val session = recording || paused
+    val inner by animateDpAsState(
+        when {
+            recording -> 30.dp
+            paused -> 54.dp
+            isPhoto -> 62.dp
+            else -> 0.dp
+        },
+        label = "shutterInner"
+    )
+    val corner by animateDpAsState(if (recording) 8.dp else 32.dp, label = "shutterCorner")
+    val ringSize by animateDpAsState(if (session) 118.dp else 92.dp, label = "shutterSize")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) .92f else 1f, label = "shutterPress")
     Box(
-        Modifier.size(92.dp).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+        Modifier.size(ringSize).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = (if (recording) 5.dp else 9.dp).toPx()
-            val inset = 5.dp.toPx()
+            val stroke = (if (session) 7.dp else 9.dp).toPx()
+            val inset = 6.dp.toPx()
             val topLeft = Offset(inset + stroke / 2, inset + stroke / 2)
             val arcSize = Size(size.width - 2 * inset - stroke, size.height - 2 * inset - stroke)
-            // Faint outer hairline.
-            // The ring: solid white at rest, a pale track with the progress drawn over it while recording.
-            drawArc(
-                Color.White.copy(alpha = if (recording) .3f else 1f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                topLeft = topLeft, size = arcSize, style = Stroke(stroke)
-            )
             val p = progress.coerceIn(0f, 1f)
-            if (recording) {
+            if (session) {
                 drawArc(
-                    OrbitAccent, startAngle = -90f, sweepAngle = 360f * p, useCenter = false,
-                    topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
+                    OrbitBone.copy(alpha = 0.14f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Butt)
+                )
+                val ringR = arcSize.width / 2f
+                val tickOuter = ringR + stroke / 2f
+                val tickInner = ringR - stroke / 2f
+                repeat(48) { i ->
+                    val a = Math.toRadians(-90.0 + i * (360.0 / 48.0))
+                    val c = Math.cos(a).toFloat()
+                    val s = Math.sin(a).toFloat()
+                    drawLine(
+                        OrbitVoid.copy(alpha = .45f),
+                        Offset(center.x + tickInner * c, center.y + tickInner * s),
+                        Offset(center.x + tickOuter * c, center.y + tickOuter * s),
+                        strokeWidth = 1.4.dp.toPx()
+                    )
+                }
+                if (p > 0f) {
+                    drawArc(
+                        OrbitSignal, startAngle = -90f, sweepAngle = 360f * p, useCenter = false,
+                        topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
+                    )
+                }
+                val a = Math.toRadians(-90.0 + 360.0 * p)
+                drawCircle(
+                    OrbitSignal, radius = 7.dp.toPx(),
+                    center = Offset(center.x + ringR * Math.cos(a).toFloat(), center.y + ringR * Math.sin(a).toFloat())
+                )
+            } else {
+                drawArc(
+                    OrbitBone, startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    topLeft = topLeft, size = arcSize, style = Stroke(stroke)
                 )
             }
-            val ringR = arcSize.width / 2f
-            val a = Math.toRadians(-90.0 + 360.0 * p)
-            if (recording) drawCircle(
-                Color(0xFFB8B8BD), radius = 5.dp.toPx(),
-                center = Offset(center.x + ringR * Math.cos(a).toFloat(), center.y + ringR * Math.sin(a).toFloat())
-            )
         }
-        Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(if (isPhoto) Color.White else OrbitAccent))
+        if (inner > 0.dp) {
+            Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(OrbitBone))
+        }
     }
 }

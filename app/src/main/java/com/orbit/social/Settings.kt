@@ -1,13 +1,17 @@
 package com.orbit.social
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,111 +19,48 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Accessibility
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.DataSaverOn
-import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Brightness6
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.HighQuality
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+import java.io.File
 
-/**
- * Settings. Privacy and security come first, then the account, and the destructive actions sit apart at the bottom.
- * Theme, sign in/out, Edit profile, search and the privacy controls below are real. Other rows stay placeholders.
- */
-private enum class Kind { Nav, Toggle, Theme }
-
-private data class SRow(
-    val icon: ImageVector,
-    val title: String,
-    val kind: Kind = Kind.Nav,
-    val value: String = "",
-    val key: String = "",
-    val default: Boolean = false,
-    val onClick: () -> Unit = {}
-)
-
-private data class SSection(val title: String, val rows: List<SRow>)
-
-private val OnGreen = Color(0xFF34C759)
+private val audienceOptions = listOf("everyone" to "Everyone", "friends" to "Friends", "none" to "No one")
 
 @Composable
 internal fun SettingsScreen(state: OrbitState) {
@@ -127,15 +68,36 @@ internal fun SettingsScreen(state: OrbitState) {
     val c = OrbitTheme.colors
     val prefs = remember { context.getSharedPreferences("orbit", Context.MODE_PRIVATE) }
     val email = Auth.email(context)
-    var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf("main") }
+    var query by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
     var privacy by remember { mutableStateOf(PrivacySettings()) }
+    var passwordOpen by remember { mutableStateOf(false) }
+    var signOutAsk by remember { mutableStateOf(false) }
+    var deleteAsk by remember { mutableStateOf(false) }
+    var activityOn by remember { mutableStateOf(prefs.getBoolean("activity_status", false)) }
+    var pushOn by remember { mutableStateOf(prefs.getBoolean("setting_push", true)) }
+    var commentAlerts by remember { mutableStateOf(prefs.getBoolean("setting_comment_alerts", true)) }
+    var followAlerts by remember { mutableStateOf(prefs.getBoolean("setting_follow_alerts", true)) }
+    var autoplay by remember { mutableStateOf(prefs.getBoolean("setting_autoplay", true)) }
+    var startMuted by remember { mutableStateOf(prefs.getBoolean("setting_start_muted", false)) }
+    var dataSaver by remember { mutableStateOf(prefs.getBoolean("setting_data_saver", false)) }
+    var reduceMotion by remember { mutableStateOf(prefs.getBoolean("setting_reduce_motion", false)) }
+    var captions by remember { mutableStateOf(prefs.getBoolean("setting_captions", true)) }
+    var watermark by remember { mutableStateOf(prefs.getBoolean("setting_mark_downloads", true)) }
+    var cacheTick by remember { mutableStateOf(0) }
+    val cacheLabel = remember(cacheTick) { formatCacheSize(cacheSize(context.cacheDir)) }
+    val blockedCount = SafetyStore.blocked(context).size + SafetyStore.muted(context).size
+    val handle = remember { deviceHandle(context) }
+
     LaunchedEffect(email) {
         if (email != null) SupabaseApi.loadPrivacy(context)?.let {
             privacy = it
             state.nearbyOptIn = it.nearbyOptIn
         }
     }
+
     fun persist(next: PrivacySettings) {
         privacy = next
         state.nearbyOptIn = next.nearbyOptIn
@@ -149,280 +111,724 @@ internal fun SettingsScreen(state: OrbitState) {
             }
         }
     }
-    fun soon(what: String) = Toast.makeText(context, "$what is coming soon", Toast.LENGTH_SHORT).show()
-    fun nav(icon: ImageVector, title: String, value: String = "", onClick: (() -> Unit)? = null) =
-        SRow(icon, title, Kind.Nav, value, onClick = onClick ?: { soon(title) })
-    fun toggle(icon: ImageVector, title: String, key: String, default: Boolean) =
-        SRow(icon, title, Kind.Toggle, key = key, default = default, onClick = { soon(title) })
 
-    val sections = listOf(
-        SSection("Privacy & security", listOf(
-            toggle(Icons.Filled.Lock, "Private account", "private", false),
-            nav(Icons.Filled.Key, "Password & security"),
-            nav(Icons.Outlined.Block, "Blocked accounts", "0"),
-            nav(Icons.Outlined.StarBorder, "Close Friends", "0"),
-            toggle(Icons.Outlined.Download, "Allow downloads", "allow_downloads", true),
-            nav(Icons.Outlined.Group, "Following list") { state.settingsOpen = false; state.followingListOpen = true },
-            nav(Icons.Outlined.FavoriteBorder, "Liked videos"),
-            nav(Icons.Outlined.Visibility, "Viewers")
-        )),
-        SSection("Account", listOf(
-            nav(Icons.Filled.Person, "Edit profile") { state.settingsOpen = false; state.tab = 3 },
-            nav(Icons.Outlined.Info, "Account information"),
-            nav(Icons.Outlined.Link, "Linked accounts"),
-            nav(Icons.Outlined.VideoLibrary, "Manage posts"),
-            nav(Icons.Filled.Analytics, "Analytics"),
-            nav(Icons.Outlined.SwapHoriz, "Switch account")
-        )),
-        SSection("Interactions", listOf(
-            nav(Icons.Outlined.ChatBubbleOutline, "Comments"),
-            nav(Icons.Outlined.AlternateEmail, "Mentions"),
-            nav(Icons.Outlined.MailOutline, "Direct messages"),
-            nav(Icons.Outlined.Repeat, "Reuse of content")
-        )),
-        SSection("Notifications", listOf(
-            toggle(Icons.Outlined.Notifications, "Push notifications", "push", true),
-            nav(Icons.Outlined.ChatBubbleOutline, "Comment alerts"),
-            nav(Icons.Outlined.PersonAdd, "New follower alerts"),
-            nav(Icons.Outlined.History, "Activity centre")
-        )),
-        SSection("Originality & content", listOf(
-            nav(Icons.Outlined.VerifiedUser, "Originality protection"),
-            nav(Icons.Outlined.AutoAwesome, "Content preferences"),
-            nav(Icons.Outlined.Group, "Audience control"),
-            toggle(Icons.Outlined.VerifiedUser, "Orbit watermark on saved videos", "mark_downloads", true)
-        )),
-        SSection("Appearance & playback", listOf(
-            SRow(Icons.Outlined.Brightness6, "Theme", Kind.Theme),
-            nav(Icons.Outlined.PlayCircleOutline, "Playback"),
-            nav(Icons.Outlined.HighQuality, "Video quality"),
-            nav(Icons.Outlined.Language, "Language"),
-            nav(Icons.Outlined.Accessibility, "Accessibility")
-        )),
-        SSection("Data & storage", listOf(
-            nav(Icons.Outlined.CloudDownload, "Offline videos & storage"),
-            nav(Icons.Outlined.DeleteOutline, "Free up space"),
-            nav(Icons.Outlined.DataSaverOn, "Data Saver")
-        )),
-        SSection("Time & safety", listOf(
-            nav(Icons.Outlined.Timer, "Time and well-being"),
-            nav(Icons.Outlined.Group, "Family Pairing"),
-            nav(Icons.Outlined.LocationOn, "Contacts and location")
-        )),
-        SSection("Support & about", listOf(
-            nav(Icons.Outlined.SupportAgent, "Help Centre"),
-            nav(Icons.Outlined.Flag, "Report a problem"),
-            nav(Icons.Outlined.PrivacyTip, "Privacy Centre"),
-            nav(Icons.Outlined.Description, "Terms and policies")
-        ))
-    )
+    fun saveLocal(key: String, on: Boolean) {
+        prefs.edit().putBoolean(key, on).apply()
+    }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Icon(
-                Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.ink,
-                modifier = Modifier.align(Alignment.CenterStart).clickable { state.settingsOpen = false }.padding(16.dp).size(24.dp)
-            )
-            Text("Settings", color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+    fun openEntry(entry: SettingEntry) {
+        when (entry.id) {
+            "edit_profile" -> { state.settingsOpen = false; state.tab = 3; state.editingProfile = true }
+            "share_profile" -> shareOwnProfile(context, handle)
+            "logout" -> signOutAsk = true
+            "signin" -> { state.settingsOpen = false; state.authOpen = true }
+            "password" -> {
+                page = "account"
+                if (email == null) {
+                    state.settingsOpen = false
+                    state.authOpen = true
+                } else passwordOpen = true
+            }
+            "sessions", "sign_in_methods" -> page = "account"
+            "delete" -> { page = "account"; deleteAsk = true }
+            else -> page = entry.destination
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            // Search: filters every row by name.
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(56.dp)
-                    .shadow(6.dp, RoundedCornerShape(28.dp), ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
-                    .clip(RoundedCornerShape(28.dp)).background(settingsCard()).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Search, null, tint = c.muted, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(14.dp))
-                BasicTextField(
-                    query, { query = it }, singleLine = true,
-                    textStyle = TextStyle(color = c.ink, fontSize = 17.sp),
-                    cursorBrush = SolidColor(c.ink),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { field ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) Text("Search settings", color = c.muted, fontSize = 17.sp)
-                            field()
-                        }
-                    }
-                )
-            }
+    }
 
-            val q = query.trim()
-            if (q.isEmpty()) {
-                SettingsSection("Privacy that is live") {
-                    PrivacyToggle("Private account", privacy.privateAccount) { persist(privacy.copy(privateAccount = it)) }
-                    RowDivider()
-                    PrivacyChoice("Who can message", privacy.whoCanMessage, listOf("everyone", "orbit", "inner_circle", "none")) {
-                        persist(privacy.copy(whoCanMessage = it))
-                    }
-                    RowDivider()
-                    PrivacyChoice("Who can comment", privacy.whoCanComment, listOf("everyone", "orbit", "none")) {
-                        persist(privacy.copy(whoCanComment = it))
-                    }
-                    RowDivider()
-                    PrivacyToggle("Hide liked videos", privacy.hideLiked) { persist(privacy.copy(hideLiked = it)) }
-                    RowDivider()
-                    PrivacyToggle("Nearby location sharing", privacy.nearbyOptIn) { persist(privacy.copy(nearbyOptIn = it)) }
-                }
-            }
-            if (q.isNotEmpty()) {
-                val hits = sections.flatMap { sec -> sec.rows.filter { it.title.contains(q, true) || sec.title.contains(q, true) } }
-                if (hits.isEmpty()) {
-                    Text("Nothing matches \u201c$q\u201d", color = c.muted, fontSize = 16.sp, modifier = Modifier.padding(28.dp))
-                } else SettingsSection("Results") { SettingsRows(hits, state, prefs) }
-            } else {
-                sections.forEach { sec -> SettingsSection(sec.title) { SettingsRows(sec.rows, state, prefs) } }
+    BackHandler {
+        when {
+            page != "main" -> page = "main"
+            searchOpen -> { searchOpen = false; query = "" }
+            else -> state.settingsOpen = false
+        }
+    }
 
-                // Danger zone: set apart and red. Sign out and deleting the account are not ordinary rows.
+    if (page != "main") {
+        SettingsDetail(
+            page = page,
+            state = state,
+            email = email,
+            privacy = privacy,
+            activityOn = activityOn,
+            pushOn = pushOn,
+            commentAlerts = commentAlerts,
+            followAlerts = followAlerts,
+            autoplay = autoplay,
+            startMuted = startMuted,
+            captions = captions,
+            reduceMotion = reduceMotion,
+            dataSaver = dataSaver,
+            watermark = watermark,
+            cacheLabel = cacheLabel,
+            onBack = { page = "main" },
+            onPrivacy = { persist(it) },
+            onActivity = { activityOn = it; saveLocal("activity_status", it) },
+            onPush = { pushOn = it; saveLocal("setting_push", it) },
+            onCommentAlerts = { commentAlerts = it; saveLocal("setting_comment_alerts", it) },
+            onFollowAlerts = { followAlerts = it; saveLocal("setting_follow_alerts", it) },
+            onAutoplay = { autoplay = it; saveLocal("setting_autoplay", it) },
+            onStartMuted = { startMuted = it; saveLocal("setting_start_muted", it) },
+            onCaptions = { captions = it; saveLocal("setting_captions", it) },
+            onReduceMotion = { reduceMotion = it; saveLocal("setting_reduce_motion", it) },
+            onDataSaver = { dataSaver = it; saveLocal("setting_data_saver", it) },
+            onWatermark = { watermark = it; saveLocal("setting_mark_downloads", it) },
+            onPassword = {
+                if (email == null) {
+                    state.settingsOpen = false
+                    state.authOpen = true
+                } else passwordOpen = true
+            },
+            onDelete = { deleteAsk = true },
+            onClearCache = {
+                clearOrbitCache(context.cacheDir)
+                cacheTick++
+                Notice.show("Cache cleared")
+            }
+        )
+    } else {
+        SettingsHome(
+            state = state,
+            email = email,
+            privacy = privacy,
+            activityOn = activityOn,
+            watermark = watermark,
+            dataSaver = dataSaver,
+            blockedCount = blockedCount,
+            cacheLabel = cacheLabel,
+            query = query,
+            searchOpen = searchOpen,
+            onQuery = { query = it },
+            onToggleSearch = {
+                searchOpen = !searchOpen
+                if (!searchOpen) query = ""
+            },
+            onOpen = { openEntry(it) },
+            onClose = { state.settingsOpen = false }
+        )
+    }
+
+    if (passwordOpen) PasswordDialog(onClose = { passwordOpen = false })
+    if (signOutAsk) {
+        AlertDialog(
+            onDismissRequest = { signOutAsk = false },
+            containerColor = settingsCardColor(),
+            title = { Text("Log out?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = { Text("You'll leave this account on this phone. Your videos and messages stay on Orbit.", color = c.muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    signOutAsk = false
+                    Auth.signOut(context)
+                    (context as ComponentActivity).recreate()
+                }) { Text("Log out", color = c.ink, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { signOutAsk = false }) { Text("Cancel", color = c.muted) } }
+        )
+    }
+    if (deleteAsk) {
+        AlertDialog(
+            onDismissRequest = { deleteAsk = false },
+            containerColor = settingsCardColor(),
+            title = { Text("Delete this account?", color = c.ink, fontWeight = FontWeight.Bold) },
+            text = {
                 Text(
-                    "DANGER ZONE", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
-                    modifier = Modifier.padding(start = 28.dp, top = 40.dp, bottom = 10.dp)
+                    "Deleting removes your profile, videos and messages. This cannot be undone, and it is not the same as logging out. Orbit can't finish deletion from the app yet, so nothing has been removed.",
+                    color = c.muted
                 )
-                Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(settingsCard())) {
-                    if (email == null) {
-                        RowShell(Icons.AutoMirrored.Outlined.Logout, "Sign in or create account", "", Color.Unspecified, false) { state.settingsOpen = false; state.authOpen = true }
-                    } else {
-                        RowShell(Icons.AutoMirrored.Outlined.Logout, "Sign out", "", DangerRed, true) { Auth.signOut(context); (context as ComponentActivity).recreate() }
-                        RowDivider()
-                    }
-                    RowShell(Icons.Outlined.DeleteForever, "Delete or deactivate account", "", DangerRed, true) { soon("Deleting your account") }
-                }
-                val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
-                Text("Orbit $version", color = c.muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp, bottom = 32.dp))
-            }
-        }
-    }
-}
-
-private val DangerRed = Color(0xFFFF453A)
-
-@Composable
-private fun SettingsRows(rows: List<SRow>, state: OrbitState, prefs: android.content.SharedPreferences) {
-    val context = LocalContext.current
-    rows.forEachIndexed { i, r ->
-        when (r.kind) {
-            Kind.Nav -> RowShell(r.icon, r.title, r.value, Color.Unspecified, false, onClick = r.onClick)
-            Kind.Toggle -> {
-                var on by remember { mutableStateOf(prefs.getBoolean("setting_${r.key}", r.default)) }
-                RowShell(r.icon, r.title, "", Color.Unspecified, false, toggle = {
-                    OrbitToggle(on)
-                }, onToggle = { on = !on; prefs.edit().putBoolean("setting_${r.key}", on).apply(); r.onClick() }, checked = on)
-            }
-            Kind.Theme -> ThemeRow(r, state, context)
-        }
-        if (i < rows.lastIndex) RowDivider()
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteAsk = false
+                    Notice.show("Account deletion isn't available in the app yet. Nothing was removed.")
+                }) { Text("I understand", color = OrbitClay, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { deleteAsk = false }) { Text("Cancel", color = c.muted) } }
+        )
     }
 }
 
 @Composable
-private fun ThemeRow(r: SRow, state: OrbitState, context: Context) {
-    val c = OrbitTheme.colors
-    RowShell(r.icon, r.title, "", Color.Unspecified, false, chevron = false) {}
-    Row(Modifier.fillMaxWidth().padding(start = 76.dp, end = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { mode ->
-            val on = state.themeMode == mode
-            Box(
-                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (on) c.ink else Color.Transparent)
-                    .border(1.dp, if (on) c.ink else c.line, RoundedCornerShape(12.dp))
-                    .clickable { state.themeMode = mode; ThemeMode.save(context, mode) },
-                contentAlignment = Alignment.Center
-            ) { Text(mode.label, color = if (on) c.bg else c.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-        }
-    }
-}
-
-/** One row: icon in a soft disc, title, optional value, then a chevron or a switch. */
-@Composable
-private fun RowShell(
-    icon: ImageVector, title: String, value: String, tint: Color, danger: Boolean,
-    chevron: Boolean = true,
-    toggle: (@Composable () -> Unit)? = null, onToggle: (() -> Unit)? = null, checked: Boolean = false,
-    onClick: () -> Unit = {}
+private fun SettingsHome(
+    state: OrbitState,
+    email: String?,
+    privacy: PrivacySettings,
+    activityOn: Boolean,
+    watermark: Boolean,
+    dataSaver: Boolean,
+    blockedCount: Int,
+    cacheLabel: String,
+    query: String,
+    searchOpen: Boolean,
+    onQuery: (String) -> Unit,
+    onToggleSearch: () -> Unit,
+    onOpen: (SettingEntry) -> Unit,
+    onClose: () -> Unit
 ) {
     val c = OrbitTheme.colors
-    val ink = if (tint == Color.Unspecified) c.ink else tint
-    val base = Modifier.fillMaxWidth()
-    val clickMod = if (toggle != null && onToggle != null)
-        base.toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
-    else base.clickable(onClick = onClick)
-    Row(clickMod.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (danger) DangerRed.copy(alpha = .12f) else c.tile),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = ink, modifier = Modifier.size(22.dp)) }
-        Spacer(Modifier.width(16.dp))
-        Text(title, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (toggle != null) toggle()
-        else {
-            if (value.isNotEmpty()) { Text(value, color = c.muted, fontSize = 17.sp); Spacer(Modifier.width(6.dp)) }
-            if (chevron) Icon(Icons.Outlined.ChevronRight, null, tint = if (danger) DangerRed.copy(alpha = .7f) else c.muted, modifier = Modifier.size(22.dp))
+    val scroll = rememberScrollState()
+    val collapsed by remember { derivedStateOf { scroll.value > 36 } }
+    val titleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "settingsTitle")
+    val hits = SettingsCatalog.search(query)
+    val searchFocus = remember { FocusRequester() }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) searchFocus.requestFocus()
+    }
+
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(
+                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
+            }
+            Text(
+                "Settings and privacy",
+                color = c.ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center).alpha(titleAlpha)
+            )
+            Box(
+                Modifier.align(Alignment.CenterEnd).size(48.dp).noRippleClickable(onClick = onToggleSearch),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Ph.MagnifyingGlassBold, "Search settings", tint = c.ink, modifier = Modifier.size(22.dp))
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 28.dp)) {
+            Text(
+                "Settings and privacy",
+                color = c.ink,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)
+            )
+            if (searchOpen) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp)
+                        .clip(RoundedCornerShape(14.dp)).background(settingsCardColor()).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Ph.MagnifyingGlassBold, null, tint = c.muted, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        query, onQuery, singleLine = true,
+                        textStyle = TextStyle(color = c.ink, fontSize = 16.sp),
+                        cursorBrush = SolidColor(c.ink),
+                        modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                        decorationBox = { field ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) Text("Search settings", color = c.muted, fontSize = 16.sp)
+                                field()
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (query.isNotBlank() && hits.isEmpty()) {
+                EmptyState("No settings match", "Nothing in Settings matches “${query.trim()}”.", action = "Clear search", onAction = { onQuery("") })
+            } else if (query.isNotBlank()) {
+                SettingsGroupCard {
+                    hits.forEachIndexed { index, entry ->
+                        SettingsNavRow(
+                            iconFor(entry.id),
+                            entry.title,
+                            valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
+                        ) { onOpen(entry) }
+                        if (index < hits.lastIndex) SettingsDivider()
+                    }
+                }
+            } else {
+                SettingsCatalog.groups.forEach { group ->
+                    val rows = SettingsCatalog.entries.filter { it.group == group && it.id in SettingsCatalog.topLevelIds }
+                        .filter { entry ->
+                            when (entry.id) {
+                                "logout" -> email != null
+                                "signin" -> email == null
+                                else -> true
+                            }
+                        }
+                    if (rows.isEmpty()) return@forEach
+                    Text(
+                        group,
+                        color = c.muted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
+                    )
+                    SettingsGroupCard {
+                        rows.forEachIndexed { index, entry ->
+                            SettingsNavRow(
+                                iconFor(entry.id),
+                                if (entry.id == "signin") "Log in" else entry.title,
+                                valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
+                            ) { onOpen(entry) }
+                            if (index < rows.lastIndex) SettingsDivider()
+                        }
+                    }
+                }
+            }
+            Text(
+                "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                color = c.muted,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 76.dp, end = 16.dp).height(1.dp).background(OrbitTheme.colors.line.copy(alpha = .6f)))
-}
-
-/** One switch style everywhere: green with the knob on the right is ON; grey with the knob on the left is OFF. */
-@Composable
-private fun OrbitToggle(on: Boolean) {
-    val travel by animateDpAsState(if (on) 20.dp else 0.dp, label = "toggleKnob")
-    val off = if (OrbitTheme.colors.isDark) Color(0xFF3A3A3C) else Color(0xFFD6D6DB)
-    Box(
-        Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) OnGreen else off).padding(2.dp)
-    ) {
-        Box(Modifier.offset(x = travel).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
-    }
-}
-
-@Composable
-private fun PrivacyToggle(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    RowShell(Icons.Filled.Lock, title, "", Color.Unspecified, false, toggle = { OrbitToggle(on) }, onToggle = { onChange(!on) }, checked = on)
-}
-
-@Composable
-private fun PrivacyChoice(title: String, value: String, options: List<String>, onPick: (String) -> Unit) {
+private fun SettingsDetail(
+    page: String,
+    state: OrbitState,
+    email: String?,
+    privacy: PrivacySettings,
+    activityOn: Boolean,
+    pushOn: Boolean,
+    commentAlerts: Boolean,
+    followAlerts: Boolean,
+    autoplay: Boolean,
+    startMuted: Boolean,
+    captions: Boolean,
+    reduceMotion: Boolean,
+    dataSaver: Boolean,
+    watermark: Boolean,
+    cacheLabel: String,
+    onBack: () -> Unit,
+    onPrivacy: (PrivacySettings) -> Unit,
+    onActivity: (Boolean) -> Unit,
+    onPush: (Boolean) -> Unit,
+    onCommentAlerts: (Boolean) -> Unit,
+    onFollowAlerts: (Boolean) -> Unit,
+    onAutoplay: (Boolean) -> Unit,
+    onStartMuted: (Boolean) -> Unit,
+    onCaptions: (Boolean) -> Unit,
+    onReduceMotion: (Boolean) -> Unit,
+    onDataSaver: (Boolean) -> Unit,
+    onWatermark: (Boolean) -> Unit,
+    onPassword: () -> Unit,
+    onDelete: () -> Unit,
+    onClearCache: () -> Unit
+) {
+    val context = LocalContext.current
     val c = OrbitTheme.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(title, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { option ->
-                val selected = option == value
-                Text(
-                    option.replace('_', ' '),
-                    color = if (selected) c.onAccent else c.ink,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) c.accent else c.tile)
-                        .clickable { onPick(option) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+    if (page == "blocked") {
+        BlockedAccountsScreen(onBack)
+        return
+    }
+    val title = when (page) {
+        "account" -> "Account"
+        "security" -> "Security and permissions"
+        "private_account" -> "Private account"
+        "activity_status" -> "Activity status"
+        "who_comment" -> "Comments"
+        "who_message" -> "Direct messages"
+        "downloads" -> "Downloads & watermark"
+        "liked_visibility" -> "Liked videos"
+        "notifications" -> "Notifications"
+        "playback" -> "Playback"
+        "display" -> "Display"
+        "accessibility" -> "Accessibility"
+        "location" -> "Contacts and location"
+        "storage" -> "Free up space"
+        "data_saver" -> "Data Saver"
+        "help" -> "Help Centre"
+        "privacy_policy" -> "Privacy Centre"
+        "terms" -> "Terms and policies"
+        else -> "Settings"
+    }
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(
+                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
+            }
+            Text(title, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp, top = 8.dp)) {
+            when (page) {
+                "account" -> {
+                    SettingsGroupCard {
+                        SettingsValueRow("Email", email ?: "Signed out")
+                        SettingsDivider()
+                        SettingsValueRow("Username", deviceHandle(context))
+                        SettingsDivider()
+                        SettingsNavRow(Ph.KeyBold, "Password", "") { onPassword() }
+                        SettingsDivider()
+                        SettingsValueRow("Active sessions", "This phone")
+                        SettingsDivider()
+                        SettingsValueRow("Sign-in methods", if (email != null) "Email" else "Signed out")
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    SettingsGroupCard {
+                        SettingsNavRow(Ph.TrashBold, "Delete account", "", danger = true, onClick = onDelete)
+                    }
+                }
+                "security" -> SettingsGroupCard {
+                    SettingsValueRow("Camera", permissionLabel(context, Manifest.permission.CAMERA))
+                    SettingsDivider()
+                    SettingsValueRow("Microphone", permissionLabel(context, Manifest.permission.RECORD_AUDIO))
+                    SettingsDivider()
+                    SettingsValueRow("Location", permissionLabel(context, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    SettingsDivider()
+                    SettingsNavRow(Ph.ShieldBold, "Open system settings", "") {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(Uri.fromParts("package", context.packageName, null))
+                        )
+                    }
+                }
+                "private_account" -> ToggleDetail(
+                    "Private account",
+                    "Only approved followers can see your videos. This does not hide your username.",
+                    privacy.privateAccount
+                ) { onPrivacy(privacy.copy(privateAccount = it)) }
+                "activity_status" -> ToggleDetail(
+                    "Activity status",
+                    "Show when you were last active. This stays off until you turn it on.",
+                    activityOn,
+                    onActivity
                 )
+                "who_comment" -> ChoiceDetail(
+                    "Choose who can comment on your videos.",
+                    privacy.whoCanComment,
+                    audienceOptions
+                ) { onPrivacy(privacy.copy(whoCanComment = it)) }
+                "who_message" -> ChoiceDetail(
+                    "Choose who can start a conversation with you.",
+                    privacy.whoCanMessage,
+                    audienceOptions
+                ) { onPrivacy(privacy.copy(whoCanMessage = it)) }
+                "downloads" -> ToggleDetail(
+                    "Orbit watermark on saved videos",
+                    "Saved copies can carry a small Orbit mark so the original stays identifiable. This does not change the video on Orbit.",
+                    watermark,
+                    onWatermark
+                )
+                "liked_visibility" -> ChoiceDetail(
+                    "Choose who can see the videos you liked.",
+                    if (privacy.hideLiked) "only_you" else "everyone",
+                    listOf("everyone" to "Everyone", "only_you" to "Only you")
+                ) { onPrivacy(privacy.copy(hideLiked = it == "only_you")) }
+                "notifications" -> SettingsGroupCard {
+                    SettingsToggleRow("Push notifications", pushOn, onPush)
+                    SettingsDivider()
+                    SettingsToggleRow("Comment alerts", commentAlerts, onCommentAlerts)
+                    SettingsDivider()
+                    SettingsToggleRow("New follower alerts", followAlerts, onFollowAlerts)
+                }
+                "playback" -> SettingsGroupCard {
+                    SettingsToggleRow("Autoplay", autoplay, onAutoplay)
+                    SettingsDivider()
+                    SettingsToggleRow("Captions", captions, onCaptions)
+                    SettingsDivider()
+                    SettingsToggleRow("Start muted", startMuted, onStartMuted)
+                }
+                "display" -> ChoiceDetail(
+                    "Light, Dark, or follow the system.",
+                    state.themeMode.name.lowercase(),
+                    ThemeMode.entries.map { it.name.lowercase() to it.label }
+                ) { picked ->
+                    val mode = ThemeMode.entries.first { it.name.equals(picked, true) }
+                    state.themeMode = mode
+                    ThemeMode.save(context, mode)
+                }
+                "accessibility" -> {
+                    SettingsGroupCard {
+                        SettingsToggleRow("Reduce motion", reduceMotion, onReduceMotion)
+                        SettingsDivider()
+                        SettingsToggleRow("Captions", captions, onCaptions)
+                        SettingsDivider()
+                        SettingsValueRow("Text size", "System")
+                    }
+                    Text(
+                        "Orbit follows the system font size. Reduce motion uses fades instead of spatial transitions.",
+                        color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
+                "location" -> ToggleDetail(
+                    "Location sharing",
+                    "Nearby stays off until you turn this on. Orbit uses a coarse area only, and you can turn it off at any time.",
+                    privacy.nearbyOptIn
+                ) { onPrivacy(privacy.copy(nearbyOptIn = it)) }
+                "storage" -> {
+                    SettingsGroupCard {
+                        SettingsValueRow("Cache", cacheLabel)
+                        SettingsDivider()
+                        SettingsNavRow(Ph.HardDrivesBold, "Clear cache", "", onClick = onClearCache)
+                    }
+                    Text(
+                        "Clearing cache removes thumbnail files stored on this phone. Your videos stay on Orbit.",
+                        color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
+                "data_saver" -> ToggleDetail(
+                    "Data Saver",
+                    "Prefer a smaller stream on mobile data. Playback quality can drop while this is on.",
+                    dataSaver,
+                    onDataSaver
+                )
+                "help" -> InfoDetail("Orbit is for original videos. Use Search to find creators, Create to publish, and Settings to control privacy.")
+                "privacy_policy" -> InfoDetail("Orbit stores your account, videos, and the privacy choices you save. Location for Nearby stays off until you turn it on.")
+                "terms" -> InfoDetail("Post original videos only. Do not upload another app's watermarked export. You can log out without deleting the account.")
             }
         }
     }
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    val c = OrbitTheme.colors
-    Text(
-        title.uppercase(), color = c.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
-        modifier = Modifier.padding(start = 28.dp, top = 28.dp, bottom = 10.dp)
-    )
+private fun SettingsGroupCard(content: @Composable () -> Unit) {
     Column(
-        Modifier.padding(horizontal = 12.dp).fillMaxWidth()
-            .shadow(6.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x10000000), spotColor = Color(0x10000000))
-            .clip(RoundedCornerShape(24.dp)).background(settingsCard())
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(settingsCardColor())
     ) { content() }
 }
 
-/** Cards use the theme panel colour: a step brighter than the page in light, a step lighter than black in dark. */
 @Composable
-private fun settingsCard(): Color = OrbitTheme.colors.panel
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val c = OrbitTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = c.ink.copy(alpha = 0.60f), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(title, color = if (danger) OrbitClay else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        if (value.isNotEmpty()) {
+            Text(value, color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(end = 4.dp), style = OrbitType.tabular)
+        }
+        Icon(Ph.CaretRightBold, null, tint = c.ink.copy(alpha = 0.40f), modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun SettingsValueRow(title: String, value: String) {
+    val c = OrbitTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(value, color = c.muted, fontSize = 14.sp, style = OrbitType.tabular)
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = OrbitTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onChange(!on) }.padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(if (on) "On" else "Off", color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(end = 10.dp))
+        OrbitSwitch(on)
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(OrbitTheme.colors.line))
+}
+
+@Composable
+private fun ToggleDetail(title: String, body: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = OrbitTheme.colors
+    SettingsGroupCard { SettingsToggleRow(title, on, onChange) }
+    Text(body, color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+}
+
+@Composable
+private fun ChoiceDetail(
+    body: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onPick: (String) -> Unit
+) {
+    val c = OrbitTheme.colors
+    val selected = if (options.any { it.first == value }) value else SupabaseApi.normalizeAudience(value)
+    SettingsGroupCard {
+        options.forEachIndexed { index, (option, label) ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onPick(option) }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                if (option == selected) Icon(Ph.CheckBold, "Selected", tint = c.ink, modifier = Modifier.size(18.dp))
+            }
+            if (index < options.lastIndex) SettingsDivider()
+        }
+    }
+    Text(body, color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+}
+
+@Composable
+private fun InfoDetail(body: String) {
+    Text(body, color = OrbitTheme.colors.ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+}
+
+@Composable
+private fun OrbitSwitch(on: Boolean) {
+    val c = OrbitTheme.colors
+    Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) c.ink else c.line).padding(2.dp)) {
+        Box(
+            Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(26.dp)
+                .clip(CircleShape).background(settingsCardColor())
+        )
+    }
+}
+
+@Composable
+private fun settingsCardColor(): Color =
+    if (OrbitTheme.colors.isDark) Color(0xFF161618) else Color(0xFFFAF8F4)
+
+private fun iconFor(id: String): ImageVector = when (id) {
+    "account", "signin" -> Ph.UserBold
+    "edit_profile" -> Ph.PencilSimpleLineBold
+    "share_profile" -> Ph.ShareNetworkBold
+    "security" -> Ph.ShieldBold
+    "password" -> Ph.KeyBold
+    "sessions", "sign_in_methods" -> Ph.UserBold
+    "delete" -> Ph.TrashBold
+    "private_account" -> Ph.LockBold
+    "activity_status" -> Ph.EyeBold
+    "blocked" -> Ph.ProhibitBold
+    "who_comment" -> Ph.ChatCircleBold
+    "who_message" -> Ph.EnvelopeSimpleBold
+    "downloads" -> Ph.DownloadSimpleBold
+    "liked_visibility" -> Ph.HeartBold
+    "notifications" -> Ph.BellBold
+    "playback" -> Ph.PlayCircleBold
+    "display" -> Ph.SunBold
+    "accessibility" -> Ph.PersonSimpleBold
+    "location" -> Ph.MapPinBold
+    "storage" -> Ph.HardDrivesBold
+    "data_saver" -> Ph.GaugeBold
+    "help" -> Ph.QuestionBold
+    "privacy_policy" -> Ph.ShieldCheckBold
+    "terms" -> Ph.FileTextBold
+    "logout" -> Ph.SignOutBold
+    else -> Ph.UserBold
+}
+
+private fun valueFor(
+    entry: SettingEntry,
+    state: OrbitState,
+    privacy: PrivacySettings,
+    activityOn: Boolean,
+    watermark: Boolean,
+    dataSaver: Boolean,
+    blockedCount: Int,
+    cacheLabel: String,
+    email: String?
+): String = when (entry.id) {
+    "private_account" -> if (privacy.privateAccount) "On" else "Off"
+    "activity_status" -> if (activityOn) "On" else "Off"
+    "blocked" -> if (blockedCount > 0) "$blockedCount" else ""
+    "who_comment" -> audienceLabel(privacy.whoCanComment)
+    "who_message" -> audienceLabel(privacy.whoCanMessage)
+    "downloads" -> if (watermark) "On" else "Off"
+    "liked_visibility" -> if (privacy.hideLiked) "Only you" else "Everyone"
+    "display" -> state.themeMode.label
+    "location" -> if (privacy.nearbyOptIn) "On" else "Off"
+    "storage" -> cacheLabel
+    "data_saver" -> if (dataSaver) "On" else "Off"
+    "account" -> email?.substringBefore("@").orEmpty()
+    else -> ""
+}
+
+private fun audienceLabel(value: String) = when (SupabaseApi.normalizeAudience(value)) {
+    "friends" -> "Friends"
+    "none" -> "No one"
+    else -> "Everyone"
+}
+
+private fun permissionLabel(context: Context, permission: String): String =
+    if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) "Allowed" else "Off"
+
+private fun shareOwnProfile(context: Context, handle: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, "I'm @$handle on Orbit.")
+    }
+    context.startActivity(Intent.createChooser(send, "Share profile").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+private fun cacheSize(dir: File): Long {
+    if (!dir.exists()) return 0L
+    return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+}
+
+private fun clearOrbitCache(dir: File) {
+    dir.resolve("thumbs").deleteRecursively()
+    dir.listFiles()?.forEach { child ->
+        if (child.name != "feed_video") child.deleteRecursively()
+    }
+}
+
+internal fun formatCacheSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> "${bytes / (1024 * 1024)} MB"
+}
+
+@Composable
+private fun PasswordDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val c = OrbitTheme.colors
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = settingsCardColor(),
+        title = { Text("Change password", color = c.ink, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text("Use at least 6 characters. Your current session stays signed in.", color = c.muted, fontSize = 14.sp)
+                Spacer(Modifier.height(10.dp))
+                BasicTextField(
+                    password, { password = it; error = null },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = TextStyle(color = c.ink, fontSize = 16.sp),
+                    cursorBrush = SolidColor(c.ink),
+                    modifier = Modifier.fillMaxWidth().padding(12.dp)
+                )
+                error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                if (password.length < 6) {
+                    error = "Use at least 6 characters."
+                    return@TextButton
+                }
+                busy = true
+                scope.launch {
+                    val result = Auth.updatePassword(context, password)
+                    busy = false
+                    if (result == null) {
+                        Notice.show("Password saved")
+                        onClose()
+                    } else error = result
+                }
+            }) { Text(if (busy) "Saving…" else "Save", color = c.ink, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel", color = c.muted) } }
+    )
+}

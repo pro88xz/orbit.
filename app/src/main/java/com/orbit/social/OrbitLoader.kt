@@ -20,8 +20,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val PlanetDark = Color(0xFF2C2D33)
-private val PlanetLight = Color(0xFFB4B6BE)
 
 /**
  * Orbit's loader: a grey planet that fills with light, like a moon going from new to full.
@@ -38,15 +36,17 @@ internal fun OrbitLoader(modifier: Modifier = Modifier, diameter: Dp = 48.dp, pr
     // Indeterminate: sweep the light in over most of the loop, then let it fade before starting again.
     val fill = progress?.coerceIn(0f, 1f) ?: FastOutSlowInEasing.transform((loop / 0.85f).coerceIn(0f, 1f))
     val lit = if (progress != null) 1f else 1f - ((loop - 0.88f) / 0.12f).coerceIn(0f, 1f)
+    val shade = OrbitTheme.colors.muted
+    val litColor = OrbitTheme.colors.ink
     Canvas(modifier.size(diameter)) {
         val c = center
         val r = this.size.minDimension * 0.38f
-        drawCircle(PlanetDark, radius = r, center = c)
+        drawCircle(shade, radius = r, center = c)
         val planet = Path().apply { addOval(Rect(c, r)) }
         clipPath(planet) {
-            drawCircle(PlanetLight.copy(alpha = lit), radius = r, center = c)
-            // A dark disc slides off to the right and uncovers the light behind it.
-            drawCircle(PlanetDark, radius = r, center = c + Offset(fill * 2.05f * r, 0f))
+            drawCircle(litColor.copy(alpha = lit), radius = r, center = c)
+            // A muted disc slides off to the right and uncovers the ink behind it.
+            drawCircle(shade, radius = r, center = c + Offset(fill * 2.05f * r, 0f))
         }
     }
 }

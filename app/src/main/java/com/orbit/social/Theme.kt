@@ -12,13 +12,23 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+/** Dark background; text and icons on Bone and on Signal. */
+val OrbitVoid = Color(0xFF0B0B0C)
+/** Day background; text and icons on Void. */
+val OrbitBone = Color(0xFFF2EFE9)
+/** Filled Publish / Record / live / current progress only. */
+val OrbitSignal = Color(0xFFD9FF3D)
+/** Signal text or icon on Bone, where bright Signal would fail contrast. */
+val OrbitSignalDark = Color(0xFF7A9A00)
+/** Destructive and error text only. */
+val OrbitClay = Color(0xFFE4572E)
+
 /**
- * Orbit is black and white, with rings. The dark theme is the stage (pure black, white ink). The light
- * theme keeps the same identity: a pure white page, with that
- * same ink (#101116) as text and as the highlight colour. The light page is pure white; never a third brand colour.
+ * Orbit is Void / Bone / Signal. Dark Void is the hero mode; Day Bone is the calm counterpart.
+ * Neutrals carry structure. Signal is the single action colour, never decoration.
  *
- * The feed itself is always black in both themes, so video is judged on black. Only the screens around it
- * (profile, orbit, inbox, search, settings, comments, create) follow the theme.
+ * The feed and camera stay Void in both themes, so video is judged on Void. Every other screen
+ * follows Light / Dark / System.
  */
 @Immutable
 internal class OrbitColors(
@@ -35,34 +45,50 @@ internal class OrbitColors(
     val muted: Color,
     /** Hairlines and outlines. */
     val line: Color,
-    /** The one highlight colour: primary buttons, selected tab, rings, your own dot. */
+    /** Neutral filled controls: follow, save, send. Not Signal. */
     val accent: Color,
     /** Text and icons on top of [accent]. */
     val onAccent: Color,
+    /** Publish, record, live, and current progress. */
+    val signal: Color,
+    /** Text and icons on [signal]. */
+    val onSignal: Color,
+    /** Signal used as text or an icon on this background. */
+    val signalText: Color,
+    /** Error and destructive text. */
+    val clay: Color,
 )
 
 internal val OrbitDarkColors = OrbitColors(
     isDark = true,
-    bg = Color(0xFF000000),
-    panel = Color(0xFF16171C),
-    tile = Color(0xFF1B1C22),
-    ink = Color(0xFFFFFFFF),
-    muted = Color(0xFF9A9CA6),
-    line = Color(0xFF48484A),
-    accent = Color(0xFFFFFFFF),
-    onAccent = Color(0xFF000000),
+    bg = OrbitVoid,
+    panel = OrbitVoid,
+    tile = OrbitVoid,
+    ink = OrbitBone,
+    muted = OrbitBone.copy(alpha = 0.60f),
+    line = OrbitBone.copy(alpha = 0.14f),
+    accent = OrbitBone,
+    onAccent = OrbitVoid,
+    signal = OrbitSignal,
+    onSignal = OrbitVoid,
+    signalText = OrbitSignal,
+    clay = OrbitClay,
 )
 
 internal val OrbitLightColors = OrbitColors(
     isDark = false,
-    bg = Color(0xFFFFFFFF),
-    panel = Color(0xFFF7F7F8),
-    tile = Color(0xFFF0F0F2),
-    ink = Color(0xFF0E0E11),
-    muted = Color(0xFF6B6B73),
-    line = Color(0xFFE4E4E8),
-    accent = Color(0xFF0E0E11),
-    onAccent = Color(0xFFFFFFFF),
+    bg = OrbitBone,
+    panel = OrbitBone,
+    tile = OrbitBone,
+    ink = OrbitVoid,
+    muted = OrbitVoid.copy(alpha = 0.55f),
+    line = OrbitVoid.copy(alpha = 0.12f),
+    accent = OrbitVoid,
+    onAccent = OrbitBone,
+    signal = OrbitSignal,
+    onSignal = OrbitVoid,
+    signalText = OrbitSignalDark,
+    clay = OrbitClay,
 )
 
 internal val LocalOrbitColors = staticCompositionLocalOf { OrbitDarkColors }
@@ -103,21 +129,22 @@ internal fun OrbitTheme(dark: Boolean, content: @Composable () -> Unit) {
 
 /**
  * Stays fixed for places that are always dark (the launch screen, onboarding, anything drawn over video).
- * Kept as tokens so those places read as deliberate rather than forgotten.
+ * Neutral Bone on Void — Signal is reserved for publish, record, live, and progress.
  */
-internal val OrbitAccent = Color.White
-internal val OrbitOnAccent = Color.Black
+internal val OrbitAccent = OrbitBone
+internal val OrbitOnAccent = OrbitVoid
 
 /** Material components (dialogs, buttons, fields) pick up Orbit's colours instead of Material's purple defaults. */
 internal fun orbitColorScheme(c: OrbitColors): ColorScheme {
     val base = if (c.isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = c.accent, onPrimary = c.onAccent,
+        primary = c.signal, onPrimary = c.onSignal,
         secondary = c.accent, onSecondary = c.onAccent,
         background = c.bg, onBackground = c.ink,
         surface = c.bg, onSurface = c.ink,
         surfaceVariant = c.tile, onSurfaceVariant = c.muted,
         surfaceContainer = c.panel, surfaceContainerHigh = c.panel, surfaceContainerHighest = c.tile,
         outline = c.line, outlineVariant = c.line,
+        error = c.clay, onError = c.bg,
     )
 }

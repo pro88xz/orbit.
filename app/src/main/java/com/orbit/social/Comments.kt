@@ -30,10 +30,11 @@ class OrbitComment(
     val id: String, val handle: String, val text: String,
     val parentId: String? = null, val momentMs: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val likeCount: Int = 0,
+    likeCount: Int = 0,
     val authorId: String? = null
 ) {
     var liked by mutableStateOf(false)
+    var likeCount by mutableIntStateOf(likeCount)
 }
 
 private fun age(at: Long): String {
@@ -54,6 +55,7 @@ internal fun CommentsSheet(
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
     onCount: (Int) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -104,11 +106,11 @@ internal fun CommentsSheet(
                 Text("${comments.size}", color = OrbitTheme.colors.muted, fontSize = 14.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text("✕", color = OrbitTheme.colors.muted, fontSize = 18.sp, modifier = Modifier.clickable(onClickLabel = "Close comments", onClick = onDismiss).padding(12.dp))
+            Text("✕", color = OrbitTheme.colors.muted, fontSize = 18.sp, modifier = Modifier.noRippleClickable(onClickLabel = "Close comments", onClick = onDismiss).padding(12.dp))
         }
 
         when {
-            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 48.dp) }
+            loading -> Box(Modifier.weight(1f).fillMaxWidth()) { SkeletonList("Loading comments", rows = 4) }
             rows.isEmpty() -> {
                 Column(
                     Modifier.weight(1f).fillMaxWidth(),
@@ -130,13 +132,17 @@ internal fun CommentsSheet(
                             onToggle = { open[c.id] = open[c.id] != true },
                             onReply = { replyTo = c; draft = if (c.parentId != null) "@${c.handle} " else "" },
                             onSeek = onSeek,
+                            onOpenProfile = { onOpenProfile(c.handle) },
                             onLike = {
                                 if (!signedIn) { Notice.show("Sign in to like comments"); return@CommentRow }
                                 val next = !c.liked
+                                val previous = c.likeCount
                                 c.liked = next
+                                c.likeCount = (previous + if (next) 1 else -1).coerceAtLeast(0)
                                 scope.launch {
                                     if (!SupabaseApi.setCommentLike(context, c.id, next)) {
                                         c.liked = !next
+                                        c.likeCount = previous
                                         Notice.show("Couldn't update that like")
                                     }
                                 }
@@ -162,7 +168,7 @@ internal fun CommentsSheet(
 
         replyTo?.let { r ->
             Text("Replying to ${r.handle}  ✕", color = OrbitTheme.colors.muted, fontSize = 12.sp,
-                modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 20.dp, vertical = 4.dp))
+                modifier = Modifier.noRippleClickable { replyTo = null }.padding(horizontal = 20.dp, vertical = 4.dp))
         }
         val word = draft.substringAfterLast(' ')
         if (word.startsWith("@")) {
@@ -171,22 +177,26 @@ internal fun CommentsSheet(
                     .filter { it != "you" && it.startsWith(word.drop(1), ignoreCase = true) }
                     .forEach { h ->
                         Text("@$h", color = OrbitTheme.colors.accent, fontSize = 13.sp,
-                            modifier = Modifier.clickable { draft = draft.dropLast(word.length) + "@$h " }.padding(6.dp))
+                            modifier = Modifier.noRippleClickable { draft = draft.dropLast(word.length) + "@$h " }.padding(6.dp))
                     }
             }
         }
         Text(
             moment?.let { "Pinned at ${clock(it)}  ✕" } ?: "Pin to this moment",
             color = if (moment != null) OrbitTheme.colors.accent else OrbitTheme.colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clickable { moment = if (moment == null) positionMs() else null }.padding(horizontal = 20.dp, vertical = 6.dp)
+            modifier = Modifier.noRippleClickable { moment = if (moment == null) positionMs() else null }.padding(horizontal = 20.dp, vertical = 6.dp)
         )
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 listOf("🔥", "😂", "😍", "👏", "🙌", "💫").forEach { e ->
-                    Text(e, fontSize = 22.sp, modifier = Modifier.clickable { draft += e }.padding(6.dp))
+                    Text(e, fontSize = 22.sp, modifier = Modifier.noRippleClickable { draft += e }.padding(6.dp))
                 }
             }
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                        .border(1.dp, OrbitTheme.colors.line, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(me.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -196,7 +206,8 @@ internal fun CommentsSheet(
                     textStyle = TextStyle(color = OrbitTheme.colors.accent, fontSize = 15.sp),
                     cursorBrush = SolidColor(OrbitTheme.colors.accent),
                     maxLines = 4,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.tile)
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.bg)
+                        .border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(22.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     decorationBox = { inner ->
                         Box {
@@ -210,9 +221,9 @@ internal fun CommentsSheet(
                     Modifier.size(44.dp).alpha(if (draft.isBlank() || posting) .35f else 1f)
                         .border(1.5.dp, OrbitTheme.colors.accent, CircleShape).padding(5.dp)
                         .clip(CircleShape).background(OrbitTheme.colors.accent)
-                        .clickable(enabled = draft.isNotBlank() && !posting, onClickLabel = "Post comment") {
-                            if (!signedIn) { Notice.show("Sign in to comment"); return@clickable }
-                            val url = videoUrl ?: return@clickable
+                        .noRippleClickable(enabled = draft.isNotBlank() && !posting, onClickLabel = "Post comment") {
+                            if (!signedIn) { Notice.show("Sign in to comment"); return@noRippleClickable }
+                            val url = videoUrl ?: return@noRippleClickable
                             val parent = replyTo?.let { it.parentId ?: it.id }
                             val text = draft.trim()
                             val pending = OrbitComment("local-${System.nanoTime()}", me, text, parent, moment)
@@ -243,15 +254,14 @@ internal fun CommentsSheet(
 @Composable
 private fun CommentRow(
     c: OrbitComment, ring: Int?, isCreator: Boolean, replies: Int, expanded: Boolean, mine: Boolean,
-    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit
+    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit,
+    onOpenProfile: () -> Unit = {}
 ) {
     Row(Modifier.fillMaxWidth().padding(start = if (c.parentId == null) 20.dp else 72.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Box(
             Modifier.size(40.dp)
-                .then(if (ring != null) Modifier.border(1.5.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(3.dp)
-                .then(if (ring == RING_INNER) Modifier.border(1.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                .clip(CircleShape).background(OrbitTheme.colors.bg)
+                .noRippleClickable(onClick = onOpenProfile),
             contentAlignment = Alignment.Center
         ) {
             Text(c.handle.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -259,31 +269,34 @@ private fun CommentRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (isCreator) "${c.handle} · creator" else c.handle, color = OrbitTheme.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (isCreator) "${c.handle} · creator" else c.handle,
+                color = OrbitTheme.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.noRippleClickable(onClick = onOpenProfile)
+            )
             Text(c.text, color = OrbitTheme.colors.accent, fontSize = 15.sp, lineHeight = 20.sp)
             c.momentMs?.let {
                 Text("▶ ${clock(it)}", color = OrbitTheme.colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onSeek(it) }.padding(vertical = 4.dp))
+                    modifier = Modifier.noRippleClickable { onSeek(it) }.padding(vertical = 4.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text(age(c.createdAt), color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
-                Text("Reply", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onReply).padding(vertical = 4.dp))
-                if (mine) Text("Delete", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDelete).padding(vertical = 4.dp))
+                Text("Reply", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.noRippleClickable(onClick = onReply).padding(vertical = 4.dp))
+                if (mine) Text("Delete", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.noRippleClickable(onClick = onDelete).padding(vertical = 4.dp))
             }
             if (replies > 0) {
                 Text(if (expanded) "Hide replies" else "View $replies ${if (replies == 1) "reply" else "replies"}",
                     color = OrbitTheme.colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(onClick = onToggle).padding(vertical = 6.dp))
+                    modifier = Modifier.noRippleClickable(onClick = onToggle).padding(vertical = 6.dp))
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(
             if (c.liked) Ph.HeartFill else Ph.HeartBold, "Like comment",
             tint = if (c.liked) OrbitTheme.colors.accent else OrbitTheme.colors.muted,
-            modifier = Modifier.size(32.dp).clickable(onClick = onLike).padding(7.dp)
+            modifier = Modifier.size(32.dp).noRippleClickable(onClick = onLike).padding(7.dp)
         )
-            val n = c.likeCount + if (c.liked) 1 else 0
-            if (n > 0) Text("$n", color = OrbitTheme.colors.muted, fontSize = 11.sp)
+            if (c.likeCount > 0) Text("${c.likeCount}", color = OrbitTheme.colors.muted, fontSize = 11.sp)
         }
     }
 }
