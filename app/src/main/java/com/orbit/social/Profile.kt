@@ -276,15 +276,6 @@ internal fun ProfileScreen(state: OrbitState) {
                     Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(followers), "Followers")
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(likesReceived), "Likes")
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(viewsReceived), "Views")
-                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Box(
@@ -309,6 +300,17 @@ internal fun ProfileScreen(state: OrbitState) {
                             Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
                         }
                     }
+                }
+                // Full-width stats sit under the name and photo so Views is never squeezed beside the avatar.
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Stat(SupabaseApi.compact(state.orbit.size), "Following", Modifier.weight(1f))
+                    Stat(SupabaseApi.compact(followers), "Followers", Modifier.weight(1f))
+                    Stat(SupabaseApi.compact(likesReceived), "Likes", Modifier.weight(1f))
+                    Stat(SupabaseApi.compact(viewsReceived), "Views", Modifier.weight(1f))
                 }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
@@ -535,10 +537,16 @@ internal fun ProfileScreen(state: OrbitState) {
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column {
-        Text(value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp)
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.Start) {
+        Text(
+            value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

@@ -116,6 +116,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.collectLatest
@@ -538,7 +539,9 @@ private fun FriendsScreen(state: OrbitState) {
             Text("Friends", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
             Icon(
                 Ph.MagnifyingGlassBold, "Search", tint = White,
-                modifier = Modifier.align(Alignment.CenterEnd).size(NavIconSize).clickable { state.searchOpen = true }
+                modifier = Modifier.align(Alignment.CenterEnd).size(NavIconSize).clickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null
+                ) { state.searchOpen = true }
             )
         }
     }
@@ -660,7 +663,10 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         }
                         if (p.views.isNotBlank() && p.views != "0") {
                             Spacer(Modifier.width(8.dp))
-                            Text("${p.views} views", color = White.copy(alpha = .8f), fontSize = 12.sp)
+                            Text(
+                                if (p.views == "1") "1 view" else "${p.views} views",
+                                color = White.copy(alpha = .8f), fontSize = 12.sp
+                            )
                         }
                     }
                 }
@@ -920,7 +926,9 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
         }
         Icon(
             Ph.MagnifyingGlassBold, "Search", tint = White,
-            modifier = Modifier.size(NavIconSize).clickable { state.searchOpen = true }
+            modifier = Modifier.size(NavIconSize).clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null
+            ) { state.searchOpen = true }
         )
     }
 }
@@ -938,7 +946,9 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         style = androidx.compose.ui.text.TextStyle(
             shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
         ),
-        modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null
+        ) { onClick() }.padding(vertical = 12.dp)
     )
 }
 
@@ -1133,9 +1143,11 @@ private fun NavItem(
     onClick: () -> Unit
 ) {
     val tint = OrbitTheme.colors.ink
-    val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .92f else if (selected) 1.1f else 1f, label = "navScale")
     Column(
-        modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
