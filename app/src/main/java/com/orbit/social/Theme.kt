@@ -55,14 +55,14 @@ internal val OrbitDarkColors = OrbitColors(
 
 internal val OrbitLightColors = OrbitColors(
     isDark = false,
-    bg = Color(0xFFF2F3F7),
-    panel = Color(0xFFE7E9F0),
-    tile = Color(0xFFE3E5EC),
-    ink = Color(0xFF101116),
-    muted = Color(0xFF5C5F6B),
-    line = Color(0xFFC8CBD6),
-    accent = Color(0xFF101116),
-    onAccent = Color(0xFFF2F3F7),
+    bg = Color(0xFFFAFAFA),
+    panel = Color(0xFFFFFFFF),
+    tile = Color(0xFFF0F0F2),
+    ink = Color(0xFF0E0E11),
+    muted = Color(0xFF6B6B73),
+    line = Color(0xFFE4E4E8),
+    accent = Color(0xFF0E0E11),
+    onAccent = Color(0xFFFAFAFA),
 )
 
 internal val LocalOrbitColors = staticCompositionLocalOf { OrbitDarkColors }

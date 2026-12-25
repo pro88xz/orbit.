@@ -354,6 +354,6 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Cards are lighter than the page in the light theme, so they read as raised. */
+/** Cards use the theme panel colour: a step brighter than the page in light, a step lighter than black in dark. */
 @Composable
-private fun settingsCard(): Color = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White
+private fun settingsCard(): Color = OrbitTheme.colors.panel
