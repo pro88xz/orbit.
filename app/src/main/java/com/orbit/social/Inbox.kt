@@ -114,7 +114,7 @@ internal fun InboxScreen(state: OrbitState) {
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(threads, key = { it.id }) { t ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { open = t }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().noRippleClickable { open = t }.padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -138,7 +138,7 @@ internal fun InboxScreen(state: OrbitState) {
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(notices, key = { it.id }) { n ->
                     Row(
-                        Modifier.fillMaxWidth().clickable {
+                        Modifier.fillMaxWidth().noRippleClickable {
                             when (n.kind) {
                                 "message" -> {
                                     val thread = threads.firstOrNull { it.id == n.conversationId }
@@ -207,7 +207,7 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
+            Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable(onClick = onBack).padding(end = 12.dp))
             Text(thread.otherHandle, color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,7 +246,7 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit) {
                 if (sending) "…" else "Send",
                 color = OrbitTheme.colors.accent,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(enabled = draft.isNotBlank() && !sending) {
+                modifier = Modifier.noRippleClickable(enabled = draft.isNotBlank() && !sending) {
                     val text = draft.trim()
                     draft = ""
                     sending = true

@@ -102,7 +102,9 @@ object SupabaseApi {
         id = o.optString("id").takeIf { it.isNotBlank() },
         views = compact(o.optInt("view_count")),
         authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" },
-        status = o.optString("status").ifBlank { "published" }
+        status = o.optString("status").ifBlank { "published" },
+        likeCount = o.optInt("like_count"),
+        viewCount = o.optInt("view_count")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -355,6 +357,30 @@ object SupabaseApi {
         if (code !in 200..299) return@withContext null
         val a = JSONArray(text)
         (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
+    }
+
+    /** Liked videos for the profile grid, including posts outside the latest Discover window. */
+    suspend fun fetchLikedPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        fetchJoinedPosts(context, "post_likes")
+    }
+
+    /** Saved videos for the profile grid, including posts outside the latest Discover window. */
+    suspend fun fetchSavedPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        fetchJoinedPosts(context, "post_saves")
+    }
+
+    private fun fetchJoinedPosts(context: Context, table: String): List<FeedPost> {
+        val s = Session.refresh(context) ?: return emptyList()
+        val (code, text) = rest(
+            "GET",
+            "$table?user_id=eq.${s.id}&select=created_at,posts(*)&order=created_at.desc",
+            token = s.token
+        )
+        if (code !in 200..299) return emptyList()
+        val a = JSONArray(text)
+        return (0 until a.length()).mapNotNull { i ->
+            a.getJSONObject(i).optJSONObject("posts")?.let { parsePost(it) }
+        }.filter { it.videoUrl != null }
     }
 
     suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {

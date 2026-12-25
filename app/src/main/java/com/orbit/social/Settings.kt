@@ -221,7 +221,7 @@ internal fun SettingsScreen(state: OrbitState) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Icon(
                 Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.ink,
-                modifier = Modifier.align(Alignment.CenterStart).clickable { state.settingsOpen = false }.padding(16.dp).size(24.dp)
+                modifier = Modifier.align(Alignment.CenterStart).noRippleClickable { state.settingsOpen = false }.padding(16.dp).size(24.dp)
             )
             Text("Settings", color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
@@ -327,7 +327,7 @@ private fun ThemeRow(r: SRow, state: OrbitState, context: Context) {
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (on) c.ink else Color.Transparent)
                     .border(1.dp, if (on) c.ink else c.line, RoundedCornerShape(12.dp))
-                    .clickable { state.themeMode = mode; ThemeMode.save(context, mode) },
+                    .noRippleClickable { state.themeMode = mode; ThemeMode.save(context, mode) },
                 contentAlignment = Alignment.Center
             ) { Text(mode.label, color = if (on) c.bg else c.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         }
@@ -346,8 +346,8 @@ private fun RowShell(
     val ink = if (tint == Color.Unspecified) c.ink else tint
     val base = Modifier.fillMaxWidth()
     val clickMod = if (toggle != null && onToggle != null)
-        base.toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
-    else base.clickable(onClick = onClick)
+        base.noRippleToggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
+    else base.noRippleClickable(onClick = onClick)
     Row(clickMod.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(if (danger) DangerRed.copy(alpha = .12f) else c.tile),
@@ -401,7 +401,7 @@ private fun PrivacyChoice(title: String, value: String, options: List<String>, o
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp))
                         .background(if (selected) c.accent else c.tile)
-                        .clickable { onPick(option) }
+                        .noRippleClickable { onPick(option) }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 )
             }

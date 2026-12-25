@@ -5,7 +5,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -52,8 +58,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
 
 private val NearbyMuted = Color(0xFF9A9CA6)
 
@@ -62,6 +72,17 @@ internal fun coarseGeohash(context: Context): String? {
     if (!fine) return null
     return lastCoarseFix(context)?.let { Geohash.encode(it.first, it.second, 5) }
 }
+
+/** Last known coarse fix, or a single fresh request with an ~8s timeout. */
+internal suspend fun resolveCoarseFix(context: Context): Pair<Double, Double>? {
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (!granted) return null
+    lastCoarseFix(context)?.let { return it }
+    return requestFreshCoarseFix(context)
+}
+
+internal suspend fun resolveCoarseGeohash(context: Context): String? =
+    resolveCoarseFix(context)?.let { Geohash.encode(it.first, it.second, 5) }
 
 @SuppressLint("MissingPermission")
 private fun lastCoarseFix(context: Context): Pair<Double, Double>? {
@@ -72,12 +93,63 @@ private fun lastCoarseFix(context: Context): Pair<Double, Double>? {
     return loc?.let { it.latitude to it.longitude }
 }
 
-internal suspend fun coarseRegionName(context: Context): String? = withContext(Dispatchers.IO) {
-    val fix = lastCoarseFix(context) ?: return@withContext null
+@SuppressLint("MissingPermission")
+private suspend fun requestFreshCoarseFix(context: Context): Pair<Double, Double>? {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        .ifEmpty { listOf(LocationManager.NETWORK_PROVIDER) }
+    val loc = withTimeoutOrNull(8_000) {
+        for (provider in providers) {
+            requestSingleFix(lm, provider)?.let { return@withTimeoutOrNull it }
+        }
+        null
+    }
+    return loc?.let { it.latitude to it.longitude } ?: lastCoarseFix(context)
+}
+
+@SuppressLint("MissingPermission")
+private suspend fun requestSingleFix(lm: LocationManager, provider: String): Location? =
+    suspendCancellableCoroutine { cont ->
+        if (Build.VERSION.SDK_INT >= 30) {
+            val signal = CancellationSignal()
+            cont.invokeOnCancellation { signal.cancel() }
+            runCatching {
+                lm.getCurrentLocation(provider, signal, Executors.newSingleThreadExecutor()) { loc ->
+                    if (cont.isActive) cont.resume(loc)
+                }
+            }.onFailure {
+                if (cont.isActive) cont.resume(null)
+            }
+        } else {
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    runCatching { lm.removeUpdates(this) }
+                    if (cont.isActive) cont.resume(location)
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+            cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+            runCatching {
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+            }.onFailure {
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+    }
+
+internal suspend fun coarseRegionName(context: Context, fix: Pair<Double, Double>? = null): String? = withContext(Dispatchers.IO) {
+    val point = fix ?: lastCoarseFix(context) ?: return@withContext null
     runCatching {
         val geo = Geocoder(context, Locale.getDefault())
         @Suppress("DEPRECATION")
-        val place = geo.getFromLocation(fix.first, fix.second, 1)?.firstOrNull()
+        val place = geo.getFromLocation(point.first, point.second, 1)?.firstOrNull()
         listOfNotNull(place?.locality, place?.subAdminArea, place?.adminArea)
             .firstOrNull { it.isNotBlank() }
     }.getOrNull()
@@ -105,12 +177,22 @@ internal fun NearbyLoader(state: OrbitState) {
     val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     LaunchedEffect(state.feed, state.nearbyOptIn, signedIn, permission, state.reloadTick, state.nearbyPrefix) {
         if (state.feed != 1 || !signedIn || !state.nearbyOptIn || !permission) return@LaunchedEffect
-        val hash = state.nearbyPrefix ?: coarseGeohash(context) ?: return@LaunchedEffect
+        state.nearbyLocationMissing = false
+        val hash = state.nearbyPrefix ?: resolveCoarseGeohash(context)
+        if (hash == null) {
+            state.nearbyPosts = emptyList()
+            state.nearbyReady = true
+            state.nearbyLocationMissing = true
+            return@LaunchedEffect
+        }
         state.nearbyPrefix = hash
-        if (state.nearbyRegion.isNullOrBlank()) state.nearbyRegion = coarseRegionName(context)
+        if (state.nearbyRegion.isNullOrBlank()) {
+            state.nearbyRegion = coarseRegionName(context, lastCoarseFix(context) ?: resolveCoarseFix(context))
+        }
         SupabaseApi.setNearbyLocation(context, hash, state.nearbyRegion)
         state.nearbyPosts = runCatching { SupabaseApi.fetchNearby(context, hash.take(4)) }.getOrDefault(emptyList())
         state.nearbyReady = true
+        state.nearbyLocationMissing = false
     }
 }
 
@@ -205,6 +287,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                         } else {
                             state.nearbyPrefix = found.first
                             state.nearbyRegion = found.second
+                            state.nearbyLocationMissing = false
                             if (!state.nearbyOptIn) {
                                 val next = (SupabaseApi.loadPrivacy(context) ?: PrivacySettings()).copy(nearbyOptIn = true)
                                 SupabaseApi.savePrivacy(context, next)
@@ -225,14 +308,15 @@ internal fun NearbyControlsSheet(state: OrbitState) {
             Button(
                 onClick = {
                     scope.launch {
-                        val hash = coarseGeohash(context)
+                        val hash = resolveCoarseGeohash(context)
                         if (hash == null) {
                             Notice.show("Allow coarse location to refresh your area")
                             return@launch
                         }
-                        val region = coarseRegionName(context)
+                        val region = coarseRegionName(context, resolveCoarseFix(context))
                         state.nearbyPrefix = hash
                         state.nearbyRegion = region
+                        state.nearbyLocationMissing = false
                         city = region.orEmpty()
                         SupabaseApi.setNearbyLocation(context, hash, region)
                         state.nearbyPosts = runCatching { SupabaseApi.fetchNearby(context, hash.take(4)) }.getOrDefault(emptyList())
@@ -249,7 +333,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
                     scope.launch {
                         val current = SupabaseApi.loadPrivacy(context) ?: PrivacySettings()
                         val next = current.copy(nearbyOptIn = !current.nearbyOptIn)
@@ -301,12 +385,20 @@ internal fun NearbyGate(
                 Text("Turn on Nearby to share a coarse area and see videos from around you. Exact location is never stored.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
                 Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Turn on Nearby") }
                 Spacer(Modifier.height(8.dp))
-                Text("Privacy settings", color = NearbyMuted, fontSize = 14.sp, modifier = Modifier.clickable(onClick = onOpenSettings).padding(8.dp))
+                Text("Privacy settings", color = NearbyMuted, fontSize = 14.sp, modifier = Modifier.noRippleClickable(onClick = onOpenSettings).padding(8.dp))
             }
             !permission -> {
                 Text("Allow coarse location", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Orbit only uses a city-level area so Nearby can find videos around you.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
                 Button(onClick = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Allow location") }
+            }
+            state.nearbyReady && state.nearbyLocationMissing -> {
+                Text("Couldn't find your area", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Orbit couldn't get a coarse location fix. Pick a city or area to see Nearby videos around that place.",
+                    color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
+                )
+                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Choose a city") }
             }
             state.nearbyReady && state.nearbyPosts.isEmpty() -> {
                 Text("Nothing nearby yet", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)

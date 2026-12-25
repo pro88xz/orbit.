@@ -175,7 +175,7 @@ internal fun FollowingListScreen(state: OrbitState) {
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.clickable { state.followingListOpen = false }.padding(end = 12.dp))
+            Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable { state.followingListOpen = false }.padding(end = 12.dp))
             Text("Following", color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         Text(
@@ -211,7 +211,7 @@ internal fun FollowingListScreen(state: OrbitState) {
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.clickable { state.following.remove(handle) }.padding(8.dp)
+                            modifier = Modifier.noRippleClickable { state.following.remove(handle) }.padding(8.dp)
                         )
                     }
                 }

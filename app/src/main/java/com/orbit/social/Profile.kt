@@ -131,13 +131,31 @@ internal fun ProfileScreen(state: OrbitState) {
     val verified = false
     var tab by remember { mutableIntStateOf(0) }
 
-    val videos = state.posts.filter { it.videoUrl != null && it.status == "published" }
-    val mine = videos.filter { it.handle == handle }
-    val liked = videos.filter { it.key in state.likedPosts }
-    val saved = videos.filter { it.key in state.savedPosts }
+    val signedInEarly = Auth.email(context) != null
+    var likedRemote by remember { mutableStateOf<List<FeedPost>>(emptyList()) }
+    var savedRemote by remember { mutableStateOf<List<FeedPost>>(emptyList()) }
+    LaunchedEffect(handle, signedInEarly, state.reloadTick, state.likedPosts.toList(), state.savedPosts.toList()) {
+        if (!signedInEarly) {
+            likedRemote = emptyList()
+            savedRemote = emptyList()
+            return@LaunchedEffect
+        }
+        state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
+        state.yourOrbitReady = true
+        likedRemote = runCatching { SupabaseApi.fetchLikedPosts(context) }.getOrDefault(likedRemote)
+        savedRemote = runCatching { SupabaseApi.fetchSavedPosts(context) }.getOrDefault(savedRemote)
+    }
+    val known = (state.yourOrbitPosts + state.posts + state.friendsPosts + state.nearbyPosts)
+        .filter { it.videoUrl != null }
+        .distinctBy { it.key }
+    val mine = state.yourOrbitPosts.filter { it.videoUrl != null }.ifEmpty {
+        known.filter { it.handle == handle }
+    }
+    val liked = mergeProfilePosts(likedRemote, known.filter { it.key in state.likedPosts })
+    val saved = mergeProfilePosts(savedRemote, known.filter { it.key in state.savedPosts })
 
     // Server copy of the profile. Signed out, only the name and bio kept on this phone are used.
-    val signedIn = Auth.email(context) != null
+    val signedIn = signedInEarly
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf(prefs.getString("profile_link", "").orEmpty()) }
     var avatar by remember { mutableStateOf(prefs.getString("profile_avatar", "").orEmpty()) }
@@ -256,7 +274,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     Box(
                         (if (hasCover) Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black)
                          else Modifier.fillMaxWidth().height(statusTop + 72.dp).background(colors.bg))
-                            .clickable(onClickLabel = "Change cover") { pick("cover") }
+                            .noRippleClickable(onClickLabel = "Change cover") { pick("cover") }
                     ) {
                         if (hasCover) RemotePicture(cover, Modifier.fillMaxSize())
                     }
@@ -287,7 +305,7 @@ internal fun ProfileScreen(state: OrbitState) {
                                 val lift = if (cover.isNotBlank()) 33.dp.roundToPx() else 0
                                 layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
                             }
-                            .clickable(onClickLabel = "Change photo") { pick("avatar") },
+                            .noRippleClickable(onClickLabel = "Change photo") { pick("avatar") },
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         Box(
@@ -316,7 +334,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     else Row(
-                        Modifier.clip(CircleShape).background(colors.tile).clickable { state.editingProfile = true }
+                        Modifier.clip(CircleShape).background(colors.tile).noRippleClickable { state.editingProfile = true }
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -329,7 +347,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         Row(
                             Modifier.padding(top = 8.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable { runCatching { opener.openUri(link) } },
+                                .noRippleClickable { runCatching { opener.openUri(link) } },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Outlined.Link, "Link", tint = colors.muted, modifier = Modifier.size(16.dp))
@@ -374,7 +392,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         Spacer(Modifier.height(20.dp))
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.tile)
-                                .clickable { say("Playlists are coming soon") }.padding(vertical = 26.dp),
+                                .noRippleClickable { say("Playlists are coming soon") }.padding(vertical = 26.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(26.dp))
@@ -478,19 +496,19 @@ internal fun ProfileScreen(state: OrbitState) {
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.clickable { close() }.padding(end = 14.dp))
+                Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable { close() }.padding(end = 14.dp))
                 Text("Edit profile", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp, modifier = Modifier.weight(1f))
                 Text(
                     if (saving) "Saving\u2026" else "Save", color = c.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.accent)
-                        .clickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
+                        .noRippleClickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
                 )
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Box(Modifier.fillMaxWidth().height(206.dp)) {
                     Box(
                         Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(if (cover.isNotBlank()) Color.Black else c.tile)
-                            .clickable(onClickLabel = "Change cover") { pick("cover") }
+                            .noRippleClickable(onClickLabel = "Change cover") { pick("cover") }
                     ) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         Text(
@@ -503,7 +521,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Text(
                     if (uploading) "Uploading\u2026" else "Change photo", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { pick("avatar") }.padding(10.dp)
+                    modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { pick("avatar") }.padding(10.dp)
                 )
                 EditCard("Identity") {
                     EditRow("Name") { EditField(draftName, { draftName = it.take(30) }, "Your name") }
@@ -519,7 +537,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         } else {
                             Text("@$handle", color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         }
-                        Text("Copy", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                        Text("Copy", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString("@${if (signedIn) draftUser else handle}")); say("Copied")
                         }.padding(start = 10.dp))
                     }
@@ -593,7 +611,7 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     Box(
         Modifier.size(40.dp).clip(CircleShape)
             .background(if (onCover) Color.Black.copy(alpha = .45f) else Color.Transparent)
-            .clickable(onClickLabel = label, onClick = onClick),
+            .noRippleClickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = if (onCover) Color.White else OrbitTheme.colors.ink, modifier = Modifier.size(22.dp)) }
 }
@@ -610,7 +628,7 @@ private fun PillButton(
         modifier.height(h).clip(RoundedCornerShape(12.dp))
             .background(if (filled) c.accent else Color.Transparent)
             .border(1.dp, if (filled) c.accent else c.line, RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = label, onClick = onClick)
+            .noRippleClickable(onClickLabel = label, onClick = onClick)
             .padding(horizontal = if (compact) 14.dp else 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -653,7 +671,7 @@ private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, on
     val margin = (diameter.value * 0.05f).dp
     Box(Modifier.size(diameter)) {
         Box(
-            Modifier.fillMaxSize().clip(CircleShape).background(colors.bg).clickable(onClickLabel = "Change photo", onClick = onClick),
+            Modifier.fillMaxSize().clip(CircleShape).background(colors.bg).noRippleClickable(onClickLabel = "Change photo", onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.size(diameter - margin * 2).clip(CircleShape).background(colors.tile), contentAlignment = Alignment.Center) {
@@ -683,7 +701,7 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
     // 3:4, square corners, a 1 dp gap: the grid reads as one block of video, not a set of cards.
     Box(
         Modifier.padding(.5.dp).aspectRatio(.75f)
-            .background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(OrbitTheme.colors.tile).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
@@ -803,4 +821,15 @@ private fun androidx.compose.foundation.layout.RowScope.EditField(value: String,
             }
         }
     )
+}
+
+/** Prefer freshly fetched posts, then fill any still-missing keys from feeds already in memory. */
+private fun mergeProfilePosts(primary: List<FeedPost>, fallback: List<FeedPost>): List<FeedPost> {
+    val seen = LinkedHashSet<String>()
+    val out = ArrayList<FeedPost>()
+    for (post in primary + fallback) {
+        if (post.videoUrl == null || !seen.add(post.key)) continue
+        out.add(post)
+    }
+    return out
 }

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,17 +69,16 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
-    val none = remember { MutableInteractionSource() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable(none, null, onClick = onClose)) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).noRippleClickable(onClick = onClose)) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().padding(top = 36.dp)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.bg)
-                .clickable(none, null) {}
+                .noRippleClickable {}
                 .navigationBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.align(Alignment.Start).clickable { back() }.padding(4.dp))
+            Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.align(Alignment.Start).noRippleClickable { back() }.padding(4.dp))
             Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_splash_icon), null, tint = c.ink, modifier = Modifier.size(60.dp))
@@ -106,7 +104,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
             Text(
                 if (mode == true) "I already have an account" else "Create an account",
                 color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(enabled = !busy) { create = mode != true; message = null }.padding(12.dp)
+                modifier = Modifier.noRippleClickable(enabled = !busy) { create = mode != true; message = null }.padding(12.dp)
             )
         }
     }
@@ -119,7 +117,7 @@ private fun SheetButton(label: String, filled: Boolean, enabled: Boolean, onClic
         Modifier.padding(bottom = 10.dp).fillMaxWidth().height(52.dp).clip(CircleShape)
             .background(if (filled) c.accent.copy(alpha = if (enabled) 1f else .3f) else Color.Transparent)
             .border(1.dp, if (filled) Color.Transparent else c.line, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .noRippleClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Text(label, color = if (filled) c.onAccent else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
 }

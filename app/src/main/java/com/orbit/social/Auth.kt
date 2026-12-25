@@ -241,7 +241,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
             } else {
                 Text(
                     "\u2190", color = Color.White, fontSize = 26.sp,
-                    modifier = Modifier.clickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
+                    modifier = Modifier.noRippleClickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
                 )
                 Spacer(Modifier.height(screen * .12f))
                 Text(
