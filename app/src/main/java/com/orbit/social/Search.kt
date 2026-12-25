@@ -292,7 +292,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                     }
                 }
             }
-            loading -> CenteredState { LoadingState("Searching") }
+            loading -> SkeletonList("Searching")
             failed && people.isEmpty() && videos.isEmpty() -> CenteredState {
                 ErrorState("Search didn't load", "Check your connection and try again.") { retry++ }
             }

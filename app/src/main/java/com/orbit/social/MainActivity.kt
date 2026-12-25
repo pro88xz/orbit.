@@ -613,7 +613,7 @@ private fun HomeScreen(state: OrbitState) {
             state.feed == FEED_ORBIT && !state.yourOrbitReady -> Box(
                 Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
                 contentAlignment = Alignment.Center
-            ) { LoadingState("Loading Your Orbit", ink = White, mute = Muted) }
+            ) { FeedLoadingState() }
             state.feed == FEED_ORBIT && shown.isEmpty() -> EmptyYourOrbit(
                 state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
@@ -1313,7 +1313,7 @@ private fun FeedStatus(state: OrbitState, modifier: Modifier = Modifier) {
                 ink = White,
                 mute = Muted
             )
-            else -> LoadingState("Loading videos", ink = White, mute = Muted)
+            else -> FeedLoadingState(Modifier.fillMaxSize())
         }
     }
 }

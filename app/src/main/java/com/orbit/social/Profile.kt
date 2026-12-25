@@ -418,7 +418,11 @@ internal fun ProfileScreen(state: OrbitState) {
                 ProfileTabs(tab, tabsH) { tab = it }
             }
         }
-        if (shown.isEmpty()) {
+        if (shown.isEmpty() && signedIn && !state.yourOrbitReady) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SkeletonGrid("Loading profile", ink = look.ink)
+            }
+        } else if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (tab == 0) {

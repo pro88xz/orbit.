@@ -144,7 +144,7 @@ internal fun InboxScreen(state: OrbitState) {
             }
         }
         when {
-            loading -> CenteredState { LoadingState("Loading inbox") }
+            loading -> SkeletonList("Loading inbox")
             failed && threads.isEmpty() && notices.isEmpty() -> CenteredState {
                 ErrorState("Inbox didn't load", "Check your connection and try again.") { scope.launch { loading = true; reload() } }
             }

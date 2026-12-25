@@ -54,7 +54,7 @@ internal fun FriendsScreen(state: OrbitState) {
     }
     Box(Modifier.fillMaxSize().background(FriendsInk)) {
         when {
-            !state.friendsReady -> CenteredState { LoadingState("Loading Friends", ink = OrbitBone, mute = FriendsMuted) }
+            !state.friendsReady -> FeedLoadingState()
             state.friends.isEmpty() -> FriendsEmpty(state)
             else -> {
                 if (state.friendsPosts.isEmpty()) {

@@ -110,7 +110,7 @@ internal fun CommentsSheet(
         }
 
         when {
-            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingState("Loading comments") }
+            loading -> Box(Modifier.weight(1f).fillMaxWidth()) { SkeletonList("Loading comments", rows = 4) }
             rows.isEmpty() -> {
                 Column(
                     Modifier.weight(1f).fillMaxWidth(),
