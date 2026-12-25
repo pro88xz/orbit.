@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -231,53 +232,42 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
         if (uri != null) state.pickedVideo = uri
     }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
-            Icon(
-                Icons.Outlined.Close, "Close", tint = OrbitBone,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(.6f)) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(R.drawable.create_hero), null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to OrbitVoid.copy(alpha = .7f), .25f to Color.Transparent, .55f to Color.Transparent, 1f to OrbitVoid)))
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(Modifier.size(200.dp).noRippleClickable { choose() }, contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val r = size.minDimension / 2
-                    drawCircle(OrbitBone.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
-                    drawCircle(OrbitAccent.copy(alpha = .55f), r * .66f, style = Stroke(2.dp.toPx()))
-                    drawCircle(OrbitAccent, 7.dp.toPx(), Offset(center.x + r * .66f * .7f, center.y - r * .66f * .7f))
-                }
-                Icon(Icons.Outlined.Image, "Choose a video", tint = OrbitAccent, modifier = Modifier.size(44.dp))
-            }
-            Spacer(Modifier.height(28.dp))
-            Text("Create an original video", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Record in Orbit, or import a video you already made. Camera access is only requested if you choose to record.",
-                color = CfMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = { choose() },
-                colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Import a video", fontWeight = FontWeight.Bold) }
+        Icon(
+            Icons.Outlined.Close, "Close", tint = OrbitBone,
+            modifier = Modifier.align(Alignment.TopStart).padding(20.dp).size(32.dp).noRippleClickable { closeCreate(state) }
+        )
+        Text("Orbit", color = OrbitBone, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).padding(24.dp))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+            Box(Modifier.width(24.dp).height(2.dp).background(OrbitSignal))
+            Text("Create an\noriginal video", color = OrbitBone, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
+            Text("Record here, or import one you already made.", color = CfMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp, bottom = 32.dp))
             if (onAllowCamera != null) {
-                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { onAllowCamera() },
                     colors = ButtonDefaults.buttonColors(containerColor = OrbitSignal, contentColor = OrbitVoid),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Record in Orbit", fontWeight = FontWeight.Bold) }
-                Text(
-                    "Orbit asks for camera and microphone only after you choose Record.",
-                    color = CfMuted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Record in Orbit  →", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                Spacer(Modifier.height(12.dp))
             }
+            androidx.compose.material3.OutlinedButton(
+                onClick = { choose() },
+                border = androidx.compose.foundation.BorderStroke(1.dp, OrbitBone.copy(alpha = .4f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbitBone),
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("Import a video", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+            if (onAllowCamera != null) Text(
+                "Camera and mic are asked only if you record.", color = CfMuted, fontSize = 12.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
+            )
         }
     }
 }
