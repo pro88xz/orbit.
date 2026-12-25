@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.json.JSONArray
@@ -104,9 +103,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -250,7 +246,7 @@ internal fun ProfileScreen(state: OrbitState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(2.46f).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
                     }
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .45f), .4f to Color.Transparent, .55f to Color.Transparent, 1f to colors.bg)))
@@ -263,45 +259,50 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
                 }
-                // The name sits below the cover. The photo is pulled up over the cover's edge, with a page-coloured ring.
-                Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 16.dp)) {
-                    Column(Modifier.align(Alignment.TopStart).padding(top = 8.dp, end = 108.dp)) {
+                // Name and numbers on the left, photo on the right. The name starts just under the banner edge;
+                // the photo straddles that edge (about a third on the banner, the rest below it), as in the design.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                            StatDivider()
+                            Stat(SupabaseApi.compact(followers), "Followers")
+                            StatDivider()
+                            Stat(SupabaseApi.compact(likesReceived), "Likes")
+                        }
                     }
-                    // requiredSize: the photo is taller than this strip, and must keep its full round shape.
+                    Spacer(Modifier.width(12.dp))
                     Box(
-                        // requiredSize centres the 96 dp photo in the 68 dp strip (17 dp up), so -17 more puts its top 34 dp above the cover's edge.
-                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-17).dp).requiredSize(96.dp)
+                        Modifier
+                            // Lift the photo 33 dp over the banner without moving the text beside it.
+                            .layout { measurable, constraints ->
+                                val placed = measurable.measure(constraints)
+                                val lift = 33.dp.roundToPx()
+                                layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
+                            }
                             .clickable(onClickLabel = "Change photo") { pick("avatar") },
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         Box(
-                            Modifier.fillMaxSize().clip(CircleShape).background(colors.tile),
+                            Modifier.size(104.dp).border(3.dp, colors.bg, CircleShape).padding(3.dp).clip(CircleShape).background(colors.tile),
                             contentAlignment = Alignment.Center
                         ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
-                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                            Box(Modifier.matchParentSize().border(3.dp, colors.bg, CircleShape))
+                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 36.sp, fontWeight = FontWeight.Bold)
                         }
                         Box(Modifier.size(30.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                    StatDivider()
-                    Stat(SupabaseApi.compact(followers), "Followers")
-                    StatDivider()
-                    Stat(SupabaseApi.compact(likesReceived), "Likes")
-                }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                    if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
+                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
-                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 7.dp else 0.dp)
+                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 12.dp else 0.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { runCatching { opener.openUri(link) } },
                             verticalAlignment = Alignment.CenterVertically
@@ -314,9 +315,9 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
-                ProfileTabs(tab, tabsH, showLine = true) { tab = it }
+                ProfileTabs(tab, tabsH) { tab = it }
             }
         }
         if (shown.isEmpty()) {
@@ -479,33 +480,6 @@ internal fun ProfileScreen(state: OrbitState) {
     }
 }
 
-/** Two lines, then "… more". Tap to read it all. */
-@Composable
-private fun ProfileBio(bio: String) {
-    val c = OrbitTheme.colors
-    var expanded by remember(bio) { mutableStateOf(false) }
-    // -1 = not measured yet. Once the bio is known to overflow, this is how many characters we keep before "… more".
-    var keep by remember(bio) { mutableIntStateOf(-1) }
-    val more = SpanStyle(color = c.muted, fontWeight = FontWeight.SemiBold)
-    val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded }
-    when {
-        expanded -> Text(
-            buildAnnotatedString { append(bio); append("  "); withStyle(more) { append("less") } },
-            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, modifier = tap
-        )
-        keep >= 0 -> Text(
-            buildAnnotatedString { append(bio.take(keep).trimEnd()); append("… "); withStyle(more) { append("more") } },
-            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, modifier = tap,
-            // Too long still? Take one more character off until "… more" fits the second line.
-            onTextLayout = { r -> if (r.hasVisualOverflow && keep > 1) keep -= 1 }
-        )
-        else -> Text(
-            bio, color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2,
-            onTextLayout = { r -> if (r.hasVisualOverflow) keep = (r.getLineEnd(1, visibleEnd = true) - 2).coerceAtLeast(1) }
-        )
-    }
-}
-
 @Composable
 private fun Stat(value: String, label: String) {
     Column {
@@ -567,7 +541,7 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(24.dp))
-                    Box(Modifier.align(Alignment.BottomCenter).width(36.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
+                    Box(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
                 }
             }
         }

@@ -33,8 +33,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -358,7 +356,7 @@ private fun OrbitApp() {
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
                             1 -> FriendsScreen(state)
-                            2 -> InboxScreen(state, myHandle)
+                            2 -> InboxScreen()
                             else -> ProfileScreen(state)
                         }
                     }
@@ -1019,88 +1017,22 @@ private fun SearchScreen(state: OrbitState) {
 }
 
 @Composable
-private fun InboxScreen(state: OrbitState, handle: String) {
-    val c = OrbitTheme.colors
-    val soon = { Notice.show("Coming soon") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Inbox", color = c.ink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.6).sp)
-            Spacer(Modifier.weight(1f))
-            Icon(Ph.MagnifyingGlassBold, "Search", tint = c.ink, modifier = Modifier.size(NavIconSize).clickable { soon() })
-            Spacer(Modifier.width(22.dp))
-            Icon(Icons.Outlined.Tune, "Filter", tint = c.ink, modifier = Modifier.size(NavIconSize).clickable { soon() })
-        }
-        // Your story slot, then two empty orbit slots.
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null
-            ) { state.createOpen = true }) {
-                Box(Modifier.size(78.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(72.dp).clip(CircleShape).background(c.tile), contentAlignment = Alignment.Center) {
-                        Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = c.ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
-                    }
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape).background(c.bg)
-                            .border(1.dp, c.line, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Ph.PlusBold, null, tint = c.ink, modifier = Modifier.size(14.dp)) }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("Create", color = c.ink, fontSize = 14.sp)
-            }
-            repeat(2) {
-                val dash = c.line
-                val dot = c.muted.copy(alpha = .45f)
-                Canvas(Modifier.size(80.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { soon() }) {
-                    val r = size.minDimension / 2f - 3.dp.toPx()
-                    drawCircle(
-                        dash, radius = r,
-                        style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 7.dp.toPx())))
-                    )
-                    val a = Math.toRadians(-48.0)
-                    drawCircle(dot, radius = 5.5.dp.toPx(), center = Offset(center.x + r * Math.cos(a).toFloat(), center.y + r * Math.sin(a).toFloat()))
-                }
+private fun InboxScreen() {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Inbox", {}, {})
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+                Icon(Icons.Outlined.Inbox, null, tint = OrbitTheme.colors.accent, modifier = Modifier.size(42.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Nothing here yet.", color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Messages aren't live yet. When they are, replies from your orbit land here.",
+                    color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
-        Spacer(Modifier.height(18.dp))
-        InboxRow(leading = { Icon(Ph.LightningFill, null, tint = c.onAccent, modifier = Modifier.size(28.dp)) }, disc = c.accent, title = "Activity & new followers", subtitle = "Nothing new yet", onClick = soon)
-        InboxRow(leading = { Icon(Icons.Filled.Inbox, null, tint = c.ink, modifier = Modifier.size(28.dp)) }, disc = c.tile, title = "System notifications", subtitle = "No system notifications", onClick = soon)
-        Text("Messages", color = c.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 22.dp))
-        Column(Modifier.fillMaxWidth().padding(top = 56.dp, bottom = 56.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val ink = c.ink
-            val grey = c.muted.copy(alpha = .35f)
-            Canvas(Modifier.size(width = 96.dp, height = 74.dp)) {
-                val R = 33.dp.toPx()
-                val ctr = Offset(R + 8.dp.toPx(), size.height / 2f + 2.dp.toPx())
-                drawArc(ink, startAngle = -12f, sweepAngle = 290f, useCenter = false, topLeft = ctr - Offset(R, R), size = Size(R * 2, R * 2), style = Stroke(6.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                val a = Math.toRadians(-46.0)
-                drawCircle(ink, radius = 10.dp.toPx(), center = Offset(ctr.x + 27.dp.toPx() * Math.cos(a).toFloat(), ctr.y + 27.dp.toPx() * Math.sin(a).toFloat()))
-                drawCircle(grey, radius = 10.dp.toPx(), center = Offset(ctr.x + R + 16.dp.toPx(), ctr.y - 6.dp.toPx()))
-            }
-            Spacer(Modifier.height(18.dp))
-            Text("Messages aren't live yet.", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text(
-                "When they are, replies from your orbit land here.",
-                color = c.muted, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun InboxRow(leading: @Composable () -> Unit, disc: Color, title: String, subtitle: String, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(disc), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text(title, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = c.muted, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
     }
 }
 
