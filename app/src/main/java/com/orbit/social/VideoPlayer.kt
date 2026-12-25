@@ -98,7 +98,8 @@ class FeedPlayerPool(context: Context) {
         ExoPlayer.Builder(app)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(10_000, 35_000, 300, 600)
+                    // min, max, needed to start, needed to resume after a stall
+                    .setBufferDurationsMs(30_000, 60_000, 1_500, 4_000)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
             )
@@ -153,8 +154,8 @@ class FeedPlayerPool(context: Context) {
 
         bindActive(activeSlot, urlOf(current), play, becameCurrent)
 
-        if (activeReady) bindStandby(nextSlot, urlOf(current + 1))
-        else if (nextSlot != activeSlot) releaseSlot(nextSlot)
+        if (nextSlot != activeSlot && (!activeReady || urls[nextSlot] != urlOf(current + 1))) releaseSlot(nextSlot)
+        if (activeReady) warmStandby.run()
     }
 
     /** Clears this URL from the feed cache and plays it again from the network. */
@@ -190,7 +191,7 @@ class FeedPlayerPool(context: Context) {
         if (released || lastCurrent < 0) return
         if (slot != Math.floorMod(lastCurrent, SIZE)) return
         activeReady = true
-        bindStandby(Math.floorMod(lastCurrent + 1, SIZE), urlOf(lastCurrent + 1))
+        warmStandby.run()
     }
 
     private fun bindActive(slot: Int, url: String?, play: Boolean, becameCurrent: Boolean) {
@@ -289,7 +290,21 @@ class FeedPlayerPool(context: Context) {
         if (slot == Math.floorMod(lastCurrent, SIZE)) onError(url)
     }
 
+    /** Loads the next clip only once the one on screen is safely ahead, so they don't share a slow link. */
+    private val warmStandby = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (released || lastCurrent < 0 || !activeReady) return
+            val p = players[Math.floorMod(lastCurrent, SIZE)]
+            val safe = p.bufferedPosition - p.currentPosition >= STANDBY_AFTER_MS ||
+                (p.duration > 0 && p.bufferedPosition >= p.duration - 500)
+            if (safe) bindStandby(Math.floorMod(lastCurrent + 1, SIZE), urlOf(lastCurrent + 1))
+            else main.postDelayed(this, 1000)
+        }
+    }
+
     private companion object {
+        const val STANDBY_AFTER_MS = 15_000L
         const val SIZE = 2
     }
 }
