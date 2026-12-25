@@ -14,8 +14,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Orbit is black and white, with rings. The dark theme is the stage (pure black, white ink). The light
- * theme keeps the same identity: a cool paper tone that matches the blue-black of the app icon, with that
- * same ink (#101116) as text and as the highlight colour. Never plain #FFFFFF, never a third brand colour.
+ * theme keeps the same identity: a pure white page, with that
+ * same ink (#101116) as text and as the highlight colour. The light page is pure white; never a third brand colour.
  *
  * The feed itself is always black in both themes, so video is judged on black. Only the screens around it
  * (profile, orbit, inbox, search, settings, comments, create) follow the theme.
@@ -55,14 +55,14 @@ internal val OrbitDarkColors = OrbitColors(
 
 internal val OrbitLightColors = OrbitColors(
     isDark = false,
-    bg = Color(0xFFFAFAFA),
-    panel = Color(0xFFFFFFFF),
+    bg = Color(0xFFFFFFFF),
+    panel = Color(0xFFF7F7F8),
     tile = Color(0xFFF0F0F2),
     ink = Color(0xFF0E0E11),
     muted = Color(0xFF6B6B73),
     line = Color(0xFFE4E4E8),
     accent = Color(0xFF0E0E11),
-    onAccent = Color(0xFFFAFAFA),
+    onAccent = Color(0xFFFFFFFF),
 )
 
 internal val LocalOrbitColors = staticCompositionLocalOf { OrbitDarkColors }
