@@ -1439,9 +1439,9 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val onVideo = state.tab == 0 || state.tab == 1
     val barBg = if (onVideo || OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
-    Column(modifier.fillMaxWidth().background(barBg)) {
+    Column(modifier.fillMaxWidth().wrapContentHeight().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
@@ -1538,8 +1538,7 @@ private fun CreateNavItem(
     Box(
         modifier
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .semantics { contentDescription = OrbitNav.CREATE_CONTENT_DESCRIPTION }
-            .fillMaxHeight(),
+            .semantics { contentDescription = OrbitNav.CREATE_CONTENT_DESCRIPTION },
         contentAlignment = Alignment.Center
     ) {
         Box(
