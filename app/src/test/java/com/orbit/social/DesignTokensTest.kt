@@ -21,6 +21,7 @@ class DesignTokensTest {
     fun navigationStaysFrozen() {
         assertEquals(listOf("Home", "Friends", "Create", "Inbox", "You"), OrbitNav.bottomTabs)
         assertEquals(listOf("Your Orbit", "Nearby", "Discover"), OrbitNav.homeFilters)
+        assertEquals(58, OrbitNav.BAR_CONTENT_DP)
         assertEquals(26, OrbitNav.ICON_DP)
         assertEquals(12, OrbitNav.LABEL_SP)
         assertEquals(3, OrbitNav.ICON_LABEL_GAP_DP)
