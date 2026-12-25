@@ -1445,14 +1445,13 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
-            val muted = barInk.copy(alpha = 0.55f)
-            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 0 }
-            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 1 }
+            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
+            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f), ink = barInk, onInk = barBg) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator, muted = muted) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }
         }
     }
 }
@@ -1466,10 +1465,9 @@ private fun NavItem(
     modifier: Modifier = Modifier,
     badge: Int = 0,
     indicator: Color = OrbitTheme.colors.ink,
-    muted: Color = indicator.copy(alpha = 0.55f),
     onClick: () -> Unit
 ) {
-    val tint = if (selected) indicator else muted
+    val tint = indicator
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "navScale")
