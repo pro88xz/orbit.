@@ -123,7 +123,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -827,14 +827,29 @@ private fun CameraCapture(state: OrbitState) {
         )
         // Thin progress track at the top; the dot rides along as you record.
         val fraction = if (mode.limitMs > 0) (elapsedMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp).width(60.dp).height(6.dp)) {
+        if (recording) Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp).width(60.dp).height(6.dp)) {
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)))
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(3.dp).clip(CircleShape).background(Color.White))
             Box(Modifier.align(Alignment.CenterStart).offset(x = 54.dp * fraction).size(6.dp).clip(CircleShape).background(Color.White))
         }
+        if (!recording) Box(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).height(44.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .35f))
+                    .border(1.dp, Color.White.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                    .clickable { soon(context, "Add sound") }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ph.MusicNotesFill, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Add sound", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
+            }
+        }
         // Header: Orbit mark (tap to close) on the left; flash and a menu on the right. While recording it shows the timer instead.
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (recording) {
@@ -856,19 +871,8 @@ private fun CameraCapture(state: OrbitState) {
                 // Close on the left, the Add sound pill in the middle, flash and more on the right: bare icons, no discs.
                 BareIcon(Icons.Outlined.Close, "Close") { closeCreate(state) }
                 Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .38f))
-                        .border(1.dp, Color.White.copy(alpha = .22f), RoundedCornerShape(22.dp))
-                        .clickable { soon(context, "Add sound") }.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.MusicNote, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add sound", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
-                }
-                Spacer(Modifier.weight(1f))
             }
-            BareIcon(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash") { flashOn = !flashOn }
+            BareIcon(Ph.LightningFill, "Flash", highlight = flashOn) { flashOn = !flashOn }
             if (!recording) {
                 Spacer(Modifier.width(6.dp))
                 Box {
@@ -894,17 +898,17 @@ private fun CameraCapture(state: OrbitState) {
         if (!recording) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
-                    .clip(RoundedCornerShape(30.dp)).background(Color.Black.copy(alpha = .38f))
-                    .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(30.dp))
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                    .clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .3f))
+                    .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 3.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
-                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
-                RailItem(Icons.Outlined.GridOn, "Grid", gridOn) { gridOn = !gridOn }
-                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                RailItem(Icons.Outlined.GridView, "Grid", gridOn) { gridOn = !gridOn }
+                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
             }
         }
@@ -975,14 +979,14 @@ private fun CameraCapture(state: OrbitState) {
 @Composable
 private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(48.dp).padding(vertical = 9.dp)
+        Modifier.width(38.dp).padding(vertical = 7.dp)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, label, tint = if (active) OrbitAccent else Color.White, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(3.dp))
+        Icon(icon, label, tint = if (active) OrbitAccent else Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else Color.White, fontSize = 11.sp,
+            label, color = if (active) OrbitAccent else Color.White, fontSize = 10.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -990,11 +994,12 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
 
 /** A header icon with no background disc. */
 @Composable
-private fun BareIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick),
+        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) Color.White.copy(alpha = .25f) else Color.Transparent)
+            .clickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(28.dp)) }
+    ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(26.dp)) }
 }
 
 /** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
@@ -1070,12 +1075,12 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Icons.Outlined.Image, "Gallery", 56.dp, onClick)
+        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, onClick)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
-            Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
-                .border(2.dp, Color.White, RoundedCornerShape(14.dp))
+            Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
+                .border(1.5.dp, Color.White, RoundedCornerShape(13.dp))
                 .clickable(onClick = onClick),
             contentScale = ContentScale.Crop
         )
@@ -1308,7 +1313,6 @@ private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, o
             val topLeft = Offset(inset + stroke / 2, inset + stroke / 2)
             val arcSize = Size(size.width - 2 * inset - stroke, size.height - 2 * inset - stroke)
             // Faint outer hairline.
-            drawCircle(Color.White.copy(alpha = .25f), radius = size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
             // The ring: solid white at rest, a pale track with the progress drawn over it while recording.
             drawArc(
                 Color.White.copy(alpha = if (recording) .3f else 1f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
