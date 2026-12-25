@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import org.json.JSONArray
@@ -268,12 +269,14 @@ internal fun ProfileScreen(state: OrbitState) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    // requiredSize: the photo is taller than this strip, and must keep its full round shape.
                     Box(
-                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-41).dp).clickable(onClickLabel = "Change photo") { pick("avatar") },
+                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-41).dp).requiredSize(96.dp)
+                            .clickable(onClickLabel = "Change photo") { pick("avatar") },
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         Box(
-                            Modifier.size(96.dp).clip(CircleShape).background(colors.tile).border(3.dp, colors.bg, CircleShape),
+                            Modifier.fillMaxSize().clip(CircleShape).background(colors.tile),
                             contentAlignment = Alignment.Center
                         ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
