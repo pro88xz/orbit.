@@ -21,12 +21,14 @@ class DesignTokensTest {
     fun navigationStaysFrozen() {
         assertEquals(listOf("Home", "Friends", "Create", "Inbox", "You"), OrbitNav.bottomTabs)
         assertEquals(listOf("Your Orbit", "Nearby", "Discover"), OrbitNav.homeFilters)
-        assertEquals(44, OrbitNav.BAR_CONTENT_DP)
         assertEquals(26, OrbitNav.ICON_DP)
+        assertEquals(12, OrbitNav.LABEL_SP)
+        assertEquals(3, OrbitNav.ICON_LABEL_GAP_DP)
         assertEquals(36, OrbitNav.CREATE_RING_DP)
         assertEquals(27, OrbitNav.CREATE_DISC_DP)
         assertEquals(20, OrbitNav.CREATE_PLUS_DP)
-        assertEquals(false, OrbitNav.VISIBLE_LABELS)
+        assertEquals(true, OrbitNav.VISIBLE_LABELS)
+        assertEquals(false, OrbitNav.CREATE_VISIBLE_LABEL)
         assertEquals("Create", OrbitNav.CREATE_CONTENT_DESCRIPTION)
         OrbitNav.bottomTabs.forEach { label -> assertTrue(label.isNotBlank()) }
     }

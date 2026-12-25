@@ -1441,7 +1441,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
@@ -1471,16 +1471,16 @@ private fun NavItem(
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "navScale")
-    Box(
+    Column(
         modifier
-            .fillMaxHeight()
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
+            .padding(vertical = 4.dp)
             .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
             Icon(
@@ -1509,6 +1509,15 @@ private fun NavItem(
                 }
             }
         }
+        Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
+        Text(
+            label,
+            color = tint,
+            fontSize = OrbitNav.LABEL_SP.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
