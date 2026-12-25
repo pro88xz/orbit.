@@ -289,7 +289,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             // Lift the photo 33 dp over the banner without moving the text beside it.
                             .layout { measurable, constraints ->
                                 val placed = measurable.measure(constraints)
-                                val lift = if (hasCover) 33.dp.roundToPx() else 0
+                                val lift = if (cover.isNotBlank()) 33.dp.roundToPx() else 0
                                 layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
                             }
                             .clickable(onClickLabel = "Change photo") { pick("avatar") },
