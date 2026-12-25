@@ -2,6 +2,9 @@ package com.orbit.social
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.ui.text.style.TextDecoration
@@ -232,7 +235,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val collapse = if (headerPx == 0) 0f else ((scrolled - (pinAt - fade)) / fade).coerceIn(0f, 1f)
     val tabsPinned = headerPx > 0 && scrolled >= pinAt
 
-    SideEffect { state.coverUnderStatus = collapse < .5f }
+    SideEffect { state.coverUnderStatus = cover.isNotBlank() && collapse < .5f }
 
     Box(Modifier.fillMaxSize().onSizeChanged { viewW = it.width; viewH = it.height }) {
     LazyVerticalGrid(
@@ -246,17 +249,23 @@ internal fun ProfileScreen(state: OrbitState) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black).clickable(onClickLabel = "Change cover") { pick("cover") }) {
-                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
+                    // No cover picture: the banner is just the page colour, a short strip with the buttons on it.
+                    val hasCover = cover.isNotBlank()
+                    Box(
+                        (if (hasCover) Modifier.fillMaxWidth().aspectRatio(2.35f).background(Color.Black)
+                         else Modifier.fillMaxWidth().height(statusTop + 72.dp).background(colors.bg))
+                            .clickable(onClickLabel = "Change cover") { pick("cover") }
+                    ) {
+                        if (hasCover) RemotePicture(cover, Modifier.fillMaxSize())
                     }
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .45f), .4f to Color.Transparent, .55f to Color.Transparent, 1f to colors.bg)))
+                    if (hasCover) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .6f), .4f to Color.Transparent, .55f to Color.Transparent, 1f to colors.bg)))
                     Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 8.dp, start = 12.dp)) {
-                        RoundButton(Ph.PencilSimpleLineBold, "Edit profile", true) { state.editingProfile = true }
+                        RoundButton(Ph.PencilSimpleLineBold, "Edit profile", hasCover) { state.editingProfile = true }
                     }
                     Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RoundButton(Ph.UserPlusBold, "Find people", true) { state.tab = 1 }
-                        RoundButton(Ph.ExportBold, "Share profile", true) { shareProfile() }
-                        RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
+                        RoundButton(Ph.UserPlusBold, "Find people", hasCover) { state.tab = 1 }
+                        RoundButton(Ph.ExportBold, "Share profile", hasCover) { shareProfile() }
+                        RoundButton(Ph.DotsThreeBold, "Settings", hasCover) { state.settingsOpen = true }
                     }
                 }
                 // Name and numbers on the left, photo on the right. The name starts just under the banner edge;
@@ -298,11 +307,11 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
-                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 12.dp else 0.dp)
+                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 8.dp else 0.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { runCatching { opener.openUri(link) } },
                             verticalAlignment = Alignment.CenterVertically
@@ -315,7 +324,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(2.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
@@ -442,10 +451,10 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Box(Modifier.fillMaxWidth().height(206.dp)) {
                     Box(
-                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(if (cover.isNotBlank()) Color.Black else c.tile)
                             .clickable(onClickLabel = "Change cover") { pick("cover") }
                     ) {
-                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
+                        if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize())
                         Text(
                             "Change cover", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(10.dp))
@@ -491,6 +500,33 @@ private fun Stat(value: String, label: String) {
 @Composable
 private fun StatDivider() {
     Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(34.dp).background(OrbitTheme.colors.line))
+}
+
+/** Two lines, then "… more". Tap to read it all. */
+@Composable
+private fun ProfileBio(bio: String) {
+    val c = OrbitTheme.colors
+    var expanded by remember(bio) { mutableStateOf(false) }
+    // -1 = not measured yet. Once the bio is known to overflow, this is how many characters we keep before "… more".
+    var keep by remember(bio) { mutableIntStateOf(-1) }
+    val more = SpanStyle(color = c.muted, fontWeight = FontWeight.SemiBold)
+    val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded }
+    when {
+        expanded -> Text(
+            buildAnnotatedString { append(bio); append("  "); withStyle(more) { append("less") } },
+            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, modifier = tap
+        )
+        keep >= 0 -> Text(
+            buildAnnotatedString { append(bio.take(keep).trimEnd()); append("… "); withStyle(more) { append("more") } },
+            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, modifier = tap,
+            // Too long still? Take one more character off until "… more" fits the second line.
+            onTextLayout = { r -> if (r.hasVisualOverflow && keep > 1) keep -= 1 }
+        )
+        else -> Text(
+            bio, color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2,
+            onTextLayout = { r -> if (r.hasVisualOverflow) keep = (r.getLineEnd(1, visibleEnd = true) - 2).coerceAtLeast(1) }
+        )
+    }
 }
 
 /** Round button on the cover (translucent black) or on the page (tile colour). */
@@ -549,24 +585,6 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
     }
 }
 
-/** Shown until you add your own cover: a crescent in eclipse with two orbits. */
-@Composable
-private fun EclipseCover(modifier: Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val c = Offset(size.width * .72f, size.height * .5f)
-        val r = size.height * .24f
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .18f), Color.Transparent), c, r * 2.6f), r * 2.6f, c)
-        drawCircle(Color.White, r, c)
-        drawCircle(Color.Black, r, c + Offset(r * .18f, -r * .1f))
-        rotate(-16f, c) {
-            listOf(2.3f to .75f, 3.1f to 1.05f).forEachIndexed { i, (w, h) ->
-                drawOval(Color.White.copy(alpha = if (i == 0) .5f else .25f), c - Offset(r * w, r * h), Size(r * w * 2, r * h * 2), style = Stroke(1.dp.toPx()))
-            }
-            drawCircle(Color.White, 3.dp.toPx(), c + Offset(-r * 2.3f, 0f))
-        }
-    }
-}
-
 /**
  * Your picture. It fills its circle, with a margin in the page colour so it stands clear of the cover,
  * and Orbit's thin ring (with one small planet) runs in that margin.
@@ -622,7 +640,7 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
         // Pinned is a small glass badge with a pin, not a text label.
         if (pinned) Box(
             Modifier.align(Alignment.TopStart).padding(7.dp).size(24.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = .45f)).border(1.dp, Color.White.copy(alpha = .2f), CircleShape),
+                .background(Color.Black.copy(alpha = .72f)).border(1.dp, Color.White.copy(alpha = .4f), CircleShape),
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Filled.PushPin, "Pinned", tint = Color.White, modifier = Modifier.size(13.dp)) }
     }
