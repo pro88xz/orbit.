@@ -37,15 +37,20 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    var fieldErrors by remember { mutableStateOf(AuthFieldErrors()) }
+    var resetMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val mode = create
     val c = OrbitTheme.colors
-    fun back() { if (mode == null) onClose() else { create = null; message = null } }
+    fun back() { if (resetMode) { resetMode = false; message = null } else if (mode == null) onClose() else { create = null; message = null; fieldErrors = AuthFieldErrors() } }
     BackHandler { back() }
 
-    val ready = mode != null && !busy && "@" in email && password.length >= 6 && (!mode || username.length >= 3)
+    val ready = mode != null && !busy
     fun send() {
-        if (mode == null || !ready) return
+        if (mode == null || busy) return
+        val errors = AuthValidation.validate(mode, email, password, username)
+        fieldErrors = errors
+        if (errors.any) return
         busy = true; message = null
         scope.launch {
             message = Auth.submit(context, mode, email, password, username)
@@ -54,6 +59,18 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                 Auth.savePassword(context, email, password)
                 onSignedIn()
             }
+        }
+    }
+    fun sendReset() {
+        if (!AuthValidation.emailOk(email)) {
+            fieldErrors = AuthFieldErrors(email = "Enter a valid email address.")
+            return
+        }
+        busy = true; message = null
+        scope.launch {
+            val result = Auth.recover(context, email)
+            busy = false
+            message = result ?: "Check your email for a reset link. Your other fields were kept."
         }
     }
     fun google() {
@@ -89,17 +106,29 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                 color = c.muted, fontSize = 15.sp
             )
             Spacer(Modifier.height(32.dp))
-            if (mode == null) {
+            if (resetMode) {
+                SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                SheetButton(if (busy) "Please wait\u2026" else "Send reset link", filled = true, enabled = !busy) { sendReset() }
+            } else if (mode == null) {
                 SheetButton("Continue with Google", filled = true, enabled = !busy) { google() }
                 SheetButton("Log in with email", filled = false, enabled = !busy) { create = false; message = null }
             } else {
-                if (mode) SheetField(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24) }, "Username")
-                SheetField(email, { email = it.trim() }, "Email", KeyboardType.Email)
-                SheetField(password, { password = it }, "Password, 6 or more", KeyboardType.Password)
+                if (mode) {
+                    SheetField(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24); fieldErrors = fieldErrors.copy(username = null) }, "Username")
+                    fieldErrors.username?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                }
+                SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                SheetField(password, { password = it; fieldErrors = fieldErrors.copy(password = null) }, "Password, 6 or more", KeyboardType.Password)
+                fieldErrors.password?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
                 Spacer(Modifier.height(8.dp))
                 SheetButton(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Log in", filled = true, enabled = ready) { send() }
+                if (mode == false) {
+                    Text("Forgot password", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable { resetMode = true; message = null }.padding(8.dp))
+                }
             }
-            message?.let { Text(it, color = c.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+            message?.let { Text(it, color = if (it.startsWith("Check your email")) c.muted else OrbitClay, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(40.dp))
             Text(
                 if (mode == true) "I already have an account" else "Create an account",

@@ -420,23 +420,27 @@ internal fun ProfileScreen(state: OrbitState) {
         }
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth().heightIn(min = with(density) { viewH.toDp() } - barH - tabsH).padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_splash_icon), null, tint = look.mute, modifier = Modifier.size(88.dp))
-                    Text(
-                        when (tab) { 0 -> "Start your orbit"; 1 -> "Nothing liked yet"; else -> "Nothing saved yet" },
-                        color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        when (tab) {
-                            0 -> "Post something you made."
-                            1 -> "Videos you like will gather here."
-                            else -> "Saved videos stay private. Only you see them."
-                        },
-                        color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
-                    )
+                Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (tab == 0) {
-                        Spacer(Modifier.height(18.dp))
+                        Text("Set up your profile", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "A few steps make a new account feel finished. You can skip any of them.",
+                            color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
+                        )
+                        SetupStep("Add a photo", avatar.isNotBlank()) { state.editingProfile = true }
+                        SetupStep("Write a short bio", bio.isNotBlank() && bio != "Original videos only.") { state.editingProfile = true }
+                        SetupStep("Publish your first original video", false) { state.createOpen = true }
+                        Spacer(Modifier.height(16.dp))
                         ProfilePublishPill { state.createOpen = true }
+                    } else {
+                        Text(
+                            if (tab == 1) "Nothing liked yet" else "Nothing saved yet",
+                            color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (tab == 1) "Videos you like will gather here." else "Saved videos stay private. Only you see them.",
+                            color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
+                        )
                     }
                 }
             }
@@ -849,6 +853,18 @@ private fun androidx.compose.foundation.layout.RowScope.EditField(value: String,
             }
         }
     )
+}
+
+@Composable
+private fun SetupStep(label: String, done: Boolean, onClick: () -> Unit) {
+    val look = profileLook()
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).noRippleClickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(if (done) "Done" else "Next", color = look.mute, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(44.dp))
+        Text(label, color = look.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+    }
 }
 
 /** Prefer freshly fetched posts, then fill any still-missing keys from feeds already in memory. */

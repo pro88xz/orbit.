@@ -54,7 +54,7 @@ internal fun FriendsScreen(state: OrbitState) {
     }
     Box(Modifier.fillMaxSize().background(FriendsInk)) {
         when {
-            !state.friendsReady -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 72.dp) }
+            !state.friendsReady -> CenteredState { LoadingState("Loading Friends", ink = OrbitBone, mute = FriendsMuted) }
             state.friends.isEmpty() -> FriendsEmpty(state)
             else -> {
                 if (state.friendsPosts.isEmpty()) {
@@ -127,24 +127,53 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun FriendsEmpty(state: OrbitState) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(Ph.UsersBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
-        Spacer(Modifier.height(14.dp))
-        Text("No Friends yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Follow each other to become Friends. Following someone is one-way and does not require them to follow you back.",
-            color = FriendsMuted, fontSize = 14.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
+    val context = LocalContext.current
+    val suggestions = state.posts
+        .filter { it.videoUrl != null && it.handle !in state.following && !SafetyStore.hiddenFromFeed(context, it.handle) }
+        .distinctBy { it.handle }
+        .take(6)
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Text("Friends", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        EmptyState(
+            title = "No Friends yet",
+            body = "Friends are mutual follows. Following someone is one-way and does not need them to follow you back. Contact sync stays off unless you turn it on later.",
+            action = "Find people on Discover",
+            onAction = { state.tab = 0; state.feed = 2 },
+            secondary = "Search creators",
+            onSecondary = { state.searchOpen = true },
+            ink = OrbitBone,
+            mute = FriendsMuted
         )
-        Button(
-            onClick = { state.tab = 0; state.feed = 2 },
-            colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid),
-            shape = RoundedCornerShape(12.dp)
-        ) { Text("Find people on Discover", fontWeight = FontWeight.Bold) }
+        if (suggestions.isNotEmpty()) {
+            Text("Suggested from Discover", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            suggestions.forEach { post ->
+                Row(
+                    Modifier.fillMaxWidth().noRippleClickable { state.openProfile(post.handle, deviceHandle(context)) }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid)
+                            .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(post.handle.take(1).uppercase(), color = OrbitBone, fontWeight = FontWeight.Bold)
+                        AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(post.handle, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("From Discover", color = FriendsMuted, fontSize = 13.sp)
+                    }
+                    Text(
+                        "Follow", color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.noRippleClickable {
+                            if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
+                            else if (post.handle !in state.following) state.following.add(post.handle)
+                        }.padding(8.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

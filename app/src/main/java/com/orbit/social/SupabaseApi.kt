@@ -764,6 +764,34 @@ object SupabaseApi {
         ok(rpc(context, "mark_conversation_read", JSONObject().put("p_conversation", conversationId)))
     }
 
+    internal suspend fun searchProfiles(context: Context?, query: String): List<SearchCreator> = withContext(Dispatchers.IO) {
+        val qtext = query.trim().replace("%", "").replace("*", "")
+        if (qtext.length < 2) return@withContext emptyList()
+        val (code, text) = rest(
+            "GET",
+            "orbit_profiles?or=(username.ilike.*${q(qtext)}*,display_name.ilike.*${q(qtext)}*)&select=username,display_name,bio&limit=20",
+            token = token(context)
+        )
+        if (code !in 200..299) error("Supabase HTTP $code")
+        val arr = JSONArray(text)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SearchCreator(o.optString("username"), o.optString("display_name"), o.optString("bio"))
+        }.filter { it.username.isNotBlank() }
+    }
+
+    internal suspend fun searchPosts(context: Context?, query: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val qtext = query.trim().replace("%", "").replace("*", "")
+        if (qtext.length < 2) return@withContext emptyList()
+        val (code, text) = rest(
+            "GET",
+            "posts?select=*&status=eq.published&or=(caption.ilike.*${q(qtext)}*,author_handle.ilike.*${q(qtext)}*)&order=created_at.desc&limit=30",
+            token = token(context)
+        )
+        if (code !in 200..299) error("Supabase HTTP $code")
+        parsePosts(text).filter { it.status == "published" }
+    }
+
     suspend fun lookupUserId(handle: String, context: Context? = null): String? = withContext(Dispatchers.IO) {
         val (code, text) = rest(
             "GET",

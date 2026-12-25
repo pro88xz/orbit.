@@ -411,7 +411,7 @@ internal fun NearbyGate(
                 )
                 Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Change area") }
             }
-            else -> OrbitLoader(diameter = 64.dp)
+            else -> LoadingState("Loading Nearby", ink = OrbitBone, mute = NearbyMuted)
         }
     }
 }

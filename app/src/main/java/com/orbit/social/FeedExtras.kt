@@ -136,13 +136,43 @@ private fun saveVideo(context: Context, url: String) {
     Notice.show(if (ok) "Saving video…" else "Couldn't save this video")
 }
 
-/** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
+/** Long-press menu. Report, block and mute confirm first and stay reversible on this phone. */
 @Composable
 internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<SafetyAction?>(null) }
     @Composable
     fun Item(label: String, action: () -> Unit) =
         TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = OrbitBone) }
+    pending?.let { action ->
+        val on = when (action) {
+            SafetyAction.Block -> SafetyStore.isBlocked(context, handle)
+            SafetyAction.Mute -> SafetyStore.isMuted(context, handle)
+            SafetyAction.Report -> false
+        }
+        SafetyConfirmDialog(action, handle, on, onConfirm = {
+            when (action) {
+                SafetyAction.Report -> {
+                    SafetyStore.report(context, handle, "video")
+                    onHide()
+                    Notice.show("Report saved. This video is hidden on this phone.")
+                }
+                SafetyAction.Block -> {
+                    if (on) SafetyStore.unblock(context, handle) else SafetyStore.block(context, handle)
+                    if (!on) onHide()
+                    Notice.show(if (on) "Unblocked @$handle" else "Blocked @$handle")
+                }
+                SafetyAction.Mute -> {
+                    if (on) SafetyStore.unmute(context, handle) else SafetyStore.mute(context, handle)
+                    if (!on) onHide()
+                    Notice.show(if (on) "Unmuted @$handle" else "Muted @$handle")
+                }
+            }
+            pending = null
+            onDismiss()
+        }, onDismiss = { pending = null })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = OrbitVoid,
@@ -183,9 +213,10 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
                     }
                 }
                 Item("Not interested") { onHide() }
-                Item("Report") {
-                    onHide()
-                    Notice.show("Hidden on this phone. Reports aren't sent yet.")
+                if (!mine) {
+                    Item("Report") { pending = SafetyAction.Report }
+                    Item(if (SafetyStore.isMuted(context, handle)) "Unmute" else "Mute") { pending = SafetyAction.Mute }
+                    Item(if (SafetyStore.isBlocked(context, handle)) "Unblock" else "Block") { pending = SafetyAction.Block }
                 }
             }
         }

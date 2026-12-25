@@ -141,7 +141,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
 
     Box(Modifier.fillMaxSize().background(look.canvas)) {
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 72.dp) }
+            loading -> CenteredState { LoadingState("Loading profile") }
             missing -> Column(
                 Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -110,7 +110,7 @@ internal fun CommentsSheet(
         }
 
         when {
-            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 48.dp) }
+            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingState("Loading comments") }
             rows.isEmpty() -> {
                 Column(
                     Modifier.weight(1f).fillMaxWidth(),

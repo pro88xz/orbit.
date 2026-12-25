@@ -253,9 +253,9 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
                 Icon(Icons.Outlined.Image, "Choose a video", tint = OrbitAccent, modifier = Modifier.size(44.dp))
             }
             Spacer(Modifier.height(28.dp))
-            Text("Share something original", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Create an original video", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Pick a video from your phone. Videos that carry another app's watermark are blocked.",
+                "Record in Orbit, or import a video you already made. Camera access is only requested if you choose to record.",
                 color = CfMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -264,12 +264,18 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
                 onClick = { choose() },
                 colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
                 shape = RoundedCornerShape(12.dp)
-            ) { Text("Choose a video", fontWeight = FontWeight.Bold) }
+            ) { Text("Import a video", fontWeight = FontWeight.Bold) }
             if (onAllowCamera != null) {
                 Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { onAllowCamera() },
+                    colors = ButtonDefaults.buttonColors(containerColor = OrbitSignal, contentColor = OrbitVoid),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Record in Orbit", fontWeight = FontWeight.Bold) }
                 Text(
-                    "Allow camera to record in Orbit", color = OrbitAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.noRippleClickable { onAllowCamera() }.padding(10.dp)
+                    "Orbit asks for camera and microphone only after you choose Record.",
+                    color = CfMuted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
         }
@@ -330,9 +336,45 @@ private fun CameraScreen(state: OrbitState) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         cameraGranted = hasPermission(context, Manifest.permission.CAMERA)
     }
-    val ask = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
-    LaunchedEffect(Unit) { if (!cameraGranted) ask() }
-    if (cameraGranted) CameraCapture(state) else Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+    var asked by remember { mutableStateOf(false) }
+    val ask = {
+        asked = true
+        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    }
+    when {
+        cameraGranted -> CameraCapture(state)
+        asked -> Column(Modifier.fillMaxSize().statusBarsPadding().background(OrbitVoid)) {
+            Icon(
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
+                modifier = Modifier.padding(16.dp).size(28.dp).noRippleClickable { closeCreate(state) }
+            )
+            PermissionState(
+                title = "Camera and microphone are off",
+                body = "Orbit needs the camera to record and the microphone for sound. You can still import a video you already made.",
+                action = "Try camera again",
+                onAction = { ask() },
+                secondary = "Open system settings",
+                onSecondary = {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                    )
+                },
+                ink = OrbitBone,
+                mute = CfMuted
+            )
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) state.pickedVideo = uri
+            }
+            Text(
+                "Import a video", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
+                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }.padding(12.dp)
+            )
+        }
+        else -> Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+    }
 }
 
 @Composable
@@ -910,25 +952,25 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     val mediaPerms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     var access by remember { mutableIntStateOf(0) }
-    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access++ }
-    // Ask once, so the thumbnail can show your latest photo like other camera apps; denying just keeps Orbit's own captures.
-    LaunchedEffect(Unit) {
-        val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-        if (!mediaPerms.all { hasPermission(context, it) } && !prefs.getBoolean("askedMedia", false)) {
-            prefs.edit().putBoolean("askedMedia", true).apply()
-            askMedia.launch(mediaPerms)
-        }
+    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access++
+        if (mediaPerms.all { hasPermission(context, it) }) onClick()
+    }
+    // Media access is requested only when the person opens the gallery, never on camera launch.
+    val openGallery = {
+        if (mediaPerms.all { hasPermission(context, it) }) onClick()
+        else askMedia.launch(mediaPerms)
     }
     LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, onClick)
+        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, openGallery)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
             Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
                 .border(1.5.dp, OrbitBone, RoundedCornerShape(13.dp))
-                .noRippleClickable(onClick = onClick),
+                .noRippleClickable(onClick = openGallery),
             contentScale = ContentScale.Crop
         )
     }

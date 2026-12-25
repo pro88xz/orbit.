@@ -594,7 +594,7 @@ private fun HomeScreen(state: OrbitState) {
         FEED_ORBIT -> state.yourOrbitPosts
         FEED_NEARBY -> state.nearbyPosts
         else -> state.posts.filter { it.status == "published" }
-    }
+    }.filter { !SafetyStore.hiddenFromFeed(context, it.handle) }
     LaunchedEffect(state.feed, state.reloadTick, signedIn) {
         if (state.feed == FEED_ORBIT && signedIn) {
             state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
@@ -610,7 +610,7 @@ private fun HomeScreen(state: OrbitState) {
             state.feed == FEED_ORBIT && !state.yourOrbitReady -> Box(
                 Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
                 contentAlignment = Alignment.Center
-            ) { OrbitLoader(diameter = 80.dp) }
+            ) { LoadingState("Loading Your Orbit", ink = White, mute = Muted) }
             state.feed == FEED_ORBIT && shown.isEmpty() -> EmptyYourOrbit(
                 state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
@@ -991,13 +991,13 @@ private fun DockAction(
     val bounce = remember { Animatable(1f) }
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) .88f else 1f, label = "dockPress")
+    val pressScale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "dockPress")
     var seen by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
         if (!seen) { seen = true; return@LaunchedEffect }
         bounce.snapTo(1f)
-        bounce.animateTo(1.28f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
-        bounce.animateTo(1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium))
+        bounce.animateTo(1.06f, tween(OrbitMotion.MICRO_MS))
+        bounce.animateTo(1f, tween(OrbitMotion.MICRO_MS))
     }
     val shown = if (active && fillIcon != null) fillIcon else icon
     val shownTint = if (active && fillIcon != null) activeTint else tint
@@ -1028,7 +1028,7 @@ private fun DockAction(
         }
         if (label.isNotBlank()) {
             Spacer(Modifier.height(3.dp))
-            Text(label, color = White, fontSize = 13.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold)
+            Text(label, color = White, fontSize = 13.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, style = OrbitType.tabular)
         }
     }
 }
@@ -1278,26 +1278,21 @@ private fun FeedStatus(state: OrbitState, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center
     ) {
         when (state.loadState) {
-            LOAD_FAILED -> {
-                Text("Can't load videos", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Check your connection and try again.",
-                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
-                )
-                Button(onClick = { state.reload() }, colors = accentButtonColors(), shape = ButtonShape) {
-                    Text("Try again", fontWeight = FontWeight.Bold)
-                }
-            }
-            LOAD_READY -> {
-                Text("No videos yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Tap Create to post the first one.",
-                    color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-            else -> OrbitLoader(diameter = 80.dp)
+            LOAD_FAILED -> ErrorState(
+                "Can't load videos",
+                "Check your connection and try again.",
+                ink = White,
+                mute = Muted
+            ) { state.reload() }
+            LOAD_READY -> EmptyState(
+                "No videos yet",
+                "Tap Create to post the first original video.",
+                action = "Create a video",
+                onAction = { state.createOpen = true },
+                ink = White,
+                mute = Muted
+            )
+            else -> LoadingState("Loading videos", ink = White, mute = Muted)
         }
     }
 }
@@ -1403,20 +1398,7 @@ private fun OrbitRow(handle: String, line: String, onClick: () -> Unit, trailing
 
 @Composable
 private fun SearchScreen(state: OrbitState) {
-    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ScreenTitle("Search")
-            Spacer(Modifier.weight(1f))
-            TitleAction("Cancel") { state.searchOpen = false }
-        }
-        Spacer(Modifier.height(20.dp))
-        OutlinedTextField(
-            value = state.searchText, onValueChange = { state.searchText = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape, colors = orbitFieldColors(),
-            placeholder = { Text("Search isn't live yet", color = OrbitTheme.colors.muted) }
-        )
-        Text("Search is on the way. For now, follow creators from Discover. Follow each other to become Friends.", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
-    }
+    OrbitSearchScreen(state)
 }
 
 /** A plain circle with the person's photo, or the first letter of the handle. */
@@ -1438,7 +1420,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp).padding(top = 6.dp, bottom = 3.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
@@ -1467,30 +1449,27 @@ private fun NavItem(
     val tint = indicator
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .92f else if (selected) 1.1f else 1f, label = "navScale")
+    val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(
             interactionSource = interaction,
             indication = null,
             onClick = onClick
-        ),
+        ).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale },
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
             Icon(
                 if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(NavIconSize)
             )
             if (badge > 0) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-1).dp)
-                        .defaultMinSize(minWidth = 12.dp, minHeight = 12.dp)
+                        .offset(x = 9.dp, y = (-5).dp)
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(CircleShape)
                         .background(indicator),
                     contentAlignment = Alignment.Center
@@ -1498,15 +1477,16 @@ private fun NavItem(
                     Text(
                         if (badge > 9) "9+" else "$badge",
                         color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        fontSize = 8.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 3.dp)
+                        style = OrbitType.tabular,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.height(2.dp))
-        Text(label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
+        Spacer(Modifier.height(3.dp))
+        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1518,26 +1498,27 @@ private fun NavItem(
 private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .88f else 1f, label = "createPress")
+    val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "createPress")
     Column(
-        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Laid out at icon size so the label lines up with the other tabs; the ring overflows it.
         Box(
-            Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
             val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
             val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
-            Box(Modifier.size(28.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
+            Box(Modifier.requiredSize(36.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
             Box(
-                Modifier.size(20.dp).clip(CircleShape).background(ink),
+                Modifier.requiredSize(27.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, null, tint = onInk, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Add, "Create", tint = onInk, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(Modifier.height(2.dp))
-        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Spacer(Modifier.height(3.dp))
+        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }

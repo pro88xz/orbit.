@@ -426,7 +426,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 }
                 blockedBrand?.let { brand ->
                     Text(
-                        "This video has a $brand watermark, so it can't be shared on Orbit.",
+                        "This video looks like it was exported from $brand. Orbit only accepts original uploads, so this file can't be shared. You can pick another video or appeal by reporting a problem in Settings.",
                         color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp)
                     )
@@ -473,7 +473,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                             else -> "Going live…"
                         },
                         color = if (canPost && !uploading) OrbitVoid else c.muted,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
                 Text(

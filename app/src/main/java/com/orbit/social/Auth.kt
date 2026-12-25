@@ -146,6 +146,49 @@ internal object Auth {
             }
         }
 
+    /** Sends a password-reset email. Null means the request was accepted. */
+    suspend fun recover(c: Context, email: String): String? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/recover").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("email", email).toString().toByteArray()) }
+            if (conn.responseCode in 200..299) null
+            else "Couldn't send a reset email. Try again."
+        } catch (_: Exception) {
+            "Can't reach Orbit. Check your connection."
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** Changes the signed-in password. Null means it saved. */
+    suspend fun updatePassword(c: Context, password: String): String? = withContext(Dispatchers.IO) {
+        val session = Session.refresh(c) ?: return@withContext "Sign in to change your password."
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/user").openConnection() as HttpURLConnection
+            conn.requestMethod = "PUT"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.setRequestProperty("Authorization", "Bearer ${session.token}")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("password", password).toString().toByteArray()) }
+            if (conn.responseCode in 200..299) null else "Couldn't change the password. Try again."
+        } catch (_: Exception) {
+            "Can't reach Orbit. Check your connection."
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /** Forgets the account and everything tied to it on this phone. */
     fun signOut(c: Context) {
         prefs(c).edit().apply {
@@ -167,9 +210,13 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    var fieldErrors by remember { mutableStateOf(AuthFieldErrors()) }
+    var resetMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val mode = create
-    androidx.activity.compose.BackHandler(mode != null) { create = null; message = null }
+    androidx.activity.compose.BackHandler(mode != null || resetMode) {
+        if (resetMode) { resetMode = false; message = null } else { create = null; message = null; fieldErrors = AuthFieldErrors() }
+    }
 
     var reveal by remember { mutableStateOf(false) }
     val pool = rememberFeedPlayerPool()
@@ -177,9 +224,12 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         pool.sync({ page -> if (page == 0) video else null }, 0, true)
         pool.playerFor(0).volume = 0f
     }
-    val ready = mode == null || (!busy && "@" in email && password.length >= 6 && (!mode || username.length >= 3))
+    val ready = mode == null || !busy
     fun send() {
-        if (mode == null || !ready) return
+        if (mode == null || busy) return
+        val errors = AuthValidation.validate(mode, email, password, username)
+        fieldErrors = errors
+        if (errors.any) return
         busy = true; message = null
         scope.launch {
             message = Auth.submit(context, mode, email, password, username)
@@ -188,6 +238,18 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 Auth.savePassword(context, email, password)
                 onDone(true)
             }
+        }
+    }
+    fun sendReset() {
+        if (!AuthValidation.emailOk(email)) {
+            fieldErrors = AuthFieldErrors(email = "Enter a valid email address.")
+            return
+        }
+        busy = true; message = null
+        scope.launch {
+            val result = Auth.recover(context, email)
+            busy = false
+            message = result ?: "Check your email for a reset link. Your other fields were kept."
         }
     }
 
@@ -238,6 +300,19 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
                 TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
+            } else if (resetMode) {
+                Text(
+                    "\u2190", color = OrbitBone, fontSize = 26.sp,
+                    modifier = Modifier.noRippleClickable(enabled = !busy) { resetMode = false; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
+                )
+                Spacer(Modifier.height(screen * .12f))
+                Text("Reset your\npassword.", color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
+                Spacer(Modifier.height(32.dp))
+                Field(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                Spacer(Modifier.height(28.dp))
+                Primary(if (busy) "Please wait\u2026" else "Send reset link", !busy) { sendReset() }
             } else {
                 Text(
                     "\u2190", color = OrbitBone, fontSize = 26.sp,
@@ -250,15 +325,25 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                     fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp
                 )
                 Spacer(Modifier.height(32.dp))
-                if (mode) Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24) }, "Username", prefix = "@")
-                Field(email, { email = it.trim() }, "Email", KeyboardType.Email)
+                if (mode) {
+                    Field(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24); fieldErrors = fieldErrors.copy(username = null) }, "Username", prefix = "@")
+                    fieldErrors.username?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                }
+                Field(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
+                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
                 Field(
-                    password, { password = it }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
+                    password, { password = it; fieldErrors = fieldErrors.copy(password = null) }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
                     hidden = !reveal, done = { send() }, action = if (reveal) "Hide" else "Show", onAction = { reveal = !reveal }
                 )
-                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                fieldErrors.password?.let { Text(it, color = OrbitClay, fontSize = 13.sp) }
+                message?.let { Text(it, color = OrbitClay, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
                 Spacer(Modifier.height(28.dp))
                 Primary(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Sign in", ready) { send() }
+                if (mode == false) {
+                    TextButton(onClick = { resetMode = true; message = null }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Forgot password", color = OrbitBone)
+                    }
+                }
                 TextButton(
                     onClick = { create = !mode; message = null }, enabled = !busy,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
