@@ -33,8 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
@@ -780,7 +778,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!inSession) {
