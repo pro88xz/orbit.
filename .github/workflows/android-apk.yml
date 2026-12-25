@@ -28,22 +28,50 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Prepare production signing key when secrets are present
+      - name: Require and decode production signing secrets
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           ORBIT_KEYSTORE_BASE64: ${{ secrets.ORBIT_KEYSTORE_BASE64 }}
           ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
           ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
           ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
         run: |
-          if [ -n "$ORBIT_KEYSTORE_BASE64" ] && [ -n "$ORBIT_KEYSTORE_PASSWORD" ] && [ -n "$ORBIT_KEY_ALIAS" ] && [ -n "$ORBIT_KEY_PASSWORD" ]; then
-            echo "$ORBIT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orbit-release.keystore"
-            echo "ORBIT_KEYSTORE_PATH=$RUNNER_TEMP/orbit-release.keystore" >> "$GITHUB_ENV"
-            echo "Using the production release keystore from GitHub secrets."
-          else
-            echo "Production keystore secrets are not set; release APK will use the temporary placeholder key."
+          set -euo pipefail
+          missing=""
+          [ -n "${ORBIT_KEYSTORE_BASE64}" ] || missing="$missing ORBIT_KEYSTORE_BASE64"
+          [ -n "${ORBIT_KEYSTORE_PASSWORD}" ] || missing="$missing ORBIT_KEYSTORE_PASSWORD"
+          [ -n "${ORBIT_KEY_ALIAS}" ] || missing="$missing ORBIT_KEY_ALIAS"
+          [ -n "${ORBIT_KEY_PASSWORD}" ] || missing="$missing ORBIT_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing signing secrets::Production signing requires:$missing"
+            exit 1
           fi
 
+          KEYSTORE="$RUNNER_TEMP/orbit-release.keystore"
+          # Strip accidental whitespace/newlines from the base64 payload before decoding.
+          if ! printf '%s' "$ORBIT_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"; then
+            echo "::error title=Invalid keystore::Failed to decode ORBIT_KEYSTORE_BASE64."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "::error title=Invalid keystore::Decoded ORBIT_KEYSTORE_BASE64 produced an empty file."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE" -storepass "$ORBIT_KEYSTORE_PASSWORD" -alias "$ORBIT_KEY_ALIAS" >/dev/null; then
+            echo "::error title=Invalid keystore::Decoded file is not a valid keystore, or the password/alias is wrong."
+            exit 1
+          fi
+          echo "ORBIT_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "Production release keystore decoded and verified."
+
+      - name: Skip signed release on fork pull requests
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Fork pull requests cannot access repository signing secrets. Skipping signed release APK."
+          gradle :app:compileDebugKotlin :app:compileReleaseKotlin --stacktrace
+
       - name: Build signed release APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
           ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
@@ -59,6 +87,7 @@ jobs:
           exit $rc
 
       - name: Upload signed release APK artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
           name: orbit-release-apk
@@ -82,6 +111,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           TAG="preview-$(echo "$HEAD_REF" | tr '/' '-')"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Signed release build of branch $HEAD_REF (temporary placeholder key). Not on main."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$HEAD_SHA" --title "Preview: $HEAD_REF" --notes "Signed release build of branch $HEAD_REF. Not on main."
           cp app/build/outputs/apk/release/*.apk orbit-preview-release.apk
           gh release upload "$TAG" orbit-preview-release.apk --clobber

@@ -40,9 +40,9 @@ internal fun LaunchScreen() {
             val scale = size.width / 108f
             drawCircle(
                 Color.White,
-                radius = 15.84f * scale,
+                radius = 21.92f * scale,
                 center = center,
-                style = Stroke(9.24f * scale)
+                style = Stroke(10.46f * scale)
             )
         }
         Text(
