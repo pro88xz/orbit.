@@ -1505,11 +1505,7 @@ private fun NavItem(
                 }
             }
         }
-        Box(
-            Modifier.padding(top = 2.dp).size(width = 16.dp, height = 2.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) indicator else Color.Transparent)
-        )
+        Spacer(Modifier.height(2.dp))
         Text(label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
@@ -1541,7 +1537,7 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
                 Icon(Icons.Default.Add, null, tint = onInk, modifier = Modifier.size(14.dp))
             }
         }
-        Box(Modifier.padding(top = 2.dp).size(width = 16.dp, height = 2.dp))
+        Spacer(Modifier.height(2.dp))
         Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
