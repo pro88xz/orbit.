@@ -302,7 +302,7 @@ private fun OrbitApp() {
     val alwaysDark = immersive || state.createOpen
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
-    val navDark = if (state.commentsFor != null) themedDark else statusDark
+    val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
     // The You tab runs its cover to the very top of the screen.
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
@@ -323,11 +323,6 @@ private fun OrbitApp() {
         Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg) {
             if (showLaunch) {
                 LaunchScreen()
-                return@Surface
-            }
-            if (state.authOpen) {
-                androidx.activity.compose.BackHandler { state.authOpen = false }
-                AuthScreen { signedIn -> state.authOpen = false; if (signedIn) activity.recreate() }
                 return@Surface
             }
             if (onboarded && needsUsername(activity)) {
@@ -378,6 +373,10 @@ private fun OrbitApp() {
                         )
                     ) }
                 } else if (barVisible) BottomBar(state)
+            }
+            if (state.authOpen) LoginSheet(onClose = { state.authOpen = false }) {
+                state.authOpen = false
+                activity.recreate()
             }
         }
     }

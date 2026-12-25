@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.ui.text.SpanStyle
@@ -288,7 +289,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             // Lift the photo 33 dp over the banner without moving the text beside it.
                             .layout { measurable, constraints ->
                                 val placed = measurable.measure(constraints)
-                                val lift = 33.dp.roundToPx()
+                                val lift = if (hasCover) 33.dp.roundToPx() else 0
                                 layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
                             }
                             .clickable(onClickLabel = "Change photo") { pick("avatar") },
@@ -299,7 +300,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             contentAlignment = Alignment.Center
                         ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
-                            else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                            else Icon(Ph.UserBold, null, tint = colors.muted, modifier = Modifier.size(46.dp))
                         }
                         Box(Modifier.size(30.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
@@ -308,10 +309,19 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
+                    else Row(
+                        Modifier.clip(CircleShape).background(colors.tile).clickable { state.editingProfile = true }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add bio", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
-                            Modifier.padding(top = if (bio.isNotBlank() && bio != "Original videos only.") 8.dp else 0.dp)
+                            Modifier.padding(top = 8.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { runCatching { opener.openUri(link) } },
                             verticalAlignment = Alignment.CenterVertically
@@ -332,13 +342,14 @@ internal fun ProfileScreen(state: OrbitState) {
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().heightIn(min = with(density) { viewH.toDp() } - barH - tabsH).padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.VideoLibrary, null, tint = OrbitTheme.colors.muted, modifier = Modifier.padding(bottom = 14.dp).size(52.dp))
                     Text(
-                        when (tab) { 0 -> "No videos yet"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
+                        when (tab) { 0 -> "Share your first video"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
-                            0 -> "Tap Create to post your first."
+                            0 -> "Something you made yourself."
                             2 -> "Videos you like will gather here."
                             3 -> "Saved videos stay private. Only you see them."
                             else -> "Group your videos into playlists and pin your favourite one to the top."
@@ -534,7 +545,7 @@ private fun ProfileBio(bio: String) {
 private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onCover: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(CircleShape)
-            .background(if (onCover) Color.Black.copy(alpha = .45f) else OrbitTheme.colors.tile)
+            .background(if (onCover) Color.Black.copy(alpha = .45f) else Color.Transparent)
             .clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = if (onCover) Color.White else OrbitTheme.colors.ink, modifier = Modifier.size(22.dp)) }
