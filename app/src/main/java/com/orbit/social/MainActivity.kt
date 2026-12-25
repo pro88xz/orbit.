@@ -1494,8 +1494,8 @@ private fun NavItem(
             if (badge > 0) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
-                        .offset(x = 7.dp, y = (-3).dp)
-                        .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
+                        .offset(x = 9.dp, y = (-5).dp)
+                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(CircleShape)
                         .background(indicator),
                     contentAlignment = Alignment.Center
@@ -1503,10 +1503,10 @@ private fun NavItem(
                     Text(
                         if (badge > 9) "9+" else "$badge",
                         color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         style = OrbitType.tabular,
-                        modifier = Modifier.padding(horizontal = 3.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
@@ -1544,7 +1544,7 @@ private fun CreateNavItem(
                 Modifier.requiredSize(OrbitNav.CREATE_DISC_DP.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(OrbitNav.CREATE_PLUS_DP.dp))
             }
         }
     }

@@ -68,10 +68,11 @@ internal object OrbitMotion {
 internal object OrbitNav {
     val bottomTabs = listOf("Home", "Friends", "Create", "Inbox", "You")
     val homeFilters = listOf("Your Orbit", "Nearby", "Discover")
-    const val BAR_CONTENT_DP = 42
-    const val ICON_DP = 24
-    const val CREATE_RING_DP = 32
-    const val CREATE_DISC_DP = 23
+    const val BAR_CONTENT_DP = 44
+    const val ICON_DP = 26
+    const val CREATE_RING_DP = 36
+    const val CREATE_DISC_DP = 27
+    const val CREATE_PLUS_DP = 20
     const val VISIBLE_LABELS = false
     const val CREATE_CONTENT_DESCRIPTION = "Create"
 }
