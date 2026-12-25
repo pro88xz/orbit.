@@ -8,9 +8,17 @@ KEY=(-H "apikey: $SUPABASE_SECRET_KEY")
 fail() { echo "::error title=$1::$2"; exit 1; }
 call() {
   local label=$1; shift
-  local code
-  code=$(curl -sS -o /tmp/resp.out -w '%{http_code}' "$@") || fail "$label" "curl error"
-  if [ "$code" -ge 400 ]; then fail "$label" "HTTP $code $(head -c 300 /tmp/resp.out | tr '\n' ' ')"; fi
+  local code attempt
+  for attempt in 1 2 3 4; do
+    code=$(curl -sS -o /tmp/resp.out -w '%{http_code}' "$@") || code=000
+    if [ "$code" -lt 400 ] && [ "$code" != "000" ]; then return 0; fi
+    if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then
+      fail "$label" "HTTP $code $(head -c 300 /tmp/resp.out | tr '\n' ' ')"
+    fi
+    echo "::warning title=$label::HTTP $code, retry $attempt"
+    sleep $((attempt * 2))
+  done
+  fail "$label" "HTTP $code $(head -c 300 /tmp/resp.out | tr '\n' ' ')"
 }
 
 code=$(curl -s -o /tmp/bucket.out -w '%{http_code}' -X POST "$SUPABASE_URL/storage/v1/bucket" \
