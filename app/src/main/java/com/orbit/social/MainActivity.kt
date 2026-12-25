@@ -449,9 +449,10 @@ private fun OrbitApp() {
     val signedIn = Auth.email(context) != null
     val onProfile = barVisible && state.tab >= 3 && signedIn
     val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
-    // The feed, create studio, You tab, and public profiles stay obsidian black.
+    // The feed, create studio, and profile video player stay dark over full-bleed video.
+    // You, public profiles, and Edit profile follow Light / Dark / System.
     val themedDark = resolveDark(state.themeMode)
-    val alwaysDark = immersive || state.createOpen || onYou || viewingPublic || state.profilePlayerPosts.isNotEmpty()
+    val alwaysDark = immersive || state.createOpen || state.profilePlayerPosts.isNotEmpty()
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
@@ -491,11 +492,11 @@ private fun OrbitApp() {
             ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
-                        if (barVisible) Modifier else Modifier.navigationBarsPadding().imePadding()
+                        if (barVisible || state.editingProfile) Modifier else Modifier.navigationBarsPadding().imePadding()
                     )
                 ) {
                     when {
-                        state.profilePlayerPosts.isNotEmpty() -> ProfilePlayerScreen(state)
+                        state.profilePlayerPosts.isNotEmpty() -> OrbitTheme(true) { ProfilePlayerScreen(state) }
                         state.publicProfileHandle != null -> PublicProfileScreen(state, state.publicProfileHandle!!)
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
@@ -1408,7 +1409,7 @@ private fun Avatar(handle: String, size: Int) {
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val onYou = state.tab >= 3
-    Column(modifier.fillMaxWidth().background(if (onYou) Color.Black else Color.Transparent)) {
+    Column(modifier.fillMaxWidth().background(if (onYou) OrbitTheme.colors.bg else Color.Transparent)) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically

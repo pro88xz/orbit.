@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Another person's public page, in the same Obsidian Black language as Your profile. */
+/** Another person's public page, in the same signature profile language as Your profile. */
 @Composable
 internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     val context = LocalContext.current
@@ -64,6 +64,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var followingThem by remember(handle) { mutableStateOf(handle in state.following) }
     var theyFollowMe by remember(handle) { mutableStateOf(false) }
     val opener = LocalUriHandler.current
+    val look = profileLook()
 
     BackHandler { state.publicProfileHandle = null }
 
@@ -138,7 +139,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Obsidian)) {
+    Box(Modifier.fillMaxSize().background(look.canvas)) {
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 72.dp) }
             missing -> Column(
@@ -148,8 +149,8 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             ) {
                 HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
                 Spacer(Modifier.height(24.dp))
-                Text("Couldn't find that account", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("This profile may have been removed.", color = MuteWhite, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Couldn't find that account", color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("This profile may have been removed.", color = look.mute, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             }
             else -> {
                 val p = profile ?: return@Box
@@ -171,7 +172,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
                                 Text(
                                     "@${p.username}",
-                                    color = MuteWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                    color = look.mute, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -185,11 +186,11 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        p.displayName.ifBlank { p.username }, color = Color.White, fontSize = 22.sp, lineHeight = 26.sp,
+                                        p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
                                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
-                                    Text("@${p.username}", color = MuteWhite, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -198,17 +199,17 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                     Row(
                                         Modifier.padding(top = 10.dp)
                                             .clip(RoundedCornerShape(20.dp))
-                                            .background(ObsidianLink)
-                                            .border(1.dp, HairlineStrong, RoundedCornerShape(20.dp))
+                                            .background(look.link)
+                                            .border(1.dp, look.hairlineStrong, RoundedCornerShape(20.dp))
                                             .noRippleClickable { runCatching { opener.openUri(p.link) } }
                                             .padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Outlined.Link, "Link", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Outlined.Link, "Link", tint = look.ink, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             p.link.substringAfter("://").trimEnd('/') + " ↗",
-                                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                            color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -235,17 +236,17 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(ObsidianPanel)
-                                    .border(1.dp, Hairline, RoundedCornerShape(14.dp))
+                                    .background(look.panel)
+                                    .border(1.dp, look.hairline, RoundedCornerShape(14.dp))
                                     .height(64.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Stat(SupabaseApi.compact(p.following), "FOLLOWING", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(Hairline))
+                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
                                 Stat(SupabaseApi.compact(followers), "FOLLOWERS", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(Hairline))
+                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
                                 Stat(SupabaseApi.compact(likes), "LIKES", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(Hairline))
+                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
                                 Stat(SupabaseApi.compact(views), "VIEWS", Modifier.weight(1f))
                             }
                             Spacer(Modifier.height(14.dp))
@@ -257,10 +258,10 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("This account is private", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("This account is private", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "Follow this account to see their videos.",
-                                    color = MuteWhite, fontSize = 14.sp, textAlign = TextAlign.Center,
+                                    color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
                             }
@@ -271,8 +272,8 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("No public videos yet", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("When they publish, their videos gather here.", color = MuteWhite, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                                Text("No public videos yet", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("When they publish, their videos gather here.", color = look.mute, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                             }
                         }
                     } else {
@@ -299,21 +300,22 @@ private fun FollowPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val look = profileLook()
     Row(
         modifier.height(42.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (primary) Color.White else Color(0xFF141414))
-            .border(1.dp, if (primary) Color.White else Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+            .background(if (primary) look.followFill else look.secondaryFill)
+            .border(1.dp, if (primary) look.followBorder else look.secondaryBorder, RoundedCornerShape(12.dp))
             .noRippleClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (checked) {
-            Icon(Ph.CheckBold, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Icon(Ph.CheckBold, null, tint = look.secondaryInk, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
             label,
-            color = if (primary) Color.Black else Color.White,
+            color = if (primary) look.followInk else look.secondaryInk,
             fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
         )
     }
