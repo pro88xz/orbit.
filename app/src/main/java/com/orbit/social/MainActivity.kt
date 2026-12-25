@@ -305,7 +305,7 @@ private fun OrbitApp() {
     val navDark = if (state.commentsFor != null) themedDark else statusDark
     // The You tab runs its cover to the very top of the screen.
     // Inbox and your profile need an account.
-    val signedIn = Auth.email(activity) != null
+    val signedIn = Auth.email(context) != null
     val onProfile = barVisible && state.tab >= 3 && signedIn
     val topDark = statusDark || (onProfile && state.coverUnderStatus)
     val activity = context as ComponentActivity
@@ -1060,7 +1060,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = state.unread && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0) {
                 state.tab = 2
                 state.unread = 0
             }
