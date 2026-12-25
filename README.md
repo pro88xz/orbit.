@@ -75,7 +75,7 @@ In the GitHub repo, open **Settings → Secrets and variables → Actions** and 
 | `ORBIT_KEY_ALIAS` | `orbit` (or the alias you chose) |
 | `ORBIT_KEY_PASSWORD` | the key password |
 
-The **Build Orbit Android APK** workflow uses those secrets when they are present. If they are missing, pull-request and debug builds still sign with the temporary placeholder key already in the repo. That placeholder is not secret and must not be used for a store release.
+The **Build Orbit Android APK** workflow requires those four secrets on pushes to `main`, `workflow_dispatch`, and pull requests from this repository. Release assemble and bundle tasks fail if any secret is missing. Debug builds use the standard Android debug key and do not need the production keystore. Fork pull requests cannot read repository secrets, so they skip the signed release APK.
 
 Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase setup workflow can apply schema and seed the feed.
 
@@ -88,5 +88,5 @@ GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on push
 1. Run `supabase/schema.sql` in the SQL editor.
 2. Deploy `publish-video`.
 3. Add the four `ORBIT_*` signing secrets.
-4. Confirm Google OAuth SHA-1 matches the **production** keystore, not the temporary one.
+4. Confirm Google OAuth SHA-1 matches the **production** keystore.
 5. Install a release build and check sign-in, upload, comments, Nearby opt-in, Inbox and Settings.

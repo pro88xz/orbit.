@@ -707,7 +707,10 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                         }
                         if (p.views.isNotBlank() && p.views != "0") {
                             Spacer(Modifier.width(8.dp))
-                            Text("${p.views} views", color = White.copy(alpha = .8f), fontSize = 12.sp)
+                            Text(
+                                if (p.views == "1") "1 view" else "${p.views} views",
+                                color = White.copy(alpha = .8f), fontSize = 12.sp
+                            )
                         }
                     }
                 }
@@ -1033,7 +1036,10 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
         }
         Icon(
             Ph.MagnifyingGlassBold, "Search", tint = White,
-            modifier = Modifier.size(NavIconSize).clickable { state.searchOpen = true }
+            modifier = Modifier.size(NavIconSize).clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { state.searchOpen = true }
         )
     }
 }
@@ -1250,10 +1256,12 @@ private fun NavItem(
     onClick: () -> Unit
 ) {
     val tint = OrbitTheme.colors.ink
-    val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .92f else if (selected) 1.1f else 1f, label = "navScale")
     Column(
         modifier.clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            interactionSource = interaction,
             indication = null,
             onClick = onClick
         ).padding(vertical = 4.dp),

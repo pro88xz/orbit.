@@ -277,15 +277,6 @@ internal fun ProfileScreen(state: OrbitState) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Public profile", color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
-                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Stat(SupabaseApi.compact(state.following.size), "Following") { state.followingListOpen = true }
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(followers), "Followers")
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(likesReceived), "Likes")
-                            Spacer(Modifier.width(24.dp))
-                            Stat(SupabaseApi.compact(viewsReceived), "Views")
-                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Box(
@@ -310,6 +301,17 @@ internal fun ProfileScreen(state: OrbitState) {
                             Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
                         }
                     }
+                }
+                // Full-width stats sit under the name and photo so Views is never squeezed beside the avatar.
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Stat(SupabaseApi.compact(state.following.size), "Following", Modifier.weight(1f)) { state.followingListOpen = true }
+                    Stat(SupabaseApi.compact(followers), "Followers", Modifier.weight(1f))
+                    Stat(SupabaseApi.compact(likesReceived), "Likes", Modifier.weight(1f))
+                    Stat(SupabaseApi.compact(viewsReceived), "Views", Modifier.weight(1f))
                 }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
@@ -536,16 +538,25 @@ internal fun ProfileScreen(state: OrbitState) {
 }
 
 @Composable
-private fun Stat(value: String, label: String, onClick: (() -> Unit)? = null) {
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Column(
-        if (onClick != null) Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick
-        ) else Modifier
+        modifier.then(
+            if (onClick != null) Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ) else Modifier
+        ),
+        horizontalAlignment = Alignment.Start
     ) {
-        Text(value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        Text(label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false)
+        Text(
+            value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

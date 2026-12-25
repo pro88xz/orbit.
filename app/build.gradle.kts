@@ -4,6 +4,32 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseStorePath = System.getenv("ORBIT_KEYSTORE_FILE")?.trim().orEmpty()
+val releaseStorePassword = System.getenv("ORBIT_KEYSTORE_PASSWORD").orEmpty()
+val releaseKeyAlias = System.getenv("ORBIT_KEY_ALIAS").orEmpty()
+val releaseKeyPassword = System.getenv("ORBIT_KEY_PASSWORD").orEmpty()
+val releaseStoreFile = releaseStorePath.takeIf { it.isNotBlank() }?.let { file(it) }
+val hasReleaseSigning =
+    releaseStoreFile != null &&
+        releaseStoreFile.isFile &&
+        releaseStorePassword.isNotBlank() &&
+        releaseKeyAlias.isNotBlank() &&
+        releaseKeyPassword.isNotBlank()
+
+fun isReleasePackagingTask(raw: String): Boolean {
+    val name = raw.substringAfterLast(':')
+    return name.equals("assembleRelease", ignoreCase = true) ||
+        name.equals("bundleRelease", ignoreCase = true) ||
+        name.equals("packageRelease", ignoreCase = true) ||
+        name.equals("assemble", ignoreCase = true) ||
+        name.equals("bundle", ignoreCase = true) ||
+        name.equals("build", ignoreCase = true)
+}
+
+fun missingReleaseSigningMessage(): String =
+    "Release signing requires ORBIT_KEYSTORE_FILE pointing to an existing keystore, " +
+        "plus non-blank ORBIT_KEYSTORE_PASSWORD, ORBIT_KEY_ALIAS, and ORBIT_KEY_PASSWORD."
+
 android {
     namespace = "com.orbit.social"
     compileSdk = 35
@@ -22,42 +48,22 @@ android {
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")
     }
 
-    // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Used only when production
-    // secrets are absent, so debug and pull-request builds still install. Never commit a real keystore.
-    val productionStore = sequenceOf(
-        System.getenv("ORBIT_KEYSTORE_PATH"),
-        "orbit-release.keystore"
-    ).mapNotNull { it?.takeIf(String::isNotBlank) }.map { file(it) }.firstOrNull { it.isFile }
-    val productionPassword = System.getenv("ORBIT_KEYSTORE_PASSWORD").orEmpty()
-    val productionAlias = System.getenv("ORBIT_KEY_ALIAS").orEmpty()
-    val productionKeyPassword = System.getenv("ORBIT_KEY_PASSWORD").orEmpty()
-    val useProductionKey = productionStore != null &&
-        productionPassword.isNotBlank() && productionAlias.isNotBlank() && productionKeyPassword.isNotBlank()
-
     signingConfigs {
-        create("temp") {
-            storeFile = file("orbit-temp.keystore")
-            storeType = "pkcs12"
-            storePassword = "orbit-temp"
-            keyAlias = "orbit-temp"
-            keyPassword = "orbit-temp"
-        }
-        if (useProductionKey) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = productionStore
-                storePassword = productionPassword
-                keyAlias = productionAlias
-                keyPassword = productionKeyPassword
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("temp")
-        }
         release {
-            signingConfig = signingConfigs.getByName(if (useProductionKey) "release" else "temp")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -79,6 +85,23 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+if (gradle.startParameter.taskNames.any(::isReleasePackagingTask) && !hasReleaseSigning) {
+    throw GradleException(missingReleaseSigningMessage())
+}
+
+gradle.taskGraph.whenReady {
+    val needsReleaseSigning = allTasks.any { task ->
+        val name = task.name
+        name.equals("assembleRelease", ignoreCase = true) ||
+            name.equals("bundleRelease", ignoreCase = true) ||
+            name.equals("packageRelease", ignoreCase = true) ||
+            name.equals("signReleaseBundle", ignoreCase = true)
+    }
+    if (needsReleaseSigning && !hasReleaseSigning) {
+        throw GradleException(missingReleaseSigningMessage())
+    }
 }
 
 dependencies {
