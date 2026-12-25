@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -199,7 +198,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 if (p.link.isNotBlank()) {
                                     Row(
                                         Modifier.padding(top = 10.dp)
-                                            .liftedProfile(RoundedCornerShape(20.dp), 4.dp, 0.06f)
+                                            .liftedProfile(RoundedCornerShape(20.dp), 20.dp, 10.dp, 3.dp, 0.08f)
                                             .noRippleClickable { runCatching { opener.openUri(p.link) } }
                                             .padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -234,7 +233,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                             }
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                                    .liftedProfile(RoundedCornerShape(18.dp), 10.dp, 0.08f, 0.10f)
+                                    .liftedProfile(RoundedCornerShape(18.dp), 18.dp, 20.dp, 6.dp, 0.10f)
                                     .padding(vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -302,11 +301,12 @@ private fun FollowPill(
     Row(
         modifier.height(42.dp)
             .then(
-                if (primary) Modifier.shadow(
-                    8.dp, shape,
-                    ambientColor = Color.Black.copy(alpha = 0.18f),
-                    spotColor = Color.Black.copy(alpha = 0.18f),
-                ) else Modifier.liftedProfile(shape, 4.dp, 0.06f, hairline = false)
+                if (primary) Modifier.softDropShadow(
+                    color = Color.Black.copy(alpha = 0.24f),
+                    borderRadius = 12.dp,
+                    blurRadius = 14.dp,
+                    offsetY = 5.dp,
+                ) else Modifier.liftedProfile(shape, 12.dp, 10.dp, 3.dp, 0.08f, hairline = false)
             )
             .clip(shape)
             .background(if (primary) look.followFill else look.secondaryFill)

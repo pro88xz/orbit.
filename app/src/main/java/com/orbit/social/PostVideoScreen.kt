@@ -60,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -459,7 +458,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 }
                 Box(
                     Modifier.fillMaxWidth().height(52.dp)
-                        .shadow(8.dp, RoundedCornerShape(999.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                        .softDropShadow(Color.Black.copy(alpha = 0.24f), 26.dp, 14.dp, 5.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (canPost && !uploading) c.accent else c.line)
                         .noRippleClickable(enabled = canPost && !uploading) { publish() },

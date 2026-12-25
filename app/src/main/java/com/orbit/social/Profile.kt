@@ -50,7 +50,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import org.json.JSONArray
 import org.json.JSONObject
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -100,7 +99,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -183,19 +181,20 @@ internal fun profileHairline(): Color =
 @Composable
 internal fun Modifier.liftedProfile(
     shape: Shape,
-    elevation: androidx.compose.ui.unit.Dp,
-    ambient: Float,
-    spot: Float = ambient,
+    radius: Dp,
+    blurRadius: Dp,
+    offsetY: Dp,
+    shadowAlpha: Float,
     fill: Color = profileCardFill(),
     hairline: Boolean = true,
 ): Modifier {
     val line = profileHairline()
     var next = this
-        .shadow(
-            elevation = elevation,
-            shape = shape,
-            ambientColor = Color.Black.copy(alpha = ambient),
-            spotColor = Color.Black.copy(alpha = spot),
+        .softDropShadow(
+            color = Color.Black.copy(alpha = shadowAlpha),
+            borderRadius = radius,
+            blurRadius = blurRadius,
+            offsetY = offsetY,
         )
         .clip(shape)
         .background(fill)
@@ -394,7 +393,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     else Row(
-                        Modifier.liftedProfile(RoundedCornerShape(10.dp), 4.dp, 0.06f)
+                        Modifier.liftedProfile(RoundedCornerShape(10.dp), 10.dp, 10.dp, 3.dp, 0.08f)
                             .noRippleClickable { state.editingProfile = true }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -407,7 +406,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         val opener = LocalUriHandler.current
                         Row(
                             Modifier.padding(top = 10.dp)
-                                .liftedProfile(RoundedCornerShape(20.dp), 4.dp, 0.06f)
+                                .liftedProfile(RoundedCornerShape(20.dp), 20.dp, 10.dp, 3.dp, 0.08f)
                                 .noRippleClickable { runCatching { opener.openUri(link) } }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -424,7 +423,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                        .liftedProfile(RoundedCornerShape(18.dp), 10.dp, 0.08f, 0.10f)
+                        .liftedProfile(RoundedCornerShape(18.dp), 18.dp, 20.dp, 6.dp, 0.10f)
                         .padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -461,10 +460,11 @@ internal fun ProfileScreen(state: OrbitState) {
                         Spacer(Modifier.height(18.dp))
                         Button(
                             onClick = { state.createOpen = true },
-                            modifier = Modifier.shadow(
-                                8.dp, CircleShape,
-                                ambientColor = Color.Black.copy(alpha = 0.18f),
-                                spotColor = Color.Black.copy(alpha = 0.18f),
+                            modifier = Modifier.softDropShadow(
+                                color = Color.Black.copy(alpha = 0.24f),
+                                borderRadius = 24.dp,
+                                blurRadius = 14.dp,
+                                offsetY = 5.dp,
                             ),
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = CircleShape
@@ -571,7 +571,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 Text(
                     if (saving) "Saving\u2026" else "Save", color = look.followInk, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                        .softDropShadow(Color.Black.copy(alpha = 0.24f), 12.dp, 14.dp, 5.dp)
                         .clip(RoundedCornerShape(12.dp)).background(look.followFill)
                         .noRippleClickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
                 )
@@ -675,7 +675,7 @@ internal fun HaloAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     val look = profileLook()
     Box(
         Modifier.size(36.dp)
-            .liftedProfile(CircleShape, 4.dp, 0.06f)
+            .liftedProfile(CircleShape, 18.dp, 10.dp, 3.dp, 0.08f)
             .noRippleClickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = look.ink, modifier = Modifier.size(18.dp)) }
@@ -750,7 +750,7 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
         val track = RoundedCornerShape(16.dp)
         BoxWithConstraints(
             Modifier.fillMaxWidth().height(42.dp)
-                .shadow(6.dp, track, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
+                .softDropShadow(Color.Black.copy(alpha = 0.08f), 16.dp, 14.dp, 4.dp)
                 .background(profileCardFill(), track)
                 .border(0.8.dp, profileHairline(), track)
         ) {
@@ -763,8 +763,8 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
             val pillShape = RoundedCornerShape(13.dp)
             Box(
                 Modifier.offset(x = pillX).width(tabW).fillMaxHeight().padding(3.dp)
-                    .shadow(4.dp, pillShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.10f))
-                    .clip(pillShape).background(look.pill)
+                    .softDropShadow(Color.Black.copy(alpha = 0.22f), 13.dp, 10.dp, 3.dp)
+                    .clip(pillShape).background(if (OrbitTheme.colors.isDark) Color.White else Color(0xFF0A0A0A))
             )
             Row(Modifier.fillMaxSize()) {
                 profileTabs.forEachIndexed { i, (label, icon) ->
@@ -796,12 +796,11 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
     val shadow = androidx.compose.ui.text.TextStyle(
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), androidx.compose.ui.geometry.Offset(0f, 1f), 5f)
     )
-    val look = profileLook()
+    val placeholder = if (OrbitTheme.colors.isDark) Color(0xFF18181B) else Color(0xFFEFEFF1)
     Box(
         Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp))
-            .background(look.tile).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(placeholder).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = look.mute.copy(alpha = .45f), modifier = Modifier.align(Alignment.Center).size(32.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp)
@@ -836,60 +835,15 @@ private val thumbGate = Semaphore(3)
 
 @Composable
 private fun VideoThumb(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val frame by produceState<Bitmap?>(thumbCache.get(url), url) {
         if (value == null) {
-            value = thumbGate.withPermit { withContext(Dispatchers.IO) { grabFrame(url) } }?.also { thumbCache.put(url, it) }
+            value = thumbGate.withPermit {
+                withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, url) }
+            }?.also { thumbCache.put(url, it) }
         }
     }
     frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
-}
-
-private fun grabFrame(url: String): Bitmap? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(url, HashMap())
-        val durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
-        // A few candidates through the clip (the first second is often shaky or dark); keep the sharpest, best-lit one.
-        val times = if (durationUs > 4_000_000) listOf(.15, .35, .55).map { (durationUs * it).toLong() } else listOf(1_000_000L)
-        var best: Bitmap? = null
-        var bestScore = -1.0
-        for (t in times) {
-            val f = retriever.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
-            val score = frameScore(f)
-            if (score > bestScore) { best?.recycle(); best = f; bestScore = score } else f.recycle()
-        }
-        val full = best ?: return null
-        val w = minOf(full.width, 540)
-        val h = (full.height * w / full.width.toFloat()).toInt().coerceAtLeast(1)
-        Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }
-    } catch (e: Exception) {
-        null
-    } finally {
-        runCatching { retriever.release() }
-    }
-}
-
-/** Higher is a better cover: sharp edges, and neither near-black nor blown out. */
-private fun frameScore(frame: Bitmap): Double {
-    val w = 48
-    val h = (frame.height * w / frame.width.toFloat()).toInt().coerceIn(8, 128)
-    val small = Bitmap.createScaledBitmap(frame, w, h, true)
-    val px = IntArray(w * h)
-    small.getPixels(px, 0, w, 0, 0, w, h)
-    if (small !== frame) small.recycle()
-    val luma = DoubleArray(w * h) { i ->
-        val c = px[i]
-        0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)
-    }
-    var edges = 0.0
-    for (y in 0 until h - 1) for (x in 0 until w - 1) {
-        val i = y * w + x
-        edges += Math.abs(luma[i] - luma[i + 1]) + Math.abs(luma[i] - luma[i + w])
-    }
-    edges /= (w * h)
-    val mean = luma.average()
-    val light = (1.0 - Math.abs(mean - 120.0) / 160.0).coerceIn(0.2, 1.0)
-    return edges * light
 }
 
 @Composable

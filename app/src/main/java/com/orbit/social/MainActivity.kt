@@ -704,7 +704,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     }
     VerticalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize().padding(bottom = 4.dp),
+        modifier = modifier.fillMaxSize(),
         pageSpacing = 0.dp,
         userScrollEnabled = state.commentsFor == null,
         beyondViewportPageCount = 1
@@ -713,9 +713,9 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         val inWindow = page == currentPage || page == currentPage + 1
         val hearts = remember(p.key) { mutableStateListOf<HeartBurst>() }
         Box(
-            // Full width, left edge to right edge, with all four corners rounded.
+            // Full width, with the top corners rounded and a square bottom so the scrubber meets the nav with no seam.
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(Ink)
                 .pointerInput(p.key, page == currentPage) {
                     detectTapGestures(
@@ -1435,7 +1435,7 @@ private fun Avatar(handle: String, size: Int) {
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val onVideo = state.tab == 0 || state.tab == 1
-    Column(modifier.fillMaxWidth().background(if (onVideo) Color.Transparent else OrbitTheme.colors.bg)) {
+    Column(modifier.fillMaxWidth().background(if (onVideo) Color.Black else OrbitTheme.colors.bg)) {
         if (!onVideo) Box(Modifier.fillMaxWidth().height(0.5.dp).background(OrbitTheme.colors.line))
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
