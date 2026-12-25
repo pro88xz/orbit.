@@ -162,6 +162,7 @@ object SupabaseApi {
         qualityOk: Boolean,
         geohash: String?,
         region: String?,
+        visibility: String = "public",
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         val session = Session.refresh(context) ?: throw UploadException("Sign in to share a video.")
@@ -250,6 +251,10 @@ object SupabaseApi {
             .put("quality_ok", qualityOk)
         if (!geohash.isNullOrBlank()) payload.put("geohash", geohash)
         if (!region.isNullOrBlank()) payload.put("region", region)
+        payload.put("visibility", when (visibility) {
+            "friends", "orbit" -> visibility
+            else -> "public"
+        })
 
         val fn = Session.call(
             "POST", "functions/v1/publish-video", session.token, "application/json",
@@ -280,7 +285,7 @@ object SupabaseApi {
     suspend fun fetchPosts(context: Context? = null): List<FeedPost> = withContext(Dispatchers.IO) {
         val published = rest(
             "GET",
-            "posts?select=*&status=eq.published&moderation_status=eq.published&order=created_at.desc&limit=50",
+            "posts?select=*&status=eq.published&moderation_status=eq.published&visibility=eq.public&order=created_at.desc&limit=50",
             token = token(context)
         )
         val (code, text) = if (published.first in 200..299) published else rest(

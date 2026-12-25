@@ -168,6 +168,11 @@ alter table public.posts add column if not exists quality_attested boolean not n
 alter table public.posts add column if not exists published_via text not null default 'legacy';
 -- Lifecycle for Your Orbit vs public feeds. One row per video; Discover/Nearby only show published.
 alter table public.posts add column if not exists status text not null default 'published';
+-- public: anyone; friends: mutual friends; orbit: only the author.
+alter table public.posts add column if not exists visibility text not null default 'public';
+alter table public.posts drop constraint if exists posts_visibility_ck;
+alter table public.posts add constraint posts_visibility_ck
+  check (visibility in ('public', 'friends', 'orbit'));
 
 alter table public.posts drop constraint if exists posts_caption_len;
 alter table public.posts add constraint posts_caption_len check (char_length(caption) <= 2200);
@@ -311,7 +316,21 @@ begin
      and (auth.uid() is null or auth.uid() <> a) then
     return false;
   end if;
-  return public.can_view_author(a);
+  if auth.uid() is not null and auth.uid() = a then return true; end if;
+  if not public.can_view_author(a) then return false; end if;
+  return public.can_view_visibility(p_post);
+end $$;
+
+create or replace function public.can_view_visibility(p_post uuid)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare a uuid; vis text;
+begin
+  select author_id, coalesce(visibility, 'public') into a, vis from public.posts where id = p_post;
+  if not found then return false; end if;
+  if auth.uid() is not null and auth.uid() = a then return true; end if;
+  if vis = 'public' then return true; end if;
+  if vis = 'friends' then return public.is_mutual_friend(auth.uid(), a); end if;
+  return false;
 end $$;
 
 create or replace function public.is_mutual_friend(p_a uuid, p_b uuid)
@@ -816,6 +835,7 @@ begin
        and p.moderation_status = 'published'
        and p.geohash is not null
        and p.geohash like prefix || '%'
+       and coalesce(p.visibility, 'public') = 'public'
        and public.can_view_author(p.author_id)
      order by p.created_at desc
      limit greatest(1, least(coalesce(p_limit, 40), 50));
@@ -880,6 +900,7 @@ begin
        and po.moderation_status = 'published'
        and po.author_id is not null
        and public.is_mutual_friend(me, po.author_id)
+       and coalesce(po.visibility, 'public') in ('public', 'friends')
        and public.can_view_author(po.author_id)
      order by po.created_at desc
      limit greatest(1, least(coalesce(p_limit, 40), 50));
@@ -1033,6 +1054,7 @@ begin
 end $$;
 
 -- Called only by the publish-video Edge Function (service role). Clients cannot insert posts.
+drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text);
 create or replace function public.publish_video(
   p_author uuid,
   p_caption text,
@@ -1045,9 +1067,10 @@ create or replace function public.publish_video(
   p_watermark_attested boolean,
   p_quality_attested boolean,
   p_geohash text default null,
-  p_region text default null
+  p_region text default null,
+  p_visibility text default 'public'
 ) returns public.posts language plpgsql security definer set search_path = public as $$
-declare handle text; row public.posts; geo text; priv public.user_privacy_settings;
+declare handle text; row public.posts; geo text; priv public.user_privacy_settings; vis text;
 begin
   if p_author is null then raise exception 'Missing author'; end if;
   select username into handle from public.orbit_profiles where id = p_author;
@@ -1070,6 +1093,8 @@ begin
   if not coalesce(p_watermark_attested, false) or not coalesce(p_quality_attested, false) then
     raise exception 'Upload checks did not pass';
   end if;
+  vis := lower(coalesce(nullif(trim(p_visibility), ''), 'public'));
+  if vis not in ('public', 'friends', 'orbit') then vis := 'public'; end if;
   priv := public.privacy_of(p_author);
   geo := null;
   if priv.nearby_opt_in and p_geohash is not null and lower(p_geohash) ~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$' then
@@ -1077,11 +1102,11 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    geohash, region, moderation_status, status, watermark_attested, quality_attested, published_via
+    geohash, region, moderation_status, status, visibility, watermark_attested, quality_attested, published_via
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
     geo, case when geo is null then null else left(p_region, 80) end,
-    'published', 'published', true, true, 'edge'
+    'published', 'published', vis, true, true, 'edge'
   ) returning * into row;
   return row;
 end $$;
@@ -1131,6 +1156,10 @@ create policy "posts visible" on public.posts for select
       status = 'published'
       and moderation_status = 'published'
       and public.can_view_author(author_id)
+      and (
+        coalesce(visibility, 'public') = 'public'
+        or (coalesce(visibility, 'public') = 'friends' and public.is_mutual_friend((select auth.uid()), author_id))
+      )
     )
     or ((select auth.uid()) is not null and (select auth.uid()) = author_id)
   );
@@ -1250,7 +1279,8 @@ revoke all on function public.mark_notifications_read(uuid[]) from public;
 revoke all on function public.unread_counts() from public;
 revoke all on function public.profile_counts(text) from public;
 revoke all on function public.profile_stats(text) from public;
-revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text) from public;
+revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) from public;
+revoke all on function public.can_view_visibility(uuid) from public;
 revoke all on function public.generate_unique_username() from public;
 
 grant execute on function public.set_follow(text, boolean) to authenticated;
@@ -1279,7 +1309,7 @@ grant execute on function public.profile_counts(text) to anon, authenticated;
 grant execute on function public.profile_stats(text) to anon, authenticated;
 revoke all on function public.public_profile(text) from public;
 grant execute on function public.public_profile(text) to anon, authenticated;
-grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text) to service_role;
+grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) to service_role;
 
 -- ───────────── Storage ─────────────
 

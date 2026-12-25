@@ -451,7 +451,8 @@ private fun OrbitApp() {
     // The feed, create studio, and profile video player stay dark over full-bleed video.
     // You, public profiles, and Edit profile follow Light / Dark / System.
     val themedDark = resolveDark(state.themeMode)
-    val alwaysDark = immersive || state.createOpen || state.profilePlayerPosts.isNotEmpty()
+    val createCamera = state.createOpen && state.pickedVideo == null
+    val alwaysDark = immersive || createCamera || state.profilePlayerPosts.isNotEmpty()
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
@@ -486,12 +487,12 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onYou || viewingPublic) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || createCamera || onYou || viewingPublic || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
-                        if (barVisible || state.editingProfile) Modifier else Modifier.navigationBarsPadding().imePadding()
+                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.navigationBarsPadding().imePadding()
                     )
                 ) {
                     when {

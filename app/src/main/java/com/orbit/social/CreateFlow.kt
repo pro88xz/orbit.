@@ -33,8 +33,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import android.content.Intent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
@@ -126,6 +133,11 @@ import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
@@ -180,7 +192,7 @@ private fun soon(context: Context, what: String) {
     Notice.show("$what is coming soon")
 }
 
-private fun closeCreate(state: OrbitState) {
+internal fun closeCreate(state: OrbitState) {
     state.pickedVideo = null
     state.textOpen = false
     state.createTab = TAB_CAMERA
@@ -203,9 +215,9 @@ internal fun CreateFlow(state: OrbitState) {
             else -> closeCreate(state)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else Color.Black)) {
         when {
-            picked != null -> Box(Modifier.statusBarsPadding()) { PostVideoScreen(state, picked) }
+            picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
             else -> CameraScreen(state)
@@ -289,307 +301,6 @@ private fun TagChip(label: String, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 8.dp)
     )
 }
-
-/**
- * "New video": the chosen video plays live (looping) so you see exactly what people will see, with a
- * caption and quick hashtags. Share uploads it and puts it at the top of the feed.
- */
-@Composable
-private fun PostVideoScreen(state: OrbitState, uri: Uri) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var caption by remember { mutableStateOf("") }
-    var progress by remember { mutableStateOf<Float?>(null) } // null = not uploading
-    var error by remember { mutableStateOf<String?>(null) }
-    var muted by remember { mutableStateOf(true) }
-    val uploading = progress != null
-    val handle = remember { deviceHandle(context) }
-
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked != null && progress == null) state.pickedVideo = picked
-    }
-    val info by produceState<VideoInfo?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
-            } ?: -1L
-            val meta = runCatching {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(context, uri)
-                    Triple(
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    )
-                } finally { r.release() }
-            }.getOrDefault(Triple(0L, 0, 0))
-            VideoInfo(meta.first, size, meta.second, meta.third)
-        }
-    }
-    val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
-
-    // Orbit is for original videos: scan before anything is uploaded for another app's watermark.
-    val scan by produceState<WatermarkCheck.Result?>(null, uri) {
-        value = try {
-            WatermarkCheck.scan(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // If the scan itself cannot run on this phone, don't lock people out of posting.
-            WatermarkCheck.Result.Clear
-        }
-    }
-    val quality by produceState<String?>(null, uri) {
-        value = try {
-            QualityCheck.problem(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ""
-        }
-    }
-    val scanning = scan == null || quality == null
-    val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
-    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear && quality == ""
-
-    // Live preview: the real file, looping, silent until tapped. Paused when the app goes to the background.
-    val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            playWhenReady = true
-            prepare()
-        }
-    }
-    DisposableEffect(player) {
-        val lifecycle = (context as? ComponentActivity)?.lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
-            else if (event == Lifecycle.Event.ON_START) player.play()
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); player.release() }
-    }
-    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
-
-    fun addTag(tag: String) {
-        if (uploading) return
-        if (tag == "@") { caption = (caption + "@").take(2200); return }
-        if (caption.split(" ", "\n").contains(tag)) return
-        val gap = if (caption.isEmpty() || caption.endsWith(" ") || caption.endsWith("\n")) "" else " "
-        caption = (caption + gap + tag + " ").take(2200)
-    }
-
-    fun publish() {
-        if (uploading || !canPost) return
-        if (Auth.email(context) == null) {
-            error = "Sign in to share a video."
-            return
-        }
-        error = null
-        progress = 0f
-        scope.launch {
-            try {
-                val privacy = SupabaseApi.loadPrivacy(context)
-                val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
-                val meta = info ?: withContext(Dispatchers.IO) {
-                    val r = MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(context, uri)
-                        VideoInfo(
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                            -1L,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                        )
-                    } finally { r.release() }
-                }
-                val post = SupabaseApi.publishVideo(
-                    context = context,
-                    resolver = context.contentResolver,
-                    uri = uri,
-                    caption = caption.trim(),
-                    width = meta.width,
-                    height = meta.height,
-                    durationMs = meta.durationMs,
-                    watermarkClear = scan is WatermarkCheck.Result.Clear,
-                    qualityOk = quality == "",
-                    geohash = hash,
-                    region = null
-                ) { progress = it }
-                state.posts = listOf(post) + state.posts.filter { it.key != post.key }
-                state.yourOrbitPosts = listOf(post) + state.yourOrbitPosts.filter { it.key != post.key }
-                Notice.show("Your video is live")
-                state.tab = 0
-                state.feed = 0
-                closeCreate(state)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = (e as? UploadException)?.message ?: "Couldn't upload. Check your connection and try again."
-                progress = null
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
-            Icon(
-                Icons.Outlined.Close, "Back", tint = Color.White,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { state.pickedVideo = null }
-            )
-            Text("New video", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(
-                    Modifier.width(168.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { muted = !muted }
-                ) {
-                    VideoPlayer(player, Modifier.fillMaxSize())
-                    Box(
-                        Modifier.align(Alignment.BottomStart).padding(10.dp).size(34.dp).clip(CircleShape)
-                            .background(Color.Black.copy(alpha = .55f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            if (muted) "Sound off" else "Sound on",
-                            tint = Color.White, modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Creating as", color = CfMuted, fontSize = 13.sp)
-                    Text(handle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(14.dp))
-                    info?.let { i ->
-                        val parts = buildList {
-                            if (i.durationMs > 0) add(formatDuration(i.durationMs))
-                            if (i.sizeBytes > 0) add("%.1f MB".format(i.sizeBytes / 1_048_576.0))
-                        }
-                        if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Tap the video to turn sound on or off.", color = CfMuted, fontSize = 13.sp)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Change video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                            .noRippleClickable(enabled = !uploading) {
-                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            }
-                            .padding(horizontal = 16.dp, vertical = 9.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            OutlinedTextField(
-                value = caption,
-                onValueChange = { if (!uploading) caption = it.take(2200) },
-                placeholder = { Text("Say something about your video…", color = CfMuted) },
-                minLines = 3,
-                maxLines = 6,
-                enabled = !uploading,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    disabledTextColor = CfMuted,
-                    focusedBorderColor = OrbitAccent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
-                    cursorColor = OrbitAccent
-                )
-            )
-            Text(
-                "${caption.length}/2200", color = CfMuted, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TagChip("@ mention") { addTag("@") }
-                suggestedTags.forEach { tag -> TagChip(tag) { addTag(tag) } }
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "Public: anyone can watch it as soon as you share it. Only share original videos: ones with another app's watermark, like TikTok's, aren't allowed.",
-                color = CfMuted, fontSize = 13.sp
-            )
-            if (scanning) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OrbitLoader(diameter = 26.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Checking your video…", color = CfMuted, fontSize = 14.sp)
-                }
-            }
-            blockedBrand?.let { brand ->
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "This video has a $brand watermark, so it can't be shared on Orbit. Share your original version without the logo, or pick a different video.",
-                    color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-            quality?.takeIf { it.isNotEmpty() }?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (tooBig) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "This video is ${(info?.sizeBytes ?: 0) / 1_048_576} MB. Orbit accepts videos up to 50 MB, so pick a shorter one.",
-                    color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-            error?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = CfError, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            progress?.let { p ->
-                LinearProgressIndicator(
-                    progress = { p },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = OrbitAccent,
-                    trackColor = Color.White.copy(alpha = 0.14f)
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            Button(
-                onClick = { publish() },
-                enabled = !uploading && canPost,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbitAccent, contentColor = OrbitOnAccent, disabledContainerColor = Color.Black, disabledContentColor = CfMuted
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    when {
-                        progress == null && scanning -> "Checking video…"
-                        progress == null && (blockedBrand != null || !quality.isNullOrEmpty()) -> "Can't share this video"
-                        progress == null -> if (error != null) "Try again" else "Share"
-                        progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
-                        else -> "Going live…"
-                    },
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
 
 // ───────────────────────────── Camera ─────────────────────────────
 

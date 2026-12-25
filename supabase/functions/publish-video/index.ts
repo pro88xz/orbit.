@@ -27,6 +27,7 @@ type Body = {
   quality_ok?: boolean;
   geohash?: string | null;
   region?: string | null;
+  visibility?: string | null;
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -179,6 +180,7 @@ Deno.serve(async (req) => {
     p_quality_attested: true,
     p_geohash: body.geohash ?? null,
     p_region: body.region ?? null,
+    p_visibility: body.visibility ?? "public",
   });
   if (publishError) {
     return json(400, { error: publishError.message || "Could not publish that video." });
