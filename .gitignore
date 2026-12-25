@@ -1,7 +1,6 @@
 # Production signing material never belongs in this public repo.
 *.jks
 *.keystore
-!app/orbit-temp.keystore
 keystore.properties
 local.properties
 
