@@ -86,13 +86,18 @@ internal fun InboxScreen(state: OrbitState) {
             Text("Inbox", color = OrbitTheme.colors.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            listOf("Messages", "Activity").forEachIndexed { i, label ->
+            listOf("Direct Messages", "Notifications").forEachIndexed { i, label ->
                 Text(
                     label,
                     color = if (tab == i) OrbitTheme.colors.ink else OrbitTheme.colors.muted,
                     fontSize = 16.sp,
                     fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier.clickable {
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {
                         tab = i
                         if (i == 1) scope.launch {
                             SupabaseApi.markNotificationsRead(context)
@@ -105,7 +110,7 @@ internal fun InboxScreen(state: OrbitState) {
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 56.dp) }
         } else if (tab == 0) {
-            if (threads.isEmpty()) EmptyInbox("No messages yet", "Open someone's profile from a video, or wait for a reply from your orbit.")
+            if (threads.isEmpty()) EmptyInbox("No messages yet", "Open a conversation from Friends or a profile. Direct messages stay in this tab.")
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(threads, key = { it.id }) { t ->
                     Row(
@@ -129,7 +134,7 @@ internal fun InboxScreen(state: OrbitState) {
                 }
             }
         } else {
-            if (notices.isEmpty()) EmptyInbox("Nothing new", "Likes, comments, orbit adds and messages land here.")
+            if (notices.isEmpty()) EmptyInbox("Nothing new", "Likes, comments, follows and other activity land here, separate from Direct Messages.")
             else LazyColumn(Modifier.fillMaxSize()) {
                 items(notices, key = { it.id }) { n ->
                     Row(

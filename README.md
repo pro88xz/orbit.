@@ -7,13 +7,13 @@ Orbit is a short-video app for Android, built to compete directly with TikTok.
 ## How Orbit is different
 
 - **Quality bar.** Re-uploads and low-quality clips don’t get in.
-- **Your people first.** Add creators to your **inner circle** or **outer ring**. **Your Orbit** shows only them, inner circle first.
+- **Your Orbit is private.** It is your own published videos, visible only to you. Discover is worldwide, Nearby is local, and Friends are mutual follows.
 - **Watch without an account.** The first screen plays a video, and “Just watch” goes straight to the feed.
 
 ## What works today
 
 - Vertical video feed with like, save, share, seek and real view counts
-- **Discover**, **Nearby** (opt-in, city-level) and **Your Orbit** feeds, and a **Friends** tab
+- **Your Orbit** (private publishing history), **Nearby** (opt-in, city-level), **Discover** (worldwide), and **Friends** (mutual follows)
 - Record (15 s or 60 s, flash and flip) or pick a video, then share it (up to 50 MB)
 - Email and password accounts, Continue with Google, saved passwords
 - Database-generated unique usernames, plus username editing on Edit profile

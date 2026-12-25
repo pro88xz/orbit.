@@ -20,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.launch
 
 /** Playback line you can tap or drag to move through the clip. It thickens while held. */
 @Composable
@@ -91,6 +92,7 @@ private fun saveVideo(context: Context, url: String) {
 /** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
 @Composable
 internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
     @Composable
     fun Item(label: String, action: () -> Unit) =
         TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
@@ -101,6 +103,31 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
         text = {
             Column {
                 if (videoUrl?.startsWith("http") == true) Item("Save video") { saveVideo(context, videoUrl) }
+                val mine = handle == deviceHandle(context)
+                val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
+                if (mine && post?.id != null) {
+                    if (post.status == "removed") Item("Make public again") {
+                        scope.launch {
+                            val updated = SupabaseApi.setPostStatus(context, post.id, "published")
+                            if (updated == null) Notice.show("Couldn't restore that video")
+                            else {
+                                state.yourOrbitPosts = state.yourOrbitPosts.map { if (it.id == post.id) updated else it }
+                                state.reload()
+                                Notice.show("Video is public again")
+                            }
+                        }
+                    } else Item("Remove from public") {
+                        scope.launch {
+                            val updated = SupabaseApi.setPostStatus(context, post.id, "removed")
+                            if (updated == null) Notice.show("Couldn't remove that video")
+                            else {
+                                state.yourOrbitPosts = state.yourOrbitPosts.map { if (it.id == post.id) updated else it }
+                                state.posts = state.posts.filter { it.id != post.id }
+                                Notice.show("Removed from Discover. It stays in Your Orbit.")
+                            }
+                        }
+                    }
+                }
                 Item("Message $handle") {
                     if (Auth.email(context) == null) Notice.show("Sign in to send messages")
                     else {

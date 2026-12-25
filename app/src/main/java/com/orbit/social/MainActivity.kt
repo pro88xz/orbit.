@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.Spa
@@ -173,7 +174,9 @@ data class FeedPost(
     val verified: Boolean = false,
     val id: String? = null,
     val views: String = "0",
-    val authorId: String? = null
+    val authorId: String? = null,
+    /** draft, processing, published, or removed. Public feeds only show published. */
+    val status: String = "published"
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -198,8 +201,17 @@ class OrbitState {
     fun reload() { reloadTick++ }
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(0)
-    /** 0 = Your Orbit (only people you added), 1 = Nearby (not live yet), 2 = Discover (everyone). */
+    /** 0 = Your Orbit (your own published videos, private), 1 = Nearby, 2 = Discover. */
     var feed by mutableIntStateOf(2)
+    var yourOrbitPosts by mutableStateOf<List<FeedPost>>(emptyList())
+    var yourOrbitReady by mutableStateOf(false)
+    var friends by mutableStateOf<List<SocialPerson>>(emptyList())
+    var friendsPosts by mutableStateOf<List<FeedPost>>(emptyList())
+    var friendsReady by mutableStateOf(false)
+    val following = mutableStateListOf<String>()
+    var nearbyRegion by mutableStateOf<String?>(null)
+    var nearbyControlsOpen by mutableStateOf(false)
+    var followingListOpen by mutableStateOf(false)
     /** Likes and saves are per post (keyed by [FeedPost.key]), never shared between posts. */
     val likedPosts = mutableStateListOf<String>()
     val savedPosts = mutableStateListOf<String>()
@@ -255,6 +267,19 @@ private fun OrbitApp() {
         } catch (e: Exception) {
             state.loadState = LOAD_FAILED
         }
+        if (Auth.email(context) != null) {
+            state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
+            state.yourOrbitReady = true
+            state.friends = runCatching { SupabaseApi.fetchMutualFriends(context) }.getOrDefault(state.friends)
+            state.friendsPosts = runCatching { SupabaseApi.fetchFriendsFeed(context) }.getOrDefault(state.friendsPosts)
+            state.friendsReady = true
+        } else {
+            state.yourOrbitPosts = emptyList()
+            state.yourOrbitReady = true
+            state.friends = emptyList()
+            state.friendsPosts = emptyList()
+            state.friendsReady = true
+        }
     }
     remember { state.themeMode = ThemeMode.load(context) }
     val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
@@ -304,6 +329,10 @@ private fun OrbitApp() {
             state.savedPosts.clear()
             state.savedPosts.addAll(remote)
         }
+        SupabaseApi.remoteFollowing(context)?.let { remote ->
+            state.following.clear()
+            state.following.addAll(remote)
+        }
         SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
     }
     LaunchedEffect(Unit) {
@@ -335,6 +364,17 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) {
+        snapshotFlow { state.following.toSet() }.collectLatest { following ->
+            if (Auth.email(context) == null) return@collectLatest
+            kotlinx.coroutines.delay(400)
+            val remote = SupabaseApi.remoteFollowing(context) ?: return@collectLatest
+            for (h in following - remote) SupabaseApi.setFollow(context, h, true)
+            for (h in remote - following) SupabaseApi.setFollow(context, h, false)
+            state.friends = runCatching { SupabaseApi.fetchMutualFriends(context) }.getOrDefault(state.friends)
+            state.friendsPosts = runCatching { SupabaseApi.fetchFriendsFeed(context) }.getOrDefault(state.friendsPosts)
+        }
+    }
+    LaunchedEffect(Unit) {
         while (true) {
             if (Auth.email(context) != null) {
                 SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
@@ -348,7 +388,7 @@ private fun OrbitApp() {
         showLaunch = false
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
-    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile
+    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen
     val immersive = barVisible && (state.tab == 0 || state.tab == 1)
     // The feed and the create studio are always black. Every other screen follows the chosen theme.
     val themedDark = resolveDark(state.themeMode)
@@ -403,9 +443,10 @@ private fun OrbitApp() {
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
                         state.createOpen -> CreateFlow(state)
+                        state.followingListOpen -> FollowingListScreen(state)
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
-                            1 -> FriendsScreen(state)
+                            1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Log in to see people who follow you back.", Ph.UsersBold) { state.authOpen = true }
                             2 -> if (signedIn) InboxScreen(state) else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
                             else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
                         }
@@ -488,59 +529,65 @@ private val feedFilters = listOf("Your Orbit", "Nearby", "Discover")
 
 @Composable
 private fun HomeScreen(state: OrbitState) {
-    // Your Orbit = only people you added, inner circle first. Discover = everyone.
+    val context = LocalContext.current
+    val signedIn = Auth.email(context) != null
     val shown = when (state.feed) {
-        FEED_ORBIT -> state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
+        FEED_ORBIT -> state.yourOrbitPosts
         FEED_NEARBY -> state.nearbyPosts
-        else -> state.posts
+        else -> state.posts.filter { it.status == "published" }
+    }
+    LaunchedEffect(state.feed, state.reloadTick, signedIn) {
+        if (state.feed == FEED_ORBIT && signedIn) {
+            state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
+            state.yourOrbitReady = true
+        }
     }
     Box(Modifier.fillMaxSize().background(Ink)) {
-        if (state.feed == FEED_NEARBY && shown.isEmpty()) {
-            NearbyGate(
+        when {
+            state.feed == FEED_ORBIT && !signedIn -> YourOrbitSignedOut(
+                onSignIn = { state.authOpen = true },
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
+            )
+            state.feed == FEED_ORBIT && !state.yourOrbitReady -> Box(
+                Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
+                contentAlignment = Alignment.Center
+            ) { OrbitLoader(diameter = 80.dp) }
+            state.feed == FEED_ORBIT && shown.isEmpty() -> EmptyYourOrbit(
+                state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
+            )
+            state.feed == FEED_NEARBY && shown.isEmpty() -> NearbyGate(
                 state,
                 optedIn = state.nearbyOptIn,
                 onNeedSignIn = { state.authOpen = true },
                 onOpenSettings = { state.settingsOpen = true },
                 modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
-        } else if (state.posts.isEmpty() && state.feed != FEED_NEARBY) {
-            FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
-        } else if (shown.isEmpty()) {
-            EmptyOrbitFeed(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
-        } else {
-            // Re-key on the tab so switching feeds starts again at the first card.
-            key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
-            // Soft shade so the header stays readable over bright video.
-            if (state.commentsFor == null) Box(
-                Modifier.fillMaxWidth().height(180.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Black.copy(alpha = .55f), Color.Transparent)))
+            state.feed == FEED_DISCOVER && state.posts.isEmpty() -> FeedStatus(
+                state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
+            shown.isEmpty() -> FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
+            else -> {
+                key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
+                if (state.commentsFor == null) Box(
+                    Modifier.fillMaxWidth().height(180.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Black.copy(alpha = .55f), Color.Transparent)))
+                )
+            }
         }
-        if (state.commentsFor == null) HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
-    }
-}
-
-/** Videos from the people you added, closest first, under a simple title. */
-@Composable
-private fun FriendsScreen(state: OrbitState) {
-    val videos = state.posts.filter { it.videoUrl != null }
-    val mine = videos.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] }
-    // With no friend videos yet, show everyone's so the screen is never empty.
-    val shown = mine.ifEmpty { videos }.ifEmpty { state.posts }
-    Box(Modifier.fillMaxSize().background(Ink)) {
-        if (state.posts.isEmpty()) FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
-        else key(mine.isEmpty()) { FeedPager(state, shown, Modifier.fillMaxSize()) }
-        if (state.commentsFor == null) Box(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent)))
-                .statusBarsPadding().height(56.dp).padding(horizontal = 22.dp)
-        ) {
-            Text("Friends", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
-            Icon(
-                Ph.MagnifyingGlassBold, "Search", tint = White,
-                modifier = Modifier.align(Alignment.CenterEnd).size(NavIconSize).clickable { state.searchOpen = true }
-            )
+        if (state.commentsFor == null) {
+            HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            if (state.feed == FEED_ORBIT && signedIn) {
+                YourOrbitPrivacyChip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
+            }
+            if (state.feed == FEED_NEARBY) {
+                NearbyLoader(state)
+                NearbyLocationPill(
+                    state,
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 58.dp)
+                )
+            }
         }
+        if (state.nearbyControlsOpen) NearbyControlsSheet(state)
     }
 }
 
@@ -549,7 +596,7 @@ private fun FriendsScreen(state: OrbitState) {
  * (Add to orbit, like, comment, save) sit in a horizontal row on the card itself.
  */
 @Composable
-private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
+internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val pagerState = rememberPagerState(posts.indexOfFirst { it.key == state.startKey }.coerceAtLeast(0)) { posts.size }
     LaunchedEffect(Unit) { state.startKey = null }
@@ -681,6 +728,24 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                 }
             }
             ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 24.dp))
+            if (p.status != "published") {
+                Text(
+                    when (p.status) {
+                        "draft" -> "Draft"
+                        "processing" -> "Processing"
+                        "removed" -> "Removed from public"
+                        else -> p.status.replaceFirstChar { it.uppercase() }
+                    },
+                    color = White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 108.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .55f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
                 BufferingSpinner(pool.playerFor(page))
@@ -702,14 +767,21 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val inOrbit = post.handle in state.orbit
-        // The badge hangs off the bottom of the avatar: + to add, a tick once they're in your orbit.
+        val mine = post.handle == deviceHandle(context)
+        val following = post.handle in state.following
+        // One-way Follow. Friendship is mutual and lives on the Friends tab.
         Box(
             Modifier.size(width = 46.dp, height = 55.dp).clickable(
-                onClickLabel = if (inOrbit) "Remove ${post.handle} from your orbit" else "Add ${post.handle} to your orbit"
+                enabled = !mine,
+                onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
             ) {
-                val added = state.toggleOrbit(post.handle)
-                Notice.show(if (added) "Added to your orbit" else "Removed from your orbit")
+                if (Auth.email(context) == null) {
+                    Notice.show("Sign in to follow people")
+                    return@clickable
+                }
+                val next = !following
+                if (next) state.following.add(post.handle) else state.following.remove(post.handle)
+                Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
             }
         ) {
             Box(
@@ -723,11 +795,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 )
                 AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
             }
-            Box(
+            if (!mine) Box(
                 Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(if (inOrbit) Ph.CheckBold else Ph.PlusBold, null, tint = OnAccent, modifier = Modifier.size(12.dp))
+                Icon(if (following) Ph.CheckBold else Ph.PlusBold, null, tint = OnAccent, modifier = Modifier.size(12.dp))
             }
         }
         DockAction(
@@ -871,22 +943,63 @@ private fun NearbyNotLive(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EmptyOrbitFeed(state: OrbitState, modifier: Modifier = Modifier) {
+private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = .45f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Lock, null, tint = White.copy(alpha = .9f), modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "Your Orbit · Only you can see this collection",
+            color = White.copy(alpha = .9f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun YourOrbitSignedOut(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        OrbitSystem(emptyList(), emptyList(), {}, {}, Modifier.size(230.dp))
-        Spacer(Modifier.height(26.dp))
-        Text("Your orbit is empty", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Icon(Icons.Outlined.Lock, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("Sign in to view Your Orbit", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Add people from Discover and their posts will gather here, close friends first.",
+            "Your Orbit is your private collection of videos you published. Only you can see it.",
+            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
+        )
+        Button(onClick = onSignIn, colors = accentButtonColors(), shape = ButtonShape) { Text("Log in") }
+    }
+}
+
+@Composable
+private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Ph.PlanetBold, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("Nothing published yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Videos you publish appear here privately, and go live in Discover for everyone else.",
             color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp)
         )
         Spacer(Modifier.height(22.dp))
-        Button(onClick = { state.feed = FEED_DISCOVER }, colors = accentButtonColors(), shape = ButtonShape) { Text("Go to Discover") }
+        Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Create a video") }
     }
 }
 
@@ -938,7 +1051,11 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         style = androidx.compose.ui.text.TextStyle(
             shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
         ),
-        modifier = Modifier.clickable { onClick() }.padding(vertical = 12.dp)
+        modifier = Modifier.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        ).padding(vertical = 12.dp)
     )
 }
 
@@ -1088,7 +1205,7 @@ private fun SearchScreen(state: OrbitState) {
             modifier = Modifier.fillMaxWidth(), singleLine = true, shape = FieldShape, colors = orbitFieldColors(),
             placeholder = { Text("Search isn't live yet", color = OrbitTheme.colors.muted) }
         )
-        Text("Search is on the way. For now, add people from Discover to build your orbit.", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
+        Text("Search is on the way. For now, follow creators from Discover. Follow each other to become Friends.", color = OrbitTheme.colors.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
 
@@ -1135,7 +1252,11 @@ private fun NavItem(
     val tint = OrbitTheme.colors.ink
     val scale by animateFloatAsState(if (selected) 1.1f else 1f, label = "navScale")
     Column(
-        modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        modifier.clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        ).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
@@ -1165,7 +1286,7 @@ private fun NavItem(
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -1201,6 +1322,6 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = OrbitTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text("Create", color = OrbitTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
