@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 /** The signed-in person's profile on the server: details, photo, cover and pinned videos. */
 internal object ProfileData {
-    private class Session(val token: String, val id: String)
+    private class Session(val token: String, val id: String, val googlePhoto: String)
 
     private fun call(method: String, path: String, token: String?, type: String?, body: ByteArray?, headers: Map<String, String> = emptyMap()): String? {
         var conn: HttpURLConnection? = null
@@ -54,7 +54,10 @@ internal object ProfileData {
         val json = JSONObject(call("POST", "auth/v1/token?grant_type=refresh_token", null, "application/json", body) ?: return null)
         val token = json.getString("access_token")
         prefs.edit().putString("auth_access", token).putString("auth_refresh", json.getString("refresh_token")).apply()
-        return Session(token, json.getJSONObject("user").getString("id"))
+        val user = json.getJSONObject("user")
+        val meta = user.optJSONObject("user_metadata")
+        val photo = meta?.optString("avatar_url").orEmpty().ifBlank { meta?.optString("picture").orEmpty() }
+        return Session(token, user.getString("id"), photo)
     }
 
     suspend fun fetch(username: String): JSONObject? = withContext(Dispatchers.IO) {
@@ -85,6 +88,20 @@ internal object ProfileData {
             val url = "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/$path?v=${System.currentTimeMillis()}"
             url.takeIf { patch(s, JSONObject().put("${column}_url", url)) }
         }.getOrNull()
+    }
+
+    /**
+     * For someone with no photo yet: copies their Google account picture into Orbit and returns its address.
+     * Null if they didn't sign in with Google or it couldn't be fetched. A photo they pick later replaces it.
+     */
+    suspend fun adoptGooglePhoto(c: Context): String? = withContext(Dispatchers.IO) {
+        val bitmap = runCatching {
+            val source = session(c)?.googlePhoto.orEmpty()
+            val address = URL(source.replace("=s96-c", "=s512-c"))
+            if (address.protocol != "https" || !address.host.endsWith(".googleusercontent.com")) null
+            else address.openStream().use { BitmapFactory.decodeStream(it) }
+        }.getOrNull() ?: return@withContext null
+        upload(c, bitmap, "avatar")
     }
 
     /** Reads the picked picture, shrunk so the longest side is about [maxSide]. */

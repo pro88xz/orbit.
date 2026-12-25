@@ -151,6 +151,7 @@ internal fun ProfileScreen(state: OrbitState) {
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
         link = text("link"); avatar = text("avatar_url"); cover = text("cover_url")
+        if (avatar.isBlank()) ProfileData.adoptGooglePhoto(context)?.let { avatar = it }
         Avatars.set(handle, avatar)
         pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
         prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover).apply()
