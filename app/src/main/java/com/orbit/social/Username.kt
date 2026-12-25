@@ -73,21 +73,21 @@ internal fun UsernameScreen(onDone: () -> Unit) {
             null -> null
         }
     }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding().padding(28.dp)) {
+    Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding().imePadding().padding(28.dp)) {
         Spacer(Modifier.height(64.dp))
-        Text("Pick your\nusername.", color = Color.White, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
+        Text("Pick your\nusername.", color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
         Spacer(Modifier.height(32.dp))
         TextField(
             name, { name = cleanUsername(it); message = null }, singleLine = true, label = { Text("Username") },
             prefix = { Text("@", fontSize = 22.sp) }, textStyle = TextStyle(fontSize = 22.sp),
             colors = TextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+                focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone, cursorColor = OrbitBone,
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.White, unfocusedIndicatorColor = Color.White.copy(alpha = .3f)
+                focusedIndicatorColor = OrbitBone, unfocusedIndicatorColor = OrbitBone.copy(alpha = .3f)
             ),
             modifier = Modifier.fillMaxWidth()
         )
-        (message ?: hint)?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+        (message ?: hint)?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = {
@@ -100,7 +100,7 @@ internal fun UsernameScreen(onDone: () -> Unit) {
             },
             enabled = !busy && name.length >= 3,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+            colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)
         ) { Text(if (busy) "Please wait…" else "Continue", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
     }
 }

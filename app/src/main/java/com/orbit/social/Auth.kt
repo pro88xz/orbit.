@@ -155,7 +155,7 @@ internal object Auth {
     }
 }
 
-private val Soft = Color.White.copy(alpha = 0.60f)
+private val Soft = OrbitBone.copy(alpha = 0.60f)
 
 /** Create account, sign in, or skip. Always black, like the rest of onboarding. */
 @Composable
@@ -206,15 +206,15 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitVoid)) {
         val screen = maxHeight
         if (video != null) VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
         // The same film carries on behind the forms, dimmed so the words lead.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    if (mode == null) listOf(Color.Transparent, Color.Black.copy(alpha = .5f), Color.Black)
-                    else listOf(Color.Black.copy(alpha = .45f), Color.Black.copy(alpha = .88f), Color.Black)
+                    if (mode == null) listOf(Color.Transparent, OrbitVoid.copy(alpha = .5f), OrbitVoid)
+                    else listOf(OrbitVoid.copy(alpha = .45f), OrbitVoid.copy(alpha = .88f), OrbitVoid)
                 )
             )
         )
@@ -225,28 +225,28 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         ) {
             if (mode == null) {
                 Spacer(Modifier.height(screen * .5f))
-                Text("orbit", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
+                Text("orbit", color = OrbitBone, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Original videos only.", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Original videos only.", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(28.dp))
                 Primary("Continue with Google", !busy) { google() }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { create = true; message = null }, modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(14.dp)
-                ) { Text("Sign up with email", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
-                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
-                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = Color.White) }
+                ) { Text("Sign up with email", color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
             } else {
                 Text(
-                    "\u2190", color = Color.White, fontSize = 26.sp,
+                    "\u2190", color = OrbitBone, fontSize = 26.sp,
                     modifier = Modifier.noRippleClickable(enabled = !busy) { create = null; message = null }.padding(vertical = 8.dp, horizontal = 2.dp)
                 )
                 Spacer(Modifier.height(screen * .12f))
                 Text(
                     if (mode) "Claim your\nname." else "Welcome\nback.",
-                    color = Color.White, fontSize = 44.sp, lineHeight = 46.sp,
+                    color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp,
                     fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp
                 )
                 Spacer(Modifier.height(32.dp))
@@ -256,13 +256,13 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                     password, { password = it }, if (mode) "Password, 6 or more" else "Password", KeyboardType.Password,
                     hidden = !reveal, done = { send() }, action = if (reveal) "Hide" else "Show", onAction = { reveal = !reveal }
                 )
-                message?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
                 Spacer(Modifier.height(28.dp))
                 Primary(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Sign in", ready) { send() }
                 TextButton(
                     onClick = { create = !mode; message = null }, enabled = !busy,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) { Text(if (mode) "I already have an account" else "New here? Create account", color = Color.White) }
+                ) { Text(if (mode) "I already have an account" else "New here? Create account", color = OrbitBone) }
             }
         }
     }
@@ -275,8 +275,8 @@ private fun Primary(label: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(54.dp),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.White, contentColor = Color.Black,
-            disabledContainerColor = Color.White.copy(alpha = .28f), disabledContentColor = Color.White.copy(alpha = .7f)
+            containerColor = OrbitBone, contentColor = OrbitVoid,
+            disabledContainerColor = OrbitBone.copy(alpha = .28f), disabledContentColor = OrbitBone.copy(alpha = .7f)
         )
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
 }
@@ -292,14 +292,14 @@ private fun Field(
         value, onChange, label = { Text(label) }, singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 19.sp),
         prefix = prefix?.let { p -> { Text(p, color = Soft, fontSize = 19.sp) } },
-        trailingIcon = action?.let { a -> { TextButton(onClick = onAction) { Text(a, color = Color.White) } } },
+        trailingIcon = action?.let { a -> { TextButton(onClick = onAction) { Text(a, color = OrbitBone) } } },
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (done == null) ImeAction.Next else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { done?.invoke() }),
         visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         colors = TextFieldDefaults.colors(
-            focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+            focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone, cursorColor = OrbitBone,
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.White, unfocusedIndicatorColor = Color.White.copy(alpha = .3f),
+            focusedIndicatorColor = OrbitBone, unfocusedIndicatorColor = OrbitBone.copy(alpha = .3f),
             focusedLabelColor = Soft, unfocusedLabelColor = Soft
         ),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)

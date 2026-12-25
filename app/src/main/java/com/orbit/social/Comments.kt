@@ -260,11 +260,7 @@ private fun CommentRow(
     Row(Modifier.fillMaxWidth().padding(start = if (c.parentId == null) 20.dp else 72.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Box(
             Modifier.size(40.dp)
-                .then(if (ring != null) Modifier.border(1.5.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(3.dp)
-                .then(if (ring == RING_INNER) Modifier.border(1.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
-                .border(1.dp, OrbitTheme.colors.line, CircleShape)
+                .clip(CircleShape).background(OrbitTheme.colors.bg)
                 .noRippleClickable(onClick = onOpenProfile),
             contentAlignment = Alignment.Center
         ) {

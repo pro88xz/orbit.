@@ -119,7 +119,7 @@ private data class SRow(
 
 private data class SSection(val title: String, val rows: List<SRow>)
 
-private val OnGreen = Color(0xFF34C759)
+private val OnGreen = OrbitVoid
 private val audienceOptions = listOf("everyone" to "Everyone", "friends" to "Friends", "none" to "No one")
 
 @Composable
@@ -278,7 +278,7 @@ internal fun SettingsScreen(state: OrbitState) {
 
                 // Danger zone: set apart and red. Sign out and deleting the account are not ordinary rows.
                 Text(
-                    "DANGER ZONE", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
+                    "DANGER ZONE", color = OrbitClay, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
                     modifier = Modifier.padding(start = 28.dp, top = 40.dp, bottom = 10.dp)
                 )
                 Column(
@@ -300,7 +300,7 @@ internal fun SettingsScreen(state: OrbitState) {
     }
 }
 
-private val DangerRed = Color(0xFFFF453A)
+private val DangerRed = OrbitClay
 
 @Composable
 private fun SettingsRows(rows: List<SRow>, state: OrbitState, prefs: android.content.SharedPreferences) {
@@ -379,9 +379,9 @@ private fun OrbitToggle(on: Boolean) {
     val travel by animateDpAsState(if (on) 20.dp else 0.dp, label = "toggleKnob")
     val off = OrbitTheme.colors.line
     Box(
-        Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) OnGreen else off).padding(2.dp)
+        Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) OrbitTheme.colors.ink else off).padding(2.dp)
     ) {
-        Box(Modifier.offset(x = travel).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset(x = travel).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(OrbitTheme.colors.bg))
     }
 }
 

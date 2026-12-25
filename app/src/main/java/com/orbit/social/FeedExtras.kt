@@ -93,18 +93,18 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         val bufferingLine = showBuffer && !dragging
         Box(
             Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
+                .clip(CircleShape).background(OrbitVoid.copy(alpha = .5f))
                 .then(
                     if (!bufferingLine) Modifier
                     else Modifier.drawBehind {
                         val band = size.width * 0.38f
                         val x = shimmer.value * (size.width + band) - band
-                        drawRect(Color.White.copy(alpha = 0.18f * pulse.value))
+                        drawRect(OrbitSignal.copy(alpha = 0.18f * pulse.value))
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = pulse.value),
+                                    OrbitSignal.copy(alpha = pulse.value),
                                     Color.Transparent
                                 ),
                                 startX = x,
@@ -117,7 +117,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
                 )
         ) {
             if (!bufferingLine) {
-                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White.copy(alpha = 0.60f)))
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(OrbitSignal))
             }
         }
     }
@@ -142,10 +142,10 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
     val scope = rememberCoroutineScope()
     @Composable
     fun Item(label: String, action: () -> Unit) =
-        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
+        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = OrbitBone) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color.Black,
+        containerColor = OrbitVoid,
         confirmButton = {},
         text = {
             Column {

@@ -69,7 +69,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).noRippleClickable(onClick = onClose)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = .5f)).noRippleClickable(onClick = onClose)) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().padding(top = 36.dp)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.bg)

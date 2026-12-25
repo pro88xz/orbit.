@@ -66,7 +66,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
-private val NearbyMuted = Color.White.copy(alpha = 0.60f)
+private val NearbyMuted = OrbitBone.copy(alpha = 0.60f)
 
 internal fun coarseGeohash(context: Context): String? {
     val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -207,7 +207,7 @@ internal fun NearbyLocationPill(state: OrbitState, modifier: Modifier = Modifier
     Row(
         modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = .45f))
+            .background(OrbitVoid.copy(alpha = .45f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -215,18 +215,18 @@ internal fun NearbyLocationPill(state: OrbitState, modifier: Modifier = Modifier
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.LocationOn, null, tint = Color.White.copy(alpha = .9f), modifier = Modifier.size(14.dp))
+        Icon(Icons.Outlined.LocationOn, null, tint = OrbitBone.copy(alpha = .9f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             label.orEmpty(),
-            color = Color.White.copy(alpha = .92f),
+            color = OrbitBone.copy(alpha = .92f),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false
         )
         Spacer(Modifier.width(8.dp))
-        Icon(Icons.Outlined.Tune, "Nearby location controls", tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(14.dp))
+        Icon(Icons.Outlined.Tune, "Nearby location controls", tint = OrbitBone.copy(alpha = .8f), modifier = Modifier.size(14.dp))
     }
 }
 
@@ -237,7 +237,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
     var city by remember { mutableStateOf(state.nearbyRegion.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f))
+        Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = .55f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -247,15 +247,15 @@ internal fun NearbyControlsSheet(state: OrbitState) {
         Column(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(OrbitVoid)
+                .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {}
                 .padding(22.dp)
         ) {
-            Text("Nearby location", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Nearby location", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(
                 "Nearby uses an approximate city or area only. Exact location is never stored or shown to other people.",
                 color = NearbyMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
@@ -265,11 +265,11 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                 value = city,
                 onValueChange = { city = it.take(80) },
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(color = OrbitBone, fontSize = 16.sp),
+                cursorBrush = SolidColor(OrbitBone),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color.Black)
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp)).background(OrbitVoid)
+                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 decorationBox = { inner ->
                     Box {
@@ -304,7 +304,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                     }
                 },
                 enabled = !busy && city.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid),
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (busy) "Looking up…" else "Use this area", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(8.dp))
@@ -327,13 +327,13 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                         state.nearbyControlsOpen = false
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                colors = ButtonDefaults.buttonColors(containerColor = OrbitVoid, contentColor = OrbitBone),
+                modifier = Modifier.fillMaxWidth().border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
             ) { Text("Use current approximate area", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(8.dp))
             Text(
                 if (state.nearbyOptIn) "Turn off Nearby" else "Turn on Nearby",
-                color = Color.White,
+                color = OrbitBone,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
@@ -375,41 +375,41 @@ internal fun NearbyGate(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(42.dp))
+        Icon(Ph.PlanetBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
         when {
             !signedIn -> {
-                Text("Sign in for Nearby", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Sign in for Nearby", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Nearby is opt-in and only uses a coarse, city-level area.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                Button(onClick = onNeedSignIn, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Log in") }
+                Button(onClick = onNeedSignIn, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Log in") }
             }
             !optedIn -> {
-                Text("Nearby is off", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Nearby is off", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Turn on Nearby to share a coarse area and see videos from around you. Exact location is never stored.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Turn on Nearby") }
+                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Turn on Nearby") }
                 Spacer(Modifier.height(8.dp))
                 Text("Privacy settings", color = NearbyMuted, fontSize = 14.sp, modifier = Modifier.noRippleClickable(onClick = onOpenSettings).padding(8.dp))
             }
             !permission -> {
-                Text("Allow coarse location", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Allow coarse location", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Orbit only uses a city-level area so Nearby can find videos around you.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                Button(onClick = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Allow location") }
+                Button(onClick = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Allow location") }
             }
             state.nearbyReady && state.nearbyLocationMissing -> {
-                Text("Couldn't find your area", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Couldn't find your area", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Orbit couldn't get a coarse location fix. Pick a city or area to see Nearby videos around that place.",
                     color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
                 )
-                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Choose a city") }
+                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Choose a city") }
             }
             state.nearbyReady && state.nearbyPosts.isEmpty() -> {
-                Text("Nothing nearby yet", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Nothing nearby yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "When people around ${state.nearbyRegion ?: "you"} share with Nearby on, their videos show up here. You can change the area or browse Discover.",
                     color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
                 )
-                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Change area") }
+                Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Change area") }
             }
             else -> OrbitLoader(diameter = 64.dp)
         }

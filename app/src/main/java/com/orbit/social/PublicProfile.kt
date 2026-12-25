@@ -172,80 +172,59 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
                                 Text(
                                     "@${p.username}",
-                                    color = look.mute, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                    color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(1f)
                                 )
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
                             }
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HaloAvatar(p.username, p.avatarUrl, 78.dp, showBadge = false) {}
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
-                                        fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                HaloAvatar(p.username, p.avatarUrl, 84.dp, showBadge = false) {}
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                                if (p.bio.isNotBlank() && p.bio != "Original videos only.") {
+                                    Box(Modifier.padding(top = 8.dp)) { ProfileBio(p.bio) }
                                 }
-                            }
-                            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                                if (p.bio.isNotBlank() && p.bio != "Original videos only.") ProfileBio(p.bio)
                                 if (p.link.isNotBlank()) {
-                                    Row(
-                                        Modifier.padding(top = 10.dp)
-                                            .liftedProfile(RoundedCornerShape(20.dp), 20.dp, 10.dp, 3.dp, 0.08f)
-                                            .noRippleClickable { runCatching { opener.openUri(p.link) } }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Outlined.Link, "Link", tint = look.ink, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            p.link.substringAfter("://").trimEnd('/') + " ↗",
-                                            color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (!p.username.equals(me, true)) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(top = 14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        FollowPill(
-                                            label = when {
-                                                friends -> "Friends"
-                                                followingThem -> "Following"
-                                                else -> "Follow"
-                                            },
-                                            primary = !followingThem,
-                                            checked = friends,
-                                            modifier = Modifier.weight(1f)
-                                        ) { toggleFollow() }
-                                        FollowPill("Message", primary = false, checked = false, Modifier.weight(1f)) { message() }
-                                    }
+                                    Text(
+                                        p.link.substringAfter("://").trimEnd('/'),
+                                        color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 6.dp).noRippleClickable { runCatching { opener.openUri(p.link) } }
+                                    )
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                                    .liftedProfile(RoundedCornerShape(18.dp), 18.dp, 20.dp, 6.dp, 0.10f)
-                                    .padding(vertical = 16.dp),
+                                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Stat(SupabaseApi.compact(p.following), "FOLLOWING", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
-                                Stat(SupabaseApi.compact(followers), "FOLLOWERS", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
-                                Stat(SupabaseApi.compact(likes), "LIKES", Modifier.weight(1f))
-                                Box(Modifier.width(1.dp).height(28.dp).background(look.hairline))
-                                Stat(SupabaseApi.compact(views), "VIEWS", Modifier.weight(1f))
+                                Stat(SupabaseApi.compact(p.following), "Following", Modifier.weight(1f))
+                                Stat(SupabaseApi.compact(followers), "Followers", Modifier.weight(1f))
+                                Stat(SupabaseApi.compact(likes), "Likes", Modifier.weight(1f))
                             }
-                            Spacer(Modifier.height(14.dp))
+                            if (!p.username.equals(me, true)) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FollowPill(
+                                        label = when {
+                                            friends -> "Friends"
+                                            followingThem -> "Following"
+                                            else -> "Follow"
+                                        },
+                                        primary = followingThem || friends,
+                                        checked = friends,
+                                        modifier = Modifier.weight(1f)
+                                    ) { toggleFollow() }
+                                    FollowPill("Message", primary = false, checked = false, Modifier.weight(1f)) { message() }
+                                }
+                            }
                         }
                     }
                     if (!p.canView) {
@@ -297,26 +276,18 @@ private fun FollowPill(
     onClick: () -> Unit
 ) {
     val look = profileLook()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
-        modifier.height(42.dp)
-            .then(
-                if (primary) Modifier.softDropShadow(
-                    color = Color.Black.copy(alpha = 0.24f),
-                    borderRadius = 12.dp,
-                    blurRadius = 14.dp,
-                    offsetY = 5.dp,
-                ) else Modifier.liftedProfile(shape, 12.dp, 10.dp, 3.dp, 0.08f, hairline = false)
-            )
+        modifier.height(40.dp)
             .clip(shape)
-            .background(if (primary) look.followFill else look.secondaryFill)
-            .border(if (primary) 1.dp else 0.8.dp, if (primary) look.followBorder else profileHairline(), shape)
+            .background(if (primary) look.ink else Color.Transparent)
+            .border(1.dp, if (primary) look.ink else look.ink.copy(alpha = 0.28f), shape)
             .noRippleClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (checked) {
-            Icon(Ph.CheckBold, null, tint = look.secondaryInk, modifier = Modifier.size(14.dp))
+            Icon(Ph.CheckBold, null, tint = if (primary) look.followInk else look.secondaryInk, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -334,7 +305,7 @@ internal fun ProfilePlayerScreen(state: OrbitState) {
         state.profilePlayerPosts = emptyList()
         state.profilePlayerKey = null
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         FeedPager(state, state.profilePlayerPosts, Modifier.fillMaxSize())
         Box(Modifier.statusBarsPadding().padding(12.dp)) {
             HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") {

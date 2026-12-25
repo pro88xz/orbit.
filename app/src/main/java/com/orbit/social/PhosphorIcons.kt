@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 
 /** Phosphor icons (MIT, phosphoricons.com), Bold for off states and Fill for on states. One dedicated icon per job. */
 private fun ph(name: String, d: String): ImageVector =
-    ImageVector.Builder(name, 24.dp, 24.dp, 256f, 256f).addPath(addPathNodes(d), fill = SolidColor(Color.Black)).build()
+    ImageVector.Builder(name, 24.dp, 24.dp, 256f, 256f).addPath(addPathNodes(d), fill = SolidColor(OrbitVoid)).build()
 
 internal object Ph {
     val CardsBold: ImageVector by lazy { ph("CardsBold", "M180,72H36A20,20,0,0,0,16,92V204a20,20,0,0,0,20,20H180a20,20,0,0,0,20-20V92A20,20,0,0,0,180,72Zm-4,128H40V96H176ZM240,52V176a12,12,0,0,1-24,0V56H64a12,12,0,0,1,0-24H220A20,20,0,0,1,240,52Z") }

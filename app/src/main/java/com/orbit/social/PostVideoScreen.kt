@@ -306,26 +306,26 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
-                        Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)
+                        Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(16.dp)).background(OrbitVoid)
                             .noRippleClickable { muted = !muted }
                     ) {
                         VideoPlayer(player, Modifier.fillMaxSize())
                         Box(
                             Modifier.align(Alignment.BottomStart).padding(8.dp).size(28.dp).clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f)),
+                                .background(OrbitVoid.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                                 if (muted) "Sound off" else "Sound on",
-                                tint = Color.White, modifier = Modifier.size(16.dp)
+                                tint = OrbitBone, modifier = Modifier.size(16.dp)
                             )
                         }
                         Text(
-                            "Cover", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            "Cover", color = OrbitBone, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.Black.copy(alpha = 0.55f))
+                                .background(OrbitVoid.copy(alpha = 0.55f))
                                 .noRippleClickable { sheet = PostSheet.Cover }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -427,22 +427,22 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 blockedBrand?.let { brand ->
                     Text(
                         "This video has a $brand watermark, so it can't be shared on Orbit.",
-                        color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp)
                     )
                 }
                 quality?.takeIf { it.isNotEmpty() }?.let {
-                    Text(it, color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
                 if (tooBig) {
                     Text(
                         "This video is ${(info?.sizeBytes ?: 0) / 1_048_576} MB. Orbit accepts videos up to 50 MB.",
-                        color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp)
                     )
                 }
                 error?.let {
-                    Text(it, color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -451,16 +451,16 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     LinearProgressIndicator(
                         progress = { p },
                         modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                        color = c.ink,
+                        color = OrbitSignal,
                         trackColor = c.line
                     )
                     Spacer(Modifier.height(10.dp))
                 }
                 Box(
                     Modifier.fillMaxWidth().height(52.dp)
-                        .softDropShadow(Color.Black.copy(alpha = 0.24f), 26.dp, 14.dp, 5.dp)
+                        .softDropShadow(OrbitVoid.copy(alpha = 0.24f), 26.dp, 14.dp, 5.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (canPost && !uploading) c.accent else c.line)
+                        .background(if (canPost && !uploading) OrbitSignal else c.line)
                         .noRippleClickable(enabled = canPost && !uploading) { publish() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -472,7 +472,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                             progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
                             else -> "Going live…"
                         },
-                        color = if (canPost && !uploading) c.onAccent else c.muted,
+                        color = if (canPost && !uploading) OrbitVoid else c.muted,
                         fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                 }
@@ -555,7 +555,7 @@ private fun Hairline() {
 private fun SheetScaffold(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).noRippleClickable(onClick = onClose),
+        Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.45f)).noRippleClickable(onClick = onClose),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
@@ -592,7 +592,7 @@ private fun CoverSheet(uri: Uri, durationMs: Long, coverMs: Long, onCover: (Long
     }
     SheetScaffold("Cover", onClose) {
         Box(
-            Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black),
+            Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp)).background(OrbitVoid),
             contentAlignment = Alignment.Center
         ) {
             frame?.let { Image(it.asImageBitmap(), "Cover frame", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

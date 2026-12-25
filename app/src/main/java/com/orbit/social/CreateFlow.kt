@@ -179,9 +179,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CfMuted = Color.White.copy(alpha = 0.60f)
-private val CfError = Color(0xFFFF6B6B)
-private val CfChip = Color.Black
+private val CfMuted = OrbitBone.copy(alpha = 0.60f)
+private val CfError = OrbitClay
+private val CfChip = OrbitVoid
 
 private const val TAB_CAMERA = 0
 private const val TAB_TEMPLATES = 1
@@ -215,7 +215,7 @@ internal fun CreateFlow(state: OrbitState) {
             else -> closeCreate(state)
         }
     }
-    Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else Color.Black)) {
+    Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
@@ -234,7 +234,7 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
             Icon(
-                Icons.Outlined.Close, "Close", tint = Color.White,
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
                 modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
             )
         }
@@ -246,14 +246,14 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
             Box(Modifier.size(200.dp).noRippleClickable { choose() }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val r = size.minDimension / 2
-                    drawCircle(Color.White.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    drawCircle(OrbitBone.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent.copy(alpha = .55f), r * .66f, style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent, 7.dp.toPx(), Offset(center.x + r * .66f * .7f, center.y - r * .66f * .7f))
                 }
                 Icon(Icons.Outlined.Image, "Choose a video", tint = OrbitAccent, modifier = Modifier.size(44.dp))
             }
             Spacer(Modifier.height(28.dp))
-            Text("Share something original", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Share something original", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 "Pick a video from your phone. Videos that carry another app's watermark are blocked.",
                 color = CfMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -294,9 +294,9 @@ private val suggestedTags = listOf("#orbit", "#discover", "#community", "#funny"
 @Composable
 private fun TagChip(label: String, onClick: () -> Unit) {
     Text(
-        label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        label, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     )
@@ -613,7 +613,7 @@ private fun CameraCapture(state: OrbitState) {
         lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
         // Tap to focus, pinch to zoom.
         Box(
@@ -622,7 +622,7 @@ private fun CameraCapture(state: OrbitState) {
                 .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
         )
         if (gridOn) Canvas(Modifier.fillMaxSize()) {
-            val line = Color.White.copy(alpha = .35f)
+            val line = OrbitBone.copy(alpha = .35f)
             for (i in 1..2) {
                 drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
                 drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
@@ -630,7 +630,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         focusPoint?.let { p ->
             Canvas(Modifier.fillMaxSize()) {
-                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = Color.White
+                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
                 for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
                     val corner = Offset(p.x + sx * half, p.y + sy * half)
                     drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
@@ -643,14 +643,14 @@ private fun CameraCapture(state: OrbitState) {
         // Shade the top (logo, buttons) and fade the bottom into black for the controls.
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(180.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Black.copy(alpha = .7f), 1f to Color.Black.copy(alpha = .92f)))
+                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = .7f), 1f to OrbitVoid.copy(alpha = .92f)))
         )
         if (countdown > 0) Text(
-            "$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold,
+            "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.Center)
         )
         val fraction = if (mode.limitMs > 0) (sessionMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
@@ -659,14 +659,14 @@ private fun CameraCapture(state: OrbitState) {
             contentAlignment = Alignment.Center
         ) {
             Row(
-                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = .35f))
-                    .border(1.dp, Color.White.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(OrbitVoid.copy(alpha = .35f))
+                    .border(1.dp, OrbitBone.copy(alpha = .2f), RoundedCornerShape(20.dp))
                     .noRippleClickable { soon(context, "Add sound") }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Ph.MusicNotesFill, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(Ph.MusicNotesFill, null, tint = OrbitBone, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add sound", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
+                Text("Add sound", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
             }
         }
         // Header: close / flash / more at rest. While a recording is in progress, only the timer and flash stay.
@@ -677,11 +677,11 @@ private fun CameraCapture(state: OrbitState) {
             if (inSession) {
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF3B30)))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitSignal))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         formatDuration(sessionMs) + " / " + formatDuration(mode.limitMs),
-                        color = Color.White,
+                        color = OrbitBone,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         style = TextStyle(fontFeatureSettings = "tnum")
@@ -701,7 +701,7 @@ private fun CameraCapture(state: OrbitState) {
                 Spacer(Modifier.width(6.dp))
                 Box {
                     BareIcon(Icons.Outlined.MoreHoriz, "More") { menuOpen = true }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color.Black)) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(OrbitVoid)) {
                         listOf<Pair<String, () -> Unit>>(
                             "Soundtrack" to { soon(context, "Soundtrack") },
                             "Layout" to { soon(context, "Layouts") },
@@ -712,7 +712,7 @@ private fun CameraCapture(state: OrbitState) {
                             "Live" to { soon(context, "Live") },
                             "Close" to { closeCreate(state) }
                         ).forEach { (label, action) ->
-                            DropdownMenuItem(text = { Text(label, color = Color.White) }, onClick = { menuOpen = false; action() })
+                            DropdownMenuItem(text = { Text(label, color = OrbitBone) }, onClick = { menuOpen = false; action() })
                         }
                     }
                 }
@@ -722,17 +722,17 @@ private fun CameraCapture(state: OrbitState) {
         if (!inSession) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .3f))
-                    .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(22.dp)).background(OrbitVoid.copy(alpha = .3f))
+                    .border(1.dp, OrbitBone.copy(alpha = .12f), RoundedCornerShape(22.dp))
                     .padding(horizontal = 3.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
-                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.GridView, "Grid", gridOn) { gridOn = !gridOn }
-                Box(Modifier.width(26.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
             }
         }
@@ -755,11 +755,11 @@ private fun CameraCapture(state: OrbitState) {
                                 .padding(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                m.label, color = if (selected) Color.White else Color.White.copy(alpha = .6f),
+                                m.label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .6f),
                                 fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
                             )
                             Spacer(Modifier.height(4.dp))
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
                         }
                     }
                 }
@@ -773,21 +773,21 @@ private fun CameraCapture(state: OrbitState) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
                     if (inSession) {
                         SessionSideButton(
-                            background = Color.Black.copy(alpha = .45f),
-                            border = Color.White.copy(alpha = .28f),
+                            background = OrbitVoid.copy(alpha = .45f),
+                            border = OrbitBone.copy(alpha = .28f),
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 discardLastClip()
                             }
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete last clip", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
                         }
                     } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         GalleryThumb(photoTick) {
                             pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("Upload", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("Upload", color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 ShutterRing(
@@ -802,14 +802,14 @@ private fun CameraCapture(state: OrbitState) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
                     if (inSession) {
                         SessionSideButton(
-                            background = Color.White,
+                            background = OrbitBone,
                             border = Color.Transparent,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 completeRecording()
                             }
                         ) {
-                            Icon(Icons.Filled.Check, "Finish recording", tint = Color.Black, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Filled.Check, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
                         }
                     } else CameraButton(Icons.Outlined.Cameraswitch, "Flip camera", 56.dp) { flip() }
                 }
@@ -830,10 +830,10 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, label, tint = if (active) OrbitAccent else Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else Color.White, fontSize = 10.sp,
+            label, color = if (active) OrbitAccent else OrbitBone, fontSize = 10.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -843,10 +843,10 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
 @Composable
 private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) Color.White.copy(alpha = .25f) else Color.Transparent)
+        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) OrbitBone.copy(alpha = .25f) else Color.Transparent)
             .noRippleClickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(26.dp)) }
+    ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
 /** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
@@ -864,16 +864,16 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (label == "Live") {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF2D55)))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(OrbitSignal))
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
+                        label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .5f),
                         fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
             }
         }
     }
@@ -927,7 +927,7 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
         Image(
             bmp.asImageBitmap(), "Gallery",
             Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
-                .border(1.5.dp, Color.White, RoundedCornerShape(13.dp))
+                .border(1.5.dp, OrbitBone, RoundedCornerShape(13.dp))
                 .noRippleClickable(onClick = onClick),
             contentScale = ContentScale.Crop
         )
@@ -952,7 +952,7 @@ private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
                 }
             ) {
                 Text(
-                    label, color = if (selected) OrbitAccent else Color.White.copy(alpha = .6f),
+                    label, color = if (selected) OrbitAccent else OrbitBone.copy(alpha = .6f),
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, softWrap = false
                 )
                 Spacer(Modifier.height(4.dp))
@@ -967,14 +967,14 @@ private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
 private data class Template(val name: String, val height: Int, val top: Color, val bottom: Color)
 
 private val templates = listOf(
-    Template("Golden hour", 250, Color(0xFFFFB36B), Color(0xFF9A3B2E)),
-    Template("Glow up", 210, Color(0xFF6FC3FF), Color(0xFF2E5E9A)),
-    Template("Beat drop", 230, Color(0xFF7BE0A0), Color(0xFF14503A)),
-    Template("Slow motion", 200, Color(0xFF4CC8C2), Color(0xFF16405A)),
-    Template("Day in my life", 240, Color(0xFFFF8A5B), Color(0xFFB0243F)),
-    Template("Sunset loop", 190, Color(0xFFFFD36B), Color(0xFFE0568C)),
-    Template("Mirror mix", 220, Color(0xFFE0E0E8), Color(0xFF1F2430)),
-    Template("City lights", 260, Color(0xFF5B8CFF), Color(0xFF0F1B2E))
+    Template("Golden hour", 250, OrbitBone, OrbitVoid),
+    Template("Glow up", 210, OrbitBone, OrbitVoid),
+    Template("Beat drop", 230, OrbitBone, OrbitVoid),
+    Template("Slow motion", 200, OrbitBone, OrbitVoid),
+    Template("Day in my life", 240, OrbitBone, OrbitVoid),
+    Template("Sunset loop", 190, OrbitBone, OrbitVoid),
+    Template("Mirror mix", 220, OrbitBone, OrbitVoid),
+    Template("City lights", 260, OrbitBone, OrbitVoid)
 )
 private val templateTabs = listOf("For You", "Songs", "Trending", "AI", "Recaps")
 private val editTools = listOf(
@@ -993,10 +993,10 @@ private fun TemplatesScreen(state: OrbitState) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
             Icon(
-                Icons.Outlined.Close, "Close", tint = Color.White,
+                Icons.Outlined.Close, "Close", tint = OrbitBone,
                 modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
             )
-            Text("Create", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            Text("Create", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             editTools.forEach { (icon, label) ->
@@ -1009,7 +1009,7 @@ private fun TemplatesScreen(state: OrbitState) {
                         contentAlignment = Alignment.Center
                     ) { Icon(icon, label, tint = OrbitAccent, modifier = Modifier.size(26.dp)) }
                     Spacer(Modifier.height(8.dp))
-                    Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, softWrap = false)
+                    Text(label, color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Medium, softWrap = false)
                 }
             }
         }
@@ -1029,24 +1029,24 @@ private fun TemplatesScreen(state: OrbitState) {
             Spacer(Modifier.width(12.dp))
             Column(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(CfChip)
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                     .noRippleClickable { soon(context, "Drafts") },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Outlined.Folder, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Outlined.Folder, null, tint = OrbitBone, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(4.dp))
-                Text("Drafts", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Drafts", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Templates", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Templates", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(Color.Black)
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid)
+                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape)
                     .noRippleClickable { soon(context, "Template search") },
                 contentAlignment = Alignment.Center
-            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = Color.White, modifier = Modifier.size(24.dp)) }
+            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = OrbitBone, modifier = Modifier.size(24.dp)) }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1083,7 +1083,7 @@ private fun TemplatesScreen(state: OrbitState) {
                             .background(Brush.verticalGradient(listOf(t.top, t.bottom)))
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text(t.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(t.name, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("Coming soon", color = CfMuted, fontSize = 13.sp, maxLines = 1)
                 }
             }
@@ -1098,7 +1098,7 @@ private fun TextMomentScreen(state: OrbitState) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Text", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Text", color = OrbitBone, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Text(
                 "Close", color = OrbitAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
@@ -1114,7 +1114,7 @@ private fun TextMomentScreen(state: OrbitState) {
             placeholder = { Text("What's on your mind?", color = CfMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = OrbitAccent, cursorColor = OrbitAccent,
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White
+                focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone
             )
         )
         Spacer(Modifier.height(12.dp))
@@ -1135,11 +1135,11 @@ private fun TextMomentScreen(state: OrbitState) {
 @Composable
 private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = .4f))
+        Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = .4f))
             .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * .5f))
+        Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(size * .5f))
     }
 }
 
@@ -1195,7 +1195,7 @@ private fun ShutterRing(
             val p = progress.coerceIn(0f, 1f)
             if (session) {
                 drawArc(
-                    Color.White.copy(alpha = 0.14f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    OrbitBone.copy(alpha = 0.14f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
                     topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Butt)
                 )
                 val ringR = arcSize.width / 2f
@@ -1206,7 +1206,7 @@ private fun ShutterRing(
                     val c = Math.cos(a).toFloat()
                     val s = Math.sin(a).toFloat()
                     drawLine(
-                        Color.Black.copy(alpha = .45f),
+                        OrbitVoid.copy(alpha = .45f),
                         Offset(center.x + tickInner * c, center.y + tickInner * s),
                         Offset(center.x + tickOuter * c, center.y + tickOuter * s),
                         strokeWidth = 1.4.dp.toPx()
@@ -1214,24 +1214,24 @@ private fun ShutterRing(
                 }
                 if (p > 0f) {
                     drawArc(
-                        Color.White, startAngle = -90f, sweepAngle = 360f * p, useCenter = false,
+                        OrbitSignal, startAngle = -90f, sweepAngle = 360f * p, useCenter = false,
                         topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
                     )
                 }
                 val a = Math.toRadians(-90.0 + 360.0 * p)
                 drawCircle(
-                    Color.White, radius = 7.dp.toPx(),
+                    OrbitSignal, radius = 7.dp.toPx(),
                     center = Offset(center.x + ringR * Math.cos(a).toFloat(), center.y + ringR * Math.sin(a).toFloat())
                 )
             } else {
                 drawArc(
-                    Color.White, startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    OrbitBone, startAngle = 0f, sweepAngle = 360f, useCenter = false,
                     topLeft = topLeft, size = arcSize, style = Stroke(stroke)
                 )
             }
         }
         if (inner > 0.dp) {
-            Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(Color.White))
+            Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(OrbitBone))
         }
     }
 }

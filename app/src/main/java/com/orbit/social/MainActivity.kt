@@ -142,12 +142,12 @@ import androidx.compose.material.icons.outlined.Inbox
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val Ink = Color.Black
-private val Muted = Color.White.copy(alpha = 0.60f)
-private val White = Color.White
+private val Ink = OrbitVoid
+private val Muted = OrbitBone.copy(alpha = 0.60f)
+private val White = OrbitBone
 private val Accent = OrbitAccent
 private val OnAccent = OrbitOnAccent
-internal val LikeCoral = Color(0xFFFF2D55)
+internal val LikeFill = OrbitBone
 
 /** The two rings around you. Inner circle posts come first in "Your Orbit". */
 internal const val RING_INNER = 0
@@ -629,7 +629,7 @@ private fun HomeScreen(state: OrbitState) {
                 key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
                 if (state.commentsFor == null) Box(
                     Modifier.fillMaxWidth().height(180.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Black.copy(alpha = .55f), Color.Transparent)))
+                        .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .8f), OrbitVoid.copy(alpha = .55f), Color.Transparent)))
                 )
             }
         }
@@ -754,7 +754,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                 )
                 if (paused && page == currentPage) {
                     Box(
-                        Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)),
+                        Modifier.size(76.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
@@ -766,7 +766,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             if (state.commentsFor == null) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = .75f))))
             )
             Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -826,7 +826,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 108.dp)
-                        .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .55f))
+                        .clip(RoundedCornerShape(12.dp)).background(OrbitVoid.copy(alpha = .55f))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
@@ -837,7 +837,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                 Column(
                     Modifier.align(Alignment.Center)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = .72f))
+                        .background(OrbitVoid.copy(alpha = .72f))
                         .padding(horizontal = 22.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -845,10 +845,10 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "Retry",
-                        color = Color.Black,
+                        color = OrbitVoid,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White)
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(OrbitBone)
                             .noRippleClickable {
                                 val url = p.videoUrl ?: return@noRippleClickable
                                 playbackError = false
@@ -892,8 +892,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             }
         ) {
             Box(
-                Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
-                    .border(1.5.dp, Accent.copy(alpha = .8f), CircleShape),
+                Modifier.size(46.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -928,7 +927,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             tint = White,
             active = liked,
             fillIcon = Ph.HeartFill,
-            activeTint = LikeCoral
+            activeTint = LikeFill
         ) {
             if (Auth.email(context) == null) {
                 state.promptSignIn("Sign in to like videos")
@@ -1078,14 +1077,14 @@ private fun BoxScope.DoubleTapHeart(burst: HeartBurst, onDone: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(LikeCoral.copy(alpha = .38f), Color.Transparent),
+                    listOf(LikeFill.copy(alpha = .38f), Color.Transparent),
                     radius = size.minDimension * .48f
                 )
             )
             val t = ring.value
             if (t < 1f) {
                 drawCircle(
-                    color = LikeCoral.copy(alpha = .7f * (1f - t)),
+                    color = LikeFill.copy(alpha = .7f * (1f - t)),
                     radius = size.minDimension * (.16f + .38f * t),
                     style = Stroke(width = 3.dp.toPx() * (1f - .35f * t))
                 )
@@ -1093,7 +1092,7 @@ private fun BoxScope.DoubleTapHeart(burst: HeartBurst, onDone: () -> Unit) {
                     val a = Math.toRadians((-90.0 + i * (360.0 / 7.0)))
                     val r = size.minDimension * (.18f + .40f * t)
                     drawCircle(
-                        color = Color.White.copy(alpha = .85f * (1f - t)),
+                        color = OrbitBone.copy(alpha = .85f * (1f - t)),
                         radius = 3.2.dp.toPx() * (1f - .4f * t),
                         center = Offset(
                             center.x + (r * cos(a)).toFloat(),
@@ -1103,7 +1102,7 @@ private fun BoxScope.DoubleTapHeart(burst: HeartBurst, onDone: () -> Unit) {
                 }
             }
         }
-        Icon(Ph.HeartFill, null, tint = LikeCoral, modifier = Modifier.size(78.dp))
+        Icon(Ph.HeartFill, null, tint = LikeFill, modifier = Modifier.size(78.dp))
     }
 }
 
@@ -1162,7 +1161,7 @@ private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
     Row(
         modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = .45f))
+            .background(OrbitVoid.copy(alpha = .45f))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1234,7 +1233,7 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.4).sp,
                 style = androidx.compose.ui.text.TextStyle(
-                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
+                    shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid.copy(alpha = .55f), Offset(0f, 2f), 6f)
                 )
             )
             Spacer(Modifier.width(22.dp))
@@ -1264,7 +1263,7 @@ private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
         maxLines = 1,
         softWrap = false,
         style = androidx.compose.ui.text.TextStyle(
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .55f), Offset(0f, 2f), 6f)
+            shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid.copy(alpha = .55f), Offset(0f, 2f), 6f)
         ),
         modifier = Modifier.noRippleClickable(onClick = onClick).padding(vertical = 12.dp)
     )
@@ -1424,7 +1423,7 @@ private fun SearchScreen(state: OrbitState) {
 @Composable
 private fun Avatar(handle: String, size: Int) {
     Box(
-        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.bg).border(1.5.dp, OrbitTheme.colors.accent.copy(alpha = .6f), CircleShape),
+        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.bg),
         contentAlignment = Alignment.Center
     ) {
         Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
@@ -1435,13 +1434,14 @@ private fun Avatar(handle: String, size: Int) {
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val onVideo = state.tab == 0 || state.tab == 1
-    Column(modifier.fillMaxWidth().background(if (onVideo) Color.Black else OrbitTheme.colors.bg)) {
-        if (!onVideo) Box(Modifier.fillMaxWidth().height(0.5.dp).background(OrbitTheme.colors.line))
+    val barBg = if (onVideo || OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
+    val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
+    Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val indicator = if (onVideo) Color.White else OrbitTheme.colors.ink
+            val indicator = barInk
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
@@ -1464,7 +1464,7 @@ private fun NavItem(
     indicator: Color = OrbitTheme.colors.ink,
     onClick: () -> Unit
 ) {
-    val tint = OrbitTheme.colors.ink
+    val tint = indicator
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .92f else if (selected) 1.1f else 1f, label = "navScale")
@@ -1489,12 +1489,12 @@ private fun NavItem(
                         .offset(x = 9.dp, y = (-5).dp)
                         .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                         .clip(CircleShape)
-                        .background(OrbitTheme.colors.accent),
+                        .background(indicator),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         if (badge > 9) "9+" else "$badge",
-                        color = OrbitTheme.colors.onAccent,
+                        color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -1531,18 +1531,18 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
-            val c = OrbitTheme.colors
-            Box(Modifier.requiredSize(36.dp).border(1.5.dp, c.accent.copy(alpha = .9f), CircleShape))
+            val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
+            val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
             Box(
-                Modifier.requiredSize(27.dp).clip(CircleShape).background(c.accent),
+                Modifier.requiredSize(27.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Add, null, tint = onInk, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(3.dp))
         Box(Modifier.size(width = 20.dp, height = 3.dp))
         Spacer(Modifier.height(2.dp))
-        Text("Create", color = OrbitTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }

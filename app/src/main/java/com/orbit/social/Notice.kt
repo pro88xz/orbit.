@@ -38,7 +38,7 @@ internal object Notice {
         }
         Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 32.dp, end = 32.dp, bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
             Text(
-                message.text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                message.text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xE616171C)).padding(horizontal = 20.dp, vertical = 12.dp)
             )
         }

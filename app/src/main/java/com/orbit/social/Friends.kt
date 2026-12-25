@@ -40,8 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val FriendsInk = Color.Black
-private val FriendsMuted = Color.White.copy(alpha = 0.60f)
+private val FriendsInk = OrbitVoid
+private val FriendsMuted = OrbitBone.copy(alpha = 0.60f)
 
 /** Mutual follows only: A follows B and B follows A. Distinct from one-way Following and Discover. */
 @Composable
@@ -63,7 +63,7 @@ internal fun FriendsScreen(state: OrbitState) {
                     FeedPager(state, state.friendsPosts, Modifier.fillMaxSize())
                     if (state.commentsFor == null) Box(
                         Modifier.fillMaxWidth().height(180.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .8f), Color.Transparent)))
+                            .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .8f), Color.Transparent)))
                     )
                 }
                 if (state.commentsFor == null) FriendsHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
@@ -77,9 +77,9 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp)) {
-            Text("Friends", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center), maxLines = 1, softWrap = false)
+            Text("Friends", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center), maxLines = 1, softWrap = false)
             Icon(
-                Ph.MagnifyingGlassBold, "Search", tint = Color.White,
+                Ph.MagnifyingGlassBold, "Search", tint = OrbitBone,
                 modifier = Modifier.align(Alignment.CenterEnd).size(26.dp).clickable(
                     interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
                     indication = null
@@ -96,20 +96,20 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
                     modifier = Modifier.width(72.dp).noRippleClickable { state.openProfile(person.username, deviceHandle(context)) }
                 ) {
                     Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(Color.Black)
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                        Modifier.size(52.dp).clip(CircleShape).background(OrbitVoid)
+                            .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(person.username.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(person.username.take(1).uppercase(), color = OrbitBone, fontWeight = FontWeight.Bold)
                         AvatarPhoto(person.username, Modifier.fillMaxSize().clip(CircleShape))
                     }
                     Text(
-                        person.username, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        person.username, color = OrbitBone, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
                         Text(
-                            "Message", color = Color.White.copy(alpha = .85f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                            "Message", color = OrbitBone.copy(alpha = .85f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                             modifier = Modifier.clickable(
                                 interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
                                 indication = null
@@ -132,9 +132,9 @@ private fun FriendsEmpty(state: OrbitState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Ph.UsersBold, null, tint = Color.White, modifier = Modifier.size(42.dp))
+        Icon(Ph.UsersBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
-        Text("No Friends yet", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("No Friends yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
             "Follow each other to become Friends. Following someone is one-way and does not require them to follow you back.",
             color = FriendsMuted, fontSize = 14.sp, textAlign = TextAlign.Center,
@@ -142,7 +142,7 @@ private fun FriendsEmpty(state: OrbitState) {
         )
         Button(
             onClick = { state.tab = 0; state.feed = 2 },
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+            colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid),
             shape = RoundedCornerShape(12.dp)
         ) { Text("Find people on Discover", fontWeight = FontWeight.Bold) }
     }
@@ -157,7 +157,7 @@ private fun FriendsNoVideos(state: OrbitState) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text("No videos from Friends yet", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("No videos from Friends yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(
                 "When a Friend publishes, their videos gather here. This feed never copies Discover.",
                 color = FriendsMuted, fontSize = 14.sp, textAlign = TextAlign.Center,
