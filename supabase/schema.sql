@@ -159,6 +159,8 @@ alter table public.posts add column if not exists moderation_status text not nul
 alter table public.posts add column if not exists watermark_attested boolean not null default false;
 alter table public.posts add column if not exists quality_attested boolean not null default false;
 alter table public.posts add column if not exists published_via text not null default 'legacy';
+-- Lifecycle for Your Orbit vs public feeds. One row per video; Discover/Nearby only show published.
+alter table public.posts add column if not exists status text not null default 'published';
 
 alter table public.posts drop constraint if exists posts_caption_len;
 alter table public.posts add constraint posts_caption_len check (char_length(caption) <= 2200);
@@ -171,15 +173,27 @@ alter table public.posts add constraint posts_counts_ck check (
 alter table public.posts drop constraint if exists posts_moderation_ck;
 alter table public.posts add constraint posts_moderation_ck
   check (moderation_status in ('pending', 'published', 'rejected'));
+alter table public.posts drop constraint if exists posts_status_ck;
+alter table public.posts add constraint posts_status_ck
+  check (status in ('draft', 'processing', 'published', 'removed'));
 alter table public.posts drop constraint if exists posts_geohash_ck;
 alter table public.posts add constraint posts_geohash_ck
   check (geohash is null or geohash ~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$');
+
+-- Map older moderation values onto the lifecycle without rewriting live rows twice.
+update public.posts set status = 'processing'
+ where moderation_status = 'pending' and status = 'published';
+update public.posts set status = 'removed'
+ where moderation_status = 'rejected' and status = 'published';
 
 create index if not exists posts_created_idx on public.posts (created_at desc);
 create index if not exists posts_author_id_idx on public.posts (author_id, created_at desc);
 create index if not exists posts_author_handle_idx on public.posts (author_handle);
 create index if not exists posts_geohash_idx on public.posts (geohash text_pattern_ops);
 create index if not exists posts_moderation_idx on public.posts (moderation_status, created_at desc);
+create index if not exists posts_status_idx on public.posts (status, created_at desc);
+create index if not exists posts_public_feed_idx on public.posts (created_at desc)
+  where status = 'published' and moderation_status = 'published';
 
 -- Public alias so "videos" is a real readable name for the same rows.
 create or replace view public.videos with (security_invoker = true) as
@@ -282,13 +296,23 @@ end $$;
 
 create or replace function public.can_view_post(p_post uuid)
 returns boolean language plpgsql stable security definer set search_path = public as $$
-declare a uuid; status text;
+declare a uuid; life text; moderated text;
 begin
-  select author_id, moderation_status into a, status from public.posts where id = p_post;
+  select author_id, status, moderation_status into a, life, moderated from public.posts where id = p_post;
   if not found then return false; end if;
-  if status <> 'published' and (auth.uid() is null or auth.uid() <> a) then return false; end if;
+  if (coalesce(life, 'published') <> 'published' or coalesce(moderated, 'published') <> 'published')
+     and (auth.uid() is null or auth.uid() <> a) then
+    return false;
+  end if;
   return public.can_view_author(a);
 end $$;
+
+create or replace function public.is_mutual_friend(p_a uuid, p_b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_a is not null and p_b is not null and p_a <> p_b
+     and public.is_following(p_a, p_b)
+     and public.is_following(p_b, p_a);
+$$;
 
 create or replace function public.can_comment_on(p_post uuid)
 returns boolean language plpgsql stable security definer set search_path = public as $$
@@ -785,12 +809,92 @@ begin
   end if;
   return query
     select p.* from public.posts p
-     where p.moderation_status = 'published'
+     where p.status = 'published'
+       and p.moderation_status = 'published'
        and p.geohash is not null
        and p.geohash like prefix || '%'
        and public.can_view_author(p.author_id)
      order by p.created_at desc
      limit greatest(1, least(coalesce(p_limit, 40), 50));
+end $$;
+
+-- Owner-only publishing history. Includes draft, processing, published and removed.
+create or replace function public.your_orbit_posts(p_limit int default 50)
+returns setof public.posts language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to view Your Orbit'; end if;
+  return query
+    select p.* from public.posts p
+     where p.author_id = me
+     order by p.created_at desc
+     limit greatest(1, least(coalesce(p_limit, 50), 80));
+end $$;
+
+create or replace function public.set_post_status(p_post uuid, p_status text)
+returns public.posts language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); row public.posts;
+begin
+  if me is null then raise exception 'Sign in to manage your videos'; end if;
+  if p_status is null or p_status not in ('draft', 'processing', 'published', 'removed') then
+    raise exception 'Unknown video status';
+  end if;
+  update public.posts
+     set status = p_status
+   where id = p_post and author_id = me
+   returning * into row;
+  if row.id is null then raise exception 'You can only change your own videos'; end if;
+  return row;
+end $$;
+
+create or replace function public.get_mutual_friends()
+returns table (id uuid, username text, display_name text, avatar_url text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to see Friends'; end if;
+  return query
+    select p.id, p.username, p.display_name, p.avatar_url
+      from public.follows a
+      join public.follows b
+        on b.follower_id = a.followed_id
+       and b.followed_id = a.follower_id
+      join public.orbit_profiles p on p.id = a.followed_id
+     where a.follower_id = me
+       and a.followed_id is not null
+       and public.can_view_author(p.id)
+     order by lower(p.username);
+end $$;
+
+create or replace function public.mutual_friends_feed(p_limit int default 40)
+returns setof public.posts language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to see Friends'; end if;
+  return query
+    select po.* from public.posts po
+     where po.status = 'published'
+       and po.moderation_status = 'published'
+       and po.author_id is not null
+       and public.is_mutual_friend(me, po.author_id)
+       and public.can_view_author(po.author_id)
+     order by po.created_at desc
+     limit greatest(1, least(coalesce(p_limit, 40), 50));
+end $$;
+
+create or replace function public.following_list()
+returns table (id uuid, username text, display_name text, avatar_url text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to see who you follow'; end if;
+  return query
+    select p.id, p.username, p.display_name, p.avatar_url
+      from public.follows f
+      join public.orbit_profiles p on p.id = f.followed_id
+     where f.follower_id = me
+       and f.followed_id is not null
+     order by f.created_at desc;
 end $$;
 
 create or replace function public.set_nearby_location(p_geohash text, p_region text default null)
@@ -881,14 +985,20 @@ $$;
 create or replace function public.profile_counts(p_handle text)
 returns table (followers int, likes int) language sql stable security definer set search_path = public as $$
   select (select count(*)::int from public.follows where lower(followed_handle) = lower(p_handle)),
-         (select coalesce(sum(like_count), 0)::int from public.posts where lower(author_handle) = lower(p_handle));
+         (select coalesce(sum(like_count), 0)::int from public.posts
+           where lower(author_handle) = lower(p_handle)
+             and status = 'published' and moderation_status = 'published');
 $$;
 
 create or replace function public.profile_stats(p_handle text)
 returns table (followers int, likes int, views int) language sql stable security definer set search_path = public as $$
   select (select count(*)::int from public.follows where lower(followed_handle) = lower(p_handle)),
-         (select coalesce(sum(like_count), 0)::int from public.posts where lower(author_handle) = lower(p_handle)),
-         (select coalesce(sum(view_count), 0)::int from public.posts where lower(author_handle) = lower(p_handle));
+         (select coalesce(sum(like_count), 0)::int from public.posts
+           where lower(author_handle) = lower(p_handle)
+             and status = 'published' and moderation_status = 'published'),
+         (select coalesce(sum(view_count), 0)::int from public.posts
+           where lower(author_handle) = lower(p_handle)
+             and status = 'published' and moderation_status = 'published');
 $$;
 
 -- Called only by the publish-video Edge Function (service role). Clients cannot insert posts.
@@ -936,11 +1046,11 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    geohash, region, moderation_status, watermark_attested, quality_attested, published_via
+    geohash, region, moderation_status, status, watermark_attested, quality_attested, published_via
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
     geo, case when geo is null then null else left(p_region, 80) end,
-    'published', true, true, 'edge'
+    'published', 'published', true, true, 'edge'
   ) returning * into row;
   return row;
 end $$;
@@ -986,8 +1096,12 @@ drop policy if exists "posts are public" on public.posts;
 drop policy if exists "posts visible" on public.posts;
 create policy "posts visible" on public.posts for select
   using (
-    (moderation_status = 'published' and public.can_view_author(author_id))
-    or (auth.uid() is not null and auth.uid() = author_id)
+    (
+      status = 'published'
+      and moderation_status = 'published'
+      and public.can_view_author(author_id)
+    )
+    or ((select auth.uid()) is not null and (select auth.uid()) = author_id)
   );
 drop policy if exists "anyone can publish a post" on public.posts;
 -- No insert/update/delete policies: publishing goes through the Edge Function.
@@ -1091,6 +1205,12 @@ revoke all on function public.post_comment(text, text, uuid, int) from public;
 revoke all on function public.delete_comment(uuid) from public;
 revoke all on function public.set_comment_like(uuid, boolean) from public;
 revoke all on function public.nearby_posts(text, int) from public;
+revoke all on function public.your_orbit_posts(int) from public;
+revoke all on function public.set_post_status(uuid, text) from public;
+revoke all on function public.get_mutual_friends() from public;
+revoke all on function public.mutual_friends_feed(int) from public;
+revoke all on function public.following_list() from public;
+revoke all on function public.is_mutual_friend(uuid, uuid) from public;
 revoke all on function public.set_nearby_location(text, text) from public;
 revoke all on function public.open_conversation(uuid) from public;
 revoke all on function public.send_message(uuid, text) from public;
@@ -1113,6 +1233,11 @@ grant execute on function public.post_comment(text, text, uuid, int) to authenti
 grant execute on function public.delete_comment(uuid) to authenticated;
 grant execute on function public.set_comment_like(uuid, boolean) to authenticated;
 grant execute on function public.nearby_posts(text, int) to authenticated;
+grant execute on function public.your_orbit_posts(int) to authenticated;
+grant execute on function public.set_post_status(uuid, text) to authenticated;
+grant execute on function public.get_mutual_friends() to authenticated;
+grant execute on function public.mutual_friends_feed(int) to authenticated;
+grant execute on function public.following_list() to authenticated;
 grant execute on function public.set_nearby_location(text, text) to authenticated;
 grant execute on function public.open_conversation(uuid) to authenticated;
 grant execute on function public.send_message(uuid, text) to authenticated;

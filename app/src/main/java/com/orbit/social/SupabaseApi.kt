@@ -52,6 +52,13 @@ data class ChatMessage(
     val mine: Boolean
 )
 
+data class SocialPerson(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String
+)
+
 object SupabaseApi {
     /** Must match the bucket limit set in supabase/schema.sql. */
     const val MAX_VIDEO_BYTES = 50L * 1024 * 1024
@@ -94,8 +101,27 @@ object SupabaseApi {
         videoUrl = o.getString("video_url"),
         id = o.optString("id").takeIf { it.isNotBlank() },
         views = compact(o.optInt("view_count")),
-        authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" }
+        authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" },
+        status = o.optString("status").ifBlank { "published" }
     )
+
+    private fun parsePeople(text: String): List<SocialPerson> {
+        val arr = JSONArray(text)
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SocialPerson(
+                id = o.optString("id"),
+                username = o.optString("username"),
+                displayName = o.optString("display_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                avatarUrl = o.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            )
+        }
+    }
+
+    private fun parsePosts(text: String): List<FeedPost> {
+        val arr = JSONArray(text)
+        return List(arr.length()) { i -> parsePost(arr.getJSONObject(i)) }
+    }
 
     /**
      * Uploads [uri] into the signed-in user's folder, then asks the publish-video Edge Function
@@ -208,21 +234,84 @@ object SupabaseApi {
     }
 
     suspend fun fetchPosts(context: Context? = null): List<FeedPost> = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
+        val published = rest(
+            "GET",
+            "posts?select=*&status=eq.published&moderation_status=eq.published&order=created_at.desc&limit=50",
+            token = token(context)
+        )
+        val (code, text) = if (published.first in 200..299) published else rest(
             "GET",
             "posts?select=*&order=created_at.desc&limit=50",
             token = token(context)
         )
         if (code !in 200..299) error("Supabase HTTP $code")
-        val arr = JSONArray(text)
-        List(arr.length()) { i -> parsePost(arr.getJSONObject(i)) }
+        parsePosts(text).filter { it.status == "published" }
+    }
+
+    suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        val rpcResult = rpc(context, "your_orbit_posts", JSONObject().put("p_limit", 50))
+        if (rpcResult.first in 200..299) return@withContext parsePosts(rpcResult.second)
+        val s = Session.refresh(context) ?: return@withContext emptyList()
+        val fallback = rest(
+            "GET",
+            "posts?author_id=eq.${s.id}&select=*&order=created_at.desc&limit=50",
+            token = s.token
+        )
+        if (fallback.first !in 200..299) error(Session.errorMessage(fallback.second, "Couldn't load Your Orbit."))
+        parsePosts(fallback.second)
+    }
+
+    suspend fun setPostStatus(context: Context, postId: String, status: String): FeedPost? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(
+            context, "set_post_status",
+            JSONObject().put("p_post", postId).put("p_status", status)
+        )
+        if (code !in 200..299) return@withContext null
+        parsePost(JSONObject(text))
     }
 
     suspend fun fetchNearby(context: Context, prefix: String): List<FeedPost> = withContext(Dispatchers.IO) {
         val (code, text) = rpc(context, "nearby_posts", JSONObject().put("p_prefix", prefix).put("p_limit", 40))
         if (code !in 200..299) error(Session.errorMessage(text, "Couldn't load nearby videos."))
-        val arr = JSONArray(text)
-        List(arr.length()) { i -> parsePost(arr.getJSONObject(i)) }
+        parsePosts(text).filter { it.status == "published" }
+    }
+
+    suspend fun fetchMutualFriends(context: Context): List<SocialPerson> = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "get_mutual_friends", JSONObject())
+        if (code !in 200..299) return@withContext emptyList()
+        parsePeople(text)
+    }
+
+    suspend fun fetchFriendsFeed(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "mutual_friends_feed", JSONObject().put("p_limit", 40))
+        if (code !in 200..299) return@withContext emptyList()
+        parsePosts(text).filter { it.status == "published" }
+    }
+
+    suspend fun fetchFollowing(context: Context): List<SocialPerson> = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "following_list", JSONObject())
+        if (code in 200..299) return@withContext parsePeople(text)
+        val s = Session.refresh(context) ?: return@withContext emptyList()
+        val fallback = rest(
+            "GET",
+            "follows?follower_id=eq.${s.id}&select=followed_handle,followed_id",
+            token = s.token
+        )
+        if (fallback.first !in 200..299) return@withContext emptyList()
+        val arr = JSONArray(fallback.second)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            SocialPerson(
+                id = o.optString("followed_id"),
+                username = o.optString("followed_handle"),
+                displayName = "",
+                avatarUrl = ""
+            )
+        }
+    }
+
+    suspend fun remoteFollowing(context: Context): Set<String>? = withContext(Dispatchers.IO) {
+        fetchFollowing(context).map { it.username }.filter { it.isNotBlank() }.toSet()
     }
 
     suspend fun setFollow(context: Context, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {

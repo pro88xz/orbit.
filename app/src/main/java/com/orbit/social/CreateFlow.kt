@@ -414,9 +414,10 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     region = null
                 ) { progress = it }
                 state.posts = listOf(post) + state.posts.filter { it.key != post.key }
+                state.yourOrbitPosts = listOf(post) + state.yourOrbitPosts.filter { it.key != post.key }
                 Notice.show("Your video is live")
                 state.tab = 0
-                state.feed = 2
+                state.feed = 0
                 closeCreate(state)
             } catch (e: CancellationException) {
                 throw e

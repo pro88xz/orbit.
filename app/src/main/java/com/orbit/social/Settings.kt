@@ -162,7 +162,7 @@ internal fun SettingsScreen(state: OrbitState) {
             nav(Icons.Outlined.Block, "Blocked accounts", "0"),
             nav(Icons.Outlined.StarBorder, "Close Friends", "0"),
             toggle(Icons.Outlined.Download, "Allow downloads", "allow_downloads", true),
-            nav(Icons.Outlined.Group, "Following list"),
+            nav(Icons.Outlined.Group, "Following list") { state.settingsOpen = false; state.followingListOpen = true },
             nav(Icons.Outlined.FavoriteBorder, "Liked videos"),
             nav(Icons.Outlined.Visibility, "Viewers")
         )),

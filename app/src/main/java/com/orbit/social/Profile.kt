@@ -131,7 +131,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val verified = false
     var tab by remember { mutableIntStateOf(0) }
 
-    val videos = state.posts.filter { it.videoUrl != null }
+    val videos = state.posts.filter { it.videoUrl != null && it.status == "published" }
     val mine = videos.filter { it.handle == handle }
     val liked = videos.filter { it.key in state.likedPosts }
     val saved = videos.filter { it.key in state.savedPosts }
@@ -276,8 +276,9 @@ internal fun ProfileScreen(state: OrbitState) {
                     Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Public profile", color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
                         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                            Stat(SupabaseApi.compact(state.following.size), "Following") { state.followingListOpen = true }
                             Spacer(Modifier.width(24.dp))
                             Stat(SupabaseApi.compact(followers), "Followers")
                             Spacer(Modifier.width(24.dp))
@@ -535,10 +536,16 @@ internal fun ProfileScreen(state: OrbitState) {
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column {
-        Text(value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp)
+private fun Stat(value: String, label: String, onClick: (() -> Unit)? = null) {
+    Column(
+        if (onClick != null) Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        ) else Modifier
+    ) {
+        Text(value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false)
     }
 }
 
