@@ -32,6 +32,15 @@ android {
             keyAlias = "orbit-temp"
             keyPassword = "orbit-temp"
         }
+        // The real key. CI provides it from GitHub secrets; it is never committed.
+        System.getenv("ORBIT_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { path ->
+            create("production") {
+                storeFile = file(path)
+                storePassword = System.getenv("ORBIT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ORBIT_KEY_ALIAS")
+                keyPassword = System.getenv("ORBIT_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -39,7 +48,7 @@ android {
             signingConfig = signingConfigs.getByName("temp")
         }
         release {
-            signingConfig = signingConfigs.getByName("temp")
+            signingConfig = signingConfigs.findByName("production") ?: signingConfigs.getByName("temp")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
