@@ -13,12 +13,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Orbit is black and white, with rings. The dark theme is the stage (pure black, white ink). The light
- * theme keeps the same identity: a pure white page, with that
- * same ink (#101116) as text and as the highlight colour. The light page is pure white; never a third brand colour.
+ * Orbit is one white and one black. Light mode is pure `#FFFFFF` on every screen, card, sheet, and
+ * row; dark mode is pure `#000000`. Separation comes from hairlines, not grey fills.
  *
- * The feed itself is always black in both themes, so video is judged on black. Only the screens around it
- * (profile, orbit, inbox, search, settings, comments, create) follow the theme.
+ * The feed and camera stay black in both themes, so video is judged on black. Every other screen
+ * follows Light / Dark / System.
  */
 @Immutable
 internal class OrbitColors(
@@ -44,11 +43,11 @@ internal class OrbitColors(
 internal val OrbitDarkColors = OrbitColors(
     isDark = true,
     bg = Color(0xFF000000),
-    panel = Color(0xFF16171C),
-    tile = Color(0xFF1B1C22),
+    panel = Color(0xFF000000),
+    tile = Color(0xFF000000),
     ink = Color(0xFFFFFFFF),
-    muted = Color(0xFF9A9CA6),
-    line = Color(0xFF48484A),
+    muted = Color.White.copy(alpha = 0.60f),
+    line = Color.White.copy(alpha = 0.14f),
     accent = Color(0xFFFFFFFF),
     onAccent = Color(0xFF000000),
 )
@@ -56,12 +55,12 @@ internal val OrbitDarkColors = OrbitColors(
 internal val OrbitLightColors = OrbitColors(
     isDark = false,
     bg = Color(0xFFFFFFFF),
-    panel = Color(0xFFF7F7F8),
-    tile = Color(0xFFF0F0F2),
-    ink = Color(0xFF0E0E11),
-    muted = Color(0xFF6B6B73),
-    line = Color(0xFFE4E4E8),
-    accent = Color(0xFF0E0E11),
+    panel = Color(0xFFFFFFFF),
+    tile = Color(0xFFFFFFFF),
+    ink = Color(0xFF000000),
+    muted = Color(0xFF666666),
+    line = Color(0xFFE5E5E5),
+    accent = Color(0xFF000000),
     onAccent = Color(0xFFFFFFFF),
 )
 

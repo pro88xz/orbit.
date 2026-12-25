@@ -2,6 +2,7 @@ package com.orbit.social
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -122,7 +123,8 @@ internal fun InboxScreen(state: OrbitState) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                            Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                                .border(1.dp, OrbitTheme.colors.line, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(t.otherHandle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
@@ -159,7 +161,8 @@ internal fun InboxScreen(state: OrbitState) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                            Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                                .border(1.dp, OrbitTheme.colors.line, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(n.actorHandle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
@@ -217,7 +220,8 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                    Modifier.size(32.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                        .border(1.dp, OrbitTheme.colors.line, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(thread.otherHandle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
@@ -236,7 +240,8 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
                         fontSize = 15.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (m.mine) OrbitTheme.colors.accent else OrbitTheme.colors.tile)
+                            .background(if (m.mine) OrbitTheme.colors.accent else OrbitTheme.colors.bg)
+                            .then(if (m.mine) Modifier else Modifier.border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(18.dp)))
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .widthIn(max = 280.dp)
                     )
@@ -249,7 +254,8 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
                 onValueChange = { draft = it.take(2000) },
                 textStyle = TextStyle(color = OrbitTheme.colors.ink, fontSize = 15.sp),
                 cursorBrush = SolidColor(OrbitTheme.colors.ink),
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.tile)
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.bg)
+                    .border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 decorationBox = { inner ->
                     Box {

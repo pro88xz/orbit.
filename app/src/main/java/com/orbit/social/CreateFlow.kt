@@ -167,9 +167,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CfMuted = Color(0xFF8E8E93)
+private val CfMuted = Color.White.copy(alpha = 0.60f)
 private val CfError = Color(0xFFFF6B6B)
-private val CfChip = Color(0xFF1F1F1F)
+private val CfChip = Color.Black
 
 private const val TAB_CAMERA = 0
 private const val TAB_TEMPLATES = 1
@@ -234,7 +234,7 @@ private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = 
             Box(Modifier.size(200.dp).noRippleClickable { choose() }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val r = size.minDimension / 2
-                    drawCircle(Color(0xFF2E2F38), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    drawCircle(Color.White.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent.copy(alpha = .55f), r * .66f, style = Stroke(2.dp.toPx()))
                     drawCircle(OrbitAccent, 7.dp.toPx(), Offset(center.x + r * .66f * .7f, center.y - r * .66f * .7f))
                 }
@@ -283,7 +283,9 @@ private val suggestedTags = listOf("#orbit", "#discover", "#community", "#funny"
 private fun TagChip(label: String, onClick: () -> Unit) {
     Text(
         label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip).noRippleClickable(onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+            .noRippleClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     )
 }
@@ -478,7 +480,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "Change video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                             .noRippleClickable(enabled = !uploading) {
                                 pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                             }
@@ -501,7 +503,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     unfocusedTextColor = Color.White,
                     disabledTextColor = CfMuted,
                     focusedBorderColor = OrbitAccent,
-                    unfocusedBorderColor = Color(0xFF48484A),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
                     cursorColor = OrbitAccent
                 )
             )
@@ -560,7 +562,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     progress = { p },
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
                     color = OrbitAccent,
-                    trackColor = Color(0xFF2B2B2D)
+                    trackColor = Color.White.copy(alpha = 0.14f)
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -569,7 +571,7 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 enabled = !uploading && canPost,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = OrbitAccent, contentColor = OrbitOnAccent, disabledContainerColor = Color(0xFF2B2B2D), disabledContentColor = CfMuted
+                    containerColor = OrbitAccent, contentColor = OrbitOnAccent, disabledContainerColor = Color.Black, disabledContentColor = CfMuted
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -988,7 +990,7 @@ private fun CameraCapture(state: OrbitState) {
                 Spacer(Modifier.width(6.dp))
                 Box {
                     BareIcon(Icons.Outlined.MoreHoriz, "More") { menuOpen = true }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF1F1F1F))) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color.Black)) {
                         listOf<Pair<String, () -> Unit>>(
                             "Soundtrack" to { soon(context, "Soundtrack") },
                             "Layout" to { soon(context, "Layouts") },
@@ -1316,7 +1318,7 @@ private fun TemplatesScreen(state: OrbitState) {
             Spacer(Modifier.width(12.dp))
             Column(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(CfChip)
-                    .border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                     .noRippleClickable { soon(context, "Drafts") },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -1329,7 +1331,9 @@ private fun TemplatesScreen(state: OrbitState) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Templates", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).noRippleClickable { soon(context, "Template search") },
+                Modifier.size(44.dp).clip(CircleShape).background(Color.Black)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    .noRippleClickable { soon(context, "Template search") },
                 contentAlignment = Alignment.Center
             ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = Color.White, modifier = Modifier.size(24.dp)) }
         }
@@ -1480,7 +1484,7 @@ private fun ShutterRing(
             val p = progress.coerceIn(0f, 1f)
             if (session) {
                 drawArc(
-                    Color(0xFF3A3A3C).copy(alpha = .92f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    Color.White.copy(alpha = 0.14f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
                     topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Butt)
                 )
                 val ringR = arcSize.width / 2f

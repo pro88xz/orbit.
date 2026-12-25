@@ -1,6 +1,7 @@
 package com.orbit.social
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val FriendsInk = Color.Black
-private val FriendsMuted = Color(0xFF9A9CA6)
+private val FriendsMuted = Color.White.copy(alpha = 0.60f)
 
 /** Mutual follows only: A follows B and B follows A. Distinct from one-way Following and Discover. */
 @Composable
@@ -95,7 +96,8 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
                     modifier = Modifier.width(72.dp).noRippleClickable { state.openProfile(person.username, deviceHandle(context)) }
                 ) {
                     Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF2B2B2D)),
+                        Modifier.size(52.dp).clip(CircleShape).background(Color.Black)
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(person.username.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
@@ -201,7 +203,11 @@ internal fun FollowingListScreen(state: OrbitState) {
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                                .border(1.dp, OrbitTheme.colors.line, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(handle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
                             AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
                         }

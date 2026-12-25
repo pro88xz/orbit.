@@ -192,7 +192,11 @@ internal fun CommentsSheet(
                 }
             }
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                        .border(1.dp, OrbitTheme.colors.line, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(me.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -202,7 +206,8 @@ internal fun CommentsSheet(
                     textStyle = TextStyle(color = OrbitTheme.colors.accent, fontSize = 15.sp),
                     cursorBrush = SolidColor(OrbitTheme.colors.accent),
                     maxLines = 4,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.tile)
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(OrbitTheme.colors.bg)
+                        .border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(22.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     decorationBox = { inner ->
                         Box {
@@ -258,7 +263,8 @@ private fun CommentRow(
                 .then(if (ring != null) Modifier.border(1.5.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
                 .padding(3.dp)
                 .then(if (ring == RING_INNER) Modifier.border(1.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.tile)
+                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
+                .border(1.dp, OrbitTheme.colors.line, CircleShape)
                 .noRippleClickable(onClick = onOpenProfile),
             contentAlignment = Alignment.Center
         ) {

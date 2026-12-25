@@ -142,55 +142,36 @@ internal data class ProfileLook(
 )
 
 @Composable
-internal fun profileLook(): ProfileLook = if (OrbitTheme.colors.isDark) ProfileLook(
-    canvas = Color.Black,
-    raised = Color(0xFF0E0E0E),
-    panel = Color(0xFF0D0D0D),
-    chip = Color(0xFF121212),
-    link = Color(0xFF141414),
-    tile = Color(0xFF0D0D0D),
-    hairline = Color.White.copy(alpha = 0.10f),
-    hairlineStrong = Color.White.copy(alpha = 0.14f),
-    tabHairline = Color.White.copy(alpha = 0.08f),
-    ink = Color.White,
-    mute = Color.White.copy(alpha = 0.55f),
-    bio = Color.White.copy(alpha = 0.85f),
-    halo = Color.White,
-    pill = Color.White,
-    pillInk = Color.Black,
-    followFill = Color.White,
-    followInk = Color.Black,
-    followBorder = Color.White,
-    secondaryFill = Color(0xFF141414),
-    secondaryInk = Color.White,
-    secondaryBorder = Color.White.copy(alpha = 0.18f),
-) else ProfileLook(
-    canvas = Color.White,
-    raised = Color(0xFFF4F4F5),
-    panel = Color(0xFFF4F4F5),
-    chip = Color(0xFFF4F4F5),
-    link = Color(0xFFF4F4F5),
-    tile = Color(0xFFF4F4F5),
-    hairline = Color.Black.copy(alpha = 0.09f),
-    hairlineStrong = Color.Black.copy(alpha = 0.09f),
-    tabHairline = Color.Black.copy(alpha = 0.09f),
-    ink = Color(0xFF0A0A0A),
-    mute = Color(0xFF52525B),
-    bio = Color(0xFF0A0A0A),
-    halo = Color(0xFF0A0A0A),
-    pill = Color(0xFF0A0A0A),
-    pillInk = Color.White,
-    followFill = Color(0xFF0A0A0A),
-    followInk = Color.White,
-    followBorder = Color(0xFF0A0A0A),
-    secondaryFill = Color(0xFFF4F4F5),
-    secondaryInk = Color(0xFF0A0A0A),
-    secondaryBorder = Color.Black.copy(alpha = 0.09f),
-)
+internal fun profileLook(): ProfileLook {
+    val c = OrbitTheme.colors
+    return ProfileLook(
+        canvas = c.bg,
+        raised = c.bg,
+        panel = c.bg,
+        chip = c.bg,
+        link = c.bg,
+        tile = c.bg,
+        hairline = c.line,
+        hairlineStrong = c.line,
+        tabHairline = c.line,
+        ink = c.ink,
+        mute = c.muted,
+        bio = c.ink,
+        halo = c.ink,
+        pill = c.ink,
+        pillInk = c.onAccent,
+        followFill = c.accent,
+        followInk = c.onAccent,
+        followBorder = c.accent,
+        secondaryFill = c.bg,
+        secondaryInk = c.ink,
+        secondaryBorder = c.line,
+    )
+}
 
 /**
  * Your page. Closed-ring halo and a compact telemetry header so two rows of video sit on screen.
- * Dark mode is Obsidian Black; light mode is Architectural Gallery White. Everything on it is real:
+ * Dark mode is pure black; light mode is pure white. Everything on it is real:
  * your videos, what you liked, what you saved.
  */
 @Composable
@@ -777,16 +758,12 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
     val shadow = androidx.compose.ui.text.TextStyle(
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), androidx.compose.ui.geometry.Offset(0f, 1f), 5f)
     )
+    val look = profileLook()
     Box(
         Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp))
-            .background(profileLook().tile).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(look.tile).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFF161616), Color(0xFF0D0D0D)))
-            )
-        )
-        Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = .22f), modifier = Modifier.align(Alignment.Center).size(32.dp))
+        Icon(Icons.Filled.PlayArrow, null, tint = look.mute.copy(alpha = .45f), modifier = Modifier.align(Alignment.Center).size(32.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp)

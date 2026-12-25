@@ -143,8 +143,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val Ink = Color.Black
-private val Panel = Color(0xFF16171C)
-private val Muted = Color(0xFF9A9CA6)
+private val Muted = Color.White.copy(alpha = 0.60f)
 private val White = Color.White
 private val Accent = OrbitAccent
 private val OnAccent = OrbitOnAccent
@@ -1378,7 +1377,7 @@ private fun OrbitRow(handle: String, line: String, onClick: () -> Unit, trailing
 
 @Composable
 private fun SearchScreen(state: OrbitState) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle("Search")
             Spacer(Modifier.weight(1f))
@@ -1398,7 +1397,7 @@ private fun SearchScreen(state: OrbitState) {
 @Composable
 private fun Avatar(handle: String, size: Int) {
     Box(
-        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.tile).border(1.5.dp, OrbitTheme.colors.accent.copy(alpha = .6f), CircleShape),
+        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.bg).border(1.5.dp, OrbitTheme.colors.accent.copy(alpha = .6f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
@@ -1408,8 +1407,9 @@ private fun Avatar(handle: String, size: Int) {
 
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
-    val onYou = state.tab >= 3
-    Column(modifier.fillMaxWidth().background(if (onYou) OrbitTheme.colors.bg else Color.Transparent)) {
+    val onVideo = state.tab == 0 || state.tab == 1
+    Column(modifier.fillMaxWidth().background(if (onVideo) Color.Transparent else OrbitTheme.colors.bg)) {
+        if (!onVideo) Box(Modifier.fillMaxWidth().height(0.5.dp).background(OrbitTheme.colors.line))
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically

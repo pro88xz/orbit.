@@ -217,7 +217,7 @@ internal fun SettingsScreen(state: OrbitState) {
         ))
     )
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Icon(
                 Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.ink,
@@ -230,7 +230,8 @@ internal fun SettingsScreen(state: OrbitState) {
             Row(
                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(56.dp)
                     .shadow(6.dp, RoundedCornerShape(28.dp), ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
-                    .clip(RoundedCornerShape(28.dp)).background(settingsCard()).padding(horizontal = 20.dp),
+                    .clip(RoundedCornerShape(28.dp)).background(settingsCard())
+                    .border(1.dp, c.line, RoundedCornerShape(28.dp)).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Outlined.Search, null, tint = c.muted, modifier = Modifier.size(24.dp))
@@ -280,7 +281,10 @@ internal fun SettingsScreen(state: OrbitState) {
                     "DANGER ZONE", color = Color(0xFFFF453A), fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.6.sp,
                     modifier = Modifier.padding(start = 28.dp, top = 40.dp, bottom = 10.dp)
                 )
-                Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(settingsCard())) {
+                Column(
+                    Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                        .background(settingsCard()).border(1.dp, c.line, RoundedCornerShape(24.dp))
+                ) {
                     if (email == null) {
                         RowShell(Icons.AutoMirrored.Outlined.Logout, "Sign in or create account", "", Color.Unspecified, false) { state.settingsOpen = false; state.authOpen = true }
                     } else {
@@ -350,7 +354,8 @@ private fun RowShell(
     else base.noRippleClickable(onClick = onClick)
     Row(clickMod.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(if (danger) DangerRed.copy(alpha = .12f) else c.tile),
+            Modifier.size(44.dp).clip(CircleShape).background(if (danger) DangerRed.copy(alpha = .12f) else c.bg)
+                .border(1.dp, if (danger) DangerRed.copy(alpha = .28f) else c.line, CircleShape),
             contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = ink, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.width(16.dp))
@@ -365,14 +370,14 @@ private fun RowShell(
 
 @Composable
 private fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 76.dp, end = 16.dp).height(1.dp).background(OrbitTheme.colors.line.copy(alpha = .6f)))
+    Box(Modifier.fillMaxWidth().padding(start = 76.dp, end = 16.dp).height(1.dp).background(OrbitTheme.colors.line))
 }
 
 /** One switch style everywhere: green with the knob on the right is ON; grey with the knob on the left is OFF. */
 @Composable
 private fun OrbitToggle(on: Boolean) {
     val travel by animateDpAsState(if (on) 20.dp else 0.dp, label = "toggleKnob")
-    val off = if (OrbitTheme.colors.isDark) Color(0xFF3A3A3C) else Color(0xFFD6D6DB)
+    val off = OrbitTheme.colors.line
     Box(
         Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) OnGreen else off).padding(2.dp)
     ) {
@@ -401,7 +406,8 @@ private fun PrivacyChoice(title: String, value: String, options: List<Pair<Strin
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) c.accent else c.tile)
+                        .background(if (selected) c.accent else c.bg)
+                        .border(1.dp, if (selected) c.accent else c.line, RoundedCornerShape(12.dp))
                         .noRippleClickable { onPick(option) }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 )
@@ -421,9 +427,10 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         Modifier.padding(horizontal = 12.dp).fillMaxWidth()
             .shadow(6.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x10000000), spotColor = Color(0x10000000))
             .clip(RoundedCornerShape(24.dp)).background(settingsCard())
+            .border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(24.dp))
     ) { content() }
 }
 
-/** Cards use the theme panel colour: a step brighter than the page in light, a step lighter than black in dark. */
+/** Settings groups sit on the same pure white or pure black as the page, separated by a hairline. */
 @Composable
-private fun settingsCard(): Color = OrbitTheme.colors.panel
+private fun settingsCard(): Color = OrbitTheme.colors.bg

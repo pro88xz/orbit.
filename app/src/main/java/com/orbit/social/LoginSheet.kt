@@ -136,6 +136,6 @@ private fun SheetField(value: String, onChange: (String) -> Unit, label: String,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             focusedPlaceholderColor = c.muted, unfocusedPlaceholderColor = c.muted
         ),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).border(1.dp, c.line, CircleShape)
     )
 }

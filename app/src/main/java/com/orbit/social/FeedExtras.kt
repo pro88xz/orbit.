@@ -55,7 +55,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         Box(
             Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
                 .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
-        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color(0xFF8E8E93))) }
+        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White.copy(alpha = 0.60f))) }
     }
 }
 
@@ -98,7 +98,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
         TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF16171C),
+        containerColor = Color.Black,
         confirmButton = {},
         text = {
             Column {

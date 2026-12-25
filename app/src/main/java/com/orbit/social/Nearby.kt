@@ -15,6 +15,7 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +66,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 
-private val NearbyMuted = Color(0xFF9A9CA6)
+private val NearbyMuted = Color.White.copy(alpha = 0.60f)
 
 internal fun coarseGeohash(context: Context): String? {
     val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -246,7 +247,8 @@ internal fun NearbyControlsSheet(state: OrbitState) {
         Column(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(Color(0xFF16171C))
+                .background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -266,7 +268,8 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                 textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                 cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFF2B2B2D))
+                    .clip(RoundedCornerShape(12.dp)).background(Color.Black)
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 decorationBox = { inner ->
                     Box {
@@ -324,8 +327,8 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                         state.nearbyControlsOpen = false
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B2B2D), contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
             ) { Text("Use current approximate area", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(8.dp))
             Text(

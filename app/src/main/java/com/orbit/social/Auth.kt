@@ -155,7 +155,7 @@ internal object Auth {
     }
 }
 
-private val Soft = Color(0xFF9A9CA6)
+private val Soft = Color.White.copy(alpha = 0.60f)
 
 /** Create account, sign in, or skip. Always black, like the rest of onboarding. */
 @Composable
