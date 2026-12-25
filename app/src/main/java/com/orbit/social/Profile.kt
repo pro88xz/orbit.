@@ -358,13 +358,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(Modifier.width(36.dp))
-                    Text(
-                        handle,
-                        color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Spacer(Modifier.weight(1f))
                     HaloAction(Ph.ExportBold, "Share profile") { shareProfile() }
                     HaloAction(Ph.DotsThreeBold, "Settings") { state.settingsOpen = true }
                 }

@@ -469,7 +469,7 @@ private fun OrbitApp() {
     }
     OrbitTheme(screenDark) {
     MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) {
-        Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg) {
+        Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg, tonalElevation = 0.dp, shadowElevation = 0.dp) {
             if (showLaunch) {
                 LaunchScreen()
                 return@Surface
@@ -1533,6 +1533,7 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
         ) {
             val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
             val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
+            Box(Modifier.requiredSize(36.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
             Box(
                 Modifier.requiredSize(27.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center

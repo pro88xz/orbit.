@@ -170,12 +170,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
-                                Text(
-                                    "@${p.username}",
-                                    color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Spacer(Modifier.weight(1f))
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
