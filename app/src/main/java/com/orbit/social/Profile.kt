@@ -602,23 +602,22 @@ private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, on
 @OptIn(ExperimentalFoundationApi::class)
 private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val shadow = androidx.compose.ui.text.TextStyle(
-        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .5f), androidx.compose.ui.geometry.Offset(0f, 1f), 3f)
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), androidx.compose.ui.geometry.Offset(0f, 1f), 5f)
     )
+    // 3:4, square corners, a 1 dp gap: the grid reads as one block of video, not a set of cards.
     Box(
-        Modifier.padding(.5.dp).aspectRatio(.6f).clip(RoundedCornerShape(10.dp))
+        Modifier.padding(.5.dp).aspectRatio(.75f)
             .background(OrbitTheme.colors.tile).combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
-        // A soft fade rather than a dark strip, so the picture isn't cut off by a hard edge.
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f))))
-        )
-        Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ph.HeartBold, null, tint = Color.White, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(post.likes, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
+        // No dark band: just a number with a shadow. Orbit doesn't count views yet, so only a real like count is shown.
+        if (post.likes.isNotBlank() && post.likes != "0") {
+            Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ph.HeartBold, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(post.likes, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
+            }
         }
         // Pinned is a small glass badge with a pin, not a text label.
         if (pinned) Box(
@@ -650,7 +649,17 @@ private fun grabFrame(url: String): Bitmap? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(url, HashMap())
-        val full = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+        val durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+        // A few candidates through the clip (the first second is often shaky or dark); keep the sharpest, best-lit one.
+        val times = if (durationUs > 4_000_000) listOf(.15, .35, .55).map { (durationUs * it).toLong() } else listOf(1_000_000L)
+        var best: Bitmap? = null
+        var bestScore = -1.0
+        for (t in times) {
+            val f = retriever.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+            val score = frameScore(f)
+            if (score > bestScore) { best?.recycle(); best = f; bestScore = score } else f.recycle()
+        }
+        val full = best ?: return null
         val w = minOf(full.width, 540)
         val h = (full.height * w / full.width.toFloat()).toInt().coerceAtLeast(1)
         Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }
@@ -659,6 +668,29 @@ private fun grabFrame(url: String): Bitmap? {
     } finally {
         runCatching { retriever.release() }
     }
+}
+
+/** Higher is a better cover: sharp edges, and neither near-black nor blown out. */
+private fun frameScore(frame: Bitmap): Double {
+    val w = 48
+    val h = (frame.height * w / frame.width.toFloat()).toInt().coerceIn(8, 128)
+    val small = Bitmap.createScaledBitmap(frame, w, h, true)
+    val px = IntArray(w * h)
+    small.getPixels(px, 0, w, 0, 0, w, h)
+    if (small !== frame) small.recycle()
+    val luma = DoubleArray(w * h) { i ->
+        val c = px[i]
+        0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)
+    }
+    var edges = 0.0
+    for (y in 0 until h - 1) for (x in 0 until w - 1) {
+        val i = y * w + x
+        edges += Math.abs(luma[i] - luma[i + 1]) + Math.abs(luma[i] - luma[i + w])
+    }
+    edges /= (w * h)
+    val mean = luma.average()
+    val light = (1.0 - Math.abs(mean - 120.0) / 160.0).coerceIn(0.2, 1.0)
+    return edges * light
 }
 
 @Composable
