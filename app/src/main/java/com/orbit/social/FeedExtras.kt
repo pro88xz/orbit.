@@ -8,6 +8,7 @@ import android.os.Environment
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -20,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -34,15 +36,17 @@ import kotlinx.coroutines.launch
 
 /** Playback line you can tap or drag to move through the clip. It thickens while held. */
 @Composable
-internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
+internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier, paused: Boolean = false) {
     var frac by remember(player) { mutableFloatStateOf(0f) }
     var dragging by remember(player) { mutableStateOf(false) }
     var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var playing by remember(player) { mutableStateOf(player.isPlaying) }
     var showBuffer by remember(player) { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
             val d = player.duration
             if (!dragging) frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            playing = player.isPlaying
             kotlinx.coroutines.delay(200)
         }
     }
@@ -51,9 +55,13 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
         }
         player.addListener(listener)
         buffering = player.playbackState == Player.STATE_BUFFERING
+        playing = player.isPlaying
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(buffering) {
@@ -78,6 +86,8 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         0.42f, 0.92f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
         label = "seekPulseA"
     )
+    val visible = seekBarVisible(playing = playing && !paused, dragging = dragging, stalled = showBuffer)
+    val shown by animateFloatAsState(if (visible) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "seekReveal")
     Box(
         modifier.fillMaxWidth().height(16.dp)
             .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
@@ -93,6 +103,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
         val bufferingLine = showBuffer && !dragging
         Box(
             Modifier.padding(bottom = 2.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
+                .alpha(shown)
                 .clip(CircleShape).background(OrbitVoid.copy(alpha = .5f))
                 .then(
                     if (!bufferingLine) Modifier

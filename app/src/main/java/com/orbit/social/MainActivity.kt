@@ -101,7 +101,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -713,9 +716,9 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         val inWindow = page == currentPage || page == currentPage + 1
         val hearts = remember(p.key) { mutableStateListOf<HeartBurst>() }
         Box(
-            // Full width, with the top corners rounded and a square bottom so the scrubber meets the nav with no seam.
+            // Full width, with all four corners rounded so the video meets the Void dock on a curve.
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .background(Ink)
                 .pointerInput(p.key, page == currentPage) {
                     detectTapGestures(
@@ -831,7 +834,11 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                 )
             }
             if (p.videoUrl != null && page == currentPage) {
-                SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
+                SeekBar(
+                    pool.playerFor(page),
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp),
+                    paused = paused && page == currentPage
+                )
             }
             if (playbackError && page == currentPage) {
                 Column(
@@ -1420,7 +1427,8 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp)
+                .padding(top = 4.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
@@ -1455,7 +1463,7 @@ private fun NavItem(
             interactionSource = interaction,
             indication = null,
             onClick = onClick
-        ).padding(vertical = 4.dp),
+        ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
@@ -1463,7 +1471,7 @@ private fun NavItem(
                 if (selected) selectedIcon else icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(NavIconSize)
+                modifier = Modifier.size(OrbitNav.ICON_DP.dp)
             )
             if (badge > 0) {
                 Box(
@@ -1485,8 +1493,16 @@ private fun NavItem(
                 }
             }
         }
-        Spacer(Modifier.height(3.dp))
-        Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
+        Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
+        Text(
+            label,
+            color = tint,
+            fontSize = OrbitNav.LABEL_SP.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        )
     }
 }
 
@@ -1499,26 +1515,26 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "createPress")
-    Column(
-        modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics { contentDescription = OrbitNav.CREATE_CONTENT_DESCRIPTION }
+            .fillMaxHeight(),
+        contentAlignment = Alignment.Center
     ) {
-        // Laid out at icon size so the label lines up with the other tabs; the ring overflows it.
         Box(
-            Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.size(OrbitNav.CREATE_RING_DP.dp).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
             val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
             val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
-            Box(Modifier.requiredSize(36.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
+            Box(Modifier.requiredSize(OrbitNav.CREATE_RING_DP.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
             Box(
-                Modifier.requiredSize(27.dp).clip(CircleShape).background(ink),
+                Modifier.requiredSize(OrbitNav.CREATE_DISC_DP.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, "Create", tint = onInk, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(18.dp))
             }
         }
-        Spacer(Modifier.height(3.dp))
-        Text("Create", color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }

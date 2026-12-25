@@ -68,7 +68,19 @@ internal object OrbitMotion {
 internal object OrbitNav {
     val bottomTabs = listOf("Home", "Friends", "Create", "Inbox", "You")
     val homeFilters = listOf("Your Orbit", "Nearby", "Discover")
+    const val BAR_CONTENT_DP = 50
+    const val ICON_DP = 22
+    const val LABEL_SP = 10
+    const val ICON_LABEL_GAP_DP = 2
+    const val CREATE_RING_DP = 34
+    const val CREATE_DISC_DP = 25
+    const val CREATE_VISIBLE_LABEL = false
+    const val CREATE_CONTENT_DESCRIPTION = "Create"
 }
+
+/** Signal scrubber stays hidden during clean playback, and returns for pause, drag, or a stall. */
+internal fun seekBarVisible(playing: Boolean, dragging: Boolean, stalled: Boolean): Boolean =
+    dragging || !playing || stalled
 
 internal enum class ScreenPhase { Loading, Empty, Ready, Error, Offline, PermissionDenied }
 

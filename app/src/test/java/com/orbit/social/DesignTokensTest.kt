@@ -21,6 +21,22 @@ class DesignTokensTest {
     fun navigationStaysFrozen() {
         assertEquals(listOf("Home", "Friends", "Create", "Inbox", "You"), OrbitNav.bottomTabs)
         assertEquals(listOf("Your Orbit", "Nearby", "Discover"), OrbitNav.homeFilters)
+        assertEquals(50, OrbitNav.BAR_CONTENT_DP)
+        assertEquals(22, OrbitNav.ICON_DP)
+        assertEquals(10, OrbitNav.LABEL_SP)
+        assertEquals(2, OrbitNav.ICON_LABEL_GAP_DP)
+        assertEquals(34, OrbitNav.CREATE_RING_DP)
+        assertEquals(25, OrbitNav.CREATE_DISC_DP)
+        assertEquals(false, OrbitNav.CREATE_VISIBLE_LABEL)
+        assertEquals("Create", OrbitNav.CREATE_CONTENT_DESCRIPTION)
+    }
+
+    @Test
+    fun scrubberHidesDuringCleanPlayback() {
+        assertEquals(false, seekBarVisible(playing = true, dragging = false, stalled = false))
+        assertEquals(true, seekBarVisible(playing = false, dragging = false, stalled = false))
+        assertEquals(true, seekBarVisible(playing = true, dragging = true, stalled = false))
+        assertEquals(true, seekBarVisible(playing = true, dragging = false, stalled = true))
     }
 
     @Test
