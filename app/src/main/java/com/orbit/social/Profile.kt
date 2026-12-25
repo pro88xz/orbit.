@@ -114,7 +114,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Playlists" to Ph.CardsBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
+private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
 
 /**
  * Your page. It follows the chosen theme (the feed is the stage and stays black; this is your room). Everything on it is real: your videos, what you liked, what you saved, how many
@@ -215,7 +215,7 @@ internal fun ProfileScreen(state: OrbitState) {
             } else say("Couldn't save. Try again.")
         }
     }
-    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 2 -> liked; 3 -> saved; else -> emptyList() }
+    val shown = when (tab) { 0 -> mine.sortedBy { it.videoUrl !in pins }; 1 -> liked; 2 -> saved; else -> emptyList() }
 
     // Followers and likes come from the server. The last values are kept so they never flash back to 0.
     var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
@@ -242,7 +242,7 @@ internal fun ProfileScreen(state: OrbitState) {
     val gridState = rememberLazyGridState()
     val density = LocalDensity.current
     val barH = 64.dp
-    val tabsH = 52.dp
+    val tabsH = 58.dp
     var headerPx by remember { mutableIntStateOf(0) }
     var viewW by remember { mutableIntStateOf(0) }
     var viewH by remember { mutableIntStateOf(0) }
@@ -288,77 +288,74 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.DotsThreeBold, "Settings", hasCover) { state.settingsOpen = true }
                     }
                 }
-                // Name and numbers on the left, photo on the right. The name starts just under the banner edge;
-                // the photo straddles that edge (about a third on the banner, the rest below it), as in the design.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).padding(top = 15.dp)) {
-                        Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Public profile", color = colors.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
+                // Avatar, name, handle and bio sit together as one identity block under the banner.
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
                     Box(
                         Modifier
-                            // Lift the photo 33 dp over the banner without moving the text beside it.
                             .layout { measurable, constraints ->
                                 val placed = measurable.measure(constraints)
-                                val lift = if (cover.isNotBlank()) 33.dp.roundToPx() else 0
+                                val lift = if (cover.isNotBlank()) 28.dp.roundToPx() else 0
                                 layout(placed.width, placed.height - lift) { placed.place(0, -lift) }
                             }
                             .noRippleClickable(onClickLabel = "Change photo") { pick("avatar") },
                         contentAlignment = Alignment.BottomEnd
                     ) {
                         Box(
-                            Modifier.size(104.dp).border(3.dp, colors.bg, CircleShape).padding(3.dp).clip(CircleShape).background(colors.tile),
+                            Modifier.size(86.dp).border(3.dp, colors.bg, CircleShape).padding(3.dp).clip(CircleShape).background(colors.tile),
                             contentAlignment = Alignment.Center
                         ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
-                            else Icon(Ph.UserBold, null, tint = colors.muted, modifier = Modifier.size(46.dp))
+                            else Icon(Ph.UserBold, null, tint = colors.muted, modifier = Modifier.size(38.dp))
                         }
-                        Box(Modifier.size(30.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(13.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                        Text(name.ifBlank { handle }, color = colors.ink, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(6.dp))
+                        if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
+                        else Row(
+                            Modifier.clip(CircleShape).background(colors.tile).noRippleClickable { state.editingProfile = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Add bio", color = colors.ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (link.isNotBlank()) {
+                            val opener = LocalUriHandler.current
+                            Row(
+                                Modifier.padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .noRippleClickable { runCatching { opener.openUri(link) } },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Link, "Link", tint = colors.muted, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    link.substringAfter("://"), color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                    textDecoration = TextDecoration.Underline, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
-                // Full-width stats sit under the name and photo so Views is never squeezed beside the avatar.
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Stat(SupabaseApi.compact(state.following.size), "Following", Modifier.weight(1f)) { state.followingListOpen = true }
                     Stat(SupabaseApi.compact(followers), "Followers", Modifier.weight(1f))
                     Stat(SupabaseApi.compact(likesReceived), "Likes", Modifier.weight(1f))
                     Stat(SupabaseApi.compact(viewsReceived), "Views", Modifier.weight(1f))
-                }
-                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                    if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
-                    else Row(
-                        Modifier.clip(CircleShape).background(colors.tile).noRippleClickable { state.editingProfile = true }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add bio", color = colors.ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (link.isNotBlank()) {
-                        val opener = LocalUriHandler.current
-                        Row(
-                            Modifier.padding(top = 8.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .noRippleClickable { runCatching { opener.openUri(link) } },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Outlined.Link, "Link", tint = colors.muted, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                link.substringAfter("://"), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                textDecoration = TextDecoration.Underline, maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
                 }
                 ProfileTabs(tab, tabsH) { tab = it }
             }
@@ -368,15 +365,14 @@ internal fun ProfileScreen(state: OrbitState) {
                 Column(Modifier.fillMaxWidth().heightIn(min = with(density) { viewH.toDp() } - barH - tabsH).padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_splash_icon), null, tint = OrbitTheme.colors.muted.copy(alpha = .55f), modifier = Modifier.size(88.dp))
                     Text(
-                        when (tab) { 0 -> "Start your orbit"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
+                        when (tab) { 0 -> "Start your orbit"; 1 -> "Nothing liked yet"; else -> "Nothing saved yet" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
                             0 -> "Post something you made."
-                            2 -> "Videos you like will gather here."
-                            3 -> "Saved videos stay private. Only you see them."
-                            else -> "Group your videos into playlists and pin your favourite one to the top."
+                            1 -> "Videos you like will gather here."
+                            else -> "Saved videos stay private. Only you see them."
                         },
                         color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
                     )
@@ -387,19 +383,6 @@ internal fun ProfileScreen(state: OrbitState) {
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = CircleShape
                         ) { Text("Upload", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp)) }
-                    }
-                    if (tab == 1) {
-                        Spacer(Modifier.height(20.dp))
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.tile)
-                                .noRippleClickable { say("Playlists are coming soon") }.padding(vertical = 26.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(26.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("New playlist", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Your pinned playlist will show here", color = colors.muted, fontSize = 13.sp)
-                        }
                     }
                 }
             }
@@ -565,14 +548,15 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier, on
                 onClick = onClick
             ) else Modifier
         ),
-        horizontalAlignment = Alignment.Start
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+            value, color = OrbitTheme.colors.ink, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
         )
         Text(
-            label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp,
+            label, color = OrbitTheme.colors.muted, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
         )
     }
@@ -647,13 +631,21 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
         Row(Modifier.fillMaxSize()) {
             profileTabs.forEachIndexed { i, (label, icon) ->
                 val on by animateFloatAsState(if (tab == i) 1f else 0f, label = "profileTab")
-                Box(
+                Column(
                     Modifier.weight(1f).fillMaxHeight()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTab(i) },
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(24.dp))
-                    Box(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
+                    Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        label, color = lerp(c.muted, c.ink, on), fontSize = 12.sp,
+                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1, softWrap = false
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Box(Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
                 }
             }
         }
@@ -698,24 +690,31 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
     val shadow = androidx.compose.ui.text.TextStyle(
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), androidx.compose.ui.geometry.Offset(0f, 1f), 5f)
     )
-    // 3:4, square corners, a 1 dp gap: the grid reads as one block of video, not a set of cards.
+    // Uniform 3:4 portrait tiles with a dark scrim and a bottom-left view count.
     Box(
-        Modifier.padding(.5.dp).aspectRatio(.75f)
-            .background(OrbitTheme.colors.tile).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
+        Modifier.padding(.5.dp).aspectRatio(3f / 4f)
+            .background(Color(0xFF1A1B20)).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color(0xFF2A2B32), Color(0xFF121318)))
+            )
+        )
+        Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = .28f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
-        val badge = when {
-            post.views.isNotBlank() && post.views != "0" -> post.views to false
-            post.likes.isNotBlank() && post.likes != "0" -> post.likes to true
-            else -> null
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(42.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
+        )
+        val viewsLabel = when {
+            post.viewCount > 0 -> SupabaseApi.compact(post.viewCount)
+            post.views.isNotBlank() -> post.views
+            else -> "0"
         }
-        badge?.let { (label, liked) ->
-            Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (liked) Ph.HeartBold else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
-            }
+        Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(viewsLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
         }
         // Pinned is a small glass badge with a pin, not a text label.
         if (pinned) Box(

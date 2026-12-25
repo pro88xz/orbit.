@@ -120,6 +120,7 @@ private data class SRow(
 private data class SSection(val title: String, val rows: List<SRow>)
 
 private val OnGreen = Color(0xFF34C759)
+private val audienceOptions = listOf("everyone" to "Everyone", "friends" to "Friends", "none" to "No one")
 
 @Composable
 internal fun SettingsScreen(state: OrbitState) {
@@ -157,7 +158,6 @@ internal fun SettingsScreen(state: OrbitState) {
 
     val sections = listOf(
         SSection("Privacy & security", listOf(
-            toggle(Icons.Filled.Lock, "Private account", "private", false),
             nav(Icons.Filled.Key, "Password & security"),
             nav(Icons.Outlined.Block, "Blocked accounts", "0"),
             nav(Icons.Outlined.StarBorder, "Close Friends", "0"),
@@ -251,14 +251,14 @@ internal fun SettingsScreen(state: OrbitState) {
 
             val q = query.trim()
             if (q.isEmpty()) {
-                SettingsSection("Privacy that is live") {
+                SettingsSection("Privacy") {
                     PrivacyToggle("Private account", privacy.privateAccount) { persist(privacy.copy(privateAccount = it)) }
                     RowDivider()
-                    PrivacyChoice("Who can message", privacy.whoCanMessage, listOf("everyone", "orbit", "inner_circle", "none")) {
+                    PrivacyChoice("Who can message", privacy.whoCanMessage, audienceOptions) {
                         persist(privacy.copy(whoCanMessage = it))
                     }
                     RowDivider()
-                    PrivacyChoice("Who can comment", privacy.whoCanComment, listOf("everyone", "orbit", "none")) {
+                    PrivacyChoice("Who can comment", privacy.whoCanComment, audienceOptions) {
                         persist(privacy.copy(whoCanComment = it))
                     }
                     RowDivider()
@@ -386,16 +386,17 @@ private fun PrivacyToggle(title: String, on: Boolean, onChange: (Boolean) -> Uni
 }
 
 @Composable
-private fun PrivacyChoice(title: String, value: String, options: List<String>, onPick: (String) -> Unit) {
+private fun PrivacyChoice(title: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
     val c = OrbitTheme.colors
+    val selectedValue = SupabaseApi.normalizeAudience(value)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { option ->
-                val selected = option == value
+            options.forEach { (option, label) ->
+                val selected = option == selectedValue
                 Text(
-                    option.replace('_', ' '),
+                    label,
                     color = if (selected) c.onAccent else c.ink,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

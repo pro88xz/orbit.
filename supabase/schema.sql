@@ -86,12 +86,19 @@ create table if not exists public.user_privacy_settings (
   nearby_opt_in    boolean not null default false,
   updated_at       timestamptz not null default now()
 );
+-- Audience is Everyone / Friends / No one. Older orbit and inner_circle rows migrate to friends.
 alter table public.user_privacy_settings drop constraint if exists privacy_message_ck;
-alter table public.user_privacy_settings add constraint privacy_message_ck
-  check (who_can_message in ('everyone', 'orbit', 'inner_circle', 'none'));
 alter table public.user_privacy_settings drop constraint if exists privacy_comment_ck;
+update public.user_privacy_settings
+   set who_can_message = 'friends'
+ where who_can_message in ('orbit', 'inner_circle');
+update public.user_privacy_settings
+   set who_can_comment = 'friends'
+ where who_can_comment in ('orbit', 'inner_circle');
+alter table public.user_privacy_settings add constraint privacy_message_ck
+  check (who_can_message in ('everyone', 'friends', 'none'));
 alter table public.user_privacy_settings add constraint privacy_comment_ck
-  check (who_can_comment in ('everyone', 'orbit', 'none'));
+  check (who_can_comment in ('everyone', 'friends', 'none'));
 
 create or replace function public.generate_unique_username()
 returns text language plpgsql security definer set search_path = public as $$
@@ -316,7 +323,7 @@ $$;
 
 create or replace function public.can_comment_on(p_post uuid)
 returns boolean language plpgsql stable security definer set search_path = public as $$
-declare a uuid; priv public.user_privacy_settings; ring smallint;
+declare a uuid; priv public.user_privacy_settings;
 begin
   if auth.uid() is null then return false; end if;
   if not public.can_view_post(p_post) then return false; end if;
@@ -325,25 +332,21 @@ begin
   priv := public.privacy_of(a);
   if priv.who_can_comment = 'none' then return false; end if;
   if priv.who_can_comment = 'everyone' then return true; end if;
-  -- orbit: commenter is in the creator's orbit, or the creator is in the commenter's orbit
-  ring := public.orbit_ring_of(a, auth.uid());
-  if ring is not null then return true; end if;
-  return public.orbit_ring_of(auth.uid(), a) is not null or public.is_following(auth.uid(), a);
+  -- friends, plus leftover orbit / inner_circle values from older clients
+  return public.is_mutual_friend(a, auth.uid());
 end $$;
 
 create or replace function public.can_message_user(p_recipient uuid)
 returns boolean language plpgsql stable security definer set search_path = public as $$
-declare priv public.user_privacy_settings; ring smallint;
+declare priv public.user_privacy_settings;
 begin
   if auth.uid() is null or p_recipient is null or p_recipient = auth.uid() then return false; end if;
   if not public.can_view_author(p_recipient) then return false; end if;
   priv := public.privacy_of(p_recipient);
   if priv.who_can_message = 'none' then return false; end if;
   if priv.who_can_message = 'everyone' then return true; end if;
-  ring := public.orbit_ring_of(p_recipient, auth.uid());
-  if priv.who_can_message = 'inner_circle' then return ring = 0; end if;
-  -- orbit: sender is in the recipient's orbit (inner or outer)
-  return ring is not null;
+  -- friends, plus leftover orbit / inner_circle values from older clients
+  return public.is_mutual_friend(p_recipient, auth.uid());
 end $$;
 
 -- ───────────── Comments ─────────────

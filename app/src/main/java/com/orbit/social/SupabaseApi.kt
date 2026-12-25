@@ -91,6 +91,13 @@ object SupabaseApi {
 
     fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
 
+    /** Map leftover orbit / inner_circle privacy values onto Friends. */
+    fun normalizeAudience(value: String) = when (value) {
+        "orbit", "inner_circle" -> "friends"
+        "friends", "none", "everyone" -> value
+        else -> "everyone"
+    }
+
     fun parsePost(o: JSONObject) = FeedPost(
         handle = o.getString("author_handle"),
         subtitle = "",
@@ -498,8 +505,8 @@ object SupabaseApi {
         val o = JSONArray(text).optJSONObject(0) ?: return@withContext PrivacySettings()
         PrivacySettings(
             privateAccount = o.optBoolean("private_account"),
-            whoCanMessage = o.optString("who_can_message", "everyone"),
-            whoCanComment = o.optString("who_can_comment", "everyone"),
+            whoCanMessage = normalizeAudience(o.optString("who_can_message", "everyone")),
+            whoCanComment = normalizeAudience(o.optString("who_can_comment", "everyone")),
             hideLiked = o.optBoolean("hide_liked"),
             nearbyOptIn = o.optBoolean("nearby_opt_in")
         )
@@ -510,8 +517,8 @@ object SupabaseApi {
         val body = JSONObject()
             .put("user_id", s.id)
             .put("private_account", settings.privateAccount)
-            .put("who_can_message", settings.whoCanMessage)
-            .put("who_can_comment", settings.whoCanComment)
+            .put("who_can_message", normalizeAudience(settings.whoCanMessage))
+            .put("who_can_comment", normalizeAudience(settings.whoCanComment))
             .put("hide_liked", settings.hideLiked)
             .put("nearby_opt_in", settings.nearbyOptIn)
             .toString()
