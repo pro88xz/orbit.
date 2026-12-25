@@ -123,6 +123,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -852,10 +853,19 @@ private fun CameraCapture(state: OrbitState) {
                 }
                 Spacer(Modifier.weight(1f))
             } else {
-                // Close on the left, the Orbit mark in the middle, flash and more on the right: bare icons, no discs.
+                // Close on the left, the Add sound pill in the middle, flash and more on the right: bare icons, no discs.
                 BareIcon(Icons.Outlined.Close, "Close") { closeCreate(state) }
                 Spacer(Modifier.weight(1f))
-                Icon(Ph.PlanetBold, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .38f))
+                        .border(1.dp, Color.White.copy(alpha = .22f), RoundedCornerShape(22.dp))
+                        .clickable { soon(context, "Add sound") }.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.MusicNote, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add sound", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
+                }
                 Spacer(Modifier.weight(1f))
             }
             BareIcon(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash") { flashOn = !flashOn }
@@ -987,12 +997,12 @@ private fun BareIcon(icon: ImageVector, description: String, onClick: () -> Unit
     ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(28.dp)) }
 }
 
-/** Create - Saved - Drafts. Create is this camera; the other two are placeholders. */
+/** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        listOf("Create", "Saved", "Drafts").forEachIndexed { i, label ->
+        listOf("Create", "Live", "Drafts").forEachIndexed { i, label ->
             val selected = i == 0
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1000,10 +1010,16 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
                     if (i == 0) state.createTab = TAB_CAMERA else soon(context, label)
                 }
             ) {
-                Text(
-                    label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (label == "Live") {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF2D55)))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
             }
