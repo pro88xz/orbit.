@@ -713,10 +713,14 @@ internal fun ProfileOutlinePill(label: String, modifier: Modifier = Modifier, on
     Box(
         modifier.height(40.dp).clip(RoundedCornerShape(20.dp))
             .border(1.dp, look.ink.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
-            .noRippleClickable(onClick = onClick),
+            .noRippleClickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = look.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(
+            label, color = look.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+        )
     }
 }
 

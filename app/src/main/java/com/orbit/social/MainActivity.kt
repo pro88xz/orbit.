@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -224,6 +225,8 @@ class OrbitState {
     var nearbyRegion by mutableStateOf<String?>(null)
     var nearbyControlsOpen by mutableStateOf(false)
     var followingListOpen by mutableStateOf(false)
+    /** True while a DM thread is open, so the bottom bar can hide and the composer can sit on the keyboard. */
+    var inboxChatOpen by mutableStateOf(false)
     /** Likes and saves are per post (keyed by [FeedPost.key]), never shared between posts. */
     val likedPosts = mutableStateListOf<String>()
     val savedPosts = mutableStateListOf<String>()
@@ -445,8 +448,11 @@ private fun OrbitApp() {
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val viewingPublic = state.publicProfileHandle != null || state.profilePlayerPosts.isNotEmpty()
-    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
-    val immersive = barVisible && (state.tab == 0 || state.tab == 1)
+    // Home / Friends stay edge-to-edge even when a sheet hides the bottom bar.
+    val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
+    val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
+    val barVisible = feedChrome && !nearbySheetOpen && !state.inboxChatOpen
+    val immersive = feedChrome && (state.tab == 0 || state.tab == 1)
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
     val onProfile = barVisible && state.tab >= 3 && signedIn
@@ -495,7 +501,10 @@ private fun OrbitApp() {
             ) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().then(
-                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.navigationBarsPadding().imePadding()
+                        // Comments own the bottom inset; the sibling sheet pads the nav bar and the
+                        // root column pads the IME. Applying those here as well doubles the gap.
+                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null) || state.commentsFor != null) Modifier
+                        else Modifier.navigationBarsPadding().imePadding()
                     )
                 ) {
                     when {
@@ -1440,6 +1449,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barBg = if (onVideo || OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().wrapContentHeight().background(barBg)) {
+        // Pin the row height so a child cannot expand the bar and collapse the feed.
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1483,31 +1493,36 @@ private fun NavItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
-            Icon(
-                if (selected) selectedIcon else icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(OrbitNav.ICON_DP.dp)
-            )
-            if (badge > 0) {
-                Box(
-                    Modifier.align(Alignment.TopEnd)
-                        .offset(x = 9.dp, y = (-5).dp)
-                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                        .clip(CircleShape)
-                        .background(indicator),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (badge > 9) "9+" else "$badge",
-                        color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = OrbitType.tabular,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
+            val navIcon: @Composable () -> Unit = {
+                Icon(
+                    if (selected) selectedIcon else icon,
+                    contentDescription = label,
+                    tint = tint,
+                    modifier = Modifier.size(OrbitNav.ICON_DP.dp)
+                )
             }
+            if (badge > 0) {
+                // BadgedBox measures the badge inside the icon slot so an ancestor clip cannot cut it off.
+                BadgedBox(
+                    badge = {
+                        Box(
+                            Modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                .clip(CircleShape)
+                                .background(indicator),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (badge > 9) "9+" else "$badge",
+                                color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = OrbitType.tabular,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                ) { navIcon() }
+            } else navIcon()
         }
         Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
         Text(

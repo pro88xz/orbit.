@@ -3,7 +3,9 @@ package com.orbit.social
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -73,7 +75,12 @@ internal fun UsernameScreen(onDone: () -> Unit) {
             null -> null
         }
     }
-    Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding().imePadding().padding(28.dp)) {
+    Column(
+        Modifier.fillMaxSize().background(OrbitVoid)
+            .statusBarsPadding().navigationBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(28.dp)
+    ) {
         Spacer(Modifier.height(64.dp))
         Text("Pick your\nusername.", color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
         Spacer(Modifier.height(32.dp))

@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -672,15 +674,20 @@ private fun DraftsSheet(context: Context, onClose: () -> Unit, onOpen: (Uri, Str
     SheetScaffold("Drafts", onClose) {
         if (drafts.isEmpty()) {
             Text("No drafts yet.", color = c.muted, fontSize = 14.sp)
-        } else drafts.forEach { d ->
-            val label = d.optString("caption").ifBlank { "Untitled draft" }
-            Text(
-                label, color = c.ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().noRippleClickable {
-                    val uri = runCatching { Uri.parse(d.optString("uri")) }.getOrNull() ?: return@noRippleClickable
-                    onOpen(uri, d.optString("caption"), d.optString("visibility").ifBlank { "public" })
-                }.padding(vertical = 10.dp)
-            )
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                items(drafts.size) { i ->
+                    val d = drafts[i]
+                    val label = d.optString("caption").ifBlank { "Untitled draft" }
+                    Text(
+                        label, color = c.ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().noRippleClickable {
+                            val uri = runCatching { Uri.parse(d.optString("uri")) }.getOrNull() ?: return@noRippleClickable
+                            onOpen(uri, d.optString("caption"), d.optString("visibility").ifBlank { "public" })
+                        }.padding(vertical = 10.dp)
+                    )
+                }
+            }
         }
     }
 }
