@@ -92,7 +92,7 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
     ) {
         val bufferingLine = showBuffer && !dragging
         Box(
-            Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
+            Modifier.padding(bottom = 2.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
                 .clip(CircleShape).background(OrbitVoid.copy(alpha = .5f))
                 .then(
                     if (!bufferingLine) Modifier
