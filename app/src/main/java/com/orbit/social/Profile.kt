@@ -103,6 +103,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -259,41 +262,38 @@ internal fun ProfileScreen(state: OrbitState) {
                         RoundButton(Ph.DotsThreeBold, "Settings", true) { state.settingsOpen = true }
                     }
                 }
-                // Name and numbers on the left, photo on the right, pulled up over the cover.
-                Row(
-                    Modifier.fillMaxWidth()
-                        .layout { measurable, constraints ->
-                            val placed = measurable.measure(constraints)
-                            val pull = 40.dp.roundToPx()
-                            layout(placed.width, placed.height - pull) { placed.place(0, -pull) }
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(Modifier.weight(1f)) {
+                // The name sits below the cover. The photo is pulled up over the cover's edge, with a page-coloured ring.
+                Box(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 16.dp)) {
+                    Column(Modifier.align(Alignment.TopStart).padding(top = 8.dp, end = 108.dp)) {
                         Text(name.ifBlank { handle }, color = colors.ink, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                            StatDivider()
-                            Stat(SupabaseApi.compact(followers), "Followers")
-                            StatDivider()
-                            Stat(SupabaseApi.compact(likesReceived), "Likes")
-                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.clickable(onClickLabel = "Change photo") { pick("avatar") }, contentAlignment = Alignment.BottomEnd) {
-                        Box(Modifier.size(96.dp).clip(CircleShape).background(colors.tile), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-41).dp).clickable(onClickLabel = "Change photo") { pick("avatar") },
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        Box(
+                            Modifier.size(96.dp).clip(CircleShape).background(colors.tile).border(3.dp, colors.bg, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (avatar.isNotBlank()) RemotePicture(avatar, Modifier.fillMaxSize())
                             else Text(handle.take(1).uppercase(), color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            Box(Modifier.matchParentSize().border(3.dp, colors.bg, CircleShape))
                         }
                         Box(Modifier.size(28.dp).clip(CircleShape).background(colors.accent).border(2.dp, colors.bg, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Ph.PlusBold, null, tint = colors.onAccent, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Stat(SupabaseApi.compact(state.orbit.size), "Following")
+                    StatDivider()
+                    Stat(SupabaseApi.compact(followers), "Followers")
+                    StatDivider()
+                    Stat(SupabaseApi.compact(likesReceived), "Likes")
+                }
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                    if (bio.isNotBlank() && bio != "Original videos only.") Text(bio, color = colors.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
                         Row(
@@ -312,7 +312,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     }
                     Spacer(Modifier.height(16.dp))
                 }
-                ProfileTabs(tab, tabsH) { tab = it }
+                ProfileTabs(tab, tabsH, showLine = true) { tab = it }
             }
         }
         if (shown.isEmpty()) {
@@ -475,6 +475,33 @@ internal fun ProfileScreen(state: OrbitState) {
     }
 }
 
+/** Two lines, then "… more". Tap to read it all. */
+@Composable
+private fun ProfileBio(bio: String) {
+    val c = OrbitTheme.colors
+    var expanded by remember(bio) { mutableStateOf(false) }
+    var short by remember(bio) { mutableStateOf<String?>(null) }
+    val more = SpanStyle(color = c.muted, fontWeight = FontWeight.SemiBold)
+    val tap = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { expanded = !expanded }
+    val cut = short
+    when {
+        expanded -> Text(
+            buildAnnotatedString { append(bio); append("  "); withStyle(more) { append("less") } },
+            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, modifier = tap
+        )
+        cut != null -> Text(
+            buildAnnotatedString { append(cut); withStyle(more) { append(" more") } },
+            color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, modifier = tap
+        )
+        else -> Text(
+            bio, color = c.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2,
+            onTextLayout = { r ->
+                if (r.hasVisualOverflow) short = bio.substring(0, (r.getLineEnd(1, visibleEnd = true) - 10).coerceAtLeast(0)).trimEnd() + "…"
+            }
+        )
+    }
+}
+
 @Composable
 private fun Stat(value: String, label: String) {
     Column {
@@ -536,7 +563,7 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, label, tint = lerp(c.muted, c.ink, on), modifier = Modifier.size(24.dp))
-                    Box(Modifier.align(Alignment.BottomCenter).width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
+                    Box(Modifier.align(Alignment.BottomCenter).width(36.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.ink.copy(alpha = on)))
                 }
             }
         }
