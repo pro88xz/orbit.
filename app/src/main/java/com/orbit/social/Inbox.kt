@@ -74,7 +74,11 @@ internal fun InboxScreen(state: OrbitState) {
     }
 
     open?.let { thread ->
-        ChatThread(thread, onBack = { open = null; scope.launch { reload() } })
+        ChatThread(
+            thread,
+            onBack = { open = null; scope.launch { reload() } },
+            onOpenProfile = { state.openProfile(thread.otherHandle, deviceHandle(context)) }
+        )
         return
     }
 
@@ -185,7 +189,7 @@ private fun EmptyInbox(title: String, line: String) {
 }
 
 @Composable
-private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit) {
+private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenProfile: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
@@ -208,7 +212,20 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable(onClick = onBack).padding(end = 12.dp))
-            Text(thread.otherHandle, color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.noRippleClickable(onClick = onOpenProfile),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(thread.otherHandle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
+                    AvatarPhoto(thread.otherHandle, Modifier.fillMaxSize().clip(CircleShape))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(thread.otherHandle, color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages, key = { it.id }) { m ->

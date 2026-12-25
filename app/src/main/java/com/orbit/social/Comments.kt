@@ -55,6 +55,7 @@ internal fun CommentsSheet(
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
     onCount: (Int) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -131,6 +132,7 @@ internal fun CommentsSheet(
                             onToggle = { open[c.id] = open[c.id] != true },
                             onReply = { replyTo = c; draft = if (c.parentId != null) "@${c.handle} " else "" },
                             onSeek = onSeek,
+                            onOpenProfile = { onOpenProfile(c.handle) },
                             onLike = {
                                 if (!signedIn) { Notice.show("Sign in to like comments"); return@CommentRow }
                                 val next = !c.liked
@@ -247,7 +249,8 @@ internal fun CommentsSheet(
 @Composable
 private fun CommentRow(
     c: OrbitComment, ring: Int?, isCreator: Boolean, replies: Int, expanded: Boolean, mine: Boolean,
-    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit
+    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit,
+    onOpenProfile: () -> Unit = {}
 ) {
     Row(Modifier.fillMaxWidth().padding(start = if (c.parentId == null) 20.dp else 72.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Box(
@@ -255,7 +258,8 @@ private fun CommentRow(
                 .then(if (ring != null) Modifier.border(1.5.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
                 .padding(3.dp)
                 .then(if (ring == RING_INNER) Modifier.border(1.dp, OrbitTheme.colors.accent, CircleShape) else Modifier)
-                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
+                .padding(2.dp).clip(CircleShape).background(OrbitTheme.colors.tile)
+                .noRippleClickable(onClick = onOpenProfile),
             contentAlignment = Alignment.Center
         ) {
             Text(c.handle.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -263,7 +267,11 @@ private fun CommentRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (isCreator) "${c.handle} · creator" else c.handle, color = OrbitTheme.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (isCreator) "${c.handle} · creator" else c.handle,
+                color = OrbitTheme.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.noRippleClickable(onClick = onOpenProfile)
+            )
             Text(c.text, color = OrbitTheme.colors.accent, fontSize = 15.sp, lineHeight = 20.sp)
             c.momentMs?.let {
                 Text("▶ ${clock(it)}", color = OrbitTheme.colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,

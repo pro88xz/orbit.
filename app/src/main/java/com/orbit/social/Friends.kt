@@ -73,6 +73,7 @@ internal fun FriendsScreen(state: OrbitState) {
 
 @Composable
 private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp)) {
             Text("Friends", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center), maxLines = 1, softWrap = false)
@@ -89,7 +90,10 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             state.friends.forEach { person ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(72.dp).noRippleClickable { state.openProfile(person.username, deviceHandle(context)) }
+                ) {
                     Box(
                         Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF2B2B2D)),
                         contentAlignment = Alignment.Center
@@ -192,7 +196,9 @@ internal fun FollowingListScreen(state: OrbitState) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(people, key = { it }) { handle ->
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth()
+                            .noRippleClickable { state.openProfile(handle, deviceHandle(context)) }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {

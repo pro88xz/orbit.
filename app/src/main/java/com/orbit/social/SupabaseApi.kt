@@ -52,6 +52,19 @@ data class ChatMessage(
     val mine: Boolean
 )
 
+data class PublicProfile(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val bio: String,
+    val link: String,
+    val avatarUrl: String,
+    val pinned: List<String>,
+    val privateAccount: Boolean,
+    val canView: Boolean,
+    val following: Int
+)
+
 data class SocialPerson(
     val id: String,
     val username: String,
@@ -402,6 +415,71 @@ object SupabaseApi {
         if (code !in 200..299) return@withContext profileCounts(handle)?.let { Triple(it.first, it.second, 0) }
         val o = JSONArray(text).getJSONObject(0)
         Triple(o.getInt("followers"), o.getInt("likes"), o.optInt("views"))
+    }
+
+    suspend fun fetchPublicProfile(context: Context?, handle: String): PublicProfile? = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "POST", "rpc/public_profile",
+            JSONObject().put("p_handle", handle).toString(),
+            token = token(context)
+        )
+        if (code in 200..299) {
+            val o = JSONArray(text).optJSONObject(0) ?: return@withContext null
+            return@withContext PublicProfile(
+                id = o.optString("id"),
+                username = o.optString("username").ifBlank { handle },
+                displayName = o.optString("display_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                bio = o.optString("bio").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                link = o.optString("link").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                avatarUrl = o.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                pinned = o.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+                privateAccount = o.optBoolean("private_account"),
+                canView = o.optBoolean("can_view", true),
+                following = o.optInt("following")
+            )
+        }
+        val fallback = ProfileData.fetch(handle, token(context)) ?: return@withContext null
+        PublicProfile(
+            id = fallback.optString("id"),
+            username = fallback.optString("username").ifBlank { handle },
+            displayName = fallback.optString("display_name").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            bio = fallback.optString("bio").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            link = fallback.optString("link").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            avatarUrl = fallback.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+            pinned = fallback.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+            privateAccount = false,
+            canView = true,
+            following = followingCount(handle)
+        )
+    }
+
+    suspend fun followingCount(handle: String): Int = withContext(Dispatchers.IO) {
+        val (code, text) = rest("GET", "follows?follower_handle=eq.${q(handle)}&select=followed_id")
+        if (code !in 200..299) return@withContext 0
+        JSONArray(text).length()
+    }
+
+    suspend fun followRelation(context: Context, otherId: String): Pair<Boolean, Boolean> = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext false to false
+        fun linked(follower: String, followed: String): Boolean {
+            val (code, text) = rest(
+                "GET",
+                "follows?follower_id=eq.$follower&followed_id=eq.$followed&select=follower_id",
+                token = s.token
+            )
+            return code in 200..299 && JSONArray(text).length() > 0
+        }
+        linked(s.id, otherId) to linked(otherId, s.id)
+    }
+
+    suspend fun fetchPublicPosts(context: Context?, handle: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "GET",
+            "posts?author_handle=eq.${q(handle)}&status=eq.published&moderation_status=eq.published&select=*&order=created_at.desc",
+            token = token(context)
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        parsePosts(text).filter { it.status == "published" && it.videoUrl != null }
     }
 
     suspend fun usernameAvailable(name: String): Boolean? = withContext(Dispatchers.IO) {

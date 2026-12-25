@@ -1004,6 +1004,34 @@ returns table (followers int, likes int, views int) language sql stable security
              and status = 'published' and moderation_status = 'published');
 $$;
 
+-- Public identity for another person's profile, including a private-account lock screen.
+create or replace function public.public_profile(p_handle text)
+returns table (
+  id uuid,
+  username text,
+  display_name text,
+  bio text,
+  link text,
+  avatar_url text,
+  pinned text[],
+  private_account boolean,
+  can_view boolean,
+  following int
+) language plpgsql stable security definer set search_path = public as $$
+declare pid uuid; priv public.user_privacy_settings;
+begin
+  select p.id into pid from public.orbit_profiles p where lower(p.username) = lower(p_handle) limit 1;
+  if pid is null then return; end if;
+  priv := public.privacy_of(pid);
+  return query
+    select p.id, p.username, p.display_name, p.bio, p.link, p.avatar_url, p.pinned,
+           priv.private_account,
+           public.can_view_author(pid),
+           (select count(*)::int from public.follows where follower_id = pid)
+      from public.orbit_profiles p
+     where p.id = pid;
+end $$;
+
 -- Called only by the publish-video Edge Function (service role). Clients cannot insert posts.
 create or replace function public.publish_video(
   p_author uuid,
@@ -1249,6 +1277,8 @@ grant execute on function public.mark_notifications_read(uuid[]) to authenticate
 grant execute on function public.unread_counts() to authenticated;
 grant execute on function public.profile_counts(text) to anon, authenticated;
 grant execute on function public.profile_stats(text) to anon, authenticated;
+revoke all on function public.public_profile(text) from public;
+grant execute on function public.public_profile(text) to anon, authenticated;
 grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text) to service_role;
 
 -- ───────────── Storage ─────────────

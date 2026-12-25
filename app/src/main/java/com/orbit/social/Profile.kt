@@ -120,15 +120,15 @@ import kotlinx.coroutines.withContext
 
 private val profileTabs = listOf("Videos" to Ph.SquaresFourBold, "Liked" to Ph.HeartBold, "Saved" to Ph.BookmarkSimpleBold)
 
-private val Obsidian = Color.Black
-private val ObsidianRaised = Color(0xFF0E0E0E)
-private val ObsidianPanel = Color(0xFF0D0D0D)
-private val ObsidianChip = Color(0xFF121212)
-private val ObsidianLink = Color(0xFF141414)
-private val ObsidianTile = Color(0xFF0D0D0D)
-private val Hairline = Color.White.copy(alpha = 0.10f)
-private val HairlineStrong = Color.White.copy(alpha = 0.14f)
-private val MuteWhite = Color.White.copy(alpha = 0.55f)
+internal val Obsidian = Color.Black
+internal val ObsidianRaised = Color(0xFF0E0E0E)
+internal val ObsidianPanel = Color(0xFF0D0D0D)
+internal val ObsidianChip = Color(0xFF121212)
+internal val ObsidianLink = Color(0xFF141414)
+internal val ObsidianTile = Color(0xFF0D0D0D)
+internal val Hairline = Color.White.copy(alpha = 0.10f)
+internal val HairlineStrong = Color.White.copy(alpha = 0.14f)
+internal val MuteWhite = Color.White.copy(alpha = 0.55f)
 
 /**
  * Your page. Obsidian black, closed-ring halo, and a compact telemetry header so two rows of video
@@ -550,7 +550,7 @@ internal fun ProfileScreen(state: OrbitState) {
 }
 
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Column(
         modifier.then(
             if (onClick != null) Modifier.clickable(
@@ -577,7 +577,7 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier, on
 
 /** Two lines, then "… more". Tap to read it all. */
 @Composable
-private fun ProfileBio(bio: String) {
+internal fun ProfileBio(bio: String) {
     val c = OrbitTheme.colors
     var expanded by remember(bio) { mutableStateOf(false) }
     // -1 = not measured yet. Once the bio is known to overflow, this is how many characters we keep before "… more".
@@ -603,7 +603,7 @@ private fun ProfileBio(bio: String) {
 }
 
 @Composable
-private fun HaloAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+internal fun HaloAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(36.dp).clip(CircleShape)
             .background(ObsidianChip)
@@ -614,7 +614,7 @@ private fun HaloAction(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun HaloAvatar(handle: String, photo: String, diameter: Dp, showBadge: Boolean = true, onClick: () -> Unit) {
+internal fun HaloAvatar(handle: String, photo: String, diameter: Dp, showBadge: Boolean = true, onClick: () -> Unit) {
     val ring = 2.dp
     val gap = 3.dp
     val outer = diameter + (ring + gap) * 2
@@ -750,7 +750,7 @@ private fun OrbitAvatar(handle: String, photo: String, diameter: Dp = 124.dp, on
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val shadow = androidx.compose.ui.text.TextStyle(
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), androidx.compose.ui.geometry.Offset(0f, 1f), 5f)
     )

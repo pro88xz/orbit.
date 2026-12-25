@@ -263,6 +263,20 @@ class OrbitState {
     /** Text moment composer (placeholder: nothing is posted yet). */
     var textOpen by mutableStateOf(false)
     var draft by mutableStateOf("")
+    /** Handle of another person's public profile, or null when that screen is closed. */
+    var publicProfileHandle by mutableStateOf<String?>(null)
+    var profilePlayerPosts by mutableStateOf<List<FeedPost>>(emptyList())
+    var profilePlayerKey by mutableStateOf<String?>(null)
+
+    fun openProfile(handle: String, myHandle: String) {
+        if (handle.isBlank()) return
+        commentsFor = null
+        if (handle.equals(myHandle, ignoreCase = true)) {
+            publicProfileHandle = null
+            profilePlayerPosts = emptyList()
+            tab = 3
+        } else publicProfileHandle = handle
+    }
 
     fun mapPosts(transform: (FeedPost) -> FeedPost) {
         posts = posts.map(transform)
@@ -428,15 +442,16 @@ private fun OrbitApp() {
         showLaunch = false
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
-    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen
+    val viewingPublic = state.publicProfileHandle != null || state.profilePlayerPosts.isNotEmpty()
+    val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
     val immersive = barVisible && (state.tab == 0 || state.tab == 1)
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
     val onProfile = barVisible && state.tab >= 3 && signedIn
     val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
-    // The feed, create studio, and You tab stay obsidian black. Every other screen follows the chosen theme.
+    // The feed, create studio, You tab, and public profiles stay obsidian black.
     val themedDark = resolveDark(state.themeMode)
-    val alwaysDark = immersive || state.createOpen || onYou
+    val alwaysDark = immersive || state.createOpen || onYou || viewingPublic || state.profilePlayerPosts.isNotEmpty()
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
@@ -471,7 +486,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onYou) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onYou || viewingPublic) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
@@ -480,6 +495,8 @@ private fun OrbitApp() {
                     )
                 ) {
                     when {
+                        state.profilePlayerPosts.isNotEmpty() -> ProfilePlayerScreen(state)
+                        state.publicProfileHandle != null -> PublicProfileScreen(state, state.publicProfileHandle!!)
                         state.searchOpen -> SearchScreen(state)
                         state.settingsOpen -> SettingsScreen(state)
                         state.createOpen -> CreateFlow(state)
@@ -503,6 +520,7 @@ private fun OrbitApp() {
                         onSeek = { state.player?.seekTo(it) },
                         onDismiss = { state.commentsFor = null },
                         onCount = { state.commentCounts[commenting.key] = it },
+                        onOpenProfile = { handle -> state.openProfile(handle, deviceHandle(context)) },
                         // Takes more of the space while the keyboard is up.
                         modifier = Modifier.weight(
                             if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.15f
@@ -755,7 +773,10 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     ) {
                         Text(
                             p.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).noRippleClickable {
+                                state.openProfile(p.handle, deviceHandle(context))
+                            }
                         )
                         if (p.verified) {
                             Spacer(Modifier.width(6.dp))
@@ -838,16 +859,9 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // One-way Follow. Friendship is mutual and lives on the Friends tab.
         Box(
             Modifier.size(width = 46.dp, height = 55.dp).noRippleClickable(
-                enabled = !mine,
-                onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
+                onClickLabel = "Open ${post.handle}"
             ) {
-                if (Auth.email(context) == null) {
-                    state.promptSignIn("Sign in to follow people")
-                    return@noRippleClickable
-                }
-                val next = !following
-                if (next) state.following.add(post.handle) else state.following.remove(post.handle)
-                Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
+                state.openProfile(post.handle, deviceHandle(context))
             }
         ) {
             Box(
@@ -862,7 +876,18 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
             }
             if (!mine) Box(
-                Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent),
+                Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent)
+                    .noRippleClickable(
+                        onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
+                    ) {
+                        if (Auth.email(context) == null) {
+                            state.promptSignIn("Sign in to follow people")
+                            return@noRippleClickable
+                        }
+                        val next = !following
+                        if (next) state.following.add(post.handle) else state.following.remove(post.handle)
+                        Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(if (following) Ph.CheckBold else Ph.PlusBold, null, tint = OnAccent, modifier = Modifier.size(12.dp))
