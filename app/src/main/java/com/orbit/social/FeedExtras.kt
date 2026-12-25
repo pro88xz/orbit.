@@ -21,6 +21,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -33,6 +37,8 @@ import kotlinx.coroutines.launch
 internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
     var frac by remember(player) { mutableFloatStateOf(0f) }
     var dragging by remember(player) { mutableStateOf(false) }
+    var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var showBuffer by remember(player) { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
             val d = player.duration
@@ -40,36 +46,6 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier) {
             kotlinx.coroutines.delay(200)
         }
     }
-    fun seek(x: Float, width: Int) {
-        val d = player.duration
-        if (d <= 0 || width <= 0) return
-        frac = (x / width).coerceIn(0f, 1f)
-        player.seekTo((frac * d).toLong())
-    }
-    Box(
-        modifier.fillMaxWidth().height(16.dp)
-            .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
-            .pointerInput(player) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; seek(it.x, size.width) },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false }
-                ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
-            },
-        contentAlignment = Alignment.BottomStart
-    ) {
-        Box(
-            Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
-        ) { Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White.copy(alpha = 0.60f))) }
-    }
-}
-
-/** Hairline progress above the bottom bar, shown only after a stall lasts longer than 500 ms. */
-@Composable
-internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) {
-    var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
-    var show by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -82,22 +58,68 @@ internal fun BufferingSpinner(player: ExoPlayer, modifier: Modifier = Modifier) 
     }
     LaunchedEffect(buffering) {
         if (!buffering) {
-            show = false
+            showBuffer = false
             return@LaunchedEffect
         }
-        kotlinx.coroutines.delay(500)
-        show = buffering
+        kotlinx.coroutines.delay(400)
+        showBuffer = buffering
     }
-    if (!show) return
-    val pulse by rememberInfiniteTransition(label = "bufferHairline").animateFloat(
-        0.28f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bufferPulse"
+    fun seek(x: Float, width: Int) {
+        val d = player.duration
+        if (d <= 0 || width <= 0) return
+        frac = (x / width).coerceIn(0f, 1f)
+        player.seekTo((frac * d).toLong())
+    }
+    val shimmer = rememberInfiniteTransition(label = "seekShimmer").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "seekShimmerX"
+    )
+    val pulse = rememberInfiniteTransition(label = "seekPulse").animateFloat(
+        0.42f, 0.92f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+        label = "seekPulseA"
     )
     Box(
-        modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.CenterStart
+        modifier.fillMaxWidth().height(16.dp)
+            .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
+            .pointerInput(player) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true; seek(it.x, size.width) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false }
+                ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
+            },
+        contentAlignment = Alignment.BottomStart
     ) {
-        Box(Modifier.fillMaxWidth(pulse).fillMaxHeight().background(Color.White))
+        val bufferingLine = showBuffer && !dragging
+        Box(
+            Modifier.padding(bottom = 6.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = .5f))
+                .then(
+                    if (!bufferingLine) Modifier
+                    else Modifier.drawBehind {
+                        val band = size.width * 0.38f
+                        val x = shimmer.value * (size.width + band) - band
+                        drawRect(Color.White.copy(alpha = 0.18f * pulse.value))
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = pulse.value),
+                                    Color.Transparent
+                                ),
+                                startX = x,
+                                endX = x + band
+                            ),
+                            topLeft = Offset(x, 0f),
+                            size = Size(band, size.height)
+                        )
+                    }
+                )
+        ) {
+            if (!bufferingLine) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Color.White.copy(alpha = 0.60f)))
+            }
+        }
     }
 }
 

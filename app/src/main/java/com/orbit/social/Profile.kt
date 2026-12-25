@@ -100,6 +100,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -167,6 +169,38 @@ internal fun profileLook(): ProfileLook {
         secondaryInk = c.ink,
         secondaryBorder = c.line,
     )
+}
+
+/** Lifted card fill: pure white in Light, a hair above black in Dark. Page canvas stays pure. */
+@Composable
+internal fun profileCardFill(): Color =
+    if (OrbitTheme.colors.isDark) Color(0xFF0A0A0A) else Color.White
+
+@Composable
+internal fun profileHairline(): Color =
+    if (OrbitTheme.colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
+
+@Composable
+internal fun Modifier.liftedProfile(
+    shape: Shape,
+    elevation: androidx.compose.ui.unit.Dp,
+    ambient: Float,
+    spot: Float = ambient,
+    fill: Color = profileCardFill(),
+    hairline: Boolean = true,
+): Modifier {
+    val line = profileHairline()
+    var next = this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = ambient),
+            spotColor = Color.Black.copy(alpha = spot),
+        )
+        .clip(shape)
+        .background(fill)
+    if (hairline) next = next.border(0.8.dp, line, shape)
+    return next
 }
 
 /**
@@ -360,8 +394,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     else Row(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(look.chip)
-                            .border(1.dp, look.hairlineStrong, RoundedCornerShape(10.dp))
+                        Modifier.liftedProfile(RoundedCornerShape(10.dp), 4.dp, 0.06f)
                             .noRippleClickable { state.editingProfile = true }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -374,9 +407,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         val opener = LocalUriHandler.current
                         Row(
                             Modifier.padding(top = 10.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(look.link)
-                                .border(1.dp, look.hairlineStrong, RoundedCornerShape(20.dp))
+                                .liftedProfile(RoundedCornerShape(20.dp), 4.dp, 0.06f)
                                 .noRippleClickable { runCatching { opener.openUri(link) } }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -393,10 +424,8 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(look.panel)
-                        .border(1.dp, look.hairline, RoundedCornerShape(14.dp))
-                        .height(64.dp),
+                        .liftedProfile(RoundedCornerShape(18.dp), 10.dp, 0.08f, 0.10f)
+                        .padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Stat(SupabaseApi.compact(state.following.size), "FOLLOWING", Modifier.weight(1f)) { state.followingListOpen = true }
@@ -432,6 +461,11 @@ internal fun ProfileScreen(state: OrbitState) {
                         Spacer(Modifier.height(18.dp))
                         Button(
                             onClick = { state.createOpen = true },
+                            modifier = Modifier.shadow(
+                                8.dp, CircleShape,
+                                ambientColor = Color.Black.copy(alpha = 0.18f),
+                                spotColor = Color.Black.copy(alpha = 0.18f),
+                            ),
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = CircleShape
                         ) { Text("Upload", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp)) }
@@ -536,7 +570,9 @@ internal fun ProfileScreen(state: OrbitState) {
                 Text("Edit profile", color = look.ink, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp, modifier = Modifier.weight(1f))
                 Text(
                     if (saving) "Saving\u2026" else "Save", color = look.followInk, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(look.followFill)
+                    modifier = Modifier
+                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                        .clip(RoundedCornerShape(12.dp)).background(look.followFill)
                         .noRippleClickable(enabled = !saving) { save() }.padding(horizontal = 18.dp, vertical = 9.dp)
                 )
             }
@@ -638,9 +674,8 @@ internal fun ProfileBio(bio: String) {
 internal fun HaloAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     val look = profileLook()
     Box(
-        Modifier.size(36.dp).clip(CircleShape)
-            .background(look.chip)
-            .border(1.dp, look.hairlineStrong, CircleShape)
+        Modifier.size(36.dp)
+            .liftedProfile(CircleShape, 4.dp, 0.06f)
             .noRippleClickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = look.ink, modifier = Modifier.size(18.dp)) }
@@ -712,11 +747,12 @@ private fun PillButton(
 private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: (Int) -> Unit) {
     val look = profileLook()
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(height), contentAlignment = Alignment.Center) {
+        val track = RoundedCornerShape(16.dp)
         BoxWithConstraints(
             Modifier.fillMaxWidth().height(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(look.chip)
-                .border(1.dp, look.tabHairline, RoundedCornerShape(12.dp))
+                .shadow(6.dp, track, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
+                .background(profileCardFill(), track)
+                .border(0.8.dp, profileHairline(), track)
         ) {
             val tabW = maxWidth / profileTabs.size
             val pillX by animateDpAsState(
@@ -724,9 +760,11 @@ private fun ProfileTabs(tab: Int, height: Dp, showLine: Boolean = false, onTab: 
                 spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                 label = "profilePill"
             )
+            val pillShape = RoundedCornerShape(13.dp)
             Box(
                 Modifier.offset(x = pillX).width(tabW).fillMaxHeight().padding(3.dp)
-                    .clip(RoundedCornerShape(10.dp)).background(look.pill)
+                    .shadow(4.dp, pillShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.10f))
+                    .clip(pillShape).background(look.pill)
             )
             Row(Modifier.fillMaxSize()) {
                 profileTabs.forEachIndexed { i, (label, icon) ->

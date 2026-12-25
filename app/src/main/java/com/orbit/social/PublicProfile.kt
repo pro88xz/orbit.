@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -198,9 +199,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 if (p.link.isNotBlank()) {
                                     Row(
                                         Modifier.padding(top = 10.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(look.link)
-                                            .border(1.dp, look.hairlineStrong, RoundedCornerShape(20.dp))
+                                            .liftedProfile(RoundedCornerShape(20.dp), 4.dp, 0.06f)
                                             .noRippleClickable { runCatching { opener.openUri(p.link) } }
                                             .padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -235,10 +234,8 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                             }
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(look.panel)
-                                    .border(1.dp, look.hairline, RoundedCornerShape(14.dp))
-                                    .height(64.dp),
+                                    .liftedProfile(RoundedCornerShape(18.dp), 10.dp, 0.08f, 0.10f)
+                                    .padding(vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Stat(SupabaseApi.compact(p.following), "FOLLOWING", Modifier.weight(1f))
@@ -301,10 +298,19 @@ private fun FollowPill(
     onClick: () -> Unit
 ) {
     val look = profileLook()
+    val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.height(42.dp).clip(RoundedCornerShape(12.dp))
+        modifier.height(42.dp)
+            .then(
+                if (primary) Modifier.shadow(
+                    8.dp, shape,
+                    ambientColor = Color.Black.copy(alpha = 0.18f),
+                    spotColor = Color.Black.copy(alpha = 0.18f),
+                ) else Modifier.liftedProfile(shape, 4.dp, 0.06f, hairline = false)
+            )
+            .clip(shape)
             .background(if (primary) look.followFill else look.secondaryFill)
-            .border(1.dp, if (primary) look.followBorder else look.secondaryBorder, RoundedCornerShape(12.dp))
+            .border(if (primary) 1.dp else 0.8.dp, if (primary) look.followBorder else profileHairline(), shape)
             .noRippleClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically

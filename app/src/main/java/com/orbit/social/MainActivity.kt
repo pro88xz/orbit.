@@ -691,7 +691,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    // Keeps previous/current/next prepared; only the current page plays.
+    // Plays the current page and warms only the next clip after the first frame.
     LaunchedEffect(posts, currentPage, foreground, paused) {
         playbackError = false
         pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, foreground && !paused)
@@ -710,7 +710,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         beyondViewportPageCount = 1
     ) { page ->
         val p = posts[page]
-        val inWindow = kotlin.math.abs(page - currentPage) <= 1
+        val inWindow = page == currentPage || page == currentPage + 1
         val hearts = remember(p.key) { mutableStateListOf<HeartBurst>() }
         Box(
             // Full width, left edge to right edge, with all four corners rounded.
@@ -832,10 +832,6 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             }
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(pool.playerFor(page), Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp))
-                BufferingSpinner(
-                    pool.playerFor(page),
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
-                )
             }
             if (playbackError && page == currentPage) {
                 Column(
@@ -1445,13 +1441,14 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f)) { state.tab = 0 }
-            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f)) { state.tab = 1 }
+            val indicator = if (onVideo) Color.White else OrbitTheme.colors.ink
+            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
+            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }
         }
     }
 }
@@ -1464,6 +1461,7 @@ private fun NavItem(
     selected: Boolean,
     modifier: Modifier = Modifier,
     badge: Int = 0,
+    indicator: Color = OrbitTheme.colors.ink,
     onClick: () -> Unit
 ) {
     val tint = OrbitTheme.colors.ink
@@ -1504,6 +1502,12 @@ private fun NavItem(
                 }
             }
         }
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier.size(width = 20.dp, height = 3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) indicator else Color.Transparent)
+        )
         Spacer(Modifier.height(2.dp))
         Text(label, color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
@@ -1522,16 +1526,12 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
         modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Laid out at icon size so the label lines up with the other tabs; the ring and glow overflow it.
+        // Laid out at icon size so the label lines up with the other tabs; the ring overflows it.
         Box(
             Modifier.size(NavIconSize).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
             val c = OrbitTheme.colors
-            val glow = if (c.isDark) .26f else .10f
-            Canvas(Modifier.requiredSize(64.dp)) {
-                drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = glow), Color.Transparent)))
-            }
             Box(Modifier.requiredSize(36.dp).border(1.5.dp, c.accent.copy(alpha = .9f), CircleShape))
             Box(
                 Modifier.requiredSize(27.dp).clip(CircleShape).background(c.accent),
@@ -1540,6 +1540,8 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
                 Icon(Icons.Default.Add, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
             }
         }
+        Spacer(Modifier.height(3.dp))
+        Box(Modifier.size(width = 20.dp, height = 3.dp))
         Spacer(Modifier.height(2.dp))
         Text("Create", color = OrbitTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
