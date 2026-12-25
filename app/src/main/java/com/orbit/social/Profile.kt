@@ -146,7 +146,7 @@ internal fun ProfileScreen(state: OrbitState) {
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     LaunchedEffect(handle, signedIn, state.reloadTick) {
         if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
-        val p = ProfileData.fetch(handle) ?: return@LaunchedEffect
+        val p = ProfileData.fetchMine(context) ?: ProfileData.fetch(handle, Session.access(context)) ?: return@LaunchedEffect
         fun text(k: String) = if (p.isNull(k)) "" else p.optString(k)
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
@@ -202,10 +202,11 @@ internal fun ProfileScreen(state: OrbitState) {
     // Followers and likes come from the server. The last values are kept so they never flash back to 0.
     var followers by remember { mutableIntStateOf(prefs.getInt("stat_followers", 0)) }
     var likesReceived by remember { mutableIntStateOf(prefs.getInt("stat_likes", 0)) }
+    var viewsReceived by remember { mutableIntStateOf(prefs.getInt("stat_views", 0)) }
     LaunchedEffect(handle, state.reloadTick) {
-        SupabaseApi.profileCounts(handle)?.let { (f, l) ->
-            followers = f; likesReceived = l
-            prefs.edit().putInt("stat_followers", f).putInt("stat_likes", l).apply()
+        SupabaseApi.profileStats(handle)?.let { (f, l, v) ->
+            followers = f; likesReceived = l; viewsReceived = v
+            prefs.edit().putInt("stat_followers", f).putInt("stat_likes", l).putInt("stat_views", v).apply()
         }
     }
 
@@ -281,6 +282,8 @@ internal fun ProfileScreen(state: OrbitState) {
                             Stat(SupabaseApi.compact(followers), "Followers")
                             Spacer(Modifier.width(24.dp))
                             Stat(SupabaseApi.compact(likesReceived), "Likes")
+                            Spacer(Modifier.width(24.dp))
+                            Stat(SupabaseApi.compact(viewsReceived), "Views")
                         }
                     }
                     Spacer(Modifier.width(12.dp))
@@ -424,7 +427,20 @@ internal fun ProfileScreen(state: OrbitState) {
         var draftName by remember { mutableStateOf(name) }
         var draftBio by remember { mutableStateOf(if (bio == "Original videos only.") "" else bio) }
         var draftLink by remember { mutableStateOf(link) }
+        var draftUser by remember { mutableStateOf(handle) }
+        var userHint by remember { mutableStateOf<String?>(null) }
         var saving by remember { mutableStateOf(false) }
+        LaunchedEffect(draftUser) {
+            if (!signedIn || draftUser == handle) { userHint = null; return@LaunchedEffect }
+            userHint = usernameFormatError(draftUser)
+            if (userHint != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(350)
+            userHint = when (SupabaseApi.usernameAvailable(draftUser)) {
+                true -> "Available"
+                false -> "That username is taken."
+                null -> null
+            }
+        }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         fun close() { state.editingProfile = false }
         fun save() {
@@ -433,6 +449,13 @@ internal fun ProfileScreen(state: OrbitState) {
             if (l.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(l)) return say("That link doesn't look right")
             saving = true
             scope.launch {
+                if (signedIn && draftUser != handle) {
+                    val userError = claimUsername(context, draftUser)
+                    if (userError != null) {
+                        saving = false
+                        return@launch say(userError)
+                    }
+                }
                 val ok = !signedIn || ProfileData.save(
                     context,
                     JSONObject().put("display_name", n).put("bio", d).put("link", if (l.isBlank()) JSONObject.NULL else l)
@@ -442,6 +465,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 name = n; bio = d; if (signedIn) link = l
                 prefs.edit().putString("profile_name", n).putString("profile_bio", d).putString("profile_link", link).apply()
                 close()
+                if (signedIn && draftUser != handle) (context as? android.app.Activity)?.recreate()
             }
         }
         androidx.activity.compose.BackHandler { close() }
@@ -481,9 +505,19 @@ internal fun ProfileScreen(state: OrbitState) {
                 EditCard("Identity") {
                     EditRow("Name") { EditField(draftName, { draftName = it.take(30) }, "Your name") }
                     EditRow("Username") {
-                        Text("@$handle", color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (signedIn) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("@", color = c.muted, fontSize = 15.sp)
+                                    EditField(draftUser, { draftUser = cleanUsername(it) }, "username")
+                                }
+                                userHint?.let { Text(it, color = c.muted, fontSize = 12.sp) }
+                            }
+                        } else {
+                            Text("@$handle", color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
                         Text("Copy", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString("@$handle")); say("Copied")
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString("@${if (signedIn) draftUser else handle}")); say("Copied")
                         }.padding(start = 10.dp))
                     }
                 }
@@ -635,12 +669,16 @@ private fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit)
     ) {
         Icon(Icons.Filled.PlayArrow, null, tint = OrbitTheme.colors.ink.copy(alpha = .25f), modifier = Modifier.align(Alignment.Center).size(34.dp))
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
-        // No dark band: just a number with a shadow. Orbit doesn't count views yet, so only a real like count is shown.
-        if (post.likes.isNotBlank() && post.likes != "0") {
+        val badge = when {
+            post.views.isNotBlank() && post.views != "0" -> post.views to false
+            post.likes.isNotBlank() && post.likes != "0" -> post.likes to true
+            else -> null
+        }
+        badge?.let { (label, liked) ->
             Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ph.HeartBold, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Icon(if (liked) Ph.HeartBold else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(post.likes, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
+                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow)
             }
         }
         // Pinned is a small glass badge with a pin, not a text label.

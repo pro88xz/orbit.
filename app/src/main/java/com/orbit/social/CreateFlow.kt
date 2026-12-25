@@ -266,7 +266,7 @@ internal fun deviceHandle(context: Context): String {
         ?: "creator${(1000..9999).random()}".also { prefs.edit().putString("handle", it).apply() }
 }
 
-private data class VideoInfo(val durationMs: Long, val sizeBytes: Long)
+private data class VideoInfo(val durationMs: Long, val sizeBytes: Long, val width: Int = 0, val height: Int = 0)
 
 private fun formatDuration(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
@@ -307,14 +307,18 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
             val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
             } ?: -1L
-            val duration = runCatching {
+            val meta = runCatching {
                 val r = MediaMetadataRetriever()
                 try {
                     r.setDataSource(context, uri)
-                    r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    Triple(
+                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    )
                 } finally { r.release() }
-            }.getOrDefault(0L)
-            VideoInfo(duration, size)
+            }.getOrDefault(Triple(0L, 0, 0))
+            VideoInfo(meta.first, size, meta.second, meta.third)
         }
     }
     val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
@@ -374,11 +378,41 @@ private fun PostVideoScreen(state: OrbitState, uri: Uri) {
 
     fun publish() {
         if (uploading || !canPost) return
+        if (Auth.email(context) == null) {
+            error = "Sign in to share a video."
+            return
+        }
         error = null
         progress = 0f
         scope.launch {
             try {
-                val post = SupabaseApi.publishVideo(context.contentResolver, uri, caption.trim(), handle) { progress = it }
+                val privacy = SupabaseApi.loadPrivacy(context)
+                val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
+                val meta = info ?: withContext(Dispatchers.IO) {
+                    val r = MediaMetadataRetriever()
+                    try {
+                        r.setDataSource(context, uri)
+                        VideoInfo(
+                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                            -1L,
+                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                        )
+                    } finally { r.release() }
+                }
+                val post = SupabaseApi.publishVideo(
+                    context = context,
+                    resolver = context.contentResolver,
+                    uri = uri,
+                    caption = caption.trim(),
+                    width = meta.width,
+                    height = meta.height,
+                    durationMs = meta.durationMs,
+                    watermarkClear = scan is WatermarkCheck.Result.Clear,
+                    qualityOk = quality == "",
+                    geohash = hash,
+                    region = null
+                ) { progress = it }
                 state.posts = listOf(post) + state.posts.filter { it.key != post.key }
                 Notice.show("Your video is live")
                 state.tab = 0

@@ -22,8 +22,18 @@ android {
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")
     }
 
-    // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Replace with a real private
-    // keystore, kept out of the repo, before any store release.
+    // TEMPORARY placeholder signing key (committed on purpose, NOT secret). Used only when production
+    // secrets are absent, so debug and pull-request builds still install. Never commit a real keystore.
+    val productionStore = sequenceOf(
+        System.getenv("ORBIT_KEYSTORE_PATH"),
+        "orbit-release.keystore"
+    ).mapNotNull { it?.takeIf(String::isNotBlank) }.map { file(it) }.firstOrNull { it.isFile }
+    val productionPassword = System.getenv("ORBIT_KEYSTORE_PASSWORD").orEmpty()
+    val productionAlias = System.getenv("ORBIT_KEY_ALIAS").orEmpty()
+    val productionKeyPassword = System.getenv("ORBIT_KEY_PASSWORD").orEmpty()
+    val useProductionKey = productionStore != null &&
+        productionPassword.isNotBlank() && productionAlias.isNotBlank() && productionKeyPassword.isNotBlank()
+
     signingConfigs {
         create("temp") {
             storeFile = file("orbit-temp.keystore")
@@ -32,6 +42,14 @@ android {
             keyAlias = "orbit-temp"
             keyPassword = "orbit-temp"
         }
+        if (useProductionKey) {
+            create("release") {
+                storeFile = productionStore
+                storePassword = productionPassword
+                keyAlias = productionAlias
+                keyPassword = productionKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -39,7 +57,7 @@ android {
             signingConfig = signingConfigs.getByName("temp")
         }
         release {
-            signingConfig = signingConfigs.getByName("temp")
+            signingConfig = signingConfigs.getByName(if (useProductionKey) "release" else "temp")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

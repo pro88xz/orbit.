@@ -117,15 +117,26 @@ internal object Auth {
                     return@withContext "Check your email to confirm your account, then sign in."
                 }
                 val user = json.getJSONObject("user")
-                val name = user.optJSONObject("user_metadata")?.optString("username").orEmpty()
+                val token = json.getString("access_token")
                 prefs(c).edit().apply {
                     putString("auth_email", user.optString("email"))
-                    putString("auth_access", json.getString("access_token"))
+                    putString("auth_access", token)
                     putString("auth_refresh", json.optString("refresh_token"))
-                    if (name.isNotBlank()) putString("handle", name)
-                    putBoolean("has_name", name.isNotBlank())
+                    putString("auth_uid", user.getString("id"))
                     putString("auth_name", user.optJSONObject("user_metadata")?.optString("full_name"))
                     remove("stat_followers"); remove("stat_likes")
+                }.apply()
+                val profile = runCatching {
+                    val path = "rest/v1/orbit_profiles?id=eq.${user.getString("id")}&select=username,username_claimed"
+                    val (code, text) = Session.call("GET", path, token)
+                    if (code in 200..299) org.json.JSONArray(text).optJSONObject(0) else null
+                }.getOrNull()
+                val name = profile?.optString("username").orEmpty()
+                    .ifBlank { user.optJSONObject("user_metadata")?.optString("username").orEmpty() }
+                prefs(c).edit().apply {
+                    if (name.isNotBlank()) putString("handle", name)
+                    // The database always issues a unique temporary username, so a signed-in account has a name.
+                    putBoolean("has_name", name.isNotBlank())
                 }.apply()
                 null
             } catch (e: Exception) {
@@ -138,7 +149,7 @@ internal object Auth {
     /** Forgets the account and everything tied to it on this phone. */
     fun signOut(c: Context) {
         prefs(c).edit().apply {
-            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "handle", "members", "profile_name", "profile_bio", "stat_followers", "stat_likes")
+            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
                 .forEach { remove(it) }
         }.apply()
     }

@@ -1,6 +1,7 @@
 package com.orbit.social
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -15,21 +16,106 @@ import java.util.UUID
 /** An upload problem with a message that is safe to show to the person. */
 class UploadException(message: String) : Exception(message)
 
+data class PrivacySettings(
+    val privateAccount: Boolean = false,
+    val whoCanMessage: String = "everyone",
+    val whoCanComment: String = "everyone",
+    val hideLiked: Boolean = false,
+    val nearbyOptIn: Boolean = false
+)
+
+data class OrbitNotice(
+    val id: String,
+    val kind: String,
+    val body: String,
+    val actorHandle: String,
+    val postId: String?,
+    val conversationId: String?,
+    val createdAt: String,
+    val unread: Boolean
+)
+
+data class ConversationPreview(
+    val id: String,
+    val otherId: String,
+    val otherHandle: String,
+    val preview: String,
+    val lastAt: String,
+    val unread: Boolean
+)
+
+data class ChatMessage(
+    val id: String,
+    val senderId: String,
+    val body: String,
+    val createdAt: String,
+    val mine: Boolean
+)
+
 object SupabaseApi {
     /** Must match the bucket limit set in supabase/schema.sql. */
     const val MAX_VIDEO_BYTES = 50L * 1024 * 1024
 
+    private fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+
+    private fun token(c: Context?) = c?.let { Session.access(it) }
+
+    private fun rest(
+        method: String,
+        path: String,
+        body: String? = null,
+        token: String? = null,
+        prefer: String? = null
+    ): Pair<Int, String> {
+        val headers = mutableMapOf<String, String>()
+        if (prefer != null) headers["Prefer"] = prefer
+        return Session.call(
+            method, "rest/v1/$path", token, if (body != null) "application/json" else null,
+            body?.toByteArray(), headers
+        )
+    }
+
+    private fun ok(pair: Pair<Int, String>) = pair.first in 200..299
+
+    private fun rpc(c: Context, name: String, body: JSONObject, refresh: Boolean = true): Pair<Int, String> {
+        val t = if (refresh) Session.refresh(c)?.token else Session.access(c)
+        return rest("POST", "rpc/$name", body.toString(), t)
+    }
+
+    fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
+
+    fun parsePost(o: JSONObject) = FeedPost(
+        handle = o.getString("author_handle"),
+        subtitle = "",
+        title = "",
+        description = o.optString("caption"),
+        likes = compact(o.optInt("like_count")),
+        comments = compact(o.optInt("comment_count")),
+        videoUrl = o.getString("video_url"),
+        id = o.optString("id").takeIf { it.isNotBlank() },
+        views = compact(o.optInt("view_count")),
+        authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" }
+    )
+
     /**
-     * Uploads [uri] to the public "videos" bucket under uploads/, then inserts the feed row so the
-     * video is live straight away. [onProgress] gets 0f..1f while the bytes are sent.
+     * Uploads [uri] into the signed-in user's folder, then asks the publish-video Edge Function
+     * to verify the file and insert the feed row. A modified client cannot insert posts directly.
      */
     suspend fun publishVideo(
+        context: Context,
         resolver: ContentResolver,
         uri: Uri,
         caption: String,
-        handle: String,
+        width: Int,
+        height: Int,
+        durationMs: Long,
+        watermarkClear: Boolean,
+        qualityOk: Boolean,
+        geohash: String?,
+        region: String?,
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
+        val session = Session.refresh(context) ?: throw UploadException("Sign in to share a video.")
         val mime = resolver.getType(uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
         val ext = when (mime) {
             "video/quicktime" -> "mov"
@@ -45,7 +131,7 @@ object SupabaseApi {
             throw UploadException("That video is ${size / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
         }
 
-        val path = "uploads/${UUID.randomUUID()}.$ext"
+        val path = "uploads/${session.id}/${UUID.randomUUID()}.$ext"
         val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
@@ -53,9 +139,9 @@ object SupabaseApi {
             conn.connectTimeout = 15_000
             conn.readTimeout = 60_000
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.setRequestProperty("Authorization", "Bearer ${session.token}")
             conn.setRequestProperty("Content-Type", mime)
             conn.setRequestProperty("x-upsert", "false")
-            // Stream straight from the file so a large video never has to fit in memory.
             if (size > 0) conn.setFixedLengthStreamingMode(size) else conn.setChunkedStreamingMode(64 * 1024)
             val input = resolver.openInputStream(uri) ?: throw UploadException("Couldn't open that video.")
             input.use { src ->
@@ -82,124 +168,388 @@ object SupabaseApi {
         }
         onProgress(1f)
 
-        val publicUrl = "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/videos/$path"
-        val body = JSONObject()
-            .put("author_handle", handle)
+        val payload = JSONObject()
+            .put("path", path)
             .put("caption", caption)
-            .put("video_url", publicUrl)
-            .toString()
-        val post = URL("${BuildConfig.SUPABASE_URL}/rest/v1/posts").openConnection() as HttpURLConnection
-        try {
-            post.requestMethod = "POST"
-            post.doOutput = true
-            post.connectTimeout = 15_000
-            post.readTimeout = 15_000
-            post.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            post.setRequestProperty("Content-Type", "application/json")
-            post.setRequestProperty("Prefer", "return=minimal")
-            post.outputStream.use { it.write(body.toByteArray()) }
-            if (post.responseCode !in 200..299) throw UploadException(describe("Publishing", post))
-        } finally {
-            post.disconnect()
-        }
-        FeedPost(
-            handle = handle, subtitle = "", title = "", description = caption,
-            likes = "0", comments = "0", videoUrl = publicUrl
+            .put("mime", mime)
+            .put("size", size)
+            .put("width", width)
+            .put("height", height)
+            .put("duration_ms", durationMs)
+            .put("watermark_clear", watermarkClear)
+            .put("quality_ok", qualityOk)
+        if (!geohash.isNullOrBlank()) payload.put("geohash", geohash)
+        if (!region.isNullOrBlank()) payload.put("region", region)
+
+        val fn = Session.call(
+            "POST", "functions/v1/publish-video", session.token, "application/json",
+            payload.toString().toByteArray()
         )
+        if (fn.first == 404 || fn.first == 0) {
+            throw UploadException("Server publish isn't deployed yet. Ask the Orbit owner to deploy the publish-video Edge Function, then try again.")
+        }
+        if (fn.first !in 200..299) {
+            throw UploadException(Session.errorMessage(fn.second, "Publishing failed (HTTP ${fn.first})."))
+        }
+        val post = JSONObject(fn.second).optJSONObject("post")
+            ?: throw UploadException("Publishing finished without a video row.")
+        parsePost(post)
     }
 
     private fun describe(what: String, conn: HttpURLConnection): String {
         val raw = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
         val detail = runCatching { JSONObject(raw).optString("message").ifBlank { null } }.getOrNull()
         return when (conn.responseCode) {
+            401, 403 -> "$what failed: sign in again and retry."
             413 -> "$what failed: the video is too large (limit 50 MB)."
             415 -> "$what failed: that video format isn't supported."
             else -> "$what failed (HTTP ${conn.responseCode})" + (detail?.let { ": $it" } ?: ".")
         }
     }
 
-    suspend fun fetchPosts(): List<FeedPost> = withContext(Dispatchers.IO) {
-        val url = URL("${BuildConfig.SUPABASE_URL}/rest/v1/posts?select=*&order=created_at.desc&limit=50")
-        val conn = url.openConnection() as HttpURLConnection
-        try {
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
-            if (conn.responseCode !in 200..299) error("Supabase HTTP ${conn.responseCode}")
-            val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-            List(arr.length()) { i ->
-                val o = arr.getJSONObject(i)
-                FeedPost(
-                    handle = o.getString("author_handle"),
-                    subtitle = "",
-                    title = "",
-                    description = o.optString("caption"),
-                    likes = compact(o.optInt("like_count")),
-                    comments = compact(o.optInt("comment_count")),
-                    videoUrl = o.getString("video_url")
-                )
-            }
-        } finally {
-            conn.disconnect()
+    suspend fun fetchPosts(context: Context? = null): List<FeedPost> = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "GET",
+            "posts?select=*&order=created_at.desc&limit=50",
+            token = token(context)
+        )
+        if (code !in 200..299) error("Supabase HTTP $code")
+        val arr = JSONArray(text)
+        List(arr.length()) { i -> parsePost(arr.getJSONObject(i)) }
+    }
+
+    suspend fun fetchNearby(context: Context, prefix: String): List<FeedPost> = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "nearby_posts", JSONObject().put("p_prefix", prefix).put("p_limit", 40))
+        if (code !in 200..299) error(Session.errorMessage(text, "Couldn't load nearby videos."))
+        val arr = JSONArray(text)
+        List(arr.length()) { i -> parsePost(arr.getJSONObject(i)) }
+    }
+
+    suspend fun setFollow(context: Context, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "set_follow", JSONObject().put("p_followed", other).put("p_on", on)))
+    }
+
+    suspend fun setLike(context: Context, videoUrl: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "set_like", JSONObject().put("p_video_url", videoUrl).put("p_on", on)))
+    }
+
+    suspend fun setSave(context: Context, videoUrl: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "set_save", JSONObject().put("p_video_url", videoUrl).put("p_on", on)))
+    }
+
+    suspend fun setOrbit(context: Context, member: String, ring: Int, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "set_orbit", JSONObject().put("p_member", member).put("p_ring", ring).put("p_on", on)))
+    }
+
+    suspend fun remoteOrbit(context: Context): Map<String, Int>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest("GET", "orbit_rings?owner_id=eq.${s.id}&select=member_handle,ring", token = s.token)
+        if (code !in 200..299) return@withContext null
+        val a = JSONArray(text)
+        (0 until a.length()).associate {
+            val o = a.getJSONObject(it)
+            o.getString("member_handle") to o.optInt("ring", RING_OUTER)
         }
     }
 
-    fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
-
-    // ───────────── Follows, likes and profile counts ─────────────
-    // Changes go through database functions (see supabase/schema.sql). They are safe to repeat.
-    // Every call returns null/false when the phone is offline, so the caller simply tries again later.
-
-    private fun send(method: String, path: String, body: String? = null): String? {
-        val conn = URL("${BuildConfig.SUPABASE_URL}/rest/v1/$path").openConnection() as HttpURLConnection
-        return try {
-            conn.requestMethod = method
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
-            if (body != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toByteArray()) }
-            }
-            if (conn.responseCode !in 200..299) null
-            else conn.inputStream.bufferedReader().use { it.readText() }
-        } catch (e: java.io.IOException) {
-            null
-        } finally {
-            conn.disconnect()
-        }
+    suspend fun remoteLikes(context: Context): Set<String>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest("GET", "post_likes?user_id=eq.${s.id}&select=posts(video_url)", token = s.token)
+        if (code !in 200..299) return@withContext null
+        val a = JSONArray(text)
+        (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
     }
 
-    private fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
-
-    suspend fun setFollow(me: String, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
-        send("POST", "rpc/set_follow", JSONObject().put("p_follower", me).put("p_followed", other).put("p_on", on).toString()) != null
+    suspend fun remoteSaves(context: Context): Set<String>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest("GET", "post_saves?user_id=eq.${s.id}&select=posts(video_url)", token = s.token)
+        if (code !in 200..299) return@withContext null
+        val a = JSONArray(text)
+        (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
     }
 
-    suspend fun setLike(videoUrl: String, me: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
-        send("POST", "rpc/set_like", JSONObject().put("p_video_url", videoUrl).put("p_liker", me).put("p_on", on).toString()) != null
-    }
-
-    /** Handles this person follows, as the server has them. Null if the server could not be reached. */
-    suspend fun remoteFollowing(me: String): Set<String>? = withContext(Dispatchers.IO) {
-        send("GET", "follows?follower_handle=eq.${q(me)}&select=followed_handle")?.let { t ->
-            val a = JSONArray(t); (0 until a.length()).map { a.getJSONObject(it).getString("followed_handle") }.toSet()
-        }
-    }
-
-    /** Video URLs this person has liked, as the server has them. Null if the server could not be reached. */
-    suspend fun remoteLikes(me: String): Set<String>? = withContext(Dispatchers.IO) {
-        send("GET", "post_likes?liker_handle=eq.${q(me)}&select=posts(video_url)")?.let { t ->
-            val a = JSONArray(t)
-            (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("posts")?.optString("video_url") }.toSet()
-        }
-    }
-
-    /** (followers, likes received across all of this handle's videos), or null if offline. */
     suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {
-        send("POST", "rpc/profile_counts", JSONObject().put("p_handle", handle).toString())?.let { t ->
-            val o = JSONArray(t).getJSONObject(0); o.getInt("followers") to o.getInt("likes")
+        val (code, text) = rest("POST", "rpc/profile_counts", JSONObject().put("p_handle", handle).toString())
+        if (code !in 200..299) return@withContext null
+        val o = JSONArray(text).getJSONObject(0)
+        o.getInt("followers") to o.getInt("likes")
+    }
+
+    suspend fun profileStats(handle: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
+        val (code, text) = rest("POST", "rpc/profile_stats", JSONObject().put("p_handle", handle).toString())
+        if (code !in 200..299) return@withContext profileCounts(handle)?.let { Triple(it.first, it.second, 0) }
+        val o = JSONArray(text).getJSONObject(0)
+        Triple(o.getInt("followers"), o.getInt("likes"), o.optInt("views"))
+    }
+
+    suspend fun usernameAvailable(name: String): Boolean? = withContext(Dispatchers.IO) {
+        val (code, text) = rest("POST", "rpc/username_available", JSONObject().put("p_username", name).toString())
+        if (code !in 200..299) return@withContext null
+        text.trim().equals("true", true)
+    }
+
+    suspend fun setUsername(context: Context, name: String): String? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "set_username", JSONObject().put("p_username", name))
+        if (code in 200..299) null
+        else Session.errorMessage(text, if (code == 409) "That username is taken." else "Couldn't save that username.")
+    }
+
+    suspend fun recordView(context: Context?, videoUrl: String, sessionKey: String): Int? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("p_video_url", videoUrl).put("p_session", sessionKey).toString()
+        val t = context?.let { Session.refresh(it)?.token ?: Session.access(it) }
+        val (code, text) = rest("POST", "rpc/record_video_view", body, t)
+        if (code !in 200..299) return@withContext null
+        text.trim().toIntOrNull()
+    }
+
+    suspend fun fetchComments(context: Context?, videoUrl: String): List<OrbitComment>? = withContext(Dispatchers.IO) {
+        val posts = rest("GET", "posts?video_url=eq.${q(videoUrl)}&select=id", token = token(context))
+        if (!ok(posts)) return@withContext null
+        val postId = JSONArray(posts.second).optJSONObject(0)?.optString("id") ?: return@withContext emptyList()
+        val (code, text) = rest(
+            "GET",
+            "comments?post_id=eq.$postId&select=id,author_id,parent_id,body,moment_ms,like_count,created_at,orbit_profiles(username)&order=created_at.asc",
+            token = token(context)
+        )
+        val payload = if (code in 200..299) text else {
+            val fallback = rest(
+                "GET",
+                "comments?post_id=eq.$postId&select=id,author_id,parent_id,body,moment_ms,like_count,created_at&order=created_at.asc",
+                token = token(context)
+            )
+            if (fallback.first !in 200..299) return@withContext null
+            fallback.second
         }
+        val liked = likedCommentIds(context)
+        val arr = JSONArray(payload)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            val handle = o.optJSONObject("orbit_profiles")?.optString("username").orEmpty().ifBlank {
+                o.optString("author_id").take(8).ifBlank { "orbit" }
+            }
+            OrbitComment(
+                id = o.getString("id"),
+                handle = handle,
+                text = o.optString("body"),
+                parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
+                momentMs = if (o.isNull("moment_ms")) null else o.optLong("moment_ms"),
+                createdAt = parseTime(o.optString("created_at")),
+                likeCount = o.optInt("like_count"),
+                authorId = o.optString("author_id")
+            ).also { it.liked = it.id in liked }
+        }
+    }
+
+    private fun likedCommentIds(context: Context?): Set<String> {
+        val s = context?.let { Session.refresh(it) } ?: return emptySet()
+        val (code, text) = rest("GET", "comment_likes?user_id=eq.${s.id}&select=comment_id", token = s.token)
+        if (code !in 200..299) return emptySet()
+        val a = JSONArray(text)
+        return (0 until a.length()).map { a.getJSONObject(it).getString("comment_id") }.toSet()
+    }
+
+    suspend fun postComment(
+        context: Context, videoUrl: String, body: String, parentId: String?, momentMs: Long?
+    ): OrbitComment? = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("p_video_url", videoUrl).put("p_body", body)
+        if (parentId != null) payload.put("p_parent", parentId) else payload.put("p_parent", JSONObject.NULL)
+        if (momentMs != null) payload.put("p_moment_ms", momentMs) else payload.put("p_moment_ms", JSONObject.NULL)
+        val (code, text) = rpc(context, "post_comment", payload)
+        if (code !in 200..299) return@withContext null
+        val o = JSONObject(text)
+        OrbitComment(
+            id = o.getString("id"),
+            handle = deviceHandle(context),
+            text = o.optString("body"),
+            parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
+            momentMs = if (o.isNull("moment_ms")) null else o.optLong("moment_ms"),
+            createdAt = parseTime(o.optString("created_at")),
+            authorId = o.optString("author_id")
+        )
+    }
+
+    suspend fun deleteComment(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "delete_comment", JSONObject().put("p_comment", id)))
+    }
+
+    suspend fun setCommentLike(context: Context, id: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "set_comment_like", JSONObject().put("p_comment", id).put("p_on", on)))
+    }
+
+    suspend fun loadPrivacy(context: Context): PrivacySettings? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest("GET", "user_privacy_settings?user_id=eq.${s.id}&select=*", token = s.token)
+        if (code !in 200..299) return@withContext null
+        val o = JSONArray(text).optJSONObject(0) ?: return@withContext PrivacySettings()
+        PrivacySettings(
+            privateAccount = o.optBoolean("private_account"),
+            whoCanMessage = o.optString("who_can_message", "everyone"),
+            whoCanComment = o.optString("who_can_comment", "everyone"),
+            hideLiked = o.optBoolean("hide_liked"),
+            nearbyOptIn = o.optBoolean("nearby_opt_in")
+        )
+    }
+
+    suspend fun savePrivacy(context: Context, settings: PrivacySettings): Boolean = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext false
+        val body = JSONObject()
+            .put("user_id", s.id)
+            .put("private_account", settings.privateAccount)
+            .put("who_can_message", settings.whoCanMessage)
+            .put("who_can_comment", settings.whoCanComment)
+            .put("hide_liked", settings.hideLiked)
+            .put("nearby_opt_in", settings.nearbyOptIn)
+            .toString()
+        val patch = rest(
+            "PATCH", "user_privacy_settings?user_id=eq.${s.id}", body, s.token, "return=representation"
+        )
+        if (ok(patch) && JSONArray(patch.second).length() == 1) return@withContext true
+        ok(rest("POST", "user_privacy_settings", body, s.token, "resolution=merge-duplicates,return=minimal"))
+    }
+
+    suspend fun setNearbyLocation(context: Context, geohash: String, region: String?): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("p_geohash", geohash)
+        if (region.isNullOrBlank()) body.put("p_region", JSONObject.NULL) else body.put("p_region", region)
+        ok(rpc(context, "set_nearby_location", body))
+    }
+
+    suspend fun unreadCounts(context: Context): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "unread_counts", JSONObject())
+        if (code !in 200..299) return@withContext null
+        val o = JSONArray(text).optJSONObject(0) ?: return@withContext 0 to 0
+        o.optInt("notifications") to o.optInt("messages")
+    }
+
+    suspend fun fetchNotifications(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest(
+            "GET",
+            "notifications?recipient_id=eq.${s.id}&select=id,kind,body,post_id,conversation_id,created_at,read_at,actor:orbit_profiles!notifications_actor_id_fkey(username)&order=created_at.desc&limit=50",
+            token = s.token
+        )
+        if (code !in 200..299) {
+            // Embed name can differ; fall back to actor_id only.
+            val fallback = rest(
+                "GET",
+                "notifications?recipient_id=eq.${s.id}&select=id,kind,body,actor_id,post_id,conversation_id,created_at,read_at&order=created_at.desc&limit=50",
+                token = s.token
+            )
+            if (!ok(fallback)) return@withContext null
+            return@withContext parseNotices(fallback.second, emptyMap())
+        }
+        parseNotices(text, emptyMap())
+    }
+
+    private fun parseNotices(text: String, handles: Map<String, String>): List<OrbitNotice> {
+        val arr = JSONArray(text)
+        return List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            val actor = o.optJSONObject("actor")?.optString("username")
+                ?: handles[o.optString("actor_id")].orEmpty()
+            OrbitNotice(
+                id = o.getString("id"),
+                kind = o.optString("kind"),
+                body = o.optString("body"),
+                actorHandle = actor.ifBlank { "someone" },
+                postId = o.optString("post_id").takeIf { it.isNotBlank() && it != "null" },
+                conversationId = o.optString("conversation_id").takeIf { it.isNotBlank() && it != "null" },
+                createdAt = o.optString("created_at"),
+                unread = o.isNull("read_at")
+            )
+        }
+    }
+
+    suspend fun markNotificationsRead(context: Context): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "mark_notifications_read", JSONObject().put("p_ids", JSONObject.NULL)))
+    }
+
+    suspend fun fetchConversations(context: Context): List<ConversationPreview>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val mine = rest(
+            "GET",
+            "conversation_participants?user_id=eq.${s.id}&select=conversation_id,last_read_at,conversations(id,last_message_at,last_preview)",
+            token = s.token
+        )
+        if (!ok(mine)) return@withContext null
+        val rows = JSONArray(mine.second)
+        val out = mutableListOf<ConversationPreview>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val cid = row.getString("conversation_id")
+            val conv = row.optJSONObject("conversations")
+            val others = rest(
+                "GET",
+                "conversation_participants?conversation_id=eq.$cid&user_id=neq.${s.id}&select=user_id,orbit_profiles(username)",
+                token = s.token
+            )
+            val other = JSONArray(others.second).optJSONObject(0)
+            val otherId = other?.optString("user_id").orEmpty()
+            val handle = other?.optJSONObject("orbit_profiles")?.optString("username").orEmpty().ifBlank { "orbit" }
+            val lastAt = conv?.optString("last_message_at").orEmpty()
+            val readAt = row.optString("last_read_at")
+            out += ConversationPreview(
+                id = cid,
+                otherId = otherId,
+                otherHandle = handle,
+                preview = conv?.optString("last_preview").orEmpty(),
+                lastAt = lastAt,
+                unread = lastAt.isNotBlank() && lastAt > readAt
+            )
+        }
+        out.sortedByDescending { it.lastAt }
+    }
+
+    suspend fun openConversation(context: Context, otherId: String): String? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "open_conversation", JSONObject().put("p_other", otherId))
+        if (code !in 200..299) return@withContext null
+        text.trim().trim('"')
+    }
+
+    suspend fun fetchMessages(context: Context, conversationId: String): List<ChatMessage>? = withContext(Dispatchers.IO) {
+        val s = Session.refresh(context) ?: return@withContext null
+        val (code, text) = rest(
+            "GET",
+            "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.asc&limit=200",
+            token = s.token
+        )
+        if (code !in 200..299) return@withContext null
+        val arr = JSONArray(text)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            ChatMessage(
+                id = o.getString("id"),
+                senderId = o.getString("sender_id"),
+                body = o.optString("body"),
+                createdAt = o.optString("created_at"),
+                mine = o.getString("sender_id") == s.id
+            )
+        }
+    }
+
+    suspend fun sendMessage(context: Context, conversationId: String, body: String): ChatMessage? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "send_message", JSONObject().put("p_conversation", conversationId).put("p_body", body))
+        if (code !in 200..299) return@withContext null
+        val o = JSONObject(text)
+        ChatMessage(o.getString("id"), o.getString("sender_id"), o.optString("body"), o.optString("created_at"), true)
+    }
+
+    suspend fun markConversationRead(context: Context, conversationId: String): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "mark_conversation_read", JSONObject().put("p_conversation", conversationId)))
+    }
+
+    suspend fun lookupUserId(handle: String, context: Context? = null): String? = withContext(Dispatchers.IO) {
+        val (code, text) = rest(
+            "GET",
+            "orbit_profiles?username=eq.${q(handle)}&select=id",
+            token = token(context)
+        )
+        if (code !in 200..299) return@withContext null
+        JSONArray(text).optJSONObject(0)?.optString("id")
+    }
+
+    private fun parseTime(raw: String): Long {
+        if (raw.isBlank()) return System.currentTimeMillis()
+        return runCatching { java.time.Instant.parse(raw.replace(" ", "T").let { if (it.endsWith("Z") || it.contains("+")) it else it + "Z" }).toEpochMilli() }
+            .getOrDefault(System.currentTimeMillis())
     }
 }
