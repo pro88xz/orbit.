@@ -430,17 +430,17 @@ private fun OrbitApp() {
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val barVisible = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen
     val immersive = barVisible && (state.tab == 0 || state.tab == 1)
-    // The feed and the create studio are always black. Every other screen follows the chosen theme.
-    val themedDark = resolveDark(state.themeMode)
-    val alwaysDark = immersive || state.createOpen
-    val screenDark = themedDark || alwaysDark
-    val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
-    val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
-    // The You tab runs its cover to the very top of the screen.
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
     val onProfile = barVisible && state.tab >= 3 && signedIn
-    val topDark = statusDark || (onProfile && state.coverUnderStatus)
+    val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
+    // The feed, create studio, and You tab stay obsidian black. Every other screen follows the chosen theme.
+    val themedDark = resolveDark(state.themeMode)
+    val alwaysDark = immersive || state.createOpen || onYou
+    val screenDark = themedDark || alwaysDark
+    val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
+    val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
+    val topDark = statusDark
     val activity = context as ComponentActivity
     DisposableEffect(topDark, navDark) {
         activity.enableEdgeToEdge(
@@ -471,7 +471,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onProfile) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || state.createOpen || onYou) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
@@ -1382,7 +1382,8 @@ private fun Avatar(handle: String, size: Int) {
 
 @Composable
 private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
+    val onYou = state.tab >= 3
+    Column(modifier.fillMaxWidth().background(if (onYou) Color.Black else Color.Transparent)) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
