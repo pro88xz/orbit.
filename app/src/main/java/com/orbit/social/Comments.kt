@@ -18,17 +18,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
-/** A comment held in memory for this session. Nothing is saved or sent to a server yet. */
+/** A comment from the server, shown immediately with optimistic updates. */
 class OrbitComment(
-    val id: Long, val handle: String, val text: String,
-    val parentId: Long? = null, val momentMs: Long? = null
+    val id: String, val handle: String, val text: String,
+    val parentId: String? = null, val momentMs: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val likeCount: Int = 0,
+    val authorId: String? = null
 ) {
-    val createdAt = System.currentTimeMillis()
     var liked by mutableStateOf(false)
 }
 
@@ -45,19 +49,45 @@ internal fun CommentsSheet(
     comments: MutableList<OrbitComment>,
     orbit: Map<String, Int>,
     creator: String,
+    videoUrl: String?,
     positionMs: () -> Long?,
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
+    onCount: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val me = remember { deviceHandle(context) }
+    val signedIn = Auth.email(context) != null
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<OrbitComment?>(null) }
     var moment by remember { mutableStateOf<Long?>(null) }
-    val open = remember { mutableStateMapOf<Long, Boolean>() }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var posting by remember { mutableStateOf(false) }
+    val open = remember { mutableStateMapOf<String, Boolean>() }
     val list = rememberLazyListState()
     BackHandler(onBack = onDismiss)
 
-    // Your orbit first (inner circle, then outer ring), newest first within each.
+    LaunchedEffect(videoUrl) {
+        loading = true
+        error = null
+        val url = videoUrl
+        if (url.isNullOrBlank()) {
+            loading = false
+            return@LaunchedEffect
+        }
+        val remote = SupabaseApi.fetchComments(context, url)
+        if (remote == null) error = "Couldn't load comments. Check your connection."
+        else {
+            comments.clear()
+            comments.addAll(remote)
+            onCount(remote.size)
+        }
+        loading = false
+    }
+
     val top = comments.filter { it.parentId == null }
         .sortedWith(compareBy<OrbitComment> { orbit[it.handle] ?: Int.MAX_VALUE }.thenByDescending { it.createdAt })
     val rows = top.flatMap { p ->
@@ -77,30 +107,55 @@ internal fun CommentsSheet(
             Text("✕", color = OrbitTheme.colors.muted, fontSize = 18.sp, modifier = Modifier.clickable(onClickLabel = "Close comments", onClick = onDismiss).padding(12.dp))
         }
 
-        if (rows.isEmpty()) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text("Start the conversation", color = OrbitTheme.colors.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Not synced yet: comments clear when you close Orbit.", color = OrbitTheme.colors.muted, fontSize = 13.sp)
+        when {
+            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { OrbitLoader(diameter = 48.dp) }
+            rows.isEmpty() -> {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("Start the conversation", color = OrbitTheme.colors.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(error ?: "Comments are saved to your account.", color = OrbitTheme.colors.muted, fontSize = 13.sp)
+                }
             }
-        } else {
-            LazyColumn(Modifier.weight(1f), state = list) {
-                items(rows, key = { it.id }) { c ->
-                    val replies = comments.count { it.parentId == c.id }
-                    CommentRow(
-                        c, orbit[c.handle], c.handle == creator,
-                        replies = replies, expanded = open[c.id] == true,
-                        onToggle = { open[c.id] = open[c.id] != true },
-                        onReply = { replyTo = c; draft = if (c.parentId != null) "@${c.handle} " else "" },
-                        onSeek = onSeek,
-                        onDelete = {
-                            comments.removeAll { it.id == c.id || it.parentId == c.id }
-                            if (replyTo?.id == c.id || replyTo?.parentId == c.id) replyTo = null
-                        }
-                    )
+            else -> {
+                LazyColumn(Modifier.weight(1f), state = list) {
+                    items(rows, key = { it.id }) { c ->
+                        val replies = comments.count { it.parentId == c.id }
+                        CommentRow(
+                            c, orbit[c.handle], c.handle == creator,
+                            replies = replies, expanded = open[c.id] == true,
+                            mine = c.handle == me,
+                            onToggle = { open[c.id] = open[c.id] != true },
+                            onReply = { replyTo = c; draft = if (c.parentId != null) "@${c.handle} " else "" },
+                            onSeek = onSeek,
+                            onLike = {
+                                if (!signedIn) { Notice.show("Sign in to like comments"); return@CommentRow }
+                                val next = !c.liked
+                                c.liked = next
+                                scope.launch {
+                                    if (!SupabaseApi.setCommentLike(context, c.id, next)) {
+                                        c.liked = !next
+                                        Notice.show("Couldn't update that like")
+                                    }
+                                }
+                            },
+                            onDelete = {
+                                val snapshot = comments.filter { it.id == c.id || it.parentId == c.id }
+                                comments.removeAll { it.id == c.id || it.parentId == c.id }
+                                if (replyTo?.id == c.id || replyTo?.parentId == c.id) replyTo = null
+                                onCount(comments.size)
+                                scope.launch {
+                                    if (!SupabaseApi.deleteComment(context, c.id)) {
+                                        comments.addAll(snapshot)
+                                        onCount(comments.size)
+                                        Notice.show("Couldn't delete that comment")
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -109,7 +164,6 @@ internal fun CommentsSheet(
             Text("Replying to ${r.handle}  ✕", color = OrbitTheme.colors.muted, fontSize = 12.sp,
                 modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 20.dp, vertical = 4.dp))
         }
-        // Mention suggestions while the last word starts with @.
         val word = draft.substringAfterLast(' ')
         if (word.startsWith("@")) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
@@ -133,7 +187,7 @@ internal fun CommentsSheet(
             }
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.tile), contentAlignment = Alignment.Center) {
-                    Text("Y", color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(me.take(1).uppercase(), color = OrbitTheme.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
                 BasicTextField(
@@ -152,16 +206,33 @@ internal fun CommentsSheet(
                     }
                 )
                 Spacer(Modifier.width(10.dp))
-                // Same disc-in-a-ring shape as the Create button.
                 Box(
-                    Modifier.size(44.dp).alpha(if (draft.isBlank()) .35f else 1f)
+                    Modifier.size(44.dp).alpha(if (draft.isBlank() || posting) .35f else 1f)
                         .border(1.5.dp, OrbitTheme.colors.accent, CircleShape).padding(5.dp)
                         .clip(CircleShape).background(OrbitTheme.colors.accent)
-                        .clickable(enabled = draft.isNotBlank(), onClickLabel = "Post comment") {
+                        .clickable(enabled = draft.isNotBlank() && !posting, onClickLabel = "Post comment") {
+                            if (!signedIn) { Notice.show("Sign in to comment"); return@clickable }
+                            val url = videoUrl ?: return@clickable
                             val parent = replyTo?.let { it.parentId ?: it.id }
-                            comments.add(OrbitComment(System.nanoTime(), "you", draft.trim(), parent, moment))
+                            val text = draft.trim()
+                            val pending = OrbitComment("local-${System.nanoTime()}", me, text, parent, moment)
+                            comments.add(pending)
                             if (parent != null) open[parent] = true
                             draft = ""; replyTo = null; moment = null
+                            onCount(comments.size)
+                            posting = true
+                            scope.launch {
+                                val saved = SupabaseApi.postComment(context, url, text, parent, pending.momentMs)
+                                posting = false
+                                comments.removeAll { it.id == pending.id }
+                                if (saved == null) {
+                                    onCount(comments.size)
+                                    Notice.show("Couldn't post that comment")
+                                } else {
+                                    comments.add(saved)
+                                    onCount(comments.size)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) { Icon(Ph.PaperPlaneTiltFill, "Post comment", tint = OrbitTheme.colors.onAccent, modifier = Modifier.size(18.dp)) }
@@ -169,11 +240,10 @@ internal fun CommentsSheet(
     }
 }
 
-/** The avatar ring shows how close the person is: double for inner circle, single for outer ring. */
 @Composable
 private fun CommentRow(
-    c: OrbitComment, ring: Int?, isCreator: Boolean, replies: Int, expanded: Boolean,
-    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onDelete: () -> Unit
+    c: OrbitComment, ring: Int?, isCreator: Boolean, replies: Int, expanded: Boolean, mine: Boolean,
+    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(start = if (c.parentId == null) 20.dp else 72.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Box(
@@ -198,7 +268,7 @@ private fun CommentRow(
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text(age(c.createdAt), color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
                 Text("Reply", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onReply).padding(vertical = 4.dp))
-                if (c.handle == "you") Text("Delete", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDelete).padding(vertical = 4.dp))
+                if (mine) Text("Delete", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDelete).padding(vertical = 4.dp))
             }
             if (replies > 0) {
                 Text(if (expanded) "Hide replies" else "View $replies ${if (replies == 1) "reply" else "replies"}",
@@ -210,9 +280,10 @@ private fun CommentRow(
         Icon(
             if (c.liked) Ph.HeartFill else Ph.HeartBold, "Like comment",
             tint = if (c.liked) OrbitTheme.colors.accent else OrbitTheme.colors.muted,
-            modifier = Modifier.size(32.dp).clickable { c.liked = !c.liked }.padding(7.dp)
+            modifier = Modifier.size(32.dp).clickable(onClick = onLike).padding(7.dp)
         )
-            if (c.liked) Text("1", color = OrbitTheme.colors.muted, fontSize = 11.sp)
+            val n = c.likeCount + if (c.liked) 1 else 0
+            if (n > 0) Text("$n", color = OrbitTheme.colors.muted, fontSize = 11.sp)
         }
     }
 }

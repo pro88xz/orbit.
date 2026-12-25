@@ -83,10 +83,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,8 +103,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Settings. Privacy and security come first, then the account, and the destructive actions sit apart at the bottom.
- * Theme, sign in/out, Edit profile and search are real. Every other row is a placeholder: switches remember their
- * position on this phone but change nothing yet, other rows say they're coming soon.
+ * Theme, sign in/out, Edit profile, search and the privacy controls below are real. Other rows stay placeholders.
  */
 private enum class Kind { Nav, Toggle, Theme }
 
@@ -126,6 +128,27 @@ internal fun SettingsScreen(state: OrbitState) {
     val prefs = remember { context.getSharedPreferences("orbit", Context.MODE_PRIVATE) }
     val email = Auth.email(context)
     var query by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var privacy by remember { mutableStateOf(PrivacySettings()) }
+    LaunchedEffect(email) {
+        if (email != null) SupabaseApi.loadPrivacy(context)?.let {
+            privacy = it
+            state.nearbyOptIn = it.nearbyOptIn
+        }
+    }
+    fun persist(next: PrivacySettings) {
+        privacy = next
+        state.nearbyOptIn = next.nearbyOptIn
+        if (email == null) {
+            Toast.makeText(context, "Sign in to save privacy settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            if (!SupabaseApi.savePrivacy(context, next)) {
+                Toast.makeText(context, "Couldn't save privacy settings", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     fun soon(what: String) = Toast.makeText(context, "$what is coming soon", Toast.LENGTH_SHORT).show()
     fun nav(icon: ImageVector, title: String, value: String = "", onClick: (() -> Unit)? = null) =
         SRow(icon, title, Kind.Nav, value, onClick = onClick ?: { soon(title) })
@@ -227,6 +250,23 @@ internal fun SettingsScreen(state: OrbitState) {
             }
 
             val q = query.trim()
+            if (q.isEmpty()) {
+                SettingsSection("Privacy that is live") {
+                    PrivacyToggle("Private account", privacy.privateAccount) { persist(privacy.copy(privateAccount = it)) }
+                    RowDivider()
+                    PrivacyChoice("Who can message", privacy.whoCanMessage, listOf("everyone", "orbit", "inner_circle", "none")) {
+                        persist(privacy.copy(whoCanMessage = it))
+                    }
+                    RowDivider()
+                    PrivacyChoice("Who can comment", privacy.whoCanComment, listOf("everyone", "orbit", "none")) {
+                        persist(privacy.copy(whoCanComment = it))
+                    }
+                    RowDivider()
+                    PrivacyToggle("Hide liked videos", privacy.hideLiked) { persist(privacy.copy(hideLiked = it)) }
+                    RowDivider()
+                    PrivacyToggle("Nearby location sharing", privacy.nearbyOptIn) { persist(privacy.copy(nearbyOptIn = it)) }
+                }
+            }
             if (q.isNotEmpty()) {
                 val hits = sections.flatMap { sec -> sec.rows.filter { it.title.contains(q, true) || sec.title.contains(q, true) } }
                 if (hits.isEmpty()) {
@@ -337,6 +377,35 @@ private fun OrbitToggle(on: Boolean) {
         Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) OnGreen else off).padding(2.dp)
     ) {
         Box(Modifier.offset(x = travel).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+    }
+}
+
+@Composable
+private fun PrivacyToggle(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    RowShell(Icons.Filled.Lock, title, "", Color.Unspecified, false, toggle = { OrbitToggle(on) }, onToggle = { onChange(!on) }, checked = on)
+}
+
+@Composable
+private fun PrivacyChoice(title: String, value: String, options: List<String>, onPick: (String) -> Unit) {
+    val c = OrbitTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { option ->
+                val selected = option == value
+                Text(
+                    option.replace('_', ' '),
+                    color = if (selected) c.onAccent else c.ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) c.accent else c.tile)
+                        .clickable { onPick(option) }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+        }
     }
 }
 

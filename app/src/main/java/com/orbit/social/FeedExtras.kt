@@ -90,7 +90,7 @@ private fun saveVideo(context: Context, url: String) {
 
 /** Long-press menu. Reporting has no server yet, so it only hides the post and says so. */
 @Composable
-internal fun PostMenu(context: Context, videoUrl: String?, onHide: () -> Unit, onDismiss: () -> Unit) {
+internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
     @Composable
     fun Item(label: String, action: () -> Unit) =
         TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Color.White) }
@@ -101,6 +101,13 @@ internal fun PostMenu(context: Context, videoUrl: String?, onHide: () -> Unit, o
         text = {
             Column {
                 if (videoUrl?.startsWith("http") == true) Item("Save video") { saveVideo(context, videoUrl) }
+                Item("Message $handle") {
+                    if (Auth.email(context) == null) Notice.show("Sign in to send messages")
+                    else {
+                        state.pendingChatHandle = handle
+                        state.tab = 2
+                    }
+                }
                 Item("Not interested") { onHide() }
                 Item("Report") {
                     onHide()

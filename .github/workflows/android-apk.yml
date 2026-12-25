@@ -28,7 +28,26 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Prepare production signing key when secrets are present
+        env:
+          ORBIT_KEYSTORE_BASE64: ${{ secrets.ORBIT_KEYSTORE_BASE64 }}
+          ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
+          ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
+          ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ORBIT_KEYSTORE_BASE64" ] && [ -n "$ORBIT_KEYSTORE_PASSWORD" ] && [ -n "$ORBIT_KEY_ALIAS" ] && [ -n "$ORBIT_KEY_PASSWORD" ]; then
+            echo "$ORBIT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orbit-release.keystore"
+            echo "ORBIT_KEYSTORE_PATH=$RUNNER_TEMP/orbit-release.keystore" >> "$GITHUB_ENV"
+            echo "Using the production release keystore from GitHub secrets."
+          else
+            echo "Production keystore secrets are not set; release APK will use the temporary placeholder key."
+          fi
+
       - name: Build signed release APK
+        env:
+          ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
+          ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
+          ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
         run: |
           set +e
           gradle :app:assembleRelease --stacktrace 2>&1 | tee build.log

@@ -21,51 +21,26 @@ import org.json.JSONObject
 
 /** The signed-in person's profile on the server: details, photo, cover and pinned videos. */
 internal object ProfileData {
-    private class Session(val token: String, val id: String, val googlePhoto: String)
-
     private fun call(method: String, path: String, token: String?, type: String?, body: ByteArray?, headers: Map<String, String> = emptyMap()): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = URL("${BuildConfig.SUPABASE_URL}/$path").openConnection() as HttpURLConnection
-            conn.requestMethod = method
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
-            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-            if (body != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", type)
-                conn.outputStream.use { it.write(body) }
-            }
-            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else null
-        } catch (e: java.io.IOException) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
+        val (code, text) = Session.call(method, path, token, type, body, headers)
+        return text.takeIf { code in 200..299 }
     }
 
     /** Access tokens last an hour, so each change starts by renewing the sign-in. */
-    private fun session(c: Context): Session? {
-        val prefs = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-        val refresh = prefs.getString("auth_refresh", null)?.takeIf { it.isNotBlank() } ?: return null
-        val body = JSONObject().put("refresh_token", refresh).toString().toByteArray()
-        val json = JSONObject(call("POST", "auth/v1/token?grant_type=refresh_token", null, "application/json", body) ?: return null)
-        val token = json.getString("access_token")
-        prefs.edit().putString("auth_access", token).putString("auth_refresh", json.getString("refresh_token")).apply()
-        val user = json.getJSONObject("user")
-        val meta = user.optJSONObject("user_metadata")
-        val photo = meta?.optString("avatar_url").orEmpty().ifBlank { meta?.optString("picture").orEmpty() }
-        return Session(token, user.getString("id"), photo)
+    private fun session(c: Context): Session.Info? = Session.refresh(c)
+
+    suspend fun fetch(username: String, token: String? = null): JSONObject? = withContext(Dispatchers.IO) {
+        val path = "rest/v1/orbit_profiles?username=eq.${Uri.encode(username)}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
+        call("GET", path, token, null, null)?.let { JSONArray(it).optJSONObject(0) }
     }
 
-    suspend fun fetch(username: String): JSONObject? = withContext(Dispatchers.IO) {
-        val path = "rest/v1/orbit_profiles?username=eq.${Uri.encode(username)}&select=display_name,bio,link,avatar_url,cover_url,pinned"
-        call("GET", path, null, null, null)?.let { JSONArray(it).optJSONObject(0) }
+    suspend fun fetchMine(c: Context): JSONObject? = withContext(Dispatchers.IO) {
+        val s = session(c) ?: return@withContext null
+        val path = "rest/v1/orbit_profiles?id=eq.${s.id}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
+        call("GET", path, s.token, null, null)?.let { JSONArray(it).optJSONObject(0) }
     }
 
-    private fun patch(s: Session, changes: JSONObject): Boolean {
+    private fun patch(s: Session.Info, changes: JSONObject): Boolean {
         val reply = call(
             "PATCH", "rest/v1/orbit_profiles?id=eq.${s.id}", s.token, "application/json",
             changes.toString().toByteArray(), mapOf("Prefer" to "return=representation")

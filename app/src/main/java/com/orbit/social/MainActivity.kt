@@ -170,7 +170,10 @@ data class FeedPost(
     val comments: String,
     val videoUrl: String? = null,
     /** Shows a verification badge next to the creator's name. Nothing sets this yet. */
-    val verified: Boolean = false
+    val verified: Boolean = false,
+    val id: String? = null,
+    val views: String = "0",
+    val authorId: String? = null
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -224,7 +227,13 @@ class OrbitState {
     /** The player on screen, for moment comments. */
     var player: androidx.media3.exoplayer.ExoPlayer? = null
     val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
+    val commentCounts = mutableStateMapOf<String, Int>()
     var searchText by mutableStateOf("")
+    var nearbyPosts by mutableStateOf<List<FeedPost>>(emptyList())
+    var nearbyReady by mutableStateOf(false)
+    var nearbyPrefix by mutableStateOf<String?>(null)
+    var nearbyOptIn by mutableStateOf(false)
+    var pendingChatHandle by mutableStateOf<String?>(null)
     /** Create hub: 0 = Camera, 1 = Templates (Live is a placeholder and never becomes a tab). */
     var createTab by mutableIntStateOf(0)
     /** Text moment composer (placeholder: nothing is posted yet). */
@@ -235,10 +244,11 @@ class OrbitState {
 @Composable
 private fun OrbitApp() {
     val state = remember { OrbitState() }
+    val context = LocalContext.current
     LaunchedEffect(state.reloadTick) {
         state.loadState = LOAD_LOADING
         try {
-            state.posts = SupabaseApi.fetchPosts()
+            state.posts = SupabaseApi.fetchPosts(context)
             state.loadState = LOAD_READY
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -246,7 +256,6 @@ private fun OrbitApp() {
             state.loadState = LOAD_FAILED
         }
     }
-    val context = LocalContext.current
     remember { state.themeMode = ThemeMode.load(context) }
     val prefs = remember { context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE) }
     // Your orbit survives restarts. Stored as "ring|handle".
@@ -269,25 +278,69 @@ private fun OrbitApp() {
     LaunchedEffect(Unit) {
         snapshotFlow { state.savedPosts.toSet() }.collect { prefs.edit().putStringSet("saved", it).apply() }
     }
-    // Follows and likes also live on the server, so other people's counts move. This phone is the source of
-    // truth for what you did: whenever it changes (and once at start-up) the difference is pushed. If the
-    // phone is offline nothing is lost, because the next change or launch pushes it again.
-    val myHandle = remember { deviceHandle(context) }
+    // Orbit, likes and saves live on the server when signed in. Local copies stay for instant UI.
     LaunchedEffect(Unit) {
-        var serverFollowing: Set<String>? = null
-        var serverLikes: Set<String>? = null
-        snapshotFlow { state.orbit.keys.toSet() to state.likedPosts.filter { it.startsWith("http") }.toSet() }
-            .collectLatest { (following, likes) ->
-                kotlinx.coroutines.delay(600)
-                var f = serverFollowing ?: SupabaseApi.remoteFollowing(myHandle) ?: return@collectLatest
-                for (h in following - f) if (SupabaseApi.setFollow(myHandle, h, true)) { f = f + h; serverFollowing = f }
-                for (h in f - following) if (SupabaseApi.setFollow(myHandle, h, false)) { f = f - h; serverFollowing = f }
-                serverFollowing = f
-                var l = serverLikes ?: SupabaseApi.remoteLikes(myHandle) ?: return@collectLatest
-                for (u in likes - l) if (SupabaseApi.setLike(u, myHandle, true)) { l = l + u; serverLikes = l }
-                for (u in l - likes) if (SupabaseApi.setLike(u, myHandle, false)) { l = l - u; serverLikes = l }
-                serverLikes = l
+        if (Auth.email(context) == null) return@LaunchedEffect
+        ProfileData.fetchMine(context)?.let { p ->
+            val username = p.optString("username")
+            if (username.isNotBlank()) {
+                prefs.edit().putString("handle", username).putBoolean("has_name", true).apply()
             }
+        }
+        SupabaseApi.loadPrivacy(context)?.let { state.nearbyOptIn = it.nearbyOptIn }
+        SupabaseApi.remoteOrbit(context)?.let { remote ->
+            if (remote.isNotEmpty() || state.orbit.isEmpty()) {
+                state.orbit.clear()
+                state.orbit.putAll(remote)
+            } else {
+                state.orbit.forEach { (h, ring) -> SupabaseApi.setOrbit(context, h, ring, true) }
+            }
+        }
+        SupabaseApi.remoteLikes(context)?.let { remote ->
+            state.likedPosts.clear()
+            state.likedPosts.addAll(remote)
+        }
+        SupabaseApi.remoteSaves(context)?.let { remote ->
+            state.savedPosts.clear()
+            state.savedPosts.addAll(remote)
+        }
+        SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.orbit.toMap() }.collectLatest { orbit ->
+            prefs.edit().putStringSet("members", orbit.map { "${it.value}|${it.key}" }.toSet()).apply()
+            if (Auth.email(context) == null) return@collectLatest
+            kotlinx.coroutines.delay(400)
+            val remote = SupabaseApi.remoteOrbit(context) ?: return@collectLatest
+            for ((h, ring) in orbit) if (remote[h] != ring) SupabaseApi.setOrbit(context, h, ring, true)
+            for (h in remote.keys - orbit.keys) SupabaseApi.setOrbit(context, h, remote[h] ?: RING_OUTER, false)
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.likedPosts.filter { it.startsWith("http") }.toSet() }.collectLatest { likes ->
+            if (Auth.email(context) == null) return@collectLatest
+            kotlinx.coroutines.delay(400)
+            val remote = SupabaseApi.remoteLikes(context) ?: return@collectLatest
+            for (u in likes - remote) SupabaseApi.setLike(context, u, true)
+            for (u in remote - likes) SupabaseApi.setLike(context, u, false)
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.savedPosts.filter { it.startsWith("http") }.toSet() }.collectLatest { saves ->
+            if (Auth.email(context) == null) return@collectLatest
+            kotlinx.coroutines.delay(400)
+            val remote = SupabaseApi.remoteSaves(context) ?: return@collectLatest
+            for (u in saves - remote) SupabaseApi.setSave(context, u, true)
+            for (u in remote - saves) SupabaseApi.setSave(context, u, false)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (Auth.email(context) != null) {
+                SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
+            }
+            kotlinx.coroutines.delay(8000)
+        }
     }
     var showLaunch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -353,7 +406,7 @@ private fun OrbitApp() {
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
                             1 -> FriendsScreen(state)
-                            2 -> if (signedIn) InboxScreen() else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
+                            2 -> if (signedIn) InboxScreen(state) else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
                             else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
                         }
                     }
@@ -364,9 +417,11 @@ private fun OrbitApp() {
                         comments = state.comments.getOrPut(commenting.key) { mutableStateListOf() },
                         orbit = state.orbit,
                         creator = commenting.handle,
+                        videoUrl = commenting.videoUrl,
                         positionMs = { state.player?.currentPosition },
                         onSeek = { state.player?.seekTo(it) },
                         onDismiss = { state.commentsFor = null },
+                        onCount = { state.commentCounts[commenting.key] = it },
                         // Takes more of the space while the keyboard is up.
                         modifier = Modifier.weight(
                             if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.15f
@@ -436,13 +491,19 @@ private fun HomeScreen(state: OrbitState) {
     // Your Orbit = only people you added, inner circle first. Discover = everyone.
     val shown = when (state.feed) {
         FEED_ORBIT -> state.posts.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] ?: RING_OUTER }
-        FEED_NEARBY -> emptyList()
+        FEED_NEARBY -> state.nearbyPosts
         else -> state.posts
     }
     Box(Modifier.fillMaxSize().background(Ink)) {
-        if (state.feed == FEED_NEARBY) {
-            NearbyNotLive(Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
-        } else if (state.posts.isEmpty()) {
+        if (state.feed == FEED_NEARBY && shown.isEmpty()) {
+            NearbyGate(
+                state,
+                optedIn = state.nearbyOptIn,
+                onNeedSignIn = { state.authOpen = true },
+                onOpenSettings = { state.settingsOpen = true },
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
+            )
+        } else if (state.posts.isEmpty() && state.feed != FEED_NEARBY) {
             FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
         } else if (shown.isEmpty()) {
             EmptyOrbitFeed(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
@@ -494,6 +555,17 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     LaunchedEffect(Unit) { state.startKey = null }
     val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
     val pool = rememberFeedPlayerPool()
+    val sessionKey = remember {
+        context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE).getString("view_session", null)
+            ?: java.util.UUID.randomUUID().toString().also {
+                context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE).edit().putString("view_session", it).apply()
+            }
+    }
+    LaunchedEffect(posts.getOrNull(currentPage)?.videoUrl, currentPage) {
+        val url = posts.getOrNull(currentPage)?.videoUrl ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1200)
+        SupabaseApi.recordView(context, url, sessionKey)
+    }
     // The page the viewer paused. It only applies to that page, so every other page starts playing.
     var pausedPage by remember { mutableIntStateOf(-1) }
     val paused = pausedPage == currentPage
@@ -520,7 +592,7 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
     var heartOn by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(heartOn) { if (heartOn != null) { kotlinx.coroutines.delay(700); heartOn = null } }
     menuFor?.let { post ->
-        PostMenu(context, post.videoUrl, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+        PostMenu(context, post.videoUrl, post.handle, state, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
     }
     VerticalPager(
         state = pagerState,
@@ -585,6 +657,10 @@ private fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifi
                         if (p.verified) {
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
+                        }
+                        if (p.views.isNotBlank() && p.views != "0") {
+                            Spacer(Modifier.width(8.dp))
+                            Text("${p.views} views", color = White.copy(alpha = .8f), fontSize = 12.sp)
                         }
                     }
                 }
@@ -661,8 +737,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             active = liked,
             fillIcon = Ph.HeartFill
         ) { if (liked) state.likedPosts.remove(post.key) else state.likedPosts.add(post.key) }
-        val added = state.comments[post.key]?.size ?: 0
-        val count = post.comments.toIntOrNull()?.let { (it + added).toString() } ?: post.comments
+        val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
         DockAction(Ph.ChatCircleBold, count, White) { state.commentsFor = post }
         DockAction(Ph.PaperPlaneTiltBold, "", White) {
             val text = listOfNotNull(
@@ -1017,26 +1092,6 @@ private fun SearchScreen(state: OrbitState) {
     }
 }
 
-@Composable
-private fun InboxScreen() {
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Inbox", {}, {})
-        Spacer(Modifier.height(24.dp))
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Icon(Icons.Outlined.Inbox, null, tint = OrbitTheme.colors.accent, modifier = Modifier.size(42.dp))
-                Spacer(Modifier.height(14.dp))
-                Text("Nothing here yet.", color = OrbitTheme.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Messages aren't live yet. When they are, replies from your orbit land here.",
-                    color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-        }
-    }
-}
-
 /** A plain circle with the person's photo, or the first letter of the handle. */
 @Composable
 private fun Avatar(handle: String, size: Int) {
@@ -1061,7 +1116,6 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0) {
                 state.tab = 2
-                state.unread = 0
             }
             NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f)) { state.tab = 3 }
         }
