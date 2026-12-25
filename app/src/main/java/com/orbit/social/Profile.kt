@@ -1,6 +1,5 @@
 package com.orbit.social
 
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.ui.text.SpanStyle
@@ -277,9 +276,9 @@ internal fun ProfileScreen(state: OrbitState) {
                         Text(if (uploading) "Uploading…" else "@$handle", color = colors.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Stat(SupabaseApi.compact(state.orbit.size), "Following")
-                            StatDivider()
+                            Spacer(Modifier.width(24.dp))
                             Stat(SupabaseApi.compact(followers), "Followers")
-                            StatDivider()
+                            Spacer(Modifier.width(24.dp))
                             Stat(SupabaseApi.compact(likesReceived), "Likes")
                         }
                     }
@@ -311,12 +310,12 @@ internal fun ProfileScreen(state: OrbitState) {
                     if (bio.isNotBlank() && bio != "Original videos only.") ProfileBio(bio)
                     else Row(
                         Modifier.clip(CircleShape).background(colors.tile).clickable { state.editingProfile = true }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Ph.PlusBold, null, tint = colors.ink, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Add bio", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Add bio", color = colors.ink, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     if (link.isNotBlank()) {
                         val opener = LocalUriHandler.current
@@ -342,14 +341,14 @@ internal fun ProfileScreen(state: OrbitState) {
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().heightIn(min = with(density) { viewH.toDp() } - barH - tabsH).padding(start = 32.dp, end = 32.dp, top = 36.dp, bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.VideoLibrary, null, tint = OrbitTheme.colors.muted, modifier = Modifier.padding(bottom = 14.dp).size(52.dp))
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_splash_icon), null, tint = OrbitTheme.colors.muted.copy(alpha = .55f), modifier = Modifier.size(88.dp))
                     Text(
-                        when (tab) { 0 -> "Share your first video"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
+                        when (tab) { 0 -> "Start your orbit"; 2 -> "Nothing liked yet"; 3 -> "Nothing saved yet"; else -> "Playlists are coming soon" },
                         color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         when (tab) {
-                            0 -> "Something you made yourself."
+                            0 -> "Post something you made."
                             2 -> "Videos you like will gather here."
                             3 -> "Saved videos stay private. Only you see them."
                             else -> "Group your videos into playlists and pin your favourite one to the top."
@@ -362,7 +361,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             onClick = { state.createOpen = true },
                             colors = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent),
                             shape = CircleShape
-                        ) { Text("Create a video", fontWeight = FontWeight.Bold) }
+                        ) { Text("Upload", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp)) }
                     }
                     if (tab == 1) {
                         Spacer(Modifier.height(20.dp))
@@ -503,14 +502,9 @@ internal fun ProfileScreen(state: OrbitState) {
 @Composable
 private fun Stat(value: String, label: String) {
     Column {
-        Text(value, color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = OrbitTheme.colors.muted, fontSize = 14.sp)
+        Text(value, color = OrbitTheme.colors.ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = OrbitTheme.colors.muted, fontSize = 13.sp, lineHeight = 16.sp)
     }
-}
-
-@Composable
-private fun StatDivider() {
-    Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(34.dp).background(OrbitTheme.colors.line))
 }
 
 /** Two lines, then "… more". Tap to read it all. */
