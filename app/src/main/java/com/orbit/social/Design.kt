@@ -82,6 +82,16 @@ internal object OrbitNav {
 internal fun seekBarVisible(playing: Boolean, dragging: Boolean, stalled: Boolean): Boolean =
     dragging || !playing || stalled
 
+/** Tabular clock used while scrubbing, matching `00:15 / 00:27`. */
+internal fun formatScrubTime(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds)
+    else "%02d:%02d".format(minutes, seconds)
+}
+
 internal enum class ScreenPhase { Loading, Empty, Ready, Error, Offline, PermissionDenied }
 
 internal enum class SafetyAction { Report, Block, Mute }

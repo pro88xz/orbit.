@@ -29,22 +29,32 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.launch
 
 /** Playback line you can tap or drag to move through the clip. It thickens while held. */
 @Composable
-internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier, paused: Boolean = false) {
+internal fun SeekBar(
+    player: ExoPlayer,
+    modifier: Modifier = Modifier,
+    paused: Boolean = false,
+    onDragging: (Boolean) -> Unit = {}
+) {
     var frac by remember(player) { mutableFloatStateOf(0f) }
     var dragging by remember(player) { mutableStateOf(false) }
+    var durationMs by remember(player) { mutableLongStateOf(0L) }
     var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     var showBuffer by remember(player) { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (true) {
-            val d = player.duration
+            val d = player.duration.coerceAtLeast(0L)
+            durationMs = d
             if (!dragging) frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
             playing = player.isPlaying
             kotlinx.coroutines.delay(200)
@@ -88,47 +98,90 @@ internal fun SeekBar(player: ExoPlayer, modifier: Modifier = Modifier, paused: B
     )
     val visible = seekBarVisible(playing = playing && !paused, dragging = dragging, stalled = showBuffer)
     val shown by animateFloatAsState(if (visible) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "seekReveal")
-    Box(
-        modifier.fillMaxWidth().height(16.dp)
-            .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
-            .pointerInput(player) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; seek(it.x, size.width) },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false }
-                ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
-            },
-        contentAlignment = Alignment.BottomStart
-    ) {
-        val bufferingLine = showBuffer && !dragging
-        Box(
-            Modifier.padding(bottom = 2.dp).fillMaxWidth().height(if (dragging) 6.dp else 3.dp)
-                .alpha(shown)
-                .clip(CircleShape).background(OrbitVoid.copy(alpha = .5f))
-                .then(
-                    if (!bufferingLine) Modifier
-                    else Modifier.drawBehind {
-                        val band = size.width * 0.38f
-                        val x = shimmer.value * (size.width + band) - band
-                        drawRect(OrbitSignal.copy(alpha = 0.18f * pulse.value))
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    OrbitSignal.copy(alpha = pulse.value),
-                                    Color.Transparent
-                                ),
-                                startX = x,
-                                endX = x + band
-                            ),
-                            topLeft = Offset(x, 0f),
-                            size = Size(band, size.height)
-                        )
-                    }
+    val scrubShown by animateFloatAsState(if (dragging) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "scrubReveal")
+    val trackHeight by animateFloatAsState(if (dragging) 8f else 3f, tween(OrbitMotion.COMPONENT_MS), label = "seekTrack")
+    fun setDragging(on: Boolean) {
+        dragging = on
+        onDragging(on)
+    }
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (scrubShown > 0.01f) {
+            val positionMs = (frac * durationMs).toLong()
+            Row(
+                Modifier.padding(bottom = 10.dp).alpha(scrubShown),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    formatScrubTime(positionMs),
+                    color = OrbitBone,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
+                Text(
+                    " / ",
+                    color = OrbitBone.copy(alpha = 0.60f),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Text(
+                    formatScrubTime(durationMs),
+                    color = OrbitBone.copy(alpha = 0.60f),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(if (dragging) 22.dp else 16.dp)
+                .pointerInput(player) { detectTapGestures { seek(it.x, size.width) } }
+                .pointerInput(player) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { setDragging(true); seek(it.x, size.width) },
+                        onDragEnd = { setDragging(false) },
+                        onDragCancel = { setDragging(false) }
+                    ) { change, _ -> change.consume(); seek(change.position.x, size.width) }
+                },
+            contentAlignment = Alignment.CenterStart
         ) {
-            if (!bufferingLine) {
-                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(OrbitSignal))
+            val bufferingLine = showBuffer && !dragging
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown)
+                    .clip(CircleShape).background(OrbitBone.copy(alpha = if (dragging) 0.28f else 0.22f))
+                    .then(
+                        if (!bufferingLine) Modifier
+                        else Modifier.drawBehind {
+                            val band = size.width * 0.38f
+                            val x = shimmer.value * (size.width + band) - band
+                            drawRect(OrbitSignal.copy(alpha = 0.18f * pulse.value))
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        OrbitSignal.copy(alpha = pulse.value),
+                                        Color.Transparent
+                                    ),
+                                    startX = x,
+                                    endX = x + band
+                                ),
+                                topLeft = Offset(x, 0f),
+                                size = Size(band, size.height)
+                            )
+                        }
+                    )
+            ) {
+                if (!bufferingLine) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(OrbitSignal))
+                }
+                if (dragging) {
+                    val thumb = 16.dp
+                    val x = (maxWidth - thumb) * frac
+                    Box(
+                        Modifier.offset(x = x).size(thumb).clip(CircleShape).background(OrbitBone)
+                    )
+                }
             }
         }
     }

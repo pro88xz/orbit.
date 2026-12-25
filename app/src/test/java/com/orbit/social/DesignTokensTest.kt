@@ -37,6 +37,9 @@ class DesignTokensTest {
         assertEquals(true, seekBarVisible(playing = false, dragging = false, stalled = false))
         assertEquals(true, seekBarVisible(playing = true, dragging = true, stalled = false))
         assertEquals(true, seekBarVisible(playing = true, dragging = false, stalled = true))
+        assertEquals("00:15", formatScrubTime(15_000))
+        assertEquals("00:27", formatScrubTime(27_000))
+        assertEquals("01:02:03", formatScrubTime(3_723_000))
     }
 
     @Test

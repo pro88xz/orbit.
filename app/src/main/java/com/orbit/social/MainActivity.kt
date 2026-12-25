@@ -701,6 +701,9 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
     }
     var menuFor by remember { mutableStateOf<FeedPost?>(null) }
+    var scrubbing by remember { mutableStateOf(false) }
+    val chromeAlpha by animateFloatAsState(if (scrubbing) 0f else 1f, tween(OrbitMotion.COMPONENT_MS), label = "feedChrome")
+    LaunchedEffect(currentPage) { scrubbing = false }
     val haptic = LocalHapticFeedback.current
     menuFor?.let { post ->
         PostMenu(context, post.videoUrl, post.handle, state, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
@@ -757,7 +760,8 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                 )
                 if (paused && page == currentPage) {
                     Box(
-                        Modifier.size(76.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
+                        Modifier.size(76.dp).graphicsLayer { alpha = chromeAlpha }
+                            .clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
@@ -769,9 +773,14 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             if (state.commentsFor == null) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
+                    .graphicsLayer { alpha = chromeAlpha }
                     .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = .75f))))
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)) {
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f),
@@ -814,7 +823,11 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     )
                 }
             }
-            ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 24.dp))
+            ActionRow(
+                state, p,
+                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = chromeAlpha }
+                    .padding(end = 14.dp, bottom = 24.dp)
+            )
             if (p.status != "published") {
                 Text(
                     when (p.status) {
@@ -836,8 +849,9 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             if (p.videoUrl != null && page == currentPage) {
                 SeekBar(
                     pool.playerFor(page),
-                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp),
-                    paused = paused && page == currentPage
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 6.dp),
+                    paused = paused && page == currentPage,
+                    onDragging = { scrubbing = it }
                 )
             }
             if (playbackError && page == currentPage) {
