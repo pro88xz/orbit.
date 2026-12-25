@@ -1,24 +1,28 @@
 package com.orbit.social
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsCatalogTest {
     @Test
-    fun groupsMatchTheBlueprintOrder() {
+    fun groupsMatchTheSettingsLayout() {
         assertEquals(
-            listOf("Account", "Privacy", "Safety", "Notifications", "Playback", "Accessibility", "Data & Storage", "About"),
+            listOf("Account", "Visibility", "Interactions", "Content & display", "Cache & mobile", "Support & about", "Login"),
             SettingsCatalog.groups
         )
     }
 
     @Test
-    fun searchFindsPrivacyRowsAndReturnsEmptyForUnknownQueries() {
-        val privacy = SettingsCatalog.search("location")
-        assertTrue(privacy.any { it.id == "location" })
+    fun searchFindsRowsAndSubItemsAndReturnsEmptyForUnknownQueries() {
+        assertTrue(SettingsCatalog.search("location").any { it.destination == "location" })
+        assertTrue(SettingsCatalog.search("password").any { it.destination == "account" })
+        assertTrue(SettingsCatalog.search("dark mode").any { it.destination == "display" })
+        assertTrue(SettingsCatalog.search("cache").any { it.destination == "storage" })
+        assertTrue(SettingsCatalog.search("delete account").any { it.id == "delete" })
         assertTrue(SettingsCatalog.search("zzzz-no-setting").isEmpty())
-        assertEquals(SettingsCatalog.entries, SettingsCatalog.search("  "))
+        assertEquals(SettingsCatalog.topLevelIds, SettingsCatalog.search("  ").map { it.id }.toSet())
     }
 
     @Test
@@ -26,7 +30,9 @@ class SettingsCatalogTest {
         SettingsCatalog.entries.forEach { entry ->
             assertTrue(entry.group in SettingsCatalog.groups)
             assertTrue(entry.title.isNotBlank())
-            assertTrue(entry.description.isNotBlank())
+            assertTrue(entry.keywords.isNotBlank())
+            assertTrue(entry.destination.isNotBlank())
         }
+        assertFalse(SettingsCatalog.topLevelIds.contains("password"))
     }
 }

@@ -4,51 +4,61 @@ internal data class SettingEntry(
     val id: String,
     val group: String,
     val title: String,
-    val description: String
+    val keywords: String,
+    val destination: String
 )
 
-/** Named settings groups from the v2.2 blueprint. Search matches title, description and group. */
+/** Top-level Settings rows plus searchable sub-items. Descriptions stay off the main list. */
 internal object SettingsCatalog {
     val groups = listOf(
-        "Account", "Privacy", "Safety", "Notifications", "Playback", "Accessibility", "Data & Storage", "About"
+        "Account", "Visibility", "Interactions", "Content & display", "Cache & mobile", "Support & about", "Login"
     )
 
     val entries = listOf(
-        SettingEntry("edit_profile", "Account", "Edit profile", "Name, bio, photo and website."),
-        SettingEntry("account_info", "Account", "Account information", "Email and username on this account."),
-        SettingEntry("password", "Account", "Password", "Change the password for this account."),
-        SettingEntry("sessions", "Account", "Active sessions", "This phone is the session Orbit can see."),
-        SettingEntry("sign_in_methods", "Account", "Sign-in methods", "Email and Google, when Google is set up."),
-        SettingEntry("private_account", "Privacy", "Private account", "Only approved followers see your videos."),
-        SettingEntry("who_message", "Privacy", "Who can message", "Everyone, Friends, or no one can start a chat."),
-        SettingEntry("who_comment", "Privacy", "Who can comment", "Everyone, Friends, or no one can comment."),
-        SettingEntry("liked_visibility", "Privacy", "Liked videos", "Hide the videos you liked from other people."),
-        SettingEntry("activity_status", "Privacy", "Activity status", "Show when you were last active. Off by default."),
-        SettingEntry("location", "Privacy", "Location sharing", "Nearby stays off until you turn it on. Coarse area only."),
-        SettingEntry("blocked", "Safety", "Blocked accounts", "Review and undo blocks and mutes on this phone."),
-        SettingEntry("report_problem", "Safety", "Report a problem", "Tell us about a safety or product issue."),
-        SettingEntry("push", "Notifications", "Push notifications", "Likes, comments, follows and messages."),
-        SettingEntry("comment_alerts", "Notifications", "Comment alerts", "Notify when someone comments on your video."),
-        SettingEntry("follow_alerts", "Notifications", "New follower alerts", "Notify when someone follows you."),
-        SettingEntry("theme", "Playback", "Theme", "Light, Dark, or follow the system."),
-        SettingEntry("autoplay", "Playback", "Autoplay", "Play the next video when one ends."),
-        SettingEntry("data_saver", "Playback", "Data Saver", "Prefer a smaller stream on mobile data."),
-        SettingEntry("reduce_motion", "Accessibility", "Reduce motion", "Use fades instead of spatial transitions."),
-        SettingEntry("captions", "Accessibility", "Captions", "Show captions when a video provides them."),
-        SettingEntry("text_size", "Accessibility", "Text size", "Orbit follows the system font size."),
-        SettingEntry("storage", "Data & Storage", "Storage", "Clear cached thumbnails on this phone."),
-        SettingEntry("downloads", "Data & Storage", "Downloads", "Videos you saved to this phone."),
-        SettingEntry("help", "About", "Help", "How Orbit works and how to get support."),
-        SettingEntry("privacy_policy", "About", "Privacy", "What Orbit stores and why."),
-        SettingEntry("terms", "About", "Terms", "The rules for posting and using Orbit."),
-        SettingEntry("version", "About", "Version", "The build installed on this phone.")
+        SettingEntry("account", "Account", "Account", "account information email username password sessions sign-in delete", "account"),
+        SettingEntry("edit_profile", "Account", "Edit profile", "edit profile name bio photo", "edit_profile"),
+        SettingEntry("share_profile", "Account", "Share profile", "share profile", "share_profile"),
+        SettingEntry("security", "Account", "Security and permissions", "security permissions camera microphone location", "security"),
+        SettingEntry("password", "Account", "Password", "password change", "account"),
+        SettingEntry("sessions", "Account", "Active sessions", "sessions this phone", "account"),
+        SettingEntry("sign_in_methods", "Account", "Sign-in methods", "email google sign in", "account"),
+        SettingEntry("delete", "Account", "Delete account", "delete account", "account"),
+        SettingEntry("private_account", "Visibility", "Private account", "private account", "private_account"),
+        SettingEntry("activity_status", "Visibility", "Activity status", "activity status last active", "activity_status"),
+        SettingEntry("blocked", "Visibility", "Blocked accounts", "blocked muted accounts", "blocked"),
+        SettingEntry("who_comment", "Interactions", "Comments", "comments everyone friends no one", "who_comment"),
+        SettingEntry("who_message", "Interactions", "Direct messages", "direct messages everyone friends no one", "who_message"),
+        SettingEntry("downloads", "Interactions", "Downloads & watermark", "downloads watermark original", "downloads"),
+        SettingEntry("liked_visibility", "Interactions", "Liked videos", "liked videos everyone only you", "liked_visibility"),
+        SettingEntry("notifications", "Content & display", "Notifications", "notifications push comments followers", "notifications"),
+        SettingEntry("playback", "Content & display", "Playback", "playback autoplay captions muted", "playback"),
+        SettingEntry("display", "Content & display", "Display", "display theme light dark system dark mode", "display"),
+        SettingEntry("accessibility", "Content & display", "Accessibility", "accessibility reduced motion captions text size", "accessibility"),
+        SettingEntry("location", "Content & display", "Contacts and location", "location nearby contacts", "location"),
+        SettingEntry("storage", "Cache & mobile", "Free up space", "cache storage free up space", "storage"),
+        SettingEntry("data_saver", "Cache & mobile", "Data Saver", "data saver mobile", "data_saver"),
+        SettingEntry("help", "Support & about", "Help Centre", "help support", "help"),
+        SettingEntry("privacy_policy", "Support & about", "Privacy Centre", "privacy centre policy", "privacy_policy"),
+        SettingEntry("terms", "Support & about", "Terms and policies", "terms policies", "terms"),
+        SettingEntry("logout", "Login", "Log out", "log out sign out", "logout"),
+        SettingEntry("signin", "Login", "Log in", "log in sign in", "signin")
+    )
+
+    val topLevelIds = setOf(
+        "account", "edit_profile", "share_profile", "security",
+        "private_account", "activity_status", "blocked",
+        "who_comment", "who_message", "downloads", "liked_visibility",
+        "notifications", "playback", "display", "accessibility", "location",
+        "storage", "data_saver",
+        "help", "privacy_policy", "terms",
+        "logout", "signin"
     )
 
     fun search(query: String): List<SettingEntry> {
         val q = query.trim()
-        if (q.isEmpty()) return entries
+        if (q.isEmpty()) return entries.filter { it.id in topLevelIds }
         return entries.filter {
-            it.title.contains(q, true) || it.description.contains(q, true) || it.group.contains(q, true)
+            it.title.contains(q, true) || it.keywords.contains(q, true) || it.group.contains(q, true)
         }
     }
 }

@@ -2,21 +2,32 @@ package com.orbit.social
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,47 +115,64 @@ internal fun SafetyConfirmDialog(
 internal fun BlockedAccountsScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val c = OrbitTheme.colors
-    val blocked = SafetyStore.blocked(context).sorted()
-    val muted = SafetyStore.muted(context).sorted()
-    Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text("←", color = c.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable(onClick = onBack).padding(bottom = 12.dp))
-        Text("Blocked and muted", color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "These lists stay on this phone. Unblocking or unmuting takes effect immediately.",
-            color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
-        )
-        if (blocked.isEmpty() && muted.isEmpty()) {
-            EmptyState("No blocked accounts", "People you block or mute appear here so you can reverse it.")
-        } else {
-            blocked.forEach { handle ->
-                SafetyRow(handle, "Blocked") {
-                    SafetyStore.unblock(context, handle)
-                    Notice.show("Unblocked @$handle")
-                    onBack()
-                }
+    var tick by remember { mutableStateOf(0) }
+    val blocked = remember(tick) { SafetyStore.blocked(context).sorted() }
+    val muted = remember(tick) { SafetyStore.muted(context).sorted() }
+    val card = if (c.isDark) Color(0xFF161618) else Color(0xFFFAF8F4)
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(
+                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
             }
-            muted.forEach { handle ->
-                SafetyRow(handle, "Muted") {
-                    SafetyStore.unmute(context, handle)
-                    Notice.show("Unmuted @$handle")
-                    onBack()
-                }
-            }
+            Text("Blocked accounts", color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
-        Spacer(Modifier.height(24.dp))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+            Text(
+                "These lists stay on this phone. Unblocking or unmuting takes effect immediately.",
+                color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            )
+            if (blocked.isEmpty() && muted.isEmpty()) {
+                EmptyState("No blocked accounts", "People you block or mute appear here so you can reverse it.")
+            } else {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp)).background(card)
+                ) {
+                    blocked.forEach { handle ->
+                        SafetyRow(handle, "Blocked") {
+                            SafetyStore.unblock(context, handle)
+                            Notice.show("Unblocked @$handle")
+                            tick++
+                        }
+                    }
+                    muted.forEach { handle ->
+                        SafetyRow(handle, "Muted") {
+                            SafetyStore.unmute(context, handle)
+                            Notice.show("Unmuted @$handle")
+                            tick++
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
 
 @Composable
 private fun SafetyRow(handle: String, status: String, onUndo: () -> Unit) {
     val c = OrbitTheme.colors
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp)
-            .clip(RoundedCornerShape(OrbitRadius.input))
-            .background(c.bg)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("@$handle", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(status, color = c.muted, fontSize = 13.sp)
-        Text("Undo", color = c.ink, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(onClick = onUndo).padding(top = 6.dp))
+        Column(Modifier.weight(1f)) {
+            Text("@$handle", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(status, color = c.muted, fontSize = 13.sp)
+        }
+        Text("Undo", color = c.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = onUndo).padding(8.dp))
     }
 }
