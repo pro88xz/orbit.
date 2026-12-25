@@ -123,6 +123,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -817,8 +818,8 @@ private fun CameraCapture(state: OrbitState) {
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(380.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Black.copy(alpha = .85f), 1f to Color.Black))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Black.copy(alpha = .7f), 1f to Color.Black.copy(alpha = .92f)))
         )
         if (countdown > 0) Text(
             "$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold,
@@ -852,24 +853,26 @@ private fun CameraCapture(state: OrbitState) {
                 }
                 Spacer(Modifier.weight(1f))
             } else {
+                // Close on the left, the Add sound pill in the middle, flash and more on the right: bare icons, no discs.
+                BareIcon(Icons.Outlined.Close, "Close") { closeCreate(state) }
+                Spacer(Modifier.weight(1f))
                 Row(
-                    Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Close") { closeCreate(state) }.padding(end = 8.dp),
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = .38f))
+                        .border(1.dp, Color.White.copy(alpha = .22f), RoundedCornerShape(22.dp))
+                        .clickable { soon(context, "Add sound") }.padding(horizontal = 18.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Ph.PlanetBold, "Close", tint = Color.White, modifier = Modifier.size(38.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Orbit", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light, letterSpacing = 4.sp)
-                        Text("CREATE", color = Color.White.copy(alpha = .6f), fontSize = 12.sp, letterSpacing = 3.sp)
-                    }
+                    Icon(Icons.Outlined.MusicNote, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add sound", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
                 }
                 Spacer(Modifier.weight(1f))
             }
-            CameraButton(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash", 46.dp) { flashOn = !flashOn }
+            BareIcon(if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff, "Flash") { flashOn = !flashOn }
             if (!recording) {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
                 Box {
-                    CameraButton(Icons.Outlined.MoreHoriz, "More", 46.dp) { menuOpen = true }
+                    BareIcon(Icons.Outlined.MoreHoriz, "More") { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(Color(0xFF1F1F1F))) {
                         listOf<Pair<String, () -> Unit>>(
                             "Soundtrack" to { soon(context, "Soundtrack") },
@@ -890,14 +893,18 @@ private fun CameraCapture(state: OrbitState) {
         // Right rail: flip, timer, grid, looks.
         if (!recording) {
             Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
+                    .clip(RoundedCornerShape(30.dp)).background(Color.Black.copy(alpha = .38f))
+                    .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(30.dp))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
+                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.GridOn, "Grid", gridOn) { gridOn = !gridOn }
+                Box(Modifier.width(34.dp).height(1.dp).background(Color.White.copy(alpha = .16f)))
                 RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
             }
         }
@@ -907,21 +914,25 @@ private fun CameraCapture(state: OrbitState) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!recording) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     captureModes.forEachIndexed { i, m ->
                         val selected = i == modeIndex
-                        Text(
-                            m.label,
-                            color = if (selected) Color.Black else Color.White.copy(alpha = .75f),
-                            fontSize = 16.sp, fontWeight = FontWeight.Bold, softWrap = false,
-                            modifier = Modifier.clip(RoundedCornerShape(22.dp))
-                                .then(if (selected) Modifier.background(Color.White) else Modifier)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clip(RoundedCornerShape(16.dp))
                                 .clickable {
                                     modeIndex = i
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                m.label, color = if (selected) Color.White else Color.White.copy(alpha = .6f),
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
+                        }
                     }
                 }
             }
@@ -932,8 +943,12 @@ private fun CameraCapture(state: OrbitState) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
-                    if (!recording) GalleryThumb(photoTick) {
-                        pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    if (!recording) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        GalleryThumb(photoTick) {
+                            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Upload", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 ShutterRing(
@@ -956,28 +971,38 @@ private fun CameraCapture(state: OrbitState) {
     }
 }
 
-/** One button on the right rail: a dark disc with the icon, and its label under it. White when it's switched on. */
+/** One button on the right rail: the icon with its label under it, inside the shared capsule. Brighter when it's switched on. */
 @Composable
 private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        Modifier.width(48.dp).padding(vertical = 9.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            Modifier.size(46.dp).clip(CircleShape).background(if (active) Color.White else Color.Black.copy(alpha = .45f)),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, label, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(24.dp)) }
+        Icon(icon, label, tint = if (active) OrbitAccent else Color.White, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(3.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(
+            label, color = if (active) OrbitAccent else Color.White, fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
+        )
     }
 }
 
-/** Create - Saved - Drafts. Create is this camera; the other two are placeholders. */
+/** A header icon with no background disc. */
+@Composable
+private fun BareIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, description, tint = Color.White, modifier = Modifier.size(28.dp)) }
+}
+
+/** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        listOf("Create", "Saved", "Drafts").forEachIndexed { i, label ->
+        listOf("Create", "Live", "Drafts").forEachIndexed { i, label ->
             val selected = i == 0
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -985,10 +1010,16 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
                     if (i == 0) state.createTab = TAB_CAMERA else soon(context, label)
                 }
             ) {
-                Text(
-                    label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (label == "Live") {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF2D55)))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        label, color = if (selected) Color.White else Color.White.copy(alpha = .5f),
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) Color.White else Color.Transparent))
             }
@@ -1039,12 +1070,12 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Icons.Outlined.Image, "Gallery", 48.dp, onClick)
+        CameraButton(Icons.Outlined.Image, "Gallery", 56.dp, onClick)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
-            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                .border(1.5.dp, Color.White.copy(alpha = .9f), RoundedCornerShape(12.dp))
+            Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+                .border(2.dp, Color.White, RoundedCornerShape(14.dp))
                 .clickable(onClick = onClick),
             contentScale = ContentScale.Crop
         )
@@ -1261,7 +1292,7 @@ private fun CameraButton(icon: ImageVector, description: String, size: androidx.
 /** Orbit's shutter: a ring that fills in white as you record, instead of a red record dot. */
 @Composable
 private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, onClick: () -> Unit) {
-    val inner by animateDpAsState(if (recording) 28.dp else 54.dp, label = "shutterInner")
+    val inner by animateDpAsState(if (recording) 28.dp else 0.dp, label = "shutterInner")
     val corner by animateDpAsState(if (recording) 8.dp else 27.dp, label = "shutterCorner")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -1272,8 +1303,8 @@ private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, o
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 5.dp.toPx()
-            val inset = 7.dp.toPx()
+            val stroke = (if (recording) 5.dp else 9.dp).toPx()
+            val inset = 5.dp.toPx()
             val topLeft = Offset(inset + stroke / 2, inset + stroke / 2)
             val arcSize = Size(size.width - 2 * inset - stroke, size.height - 2 * inset - stroke)
             // Faint outer hairline.
@@ -1292,7 +1323,7 @@ private fun ShutterRing(isPhoto: Boolean, recording: Boolean, progress: Float, o
             }
             val ringR = arcSize.width / 2f
             val a = Math.toRadians(-90.0 + 360.0 * p)
-            drawCircle(
+            if (recording) drawCircle(
                 Color(0xFFB8B8BD), radius = 5.dp.toPx(),
                 center = Offset(center.x + ringR * Math.cos(a).toFloat(), center.y + ringR * Math.sin(a).toFloat())
             )
