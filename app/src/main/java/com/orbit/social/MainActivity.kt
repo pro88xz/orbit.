@@ -1441,18 +1441,18 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
     Column(modifier.fillMaxWidth().background(barBg)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp)
-                .padding(top = 4.dp, bottom = 5.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(OrbitNav.BAR_CONTENT_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val indicator = barInk
-            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
-            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
-            CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
+            val muted = barInk.copy(alpha = 0.55f)
+            NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 0 }
+            NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 1 }
+            CreateNavItem(Modifier.weight(1f), ink = barInk, onInk = barBg) { state.createOpen = true }
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator, muted = muted) {
                 state.tab = 2
             }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator, muted = muted) { state.tab = 3 }
         }
     }
 }
@@ -1466,19 +1466,23 @@ private fun NavItem(
     modifier: Modifier = Modifier,
     badge: Int = 0,
     indicator: Color = OrbitTheme.colors.ink,
+    muted: Color = indicator.copy(alpha = 0.55f),
     onClick: () -> Unit
 ) {
-    val tint = indicator
+    val tint = if (selected) indicator else muted
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else if (selected) 1.1f else 1f, label = "navScale")
-    Column(
-        modifier.clickable(
-            interactionSource = interaction,
-            indication = null,
-            onClick = onClick
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "navScale")
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
             Icon(
@@ -1490,8 +1494,8 @@ private fun NavItem(
             if (badge > 0) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
-                        .offset(x = 9.dp, y = (-5).dp)
-                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .offset(x = 7.dp, y = (-3).dp)
+                        .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
                         .clip(CircleShape)
                         .background(indicator),
                     contentAlignment = Alignment.Center
@@ -1499,24 +1503,14 @@ private fun NavItem(
                     Text(
                         if (badge > 9) "9+" else "$badge",
                         color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        fontSize = 11.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         style = OrbitType.tabular,
-                        modifier = Modifier.padding(horizontal = 4.dp)
+                        modifier = Modifier.padding(horizontal = 3.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
-        Text(
-            label,
-            color = tint,
-            fontSize = OrbitNav.LABEL_SP.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-        )
     }
 }
 
@@ -1525,7 +1519,12 @@ private fun NavItem(
  * lit by a soft glow. It is the same shape as the camera's shutter, so tapping it feels like stepping into it.
  */
 @Composable
-private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CreateNavItem(
+    modifier: Modifier = Modifier,
+    ink: Color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid,
+    onInk: Color = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone,
+    onClick: () -> Unit
+) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "createPress")
@@ -1540,14 +1539,12 @@ private fun CreateNavItem(modifier: Modifier = Modifier, onClick: () -> Unit) {
             Modifier.size(OrbitNav.CREATE_RING_DP.dp).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
-            val ink = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
-            val onInk = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
             Box(Modifier.requiredSize(OrbitNav.CREATE_RING_DP.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
             Box(
                 Modifier.requiredSize(OrbitNav.CREATE_DISC_DP.dp).clip(CircleShape).background(ink),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(16.dp))
             }
         }
     }
