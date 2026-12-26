@@ -254,6 +254,7 @@ class OrbitState {
     var liveRoom by mutableStateOf<LiveStream?>(null)
     var liveAsHost by mutableStateOf(false)
     var liveCatalog by mutableStateOf<List<LiveStream>>(emptyList())
+    internal var liveHostDraft by mutableStateOf(LiveStudioDraft())
     /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
@@ -535,16 +536,18 @@ private fun OrbitApp() {
                                     state.liveAsHost = false
                                     state.liveDiscoveryOpen = true
                                 },
-                                onNeedSignIn = { state.promptSignIn("Sign in to join live") }
+                                onNeedSignIn = { state.promptSignIn("Sign in to join live") },
+                                hostDraft = state.liveHostDraft
                             )
                         }
                         state.liveStudioOpen -> OrbitTheme(true) {
                             LiveStudioScreen(
                                 onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
                                 onWatchLive = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
-                                onLive = { stream, _ ->
+                                onLive = { stream, draft ->
                                     state.liveStudioOpen = false
                                     state.liveAsHost = true
+                                    state.liveHostDraft = draft
                                     state.liveRoom = stream
                                     state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
                                 }

@@ -2,6 +2,10 @@ package com.orbit.social
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.max
 
 val LIVE_TOPICS = listOf("General", "Music", "Gaming", "Tech", "Q&A", "IRL", "Art")
@@ -272,13 +276,43 @@ internal object LiveLogic {
         )
     }
 
+    /** UTC ISO-8601 timestamp that works on API 24–25, where java.time is missing. */
+    fun utcNowIso(): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
+    }
+
     fun parseTimeMs(raw: String): Long {
         if (raw.isBlank()) return 0L
-        return runCatching {
-            java.time.Instant.parse(
-                raw.replace(" ", "T").let { if (it.endsWith("Z") || it.contains("+")) it else it + "Z" }
-            ).toEpochMilli()
-        }.getOrDefault(0L)
+        val normalized = normalizeIsoTimestamp(raw) ?: return 0L
+        val patterns = arrayOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+            "yyyy-MM-dd'T'HH:mm:ssX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                val fmt = SimpleDateFormat(pattern, Locale.US)
+                fmt.isLenient = false
+                if (!pattern.endsWith("X")) fmt.timeZone = TimeZone.getTimeZone("UTC")
+                fmt.parse(normalized)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return 0L
+    }
+
+    private fun normalizeIsoTimestamp(raw: String): String? {
+        var s = raw.trim().replace(' ', 'T')
+        if (s.isEmpty()) return null
+        s = s.replace(Regex("""(\.\d{3})\d+"""), "$1")
+        s = s.replace(Regex("""([+-]\d{2}):(\d{2})$"""), "$1$2")
+        if (s.matches(Regex(""".*[+-]\d{2}$"""))) s += "00"
+        val hasZone = s.endsWith("Z") || Regex("""[+-]\d{4}$""").containsMatchIn(s)
+        if (!hasZone) s += "Z"
+        return s
     }
 
     fun elapsedLabel(startedAt: String, nowMs: Long): String {
@@ -347,8 +381,13 @@ internal object LiveLogic {
 
     fun mergeMessages(existing: List<LiveMessage>, incoming: List<LiveMessage>): List<LiveMessage> {
         val map = LinkedHashMap<String, LiveMessage>()
-        existing.forEach { map[it.id] = it }
-        incoming.forEach { map[it.id] = it }
+        fun keyOf(msg: LiveMessage, index: Int): String =
+            msg.id.ifBlank { "msg-$index-${msg.userId}-${msg.createdAt}-${msg.body.hashCode()}" }
+        existing.forEachIndexed { index, msg -> map[keyOf(msg, index)] = msg }
+        incoming.forEachIndexed { index, msg ->
+            val key = if (msg.id.isNotBlank()) msg.id else keyOf(msg, existing.size + index)
+            map[key] = msg
+        }
         return map.values.sortedBy { it.createdAt }
     }
 
@@ -369,7 +408,7 @@ internal object LiveLogic {
         is LiveRoomEvent.Camera -> state.copy(cameraOn = event.on)
         is LiveRoomEvent.Mic -> state.copy(micOn = event.on)
         is LiveRoomEvent.Torch -> state.copy(torch = event.on)
-        is LiveRoomEvent.Front -> state.copy(frontCamera = event.on, torch = if (event.on) false else state.torch)
+        is LiveRoomEvent.Front -> state.copy(frontCamera = event.on)
         is LiveRoomEvent.Quality -> state.copy(quality = event.value)
         is LiveRoomEvent.Link -> state.copy(link = event.value, localPreview = event.localPreview)
         is LiveRoomEvent.Sent -> state.copy(lastSentAtMs = event.atMs)
