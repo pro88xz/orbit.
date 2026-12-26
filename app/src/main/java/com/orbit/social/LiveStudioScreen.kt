@@ -61,7 +61,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LiveStudioScreen(
     onClose: () -> Unit,
-    onLive: (LiveStream, LiveStudioDraft) -> Unit
+    onLive: (LiveStream, LiveStudioDraft) -> Unit,
+    onWatchLive: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -114,7 +115,13 @@ internal fun LiveStudioScreen(
             Spacer(Modifier.weight(1f))
             Text("Go Live", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(26.dp))
+            Text(
+                "Watch live",
+                color = OrbitBone,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.noRippleClickable(onClick = onWatchLive)
+            )
         }
         Column(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp),

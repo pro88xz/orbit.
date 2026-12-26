@@ -254,7 +254,6 @@ class OrbitState {
     var liveRoom by mutableStateOf<LiveStream?>(null)
     var liveAsHost by mutableStateOf(false)
     var liveCatalog by mutableStateOf<List<LiveStream>>(emptyList())
-    var liveActiveCount by mutableIntStateOf(0)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
@@ -271,7 +270,7 @@ class OrbitState {
     /** True when Nearby is on and permitted, but no coarse fix arrived before the timeout. */
     var nearbyLocationMissing by mutableStateOf(false)
     var pendingChatHandle by mutableStateOf<String?>(null)
-    /** Create hub: 0 = Camera, 1 = Templates (Live is a placeholder and never becomes a tab). */
+    /** Create hub: 0 = Camera, 1 = Templates, 2 = Live Studio. */
     var createTab by mutableIntStateOf(0)
     /** Text moment composer (placeholder: nothing is posted yet). */
     var textOpen by mutableStateOf(false)
@@ -542,6 +541,7 @@ private fun OrbitApp() {
                         state.liveStudioOpen -> OrbitTheme(true) {
                             LiveStudioScreen(
                                 onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
+                                onWatchLive = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
                                 onLive = { stream, _ ->
                                     state.liveStudioOpen = false
                                     state.liveAsHost = true
@@ -1322,8 +1322,6 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { state.feed = i } }
             }
         }
-        LiveHomePill(active = state.liveActiveCount > 0, onClick = { state.liveDiscoveryOpen = true })
-        Spacer(Modifier.width(12.dp))
         Icon(
             Ph.MagnifyingGlassBold, "Search", tint = White,
             modifier = Modifier.size(NavIconSize).noRippleClickable { state.searchOpen = true }
@@ -1338,7 +1336,6 @@ private fun LivePresenceTicker(state: OrbitState) {
         while (true) {
             val live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrDefault(emptyList())
             state.liveCatalog = live
-            state.liveActiveCount = live.size
             kotlinx.coroutines.delay(5000)
         }
     }

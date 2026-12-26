@@ -146,18 +146,3 @@ private fun LiveDiscoveryRow(stream: LiveStream, now: Long, onClick: () -> Unit)
     }
 }
 
-@Composable
-internal fun LiveHomePill(active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(OrbitVoid.copy(alpha = 0.45f))
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LivePulseDot(active)
-        Spacer(Modifier.width(6.dp))
-        Text("LIVE", color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-    }
-}
