@@ -1,0 +1,406 @@
+package com.orbit.social
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
+
+val LIVE_TOPICS = listOf("General", "Music", "Gaming", "Tech", "Q&A", "IRL", "Art")
+val LIVE_SLOW_MODES = listOf(0, 3, 10)
+
+enum class LiveRole { Host, Cohost, Viewer;
+    val wire: String get() = name.lowercase()
+    companion object {
+        fun parse(raw: String?): LiveRole = when (raw?.lowercase()) {
+            "host" -> Host
+            "cohost", "co-host" -> Cohost
+            else -> Viewer
+        }
+    }
+}
+
+enum class LiveGuestStatus { Requested, Approved, Declined, Left, Removed;
+    val wire: String get() = name.lowercase()
+    companion object {
+        fun parse(raw: String?): LiveGuestStatus = when (raw?.lowercase()) {
+            "approved" -> Approved
+            "declined" -> Declined
+            "left" -> Left
+            "removed" -> Removed
+            else -> Requested
+        }
+    }
+}
+
+enum class LiveQuality { Excellent, Good, Poor, Lost, Unknown }
+
+enum class LiveLinkState { Idle, Connecting, Connected, Reconnecting, LocalPreview, Failed }
+
+data class LiveStream(
+    val id: String,
+    val hostId: String,
+    val hostHandle: String,
+    val hostAvatarUrl: String,
+    val roomName: String,
+    val title: String,
+    val topic: String,
+    val visibility: String,
+    val status: String,
+    val allowGuests: Boolean,
+    val slowModeSeconds: Int,
+    val pinnedMessageId: String?,
+    val pinnedMessageText: String?,
+    val viewerCount: Int,
+    val peakViewers: Int,
+    val totalReactions: Int,
+    val startedAt: String,
+    val endedAt: String?
+) {
+    val live: Boolean get() = status == "live"
+}
+
+internal data class LiveMessage(
+    val id: String,
+    val streamId: String,
+    val userId: String,
+    val authorHandle: String,
+    val authorRole: String,
+    val body: String,
+    val createdAt: String
+)
+
+internal data class LivePoll(
+    val id: String,
+    val streamId: String,
+    val hostId: String,
+    val question: String,
+    val options: List<String>,
+    val isActive: Boolean,
+    val createdAt: String,
+    val closedAt: String?
+)
+
+internal data class LivePollVote(
+    val pollId: String,
+    val userId: String,
+    val optionIndex: Int
+)
+
+internal data class LiveGuest(
+    val id: String,
+    val streamId: String,
+    val userId: String,
+    val userHandle: String,
+    val userAvatarUrl: String,
+    val status: LiveGuestStatus,
+    val requestedAt: String,
+    val updatedAt: String
+)
+
+internal data class LiveToken(
+    val configured: Boolean,
+    val url: String?,
+    val token: String?,
+    val roomName: String,
+    val role: LiveRole,
+    val missing: List<String>
+)
+
+internal data class LiveSeat(
+    val identity: String,
+    val handle: String,
+    val host: Boolean,
+    val cameraOff: Boolean,
+    val micOff: Boolean,
+    val speaking: Boolean
+)
+
+internal data class LiveStudioDraft(
+    val title: String = "",
+    val topic: String = "General",
+    val visibility: String = "public",
+    val allowGuests: Boolean = true,
+    val slowModeSeconds: Int = 0,
+    val frontCamera: Boolean = true,
+    val torch: Boolean = false,
+    val micOn: Boolean = true,
+    val cameraOn: Boolean = true
+)
+
+internal data class LiveSummary(
+    val durationMs: Long,
+    val peakViewers: Int,
+    val reactions: Int,
+    val messages: Int
+)
+
+internal data class LiveRoomUi(
+    val stream: LiveStream? = null,
+    val role: LiveRole = LiveRole.Viewer,
+    val cleanView: Boolean = false,
+    val cameraOn: Boolean = true,
+    val micOn: Boolean = true,
+    val torch: Boolean = false,
+    val frontCamera: Boolean = true,
+    val quality: LiveQuality = LiveQuality.Unknown,
+    val link: LiveLinkState = LiveLinkState.Idle,
+    val localPreview: Boolean = false,
+    val previewBannerDismissed: Boolean = false,
+    val messages: List<LiveMessage> = emptyList(),
+    val guests: List<LiveGuest> = emptyList(),
+    val poll: LivePoll? = null,
+    val pollVotes: List<LivePollVote> = emptyList(),
+    val myVote: Int? = null,
+    val lastSentAtMs: Long = 0L,
+    val nowMs: Long = 0L,
+    val unreadBelow: Int = 0,
+    val followingHost: Boolean = false,
+    val banned: Boolean = false,
+    val ended: Boolean = false,
+    val summary: LiveSummary? = null,
+    val error: String? = null
+)
+
+internal sealed class LiveRoomEvent {
+    data class Stream(val value: LiveStream) : LiveRoomEvent()
+    data class Messages(val value: List<LiveMessage>) : LiveRoomEvent()
+    data class Guests(val value: List<LiveGuest>) : LiveRoomEvent()
+    data class Poll(val value: LivePoll?, val votes: List<LivePollVote>, val myVote: Int?) : LiveRoomEvent()
+    data class Clean(val on: Boolean) : LiveRoomEvent()
+    data class Camera(val on: Boolean) : LiveRoomEvent()
+    data class Mic(val on: Boolean) : LiveRoomEvent()
+    data class Torch(val on: Boolean) : LiveRoomEvent()
+    data class Front(val on: Boolean) : LiveRoomEvent()
+    data class Quality(val value: LiveQuality) : LiveRoomEvent()
+    data class Link(val value: LiveLinkState, val localPreview: Boolean) : LiveRoomEvent()
+    data class Sent(val atMs: Long) : LiveRoomEvent()
+    data class Tick(val nowMs: Long) : LiveRoomEvent()
+    data class Unread(val count: Int) : LiveRoomEvent()
+    data class Follow(val on: Boolean) : LiveRoomEvent()
+    data class Banner(val dismissed: Boolean) : LiveRoomEvent()
+    data class Ended(val summary: LiveSummary) : LiveRoomEvent()
+    data class Fail(val message: String) : LiveRoomEvent()
+    data object Banned : LiveRoomEvent()
+}
+
+internal object LiveLogic {
+    fun parseStream(o: JSONObject) = LiveStream(
+        id = o.getString("id"),
+        hostId = o.optString("host_id"),
+        hostHandle = o.optString("host_handle").ifBlank { "orbit" },
+        hostAvatarUrl = o.optString("host_avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+        roomName = o.optString("room_name"),
+        title = o.optString("title"),
+        topic = o.optString("topic").ifBlank { "General" },
+        visibility = o.optString("visibility").ifBlank { "public" },
+        status = o.optString("status").ifBlank { "live" },
+        allowGuests = o.optBoolean("allow_guests", true),
+        slowModeSeconds = o.optInt("slow_mode_seconds"),
+        pinnedMessageId = o.optString("pinned_message_id").takeIf { it.isNotBlank() && it != "null" },
+        pinnedMessageText = o.optString("pinned_message_text").takeIf { it.isNotBlank() && it != "null" },
+        viewerCount = o.optInt("viewer_count"),
+        peakViewers = o.optInt("peak_viewers"),
+        totalReactions = o.optInt("total_reactions"),
+        startedAt = o.optString("started_at"),
+        endedAt = o.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
+    )
+
+    fun parseMessage(o: JSONObject) = LiveMessage(
+        id = o.getString("id"),
+        streamId = o.optString("stream_id"),
+        userId = o.optString("user_id"),
+        authorHandle = o.optString("author_handle").ifBlank { "orbit" },
+        authorRole = o.optString("author_role").ifBlank { "viewer" },
+        body = o.optString("body"),
+        createdAt = o.optString("created_at")
+    )
+
+    fun parsePoll(o: JSONObject): LivePoll {
+        val options = mutableListOf<String>()
+        val raw = o.opt("options")
+        val arr = when (raw) {
+            is JSONArray -> raw
+            is String -> runCatching { JSONArray(raw) }.getOrNull()
+            else -> o.optJSONArray("options")
+        }
+        if (arr != null) for (i in 0 until arr.length()) options += arr.optString(i)
+        return LivePoll(
+            id = o.getString("id"),
+            streamId = o.optString("stream_id"),
+            hostId = o.optString("host_id"),
+            question = o.optString("question"),
+            options = options,
+            isActive = o.optBoolean("is_active", true),
+            createdAt = o.optString("created_at"),
+            closedAt = o.optString("closed_at").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+
+    fun parseVote(o: JSONObject) = LivePollVote(
+        pollId = o.optString("poll_id"),
+        userId = o.optString("user_id"),
+        optionIndex = o.optInt("option_index")
+    )
+
+    fun parseGuest(o: JSONObject) = LiveGuest(
+        id = o.getString("id"),
+        streamId = o.optString("stream_id"),
+        userId = o.optString("user_id"),
+        userHandle = o.optString("user_handle").ifBlank { "orbit" },
+        userAvatarUrl = o.optString("user_avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+        status = LiveGuestStatus.parse(o.optString("status")),
+        requestedAt = o.optString("requested_at"),
+        updatedAt = o.optString("updated_at")
+    )
+
+    fun parseToken(text: String): LiveToken {
+        fun field(name: String) = Regex("\"$name\"\\s*:\\s*\"(.*?)\"")
+            .find(text)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() && it != "null" }
+        val configured = Regex("\"configured\"\\s*:\\s*(true|false)").find(text)?.groupValues?.get(1) == "true"
+        val missing = Regex("\"missing\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL)
+            .find(text)?.groupValues?.getOrNull(1)
+            ?.split(",")
+            ?.map { it.trim().trim('"') }
+            ?.filter { it.isNotBlank() && it != "null" }
+            .orEmpty()
+        return LiveToken(
+            configured = configured,
+            url = field("url"),
+            token = field("token"),
+            roomName = field("room_name").orEmpty(),
+            role = LiveRole.parse(field("role")),
+            missing = missing
+        )
+    }
+
+    fun parseTimeMs(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        return runCatching {
+            java.time.Instant.parse(
+                raw.replace(" ", "T").let { if (it.endsWith("Z") || it.contains("+")) it else it + "Z" }
+            ).toEpochMilli()
+        }.getOrDefault(0L)
+    }
+
+    fun elapsedLabel(startedAt: String, nowMs: Long): String {
+        val start = parseTimeMs(startedAt)
+        val total = ((nowMs - start).coerceAtLeast(0L) / 1000L)
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    fun compactCount(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
+
+    fun slowModeRemainingMs(slowModeSeconds: Int, lastSentAtMs: Long, nowMs: Long): Long {
+        if (slowModeSeconds <= 0 || lastSentAtMs <= 0L) return 0L
+        val wait = slowModeSeconds * 1000L
+        return (lastSentAtMs + wait - nowMs).coerceAtLeast(0L)
+    }
+
+    fun canSendChat(slowModeSeconds: Int, lastSentAtMs: Long, nowMs: Long, body: String, banned: Boolean): Boolean {
+        if (banned) return false
+        val trimmed = body.trim()
+        if (trimmed.isEmpty() || trimmed.length > 300) return false
+        return slowModeRemainingMs(slowModeSeconds, lastSentAtMs, nowMs) == 0L
+    }
+
+    fun pollTallies(optionCount: Int, votes: List<LivePollVote>): IntArray {
+        val counts = IntArray(optionCount.coerceAtLeast(0))
+        votes.forEach { v ->
+            if (v.optionIndex in counts.indices) counts[v.optionIndex]++
+        }
+        return counts
+    }
+
+    fun pollPercents(counts: IntArray): IntArray {
+        val total = counts.sum()
+        if (total <= 0) return IntArray(counts.size)
+        val raw = counts.map { it * 100.0 / total }
+        val floors = raw.map { it.toInt() }.toIntArray()
+        var leftover = 100 - floors.sum()
+        val order = raw.mapIndexed { i, v -> i to (v - floors[i]) }.sortedByDescending { it.second }
+        var i = 0
+        while (leftover > 0 && order.isNotEmpty()) {
+            floors[order[i % order.size].first]++
+            leftover--
+            i++
+        }
+        return floors
+    }
+
+    fun validPoll(question: String, options: List<String>): Boolean {
+        val q = question.trim()
+        val opts = options.map { it.trim() }.filter { it.isNotEmpty() }
+        return q.isNotEmpty() && q.length <= 140 && opts.size in 2..4 && opts.distinct().size == opts.size
+    }
+
+    fun approvedGuests(guests: List<LiveGuest>) = guests.filter { it.status == LiveGuestStatus.Approved }.take(3)
+
+    fun requestedGuests(guests: List<LiveGuest>) = guests.filter { it.status == LiveGuestStatus.Requested }
+
+    fun stageLayout(speakerCount: Int): Pair<Int, Int> = when (speakerCount.coerceIn(1, 4)) {
+        1 -> 1 to 1
+        2 -> 1 to 2
+        else -> 2 to 2
+    }
+
+    fun mergeMessages(existing: List<LiveMessage>, incoming: List<LiveMessage>): List<LiveMessage> {
+        val map = LinkedHashMap<String, LiveMessage>()
+        existing.forEach { map[it.id] = it }
+        incoming.forEach { map[it.id] = it }
+        return map.values.sortedBy { it.createdAt }
+    }
+
+    fun reduce(state: LiveRoomUi, event: LiveRoomEvent): LiveRoomUi = when (event) {
+        is LiveRoomEvent.Stream -> state.copy(
+            stream = event.value,
+            ended = !event.value.live,
+            banned = state.banned
+        )
+        is LiveRoomEvent.Messages -> {
+            val merged = mergeMessages(state.messages, event.value)
+            val added = (merged.size - state.messages.size).coerceAtLeast(0)
+            state.copy(messages = merged, unreadBelow = if (added > 0) state.unreadBelow + added else state.unreadBelow)
+        }
+        is LiveRoomEvent.Guests -> state.copy(guests = event.value)
+        is LiveRoomEvent.Poll -> state.copy(poll = event.value, pollVotes = event.votes, myVote = event.myVote)
+        is LiveRoomEvent.Clean -> state.copy(cleanView = event.on)
+        is LiveRoomEvent.Camera -> state.copy(cameraOn = event.on)
+        is LiveRoomEvent.Mic -> state.copy(micOn = event.on)
+        is LiveRoomEvent.Torch -> state.copy(torch = event.on)
+        is LiveRoomEvent.Front -> state.copy(frontCamera = event.on, torch = if (event.on) false else state.torch)
+        is LiveRoomEvent.Quality -> state.copy(quality = event.value)
+        is LiveRoomEvent.Link -> state.copy(link = event.value, localPreview = event.localPreview)
+        is LiveRoomEvent.Sent -> state.copy(lastSentAtMs = event.atMs)
+        is LiveRoomEvent.Tick -> state.copy(nowMs = event.nowMs)
+        is LiveRoomEvent.Unread -> state.copy(unreadBelow = event.count.coerceAtLeast(0))
+        is LiveRoomEvent.Follow -> state.copy(followingHost = event.on)
+        is LiveRoomEvent.Banner -> state.copy(previewBannerDismissed = event.dismissed)
+        is LiveRoomEvent.Ended -> state.copy(ended = true, summary = event.summary)
+        is LiveRoomEvent.Fail -> state.copy(error = event.message, link = LiveLinkState.Failed)
+        LiveRoomEvent.Banned -> state.copy(banned = true)
+    }
+
+    fun summaryOf(stream: LiveStream, messages: Int, nowMs: Long): LiveSummary {
+        val start = parseTimeMs(stream.startedAt)
+        val end = stream.endedAt?.let { parseTimeMs(it) }?.takeIf { it > 0 } ?: nowMs
+        return LiveSummary(
+            durationMs = max(0L, end - start),
+            peakViewers = max(stream.peakViewers, stream.viewerCount),
+            reactions = stream.totalReactions,
+            messages = messages
+        )
+    }
+
+    fun qualityFromLiveKit(name: String?): LiveQuality = when (name?.uppercase()) {
+        "EXCELLENT" -> LiveQuality.Excellent
+        "GOOD" -> LiveQuality.Good
+        "POOR" -> LiveQuality.Poor
+        "LOST" -> LiveQuality.Lost
+        else -> LiveQuality.Unknown
+    }
+
+    fun sanitizeTitle(raw: String) = raw.trim().take(80)
+    fun sanitizeBody(raw: String) = raw.trim().take(300)
+}

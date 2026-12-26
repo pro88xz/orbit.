@@ -129,4 +129,7 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    // Live streaming. 2.23.1 is the last widely compatible line with Kotlin 2.0 / compileSdk 35.
+    implementation("io.livekit:livekit-android:2.23.1")
 }
