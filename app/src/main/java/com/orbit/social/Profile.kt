@@ -512,8 +512,8 @@ internal fun ProfileScreen(state: OrbitState) {
         fun close() { state.editingProfile = false }
         fun save() {
             val n = draftName.trim(); val d = draftBio.trim()
-            val l = draftLink.let { if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
-            if (l.isNotBlank() && !Regex("https?://[^ ]+\\.[^ ]+").matches(l)) return say("That link doesn't look right")
+            val l = normalizedProfileLink(draftLink)
+            if (!profileLinkLooksValid(l)) return say("That link doesn't look right")
             saving = true
             scope.launch {
                 if (signedIn && draftUser != handle) {
@@ -523,10 +523,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         return@launch say(userError)
                     }
                 }
-                val ok = !signedIn || ProfileData.save(
-                    context,
-                    JSONObject().put("display_name", n).put("bio", d).put("link", if (l.isBlank()) JSONObject.NULL else l)
-                )
+                val ok = !signedIn || ProfileData.save(context, profileDetailsPayload(n, d, l))
                 saving = false
                 if (!ok) return@launch say("Couldn't save. Check your connection, or sign in again.")
                 name = n; bio = d; if (signedIn) link = l
