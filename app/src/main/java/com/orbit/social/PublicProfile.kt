@@ -189,12 +189,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.liftedProfile(CircleShape, 48.dp, 24.dp, 8.dp, 0.16f).padding(4.dp)) {
-                                    Box(Modifier.size(88.dp).clip(CircleShape).background(look.ink.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
-                                        Text(p.username.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = look.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                                        if (p.avatarUrl.isNotBlank()) RemotePicture(p.avatarUrl, Modifier.fillMaxSize())
-                                    }
-                                }
+                                LiftedAvatar(p.username, p.avatarUrl) {}
                                 Spacer(Modifier.height(14.dp))
                                 Text(
                                     p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
