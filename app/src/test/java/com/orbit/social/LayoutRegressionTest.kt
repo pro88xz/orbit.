@@ -20,7 +20,27 @@ class LayoutRegressionTest {
         assertTrue(main.contains("height(OrbitNav.BAR_CONTENT_DP.dp)"))
         val create = main.substringAfter("private fun CreateNavItem(").substringBefore("\n}")
         assertFalse("CreateNavItem must wrap its ring so the bar cannot expand", create.contains("fillMaxHeight"))
+        assertTrue(create.contains("Canvas("))
+        assertTrue(create.contains("OrbitSignal"))
+        assertTrue(create.contains("OrbitBone"))
+        assertTrue(create.contains("OrbitVoid"))
+        assertTrue(create.contains("orbitCreateSatelliteOffset"))
+        assertTrue(create.contains("OrbitNav.CREATE_CONTENT_DESCRIPTION"))
+        assertTrue(create.contains("indication = null"))
         assertEqualsBarHeight()
+    }
+
+    @Test
+    fun feedLikeAndSaveUseBrandActiveTints() {
+        val main = source("MainActivity.kt")
+        assertTrue(main.contains("internal val LikeFill = OrbitHeartRed"))
+        assertTrue(main.contains("activeTint = orbitLikeIconTint(true)"))
+        assertTrue(main.contains("activeTint = orbitSaveIconTint(true)"))
+        assertTrue(main.contains("tint = LikeFill"))
+        val action = main.substringAfter("private fun ActionRow(").substringBefore("private fun DockAction")
+        assertTrue(action.contains("tint = White"))
+        assertTrue(action.contains("Ph.HeartFill"))
+        assertTrue(action.contains("Ph.BookmarkSimpleFill"))
     }
 
     private fun assertEqualsBarHeight() {

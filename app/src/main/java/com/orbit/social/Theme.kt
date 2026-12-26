@@ -22,6 +22,8 @@ val OrbitSignal = Color(0xFFD9FF3D)
 val OrbitSignalDark = Color(0xFF7A9A00)
 /** Destructive and error text only. */
 val OrbitClay = Color(0xFFE4572E)
+/** Liked feed and post hearts. */
+val OrbitHeartRed = Color(0xFFFF2D55)
 
 /**
  * Orbit is Void / Bone / Signal. Dark Void is the hero mode; Day Bone is the calm counterpart.

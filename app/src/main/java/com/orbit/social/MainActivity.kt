@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.People
@@ -151,7 +150,7 @@ private val Muted = OrbitBone.copy(alpha = 0.60f)
 private val White = OrbitBone
 private val Accent = OrbitAccent
 private val OnAccent = OrbitOnAccent
-internal val LikeFill = OrbitBone
+internal val LikeFill = OrbitHeartRed
 
 /** The two rings around you. Inner circle posts come first in "Your Orbit". */
 internal const val RING_INNER = 0
@@ -1018,7 +1017,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             tint = White,
             active = liked,
             fillIcon = Ph.HeartFill,
-            activeTint = LikeFill
+            activeTint = orbitLikeIconTint(true)
         ) {
             if (Auth.email(context) == null) {
                 state.promptSignIn("Sign in to like videos")
@@ -1052,7 +1051,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             tint = White,
             active = saved,
             fillIcon = Ph.BookmarkSimpleFill,
-            activeTint = White
+            activeTint = orbitSaveIconTint(true)
         ) {
             if (Auth.email(context) == null) {
                 state.promptSignIn("Sign in to save videos")
@@ -1520,7 +1519,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             val indicator = barInk
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
-            CreateNavItem(Modifier.weight(1f), ink = barInk, onInk = barBg) { state.createOpen = true }
+            CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
@@ -1600,14 +1599,13 @@ private fun NavItem(
 }
 
 /**
- * The one solid thing in the nav: a white disc with a black plus, inside a thin ring with a gap,
- * lit by a soft glow. It is the same shape as the camera's shutter, so tapping it feels like stepping into it.
+ * Orbit Ring Create: Signal ring, Bone disc, Void plus, and a Signal satellite that breaks
+ * the ring at the wordmark i-dot angle. Layout stays [OrbitNav.CREATE_RING_DP] so the bar
+ * height and alignment do not change.
  */
 @Composable
 private fun CreateNavItem(
     modifier: Modifier = Modifier,
-    ink: Color = if (OrbitTheme.colors.isDark) OrbitBone else OrbitVoid,
-    onInk: Color = if (OrbitTheme.colors.isDark) OrbitVoid else OrbitBone,
     onClick: () -> Unit
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1623,12 +1621,41 @@ private fun CreateNavItem(
             Modifier.size(OrbitNav.CREATE_RING_DP.dp).graphicsLayer { scaleX = scale; scaleY = scale },
             contentAlignment = Alignment.Center
         ) {
-            Box(Modifier.requiredSize(OrbitNav.CREATE_RING_DP.dp).border(1.5.dp, ink.copy(alpha = .9f), CircleShape))
-            Box(
-                Modifier.requiredSize(OrbitNav.CREATE_DISC_DP.dp).clip(CircleShape).background(ink),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Add, OrbitNav.CREATE_CONTENT_DESCRIPTION, tint = onInk, modifier = Modifier.size(OrbitNav.CREATE_PLUS_DP.dp))
+            Canvas(Modifier.requiredSize(OrbitNav.CREATE_CANVAS_DP.dp)) {
+                val stroke = OrbitNav.CREATE_RING_STROKE_DP.dp.toPx()
+                val ringRadius = (OrbitNav.CREATE_RING_DP.dp.toPx() - stroke) / 2f
+                val discRadius = OrbitNav.CREATE_DISC_DP.dp.toPx() / 2f
+                val plus = OrbitNav.CREATE_PLUS_DP.dp.toPx()
+                val plusStroke = OrbitNav.CREATE_PLUS_STROKE_DP.dp.toPx()
+                val (satDx, satDy) = orbitCreateSatelliteOffset(ringRadius)
+                val satellite = Offset(center.x + satDx, center.y + satDy)
+
+                drawCircle(color = OrbitSignal, radius = ringRadius, style = Stroke(width = stroke))
+                drawCircle(color = OrbitBone, radius = discRadius)
+                drawLine(
+                    color = OrbitVoid,
+                    start = Offset(center.x - plus / 2f, center.y),
+                    end = Offset(center.x + plus / 2f, center.y),
+                    strokeWidth = plusStroke,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = OrbitVoid,
+                    start = Offset(center.x, center.y - plus / 2f),
+                    end = Offset(center.x, center.y + plus / 2f),
+                    strokeWidth = plusStroke,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = OrbitVoid,
+                    radius = OrbitNav.CREATE_SATELLITE_HALO_DP.dp.toPx(),
+                    center = satellite
+                )
+                drawCircle(
+                    color = OrbitSignal,
+                    radius = OrbitNav.CREATE_SATELLITE_DOT_DP.dp.toPx(),
+                    center = satellite
+                )
             }
         }
     }
