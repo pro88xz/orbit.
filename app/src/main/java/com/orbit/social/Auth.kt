@@ -1,5 +1,9 @@
 package com.orbit.social
 
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import android.content.Context
 import androidx.credentials.CreatePasswordRequest
 import androidx.credentials.CredentialManager
@@ -270,6 +274,10 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
 
     BoxWithConstraints(Modifier.fillMaxSize().background(OrbitVoid)) {
         val screen = maxHeight
+        val poster by produceState<android.graphics.Bitmap?>(null, video) {
+            value = video?.let { url -> withContext(Dispatchers.IO) { runCatching { VideoThumbs.load(context, url) }.getOrNull() } }
+        }
+        poster?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (video != null) VideoPlayer(pool.playerFor(0), Modifier.fillMaxSize())
         // The same film carries on behind the forms, dimmed so the words lead.
         Box(

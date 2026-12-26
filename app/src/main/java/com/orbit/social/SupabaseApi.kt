@@ -125,7 +125,9 @@ object SupabaseApi {
         authorId = o.optString("author_id").takeIf { it.isNotBlank() && it != "null" },
         status = o.optString("status").ifBlank { "published" },
         likeCount = o.optInt("like_count"),
-        viewCount = o.optInt("view_count")
+        viewCount = o.optInt("view_count"),
+        width = o.optInt("width"),
+        height = o.optInt("height")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {

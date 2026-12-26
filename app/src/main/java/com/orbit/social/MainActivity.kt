@@ -189,7 +189,9 @@ data class FeedPost(
     /** draft, processing, published, or removed. Public feeds only show published. */
     val status: String = "published",
     val likeCount: Int = 0,
-    val viewCount: Int = 0
+    val viewCount: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -316,6 +318,7 @@ class OrbitState {
 private fun OrbitApp() {
     val state = remember { OrbitState() }
     val context = LocalContext.current
+    val heroVideo = rememberHeroVideo(state.posts)
     LaunchedEffect(state.reloadTick) {
         state.loadState = LOAD_LOADING
         try {
@@ -489,7 +492,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             if (!onboarded) {
-                AuthScreen(state.posts.firstOrNull { it.videoUrl != null }?.videoUrl) { signedIn ->
+                AuthScreen(heroVideo) { signedIn ->
                     prefs.edit().putBoolean("onboarded", true).apply()
                     onboarded = true
                     if (signedIn) activity.recreate()

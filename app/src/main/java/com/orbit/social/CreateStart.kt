@@ -66,7 +66,14 @@ private fun ownVideo(context: Context): Uri? {
 private fun OwnVideoBackdrop(uri: Uri) {
     val context = LocalContext.current
     val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
+        ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    if (uri.scheme?.startsWith("http") == true) heroSourceFactory(context.applicationContext)
+                    else androidx.media3.datasource.DefaultDataSource.Factory(context.applicationContext)
+                )
+            )
+            .build().apply {
             setMediaItem(
                 MediaItem.Builder().setUri(uri)
                     .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(6_000).build())
@@ -98,9 +105,9 @@ private fun OwnVideoBackdrop(uri: Uri) {
             }
         },
         // Blur needs Android 12; the heavy dim covers older phones.
-        modifier = Modifier.fillMaxSize().clipToBounds().blur(28.dp)
+        modifier = Modifier.fillMaxSize().clipToBounds().blur(48.dp)
     )
-    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .45f else .78f)))
+    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .6f else .86f)))
 }
 
 @Composable
@@ -112,12 +119,12 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
     }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        // A new account has nothing of its own yet, so it gets the example picture.
-        if (own != null) OwnVideoBackdrop(own)
-        else androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(R.drawable.create_hero), null,
-            modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop
-        )
+        // Your own video if you have one, otherwise the best one in the feed.
+        val backdrop = own ?: remember(state.posts) {
+            (context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("hero_url", null)
+                ?: rankHeroVideos(state.posts).firstOrNull()?.videoUrl)?.let(Uri::parse)
+        }
+        if (backdrop != null) OwnVideoBackdrop(backdrop)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to OrbitVoid.copy(alpha = 0f), 0.75f to OrbitVoid)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
