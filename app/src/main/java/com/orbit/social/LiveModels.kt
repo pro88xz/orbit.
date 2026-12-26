@@ -148,6 +148,7 @@ internal data class LiveRoomUi(
     val quality: LiveQuality = LiveQuality.Unknown,
     val link: LiveLinkState = LiveLinkState.Idle,
     val localPreview: Boolean = false,
+    val keysConfigured: Boolean = false,
     val previewBannerDismissed: Boolean = false,
     val messages: List<LiveMessage> = emptyList(),
     val guests: List<LiveGuest> = emptyList(),
@@ -176,6 +177,13 @@ internal sealed class LiveRoomEvent {
     data class Front(val on: Boolean) : LiveRoomEvent()
     data class Quality(val value: LiveQuality) : LiveRoomEvent()
     data class Link(val value: LiveLinkState, val localPreview: Boolean) : LiveRoomEvent()
+    data class EngineSync(
+        val link: LiveLinkState,
+        val localPreview: Boolean,
+        val quality: LiveQuality,
+        val error: String?,
+        val keysConfigured: Boolean
+    ) : LiveRoomEvent()
     data class Sent(val atMs: Long) : LiveRoomEvent()
     data class Tick(val nowMs: Long) : LiveRoomEvent()
     data class Unread(val count: Int) : LiveRoomEvent()
@@ -411,6 +419,13 @@ internal object LiveLogic {
         is LiveRoomEvent.Front -> state.copy(frontCamera = event.on)
         is LiveRoomEvent.Quality -> state.copy(quality = event.value)
         is LiveRoomEvent.Link -> state.copy(link = event.value, localPreview = event.localPreview)
+        is LiveRoomEvent.EngineSync -> state.copy(
+            link = event.link,
+            localPreview = event.localPreview,
+            quality = event.quality,
+            error = event.error,
+            keysConfigured = event.keysConfigured
+        )
         is LiveRoomEvent.Sent -> state.copy(lastSentAtMs = event.atMs)
         is LiveRoomEvent.Tick -> state.copy(nowMs = event.nowMs)
         is LiveRoomEvent.Unread -> state.copy(unreadBelow = event.count.coerceAtLeast(0))
@@ -442,4 +457,73 @@ internal object LiveLogic {
 
     fun sanitizeTitle(raw: String) = raw.trim().take(80)
     fun sanitizeBody(raw: String) = raw.trim().take(300)
+
+    /**
+     * LiveKit Android expects a websocket URL. Dashboard values are often stored as
+     * https:// hosts, bare hosts, or values with trailing slashes and whitespace.
+     */
+    fun normalizeLiveKitUrl(raw: String?): String {
+        var value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return ""
+        while (value.endsWith("/")) value = value.dropLast(1).trimEnd()
+        if (value.isEmpty()) return ""
+        val lower = value.lowercase()
+        return when {
+            lower.startsWith("https://") -> "wss://" + value.substring(8)
+            lower.startsWith("http://") -> "ws://" + value.substring(7)
+            lower.startsWith("wss://") || lower.startsWith("ws://") -> value
+            else -> "wss://$value"
+        }
+    }
+
+    fun keysMissing(token: LiveToken?): Boolean =
+        token == null || !token.configured || token.url.isNullOrBlank() || token.token.isNullOrBlank()
+
+    fun previewBannerKind(
+        keysConfigured: Boolean,
+        link: LiveLinkState,
+        localPreview: Boolean,
+        localVideoPresent: Boolean,
+        error: String?,
+        dismissed: Boolean
+    ): LivePreviewBannerKind {
+        if (dismissed) return LivePreviewBannerKind.Hidden
+        if (link == LiveLinkState.Idle || link == LiveLinkState.Connecting) return LivePreviewBannerKind.Hidden
+        if (link == LiveLinkState.Connected && localVideoPresent && !localPreview) {
+            return LivePreviewBannerKind.Hidden
+        }
+        if (link == LiveLinkState.Connected && !localPreview && error.isNullOrBlank()) {
+            return LivePreviewBannerKind.Hidden
+        }
+        if (!keysConfigured) return LivePreviewBannerKind.KeysMissing
+        if (!error.isNullOrBlank() ||
+            link == LiveLinkState.Failed ||
+            link == LiveLinkState.LocalPreview ||
+            (link == LiveLinkState.Connected && localPreview)
+        ) {
+            return LivePreviewBannerKind.ConnectionError
+        }
+        return LivePreviewBannerKind.Hidden
+    }
+
+    fun previewBannerMessage(kind: LivePreviewBannerKind, error: String?): String? = when (kind) {
+        LivePreviewBannerKind.Hidden -> null
+        LivePreviewBannerKind.KeysMissing ->
+            "Local preview mode — add LiveKit keys in Supabase to stream globally"
+        LivePreviewBannerKind.ConnectionError -> {
+            val short = shortenLiveError(error)
+            if (short.isBlank()) "Couldn't connect to LiveKit — tap to retry"
+            else "Couldn't connect to LiveKit — $short"
+        }
+    }
+
+    fun shortenLiveError(error: String?, max: Int = 72): String {
+        val text = error?.trim()?.replace('\n', ' ')?.replace(Regex("\\s+"), " ").orEmpty()
+        if (text.length <= max) return text
+        return text.take((max - 1).coerceAtLeast(1)) + "…"
+    }
+
+    fun localPreviewWhileConnecting(): Boolean = false
 }
+
+internal enum class LivePreviewBannerKind { Hidden, KeysMissing, ConnectionError }

@@ -73,7 +73,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
@@ -93,6 +92,7 @@ internal data class LiveEngineState(
     val remoteVideo: Map<String, VideoTrack> = emptyMap(),
     val localVideo: VideoTrack? = null,
     val participantCount: Int = 1,
+    val keysConfigured: Boolean = false,
     val error: String? = null
 )
 
@@ -181,11 +181,12 @@ internal class LiveEngine(private val appContext: Context) {
     }
 
     suspend fun connect(token: LiveToken, publish: Boolean) {
-        if (!token.configured || token.url.isNullOrBlank() || token.token.isNullOrBlank()) {
+        if (LiveLogic.keysMissing(token)) {
             _state.value = _state.value.copy(
                 link = LiveLinkState.LocalPreview,
                 localPreview = true,
                 previewActive = _state.value.cameraOn,
+                keysConfigured = false,
                 error = null
             )
             startMicMeter()
@@ -194,10 +195,12 @@ internal class LiveEngine(private val appContext: Context) {
         disconnectRoomOnly()
         stopMicMeter()
         // Keep CameraX preview up until LiveKit is connected and a local video track exists.
+        // localPreview stays false while Connecting so the keys-missing banner cannot flash.
         _state.value = _state.value.copy(
             link = LiveLinkState.Connecting,
-            localPreview = true,
+            localPreview = LiveLogic.localPreviewWhileConnecting(),
             previewActive = _state.value.cameraOn,
+            keysConfigured = true,
             error = null
         )
         try {
@@ -209,35 +212,42 @@ internal class LiveEngine(private val appContext: Context) {
             )
             room = created
             listen(created)
-            withContext(Dispatchers.IO) {
-                created.connect(token.url, token.token)
-            }
+            // LiveKit Android 2.23.1 Room.connect is a suspend function that owns its dispatcher.
+            created.connect(LiveLogic.normalizeLiveKitUrl(token.url), token.token!!)
+            var cameraError: String? = null
             if (publish) {
                 runLive { created.localParticipant.setMicrophoneEnabled(_state.value.micOn) }
                 if (_state.value.cameraOn) {
                     // Release CameraX before LiveKit opens Camera2 so the camera is claimed once.
                     _state.value = _state.value.copy(previewActive = false)
-                    delay(180)
-                    enableCamera(created, _state.value.frontCamera)
+                    delay(450)
+                    cameraError = enableCamera(created, _state.value.frontCamera)
                 }
             }
             refreshTracks(created)
             val localVideo = _state.value.localVideo
             val keepPreview = publish && _state.value.cameraOn && localVideo == null
+            if (keepPreview && cameraError.isNullOrBlank()) {
+                cameraError = "Camera track did not publish"
+            }
             _state.value = _state.value.copy(
                 link = LiveLinkState.Connected,
                 localPreview = keepPreview,
                 previewActive = keepPreview,
-                participantCount = 1 + created.remoteParticipants.size
+                participantCount = 1 + created.remoteParticipants.size,
+                keysConfigured = true,
+                error = if (keepPreview) cameraError else null
             )
             if (keepPreview) startMicMeter()
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            disconnectRoomOnly()
             _state.value = _state.value.copy(
                 link = LiveLinkState.LocalPreview,
                 localPreview = true,
                 previewActive = _state.value.cameraOn,
+                keysConfigured = true,
                 error = t.message ?: "Couldn't reach LiveKit"
             )
             startMicMeter()
@@ -257,23 +267,33 @@ internal class LiveEngine(private val appContext: Context) {
         )
         val r = room ?: return
         try {
+            var cameraError: String? = null
             if (on) {
                 _state.value = _state.value.copy(previewActive = false)
-                delay(120)
-                enableCamera(r, _state.value.frontCamera)
+                delay(450)
+                cameraError = enableCamera(r, _state.value.frontCamera)
             } else {
                 runLive { r.localParticipant.setCameraEnabled(false) }
             }
             refreshTracks(r)
             if (on && _state.value.localVideo == null) {
-                _state.value = _state.value.copy(localPreview = true, previewActive = true)
+                _state.value = _state.value.copy(
+                    localPreview = true,
+                    previewActive = true,
+                    error = cameraError ?: "Camera track did not publish"
+                )
             } else if (on) {
-                _state.value = _state.value.copy(localPreview = false, previewActive = false)
+                _state.value = _state.value.copy(localPreview = false, previewActive = false, error = null)
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
-            _state.value = _state.value.copy(localPreview = on, previewActive = on, cameraOn = on)
+        } catch (t: Throwable) {
+            _state.value = _state.value.copy(
+                localPreview = on,
+                previewActive = on,
+                cameraOn = on,
+                error = t.message ?: "Couldn't start the camera"
+            )
         }
     }
 
@@ -333,32 +353,65 @@ internal class LiveEngine(private val appContext: Context) {
         room = null
     }
 
-    private suspend fun enableCamera(room: Room, front: Boolean) {
-        try {
-            val capture = runCatching { VideoPreset169.H1080.capture }.getOrElse {
-                VideoCaptureParameter(1920, 1080, 30)
+    private suspend fun enableCamera(room: Room, front: Boolean): String? {
+        val first = publishCamera(room, front, fullHd = true)
+        if (first == null && localCameraTrack(room) != null) return null
+        runLive { room.localParticipant.setCameraEnabled(false) }
+        delay(400)
+        val second = publishCamera(room, front, fullHd = false)
+        if (second == null && localCameraTrack(room) != null) return null
+        return second ?: first ?: "Camera failed to publish"
+    }
+
+    private suspend fun publishCamera(room: Room, front: Boolean, fullHd: Boolean): String? {
+        return try {
+            val capture = if (fullHd) {
+                runCatching { VideoPreset169.H1080.capture }.getOrElse {
+                    VideoCaptureParameter(1920, 1080, 30)
+                }
+            } else {
+                runCatching { VideoPreset169.H720.capture }.getOrElse {
+                    VideoCaptureParameter(1280, 720, 30)
+                }
             }
             val options = LocalVideoTrackOptions(
                 position = if (front) CameraPosition.FRONT else CameraPosition.BACK,
                 captureParams = capture
             )
             room.localParticipant.videoTrackCaptureDefaults = options
-            room.localParticipant.videoTrackPublishDefaults = VideoTrackPublishDefaults(
-                videoEncoding = VideoEncoding(maxBitrate = 3_000_000, maxFps = 30),
-                simulcast = true,
-                videoCodec = "VP8",
-                simulcastLayers = listOf(VideoPreset169.H720, VideoPreset169.H360)
-            )
-            room.localParticipant.setCameraEnabled(true)
-            val track = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+            room.localParticipant.videoTrackPublishDefaults = if (fullHd) {
+                VideoTrackPublishDefaults(
+                    videoEncoding = VideoEncoding(maxBitrate = 3_000_000, maxFps = 30),
+                    simulcast = true,
+                    videoCodec = "VP8",
+                    simulcastLayers = listOf(VideoPreset169.H720, VideoPreset169.H360)
+                )
+            } else {
+                VideoTrackPublishDefaults(
+                    videoEncoding = VideoEncoding(maxBitrate = 1_800_000, maxFps = 30),
+                    simulcast = false,
+                    videoCodec = "VP8"
+                )
+            }
+            val published = room.localParticipant.setCameraEnabled(true)
+            val track = localCameraTrack(room)
             if (track != null && track.options.position != options.position) {
                 runCatching { track.switchCamera(position = options.position) }
             }
+            when {
+                !published -> if (fullHd) "1080p camera publish returned false" else "720p camera publish returned false"
+                track == null -> if (fullHd) "1080p camera left no local video track" else "720p camera left no local video track"
+                else -> null
+            }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            t.message ?: t.javaClass.simpleName
         }
     }
+
+    private fun localCameraTrack(room: Room): LocalVideoTrack? =
+        room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
 
     private fun applyTorch() {
         val cam = camera ?: return
@@ -381,7 +434,9 @@ internal class LiveEngine(private val appContext: Context) {
                         is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed,
                         is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                         is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
-                        is RoomEvent.LocalTrackSubscribed -> refreshTracks(room)
+                        is RoomEvent.LocalTrackSubscribed,
+                        is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished,
+                        is RoomEvent.TrackPublicationFailed -> refreshTracks(room)
                         is RoomEvent.ConnectionQualityChanged -> {
                             if (event.participant == room.localParticipant) {
                                 _state.value = _state.value.copy(quality = mapQuality(event.quality))
@@ -413,13 +468,20 @@ internal class LiveEngine(private val appContext: Context) {
                 if (track != null) remotes[key] = track
             }
             val micPub = room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)
+            val connecting = _state.value.link == LiveLinkState.Connecting
             _state.value = _state.value.copy(
                 localVideo = local,
                 remoteVideo = remotes,
                 participantCount = 1 + room.remoteParticipants.size,
-                localPreview = if (_state.value.cameraOn && local == null) true else if (local != null) false else _state.value.localPreview,
-                previewActive = _state.value.cameraOn && local == null,
-                micOn = if (micPub != null) micPub.muted != true else _state.value.micOn
+                localPreview = when {
+                    connecting -> LiveLogic.localPreviewWhileConnecting()
+                    local != null -> false
+                    _state.value.cameraOn -> true
+                    else -> _state.value.localPreview
+                },
+                previewActive = if (connecting) _state.value.previewActive else _state.value.cameraOn && local == null,
+                micOn = if (micPub != null) micPub.muted != true else _state.value.micOn,
+                error = if (local != null) null else _state.value.error
             )
         } catch (_: Throwable) {
         }
