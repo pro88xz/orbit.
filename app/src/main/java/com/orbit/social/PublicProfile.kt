@@ -1,5 +1,9 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -185,28 +189,29 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
-                                Spacer(Modifier.weight(1f))
-                                HaloAction(Ph.ExportBold, "Share profile") { share() }
-                            }
-                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                RingedAvatar(p.username, p.avatarUrl)
-                                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            SignalStage {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    StageButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
+                                    Spacer(Modifier.weight(1f))
+                                    StageButton(Ph.ExportBold, "Share profile") { share() }
+                                }
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    RingedAvatar(p.username, p.avatarUrl)
                                     Text(
-                                        p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
-                                        fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                        p.displayName.ifBlank { p.username }, color = OrbitVoid, fontSize = 30.sp, lineHeight = 34.sp,
+                                        fontWeight = FontWeight.Black, letterSpacing = (-1).sp, textAlign = TextAlign.Center,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)
                                     )
-                                    Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("@${p.username}", color = OrbitVoid.copy(alpha = .65f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    // The numbers sit on a dark slab so the green has something to push against.
+                                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp).clip(RoundedCornerShape(22.dp)).background(OrbitVoid).padding(vertical = 14.dp)) {
+                                        StageStat(SupabaseApi.compact(p.following), "Following", Modifier.weight(1f))
+                                        StageStat(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers", Modifier.weight(1f))
+                                        StageStat(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes", Modifier.weight(1f))
+                                    }
                                 }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                                Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                    Stat(SupabaseApi.compact(p.following), "Following", Modifier.weight(1f))
-                                    Stat(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers", Modifier.weight(1f))
-                                    Stat(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes", Modifier.weight(1f))
-                                }
                                 if (p.bio.isNotBlank() && p.bio != "Original videos only.") {
                                     Box(Modifier.padding(top = 10.dp)) { ProfileBio(p.bio) }
                                 }
@@ -290,19 +295,54 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
 /** Their photo inside Orbit's ring, with one planet on it. */
 @Composable
 private fun RingedAvatar(handle: String, photo: String) {
-    val look = profileLook()
-    Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f - 4.dp.toPx()
-            drawCircle(look.canvas, r)
-            drawCircle(look.ink.copy(alpha = .3f), r, style = Stroke(1.dp.toPx()))
+            val r = size.minDimension / 2f - 6.dp.toPx()
+            drawCircle(OrbitVoid, r, style = Stroke(1.5.dp.toPx()))
             val a = Math.toRadians(-40.0)
-            drawCircle(look.ink, 4.dp.toPx(), Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
+            drawCircle(OrbitVoid, 7.dp.toPx(), Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat()))
         }
-        Box(Modifier.size(86.dp).clip(CircleShape).background(look.ink.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
-            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = look.ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(104.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
+            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = OrbitSignal, fontSize = 42.sp, fontWeight = FontWeight.Black)
             if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
         }
+    }
+}
+
+/** The green stage behind a person, with wide orbit rings running off its edges. */
+@Composable
+private fun SignalStage(content: @Composable ColumnScope.() -> Unit) {
+    // Light icons in the dark theme would vanish on green, so there the stage starts below the clock.
+    val dark = profileLook().canvas.luminance() < .5f
+    val shape = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (dark) Modifier.statusBarsPadding() else Modifier)
+            .clip(shape).background(OrbitSignal)
+            .drawBehind {
+                val centre = Offset(size.width / 2f, size.height * .34f)
+                listOf(.36f, .54f, .76f).forEach {
+                    drawCircle(OrbitVoid.copy(alpha = .1f), size.width * it, centre, style = Stroke(1.dp.toPx()))
+                }
+                drawCircle(OrbitVoid, 4.dp.toPx(), Offset(centre.x - size.width * .36f, centre.y))
+            }
+            .then(if (dark) Modifier else Modifier.statusBarsPadding()),
+        content = content
+    )
+}
+
+@Composable
+private fun StageButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(OrbitVoid).noRippleClickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = OrbitSignal, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun StageStat(value: String, label: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = OrbitSignal, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        Text(label, color = OrbitBone.copy(alpha = .7f), fontSize = 12.sp)
     }
 }
 
@@ -318,26 +358,24 @@ private fun ProfileSkeleton(onBack: () -> Unit) {
     fun bone(modifier: Modifier, radius: Int = 8) = Box(modifier.clip(RoundedCornerShape(radius.dp)).background(tone))
 
     Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading profile" }) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 60.dp)) {
-            Row(Modifier.padding(start = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                bone(Modifier.size(88.dp), 44)
-                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    bone(Modifier.width(150.dp).height(18.dp))
-                    bone(Modifier.width(100.dp).height(12.dp))
+        Column(Modifier.fillMaxWidth()) {
+            SignalStage {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.padding(14.dp).size(104.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = pulse * 2)))
+                    Box(Modifier.padding(top = 10.dp).size(180.dp, 26.dp).clip(RoundedCornerShape(8.dp)).background(OrbitVoid.copy(alpha = pulse * 2)))
+                    Box(Modifier.padding(top = 8.dp).size(110.dp, 14.dp).clip(RoundedCornerShape(8.dp)).background(OrbitVoid.copy(alpha = pulse * 2)))
+                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp).height(78.dp).clip(RoundedCornerShape(22.dp)).background(OrbitVoid))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                repeat(3) { bone(Modifier.width(64.dp).height(30.dp)) }
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) { bone(Modifier.weight(1f).height(46.dp), 23) }
             }
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(2) { bone(Modifier.weight(1f).height(40.dp), 20) }
-            }
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 repeat(3) { bone(Modifier.weight(1f).aspectRatio(3f / 4f), 4) }
             }
         }
         Box(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+            StageButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
         }
     }
 }
@@ -351,23 +389,23 @@ private fun FollowPill(
     onClick: () -> Unit
 ) {
     val look = profileLook()
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(23.dp)
     Row(
-        modifier.height(40.dp)
+        modifier.height(46.dp)
             .clip(shape)
-            .background(if (primary) look.ink else Color.Transparent)
-            .border(1.dp, if (primary) look.ink else look.ink.copy(alpha = 0.28f), shape)
+            .background(if (primary) OrbitSignal else Color.Transparent)
+            .border(1.dp, if (primary) OrbitSignal else look.ink.copy(alpha = 0.28f), shape)
             .noRippleClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (checked) {
-            Icon(Ph.CheckBold, null, tint = if (primary) look.followInk else look.secondaryInk, modifier = Modifier.size(14.dp))
+            Icon(Ph.CheckBold, null, tint = if (primary) OrbitVoid else look.secondaryInk, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
             label,
-            color = if (primary) look.followInk else look.secondaryInk,
+            color = if (primary) OrbitVoid else look.secondaryInk,
             fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
         )
     }
