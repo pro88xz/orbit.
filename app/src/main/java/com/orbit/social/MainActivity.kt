@@ -1257,22 +1257,12 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Inner row so the wordmark and tabs share a baseline while staying centred in the header.
-        Row(Modifier.weight(1f)) {
-            Text(
-                "orbit",
-                modifier = Modifier.alignByBaseline(),
-                color = White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1.4).sp,
-                style = androidx.compose.ui.text.TextStyle(
-                    shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid.copy(alpha = .55f), Offset(0f, 2f), 6f)
-                )
-            )
+        // Inner row so the wordmark and tabs stay centred in the header.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            OrbitWordmark(height = 28.dp, onDark = true)
             Spacer(Modifier.width(22.dp))
             Row(
-                Modifier.weight(1f).alignByBaseline().horizontalScroll(rememberScrollState()),
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

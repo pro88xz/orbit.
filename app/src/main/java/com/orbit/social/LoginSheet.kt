@@ -96,7 +96,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         ) {
             Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.align(Alignment.Start).noRippleClickable { back() }.padding(4.dp))
             Spacer(Modifier.height(20.dp))
-            Text("orbit", color = c.ink, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
+            OrbitWordmark(height = 44.dp, onDark = c.isDark)
             Text(
                 when (mode) { null -> "Original videos only."; true -> "Create your account"; false -> "Log in" },
                 color = c.muted, fontSize = 15.sp
