@@ -249,6 +249,12 @@ class OrbitState {
     var coverUnderStatus by mutableStateOf(true)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
+    var liveDiscoveryOpen by mutableStateOf(false)
+    var liveStudioOpen by mutableStateOf(false)
+    var liveRoom by mutableStateOf<LiveStream?>(null)
+    var liveAsHost by mutableStateOf(false)
+    var liveCatalog by mutableStateOf<List<LiveStream>>(emptyList())
+    var liveActiveCount by mutableIntStateOf(0)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
@@ -444,6 +450,7 @@ private fun OrbitApp() {
             kotlinx.coroutines.delay(8000)
         }
     }
+    LivePresenceTicker(state)
     var showLaunch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1100)
@@ -451,8 +458,9 @@ private fun OrbitApp() {
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val viewingPublic = state.publicProfileHandle != null || state.profilePlayerPosts.isNotEmpty()
+    val liveOpen = state.liveDiscoveryOpen || state.liveStudioOpen || state.liveRoom != null
     // Home / Friends stay edge-to-edge even when a sheet hides the bottom bar.
-    val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
+    val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic && !liveOpen
     val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
     val barVisible = feedChrome && !nearbySheetOpen && !state.inboxChatOpen
     // Inbox and your profile need an account.
@@ -465,7 +473,7 @@ private fun OrbitApp() {
     // You, public profiles, and Edit profile follow Light / Dark / System.
     val themedDark = resolveDark(state.themeMode)
     val createCamera = state.createOpen && state.pickedVideo == null
-    val alwaysDark = immersive || createCamera || state.profilePlayerPosts.isNotEmpty()
+    val alwaysDark = immersive || createCamera || state.profilePlayerPosts.isNotEmpty() || liveOpen
     val screenDark = themedDark || alwaysDark
     val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
     val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
@@ -500,7 +508,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || createCamera || onYou || viewingPublic || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || createCamera || onYou || viewingPublic || liveOpen || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(
@@ -512,6 +520,51 @@ private fun OrbitApp() {
                     )
                 ) {
                     when {
+                        state.liveRoom != null -> OrbitTheme(true) {
+                            LiveRoomScreen(
+                                start = state.liveRoom!!,
+                                catalog = state.liveCatalog,
+                                asHost = state.liveAsHost,
+                                following = state.following.toSet(),
+                                onFollow = { handle, on ->
+                                    if (on) { if (handle !in state.following) state.following.add(handle) }
+                                    else state.following.remove(handle)
+                                },
+                                onOpenProfile = { handle -> state.openProfile(handle, deviceHandle(context)) },
+                                onClose = {
+                                    state.liveRoom = null
+                                    state.liveAsHost = false
+                                    state.liveDiscoveryOpen = true
+                                },
+                                onNeedSignIn = { state.promptSignIn("Sign in to join live") }
+                            )
+                        }
+                        state.liveStudioOpen -> OrbitTheme(true) {
+                            LiveStudioScreen(
+                                onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
+                                onLive = { stream, _ ->
+                                    state.liveStudioOpen = false
+                                    state.liveAsHost = true
+                                    state.liveRoom = stream
+                                    state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
+                                }
+                            )
+                        }
+                        state.liveDiscoveryOpen -> OrbitTheme(true) {
+                            LiveDiscoverySheet(
+                                streams = state.liveCatalog,
+                                signedIn = signedIn,
+                                onClose = { state.liveDiscoveryOpen = false },
+                                onGoLive = { state.liveDiscoveryOpen = false; state.liveStudioOpen = true },
+                                onOpen = { stream ->
+                                    state.liveCatalog = (listOf(stream) + state.liveCatalog).distinctBy { it.id }
+                                    state.liveAsHost = stream.hostId == Session.userId(context)
+                                    state.liveRoom = stream
+                                    state.liveDiscoveryOpen = false
+                                },
+                                onNeedSignIn = { state.promptSignIn("Sign in to go live") }
+                            )
+                        }
                         state.profilePlayerPosts.isNotEmpty() -> OrbitTheme(true) { ProfilePlayerScreen(state) }
                         state.publicProfileHandle != null -> PublicProfileScreen(state, state.publicProfileHandle!!)
                         state.searchOpen -> SearchScreen(state)
@@ -1269,10 +1322,25 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { state.feed = i } }
             }
         }
+        LiveHomePill(active = state.liveActiveCount > 0, onClick = { state.liveDiscoveryOpen = true })
+        Spacer(Modifier.width(12.dp))
         Icon(
             Ph.MagnifyingGlassBold, "Search", tint = White,
             modifier = Modifier.size(NavIconSize).noRippleClickable { state.searchOpen = true }
         )
+    }
+}
+
+@Composable
+private fun LivePresenceTicker(state: OrbitState) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        while (true) {
+            val live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrDefault(emptyList())
+            state.liveCatalog = live
+            state.liveActiveCount = live.size
+            kotlinx.coroutines.delay(5000)
+        }
     }
 }
 
