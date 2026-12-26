@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +22,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -37,11 +36,16 @@ import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideocamOff
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +101,7 @@ internal fun LiveStudioScreen(
     var countdown by remember { mutableIntStateOf(0) }
     var starting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val handle = remember { deviceHandle(context) }
 
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) {
@@ -122,16 +128,30 @@ internal fun LiveStudioScreen(
         }
         LiveFrontFillLight(enabled = granted && draft.cameraOn && draft.frontCamera && draft.torch)
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(160.dp)
-                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = 0.7f), Color.Transparent)))
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp)
+                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = 0.72f), Color.Transparent)))
         )
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(26.dp).noRippleClickable(onClick = onClose))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.42f))
+                    .noRippleClickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp))
+            }
             Spacer(Modifier.weight(1f))
-            Text("Go Live", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            StudioMicPill(
+                level = engineState.micLevel,
+                muted = !draft.micOn || !granted,
+                modifier = Modifier.noRippleClickable {
+                    val next = !draft.micOn
+                    draft = draft.copy(micOn = next)
+                    scope.launch { engine.setMic(next) }
+                }
+            )
             Spacer(Modifier.weight(1f))
             Text(
                 "Watch live",
@@ -139,110 +159,112 @@ internal fun LiveStudioScreen(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                    .background(OrbitBone.copy(alpha = 0.12f))
+                    .background(OrbitVoid.copy(alpha = 0.42f))
                     .border(1.dp, OrbitBone.copy(alpha = 0.16f), RoundedCornerShape(OrbitRadius.pill))
                     .noRippleClickable(onClick = onWatchLive)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             )
-        }
-        StudioMicPill(
-            level = engineState.micLevel,
-            muted = !draft.micOn || !granted,
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 58.dp)
-                .noRippleClickable {
-                    val next = !draft.micOn
-                    draft = draft.copy(micOn = next)
-                    scope.launch { engine.setMic(next) }
-                }
-        )
-        Column(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            StudioRound(
-                if (draft.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff,
-                if (draft.cameraOn) "Camera on" else "Camera off",
-                active = draft.cameraOn
-            ) { draft = draft.copy(cameraOn = !draft.cameraOn) }
-            StudioRound(Icons.Outlined.Cameraswitch, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
-            StudioRound(
-                if (draft.torch) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
-                if (draft.torch) "Flash on" else "Flash off",
-                active = draft.torch
-            ) { draft = draft.copy(torch = !draft.torch) }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, OrbitVoid.copy(alpha = 0.78f), OrbitVoid.copy(alpha = 0.96f))
+                        listOf(Color.Transparent, OrbitVoid.copy(alpha = 0.55f), OrbitVoid.copy(alpha = 0.92f))
                     )
                 )
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            BasicTextField(
-                value = draft.title,
-                onValueChange = { draft = draft.copy(title = it.take(80)) },
-                singleLine = true,
-                cursorBrush = SolidColor(OrbitSignal),
-                textStyle = TextStyle(color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.fillMaxWidth(),
-                decorationBox = { inner ->
-                    if (draft.title.isEmpty()) Text("Name this live", color = OrbitBone.copy(alpha = 0.4f), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    inner()
-                }
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LIVE_TOPICS.forEach { topic ->
-                    val on = draft.topic == topic
-                    Text(
-                        topic,
-                        color = if (on) OrbitVoid else OrbitBone,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                            .background(if (on) OrbitSignal else OrbitBone.copy(alpha = 0.12f))
-                            .noRippleClickable { draft = draft.copy(topic = topic) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(OrbitVoid.copy(alpha = 0.62f))
+                    .border(1.dp, OrbitBone.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                    .padding(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
+                        Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitBone, fontWeight = FontWeight.Bold)
+                        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    BasicTextField(
+                        value = draft.title,
+                        onValueChange = { draft = draft.copy(title = it.take(80)) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(OrbitSignal),
+                        textStyle = TextStyle(color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (draft.title.isEmpty()) Text("Add a title...", color = OrbitBone.copy(alpha = 0.4f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            inner()
+                        }
                     )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (draft.visibility == "public") "Public" else "Followers", color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone.copy(alpha = 0.12f))
-                        .noRippleClickable { draft = draft.copy(visibility = if (draft.visibility == "public") "followers" else "public") }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text("Co-hosts", color = OrbitBone.copy(alpha = 0.8f), fontSize = 13.sp)
-                Spacer(Modifier.width(10.dp))
-                Switch(
-                    checked = draft.allowGuests,
-                    onCheckedChange = { draft = draft.copy(allowGuests = it) },
-                    colors = SwitchDefaults.colors(checkedThumbColor = OrbitVoid, checkedTrackColor = OrbitSignal, uncheckedTrackColor = OrbitBone.copy(alpha = 0.2f))
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Slow mode", color = OrbitBone.copy(alpha = 0.7f), fontSize = 13.sp)
-                LIVE_SLOW_MODES.forEach { sec ->
-                    val on = draft.slowModeSeconds == sec
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        if (sec == 0) "Off" else "${sec}s",
-                        color = if (on) OrbitVoid else OrbitBone,
+                        draft.topic,
+                        color = OrbitVoid,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                            .background(if (on) OrbitSignal else OrbitBone.copy(alpha = 0.12f))
-                            .noRippleClickable { draft = draft.copy(slowModeSeconds = sec) }
+                        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitSignal)
+                            .noRippleClickable {
+                                val i = LIVE_TOPICS.indexOf(draft.topic).let { if (it < 0) 0 else it }
+                                draft = draft.copy(topic = LIVE_TOPICS[(i + 1) % LIVE_TOPICS.size])
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StudioControl(Icons.Outlined.Cameraswitch, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
+                    StudioControl(
+                        if (draft.torch) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                        "Flash",
+                        active = draft.torch
+                    ) { draft = draft.copy(torch = !draft.torch) }
+                    StudioControl(
+                        if (draft.micOn) Icons.Outlined.Mic else Icons.Outlined.MicOff,
+                        "Mic",
+                        active = draft.micOn
+                    ) {
+                        val next = !draft.micOn
+                        draft = draft.copy(micOn = next)
+                        scope.launch { engine.setMic(next) }
+                    }
+                    StudioControl(
+                        if (draft.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff,
+                        "Camera",
+                        active = draft.cameraOn
+                    ) { draft = draft.copy(cameraOn = !draft.cameraOn, torch = if (draft.cameraOn) false else draft.torch) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StudioControl(Icons.Outlined.Groups, "Guests", active = draft.allowGuests) {
+                        draft = draft.copy(allowGuests = !draft.allowGuests)
+                    }
+                    StudioControl(
+                        Icons.Outlined.SlowMotionVideo,
+                        if (draft.slowModeSeconds == 0) "Slow mode" else "${draft.slowModeSeconds}s",
+                        active = draft.slowModeSeconds > 0
+                    ) {
+                        val i = LIVE_SLOW_MODES.indexOf(draft.slowModeSeconds).let { if (it < 0) 0 else it }
+                        draft = draft.copy(slowModeSeconds = LIVE_SLOW_MODES[(i + 1) % LIVE_SLOW_MODES.size])
+                    }
+                    StudioControl(
+                        if (draft.visibility == "public") Icons.Outlined.Public else Icons.Outlined.Visibility,
+                        if (draft.visibility == "public") "Public" else "Followers",
+                        active = draft.visibility == "public"
+                    ) {
+                        draft = draft.copy(visibility = if (draft.visibility == "public") "followers" else "public")
+                    }
+                    StudioControl(Icons.Outlined.GraphicEq, "Audio", active = !draft.cameraOn) {
+                        draft = draft.copy(cameraOn = !draft.cameraOn, torch = false)
+                    }
+                }
             }
-            error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-            Spacer(Modifier.height(14.dp))
+            error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
+            Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(OrbitSignal)
                     .noRippleClickable(enabled = !starting && granted) {
@@ -270,12 +292,18 @@ internal fun LiveStudioScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (starting) "Starting" else "Go Live", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(if (starting) "Starting" else "Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
             }
         }
         if (countdown > 0) {
-            Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                Text("$countdown", color = OrbitSignal, fontSize = 96.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(148.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.55f))
+                        .border(2.dp, OrbitSignal.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("$countdown", color = OrbitSignal, fontSize = 84.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         if (!granted) {
@@ -298,7 +326,7 @@ private fun StudioMicPill(level: Float, muted: Boolean, modifier: Modifier = Mod
     Row(
         modifier
             .clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(OrbitVoid.copy(alpha = 0.55f))
+            .background(OrbitVoid.copy(alpha = 0.5f))
             .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(OrbitRadius.pill))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -331,11 +359,17 @@ private fun StudioMicPill(level: Float, muted: Boolean, modifier: Modifier = Mod
 }
 
 @Composable
-private fun StudioRound(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.5f)).noRippleClickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, label, tint = if (active) OrbitSignal else OrbitBone, modifier = Modifier.size(22.dp))
+private fun StudioControl(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp).noRippleClickable(onClick = onClick)) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(if (active) OrbitSignal.copy(alpha = 0.18f) else OrbitBone.copy(alpha = 0.08f))
+                .border(1.dp, if (active) OrbitSignal.copy(alpha = 0.45f) else OrbitBone.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = if (active) OrbitSignal else OrbitBone, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

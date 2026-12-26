@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import io.livekit.android.AudioOptions
+import io.livekit.android.AudioType
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
@@ -60,6 +63,7 @@ import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,6 +83,7 @@ internal data class LiveEngineState(
     val link: LiveLinkState = LiveLinkState.Idle,
     val quality: LiveQuality = LiveQuality.Unknown,
     val localPreview: Boolean = true,
+    val previewActive: Boolean = true,
     val cameraOn: Boolean = true,
     val micOn: Boolean = true,
     val frontCamera: Boolean = true,
@@ -113,6 +118,17 @@ internal class LiveEngine(private val appContext: Context) {
         return cam && mic
     }
 
+    fun applyHostMedia(cameraOn: Boolean, micOn: Boolean, frontCamera: Boolean, torch: Boolean) {
+        _state.value = _state.value.copy(
+            cameraOn = cameraOn,
+            micOn = micOn,
+            frontCamera = frontCamera,
+            torch = torch,
+            localPreview = true,
+            previewActive = cameraOn
+        )
+    }
+
     fun bindPreviewCamera(camera: Camera?, front: Boolean) {
         this.camera = camera
         _state.value = _state.value.copy(frontCamera = front)
@@ -128,7 +144,7 @@ internal class LiveEngine(private val appContext: Context) {
             if (min <= 0) return@launch
             val recorder = runCatching {
                 AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    MediaRecorder.AudioSource.MIC,
                     16_000,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -148,7 +164,9 @@ internal class LiveEngine(private val appContext: Context) {
                     }
                     delay(50)
                 }
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
             } finally {
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
@@ -167,6 +185,7 @@ internal class LiveEngine(private val appContext: Context) {
             _state.value = _state.value.copy(
                 link = LiveLinkState.LocalPreview,
                 localPreview = true,
+                previewActive = _state.value.cameraOn,
                 error = null
             )
             startMicMeter()
@@ -174,29 +193,52 @@ internal class LiveEngine(private val appContext: Context) {
         }
         disconnectRoomOnly()
         stopMicMeter()
-        _state.value = _state.value.copy(link = LiveLinkState.Connecting, localPreview = false, error = null)
+        // Keep CameraX preview up until LiveKit is connected and a local video track exists.
+        _state.value = _state.value.copy(
+            link = LiveLinkState.Connecting,
+            localPreview = true,
+            previewActive = _state.value.cameraOn,
+            error = null
+        )
         try {
-            val created = LiveKit.create(appContext)
+            val created = LiveKit.create(
+                appContext,
+                overrides = LiveKitOverrides(
+                    audioOptions = AudioOptions(audioOutputType = AudioType.MediaAudioType())
+                )
+            )
             room = created
             listen(created)
             withContext(Dispatchers.IO) {
                 created.connect(token.url, token.token)
             }
             if (publish) {
-                created.localParticipant.setMicrophoneEnabled(_state.value.micOn)
-                if (_state.value.cameraOn) enableCamera(created, _state.value.frontCamera)
+                runLive { created.localParticipant.setMicrophoneEnabled(_state.value.micOn) }
+                if (_state.value.cameraOn) {
+                    // Release CameraX before LiveKit opens Camera2 so the camera is claimed once.
+                    _state.value = _state.value.copy(previewActive = false)
+                    delay(180)
+                    enableCamera(created, _state.value.frontCamera)
+                }
             }
             refreshTracks(created)
+            val localVideo = _state.value.localVideo
+            val keepPreview = publish && _state.value.cameraOn && localVideo == null
             _state.value = _state.value.copy(
                 link = LiveLinkState.Connected,
-                localPreview = false,
+                localPreview = keepPreview,
+                previewActive = keepPreview,
                 participantCount = 1 + created.remoteParticipants.size
             )
-        } catch (e: Exception) {
+            if (keepPreview) startMicMeter()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
             _state.value = _state.value.copy(
                 link = LiveLinkState.LocalPreview,
                 localPreview = true,
-                error = e.message ?: "Couldn't reach LiveKit"
+                previewActive = _state.value.cameraOn,
+                error = t.message ?: "Couldn't reach LiveKit"
             )
             startMicMeter()
         }
@@ -204,35 +246,62 @@ internal class LiveEngine(private val appContext: Context) {
 
     suspend fun setMic(on: Boolean) {
         _state.value = _state.value.copy(micOn = on)
-        room?.localParticipant?.setMicrophoneEnabled(on)
+        runLive { room?.localParticipant?.setMicrophoneEnabled(on) }
     }
 
     suspend fun setCamera(on: Boolean) {
-        _state.value = _state.value.copy(cameraOn = on)
+        _state.value = _state.value.copy(
+            cameraOn = on,
+            previewActive = on && (_state.value.localPreview || _state.value.localVideo == null),
+            localPreview = if (!on) false else _state.value.localPreview
+        )
         val r = room ?: return
-        if (on) enableCamera(r, _state.value.frontCamera) else r.localParticipant.setCameraEnabled(false)
-        refreshTracks(r)
+        try {
+            if (on) {
+                _state.value = _state.value.copy(previewActive = false)
+                delay(120)
+                enableCamera(r, _state.value.frontCamera)
+            } else {
+                runLive { r.localParticipant.setCameraEnabled(false) }
+            }
+            refreshTracks(r)
+            if (on && _state.value.localVideo == null) {
+                _state.value = _state.value.copy(localPreview = true, previewActive = true)
+            } else if (on) {
+                _state.value = _state.value.copy(localPreview = false, previewActive = false)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            _state.value = _state.value.copy(localPreview = on, previewActive = on, cameraOn = on)
+        }
     }
 
     suspend fun flipCamera() {
         val next = !_state.value.frontCamera
         _state.value = _state.value.copy(frontCamera = next)
-        val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-        if (track != null) {
-            track.switchCamera(position = if (next) CameraPosition.FRONT else CameraPosition.BACK)
+        try {
+            val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+            if (track != null) {
+                track.switchCamera(position = if (next) CameraPosition.FRONT else CameraPosition.BACK)
+            }
+            applyTorch()
+            room?.let { refreshTracks(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
         }
-        applyTorch()
-        room?.let { refreshTracks(it) }
     }
 
     fun setTorch(on: Boolean) {
         _state.value = _state.value.copy(torch = on)
-        applyTorch()
-        val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-        runCatching {
+        try {
+            applyTorch()
+            val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
             val hardware = on && !_state.value.frontCamera
             track?.javaClass?.methods?.firstOrNull { it.name == "enableTorch" && it.parameterTypes.size == 1 }
                 ?.invoke(track, hardware)
+        } catch (_: Throwable) {
         }
     }
 
@@ -242,10 +311,18 @@ internal class LiveEngine(private val appContext: Context) {
     }
 
     fun disconnect() {
-        stopMicMeter()
-        disconnectRoomOnly()
-        camera = null
-        _state.value = LiveEngineState()
+        try {
+            stopMicMeter()
+            disconnectRoomOnly()
+            camera = null
+            _state.value = LiveEngineState()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            room = null
+            camera = null
+            _state.value = LiveEngineState()
+        }
     }
 
     private fun disconnectRoomOnly() {
@@ -257,26 +334,29 @@ internal class LiveEngine(private val appContext: Context) {
     }
 
     private suspend fun enableCamera(room: Room, front: Boolean) {
-        val options = LocalVideoTrackOptions(
-            position = if (front) CameraPosition.FRONT else CameraPosition.BACK,
-            captureParams = VideoCaptureParameter(1920, 1080, 30)
-        )
-        room.localParticipant.videoTrackCaptureDefaults = options
-        room.localParticipant.videoTrackPublishDefaults = VideoTrackPublishDefaults(
-            videoEncoding = VideoEncoding(maxBitrate = 3_000_000, maxFps = 30),
-            simulcast = true,
-            videoCodec = "VP8",
-            simulcastLayers = listOf(VideoPreset169.H720, VideoPreset169.H360)
-        )
-        room.localParticipant.setCameraEnabled(true)
-        val track = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-        if (track != null && track.options.position != options.position) {
-            track.switchCamera(position = options.position)
-        }
-        // Ask the capturer for 1080p when the runtime exposes VideoPreset169.H1080.
-        runCatching {
-            val preset = VideoPreset169.H1080
-            track?.restartTrack(LocalVideoTrackOptions(position = options.position, captureParams = preset.capture))
+        try {
+            val capture = runCatching { VideoPreset169.H1080.capture }.getOrElse {
+                VideoCaptureParameter(1920, 1080, 30)
+            }
+            val options = LocalVideoTrackOptions(
+                position = if (front) CameraPosition.FRONT else CameraPosition.BACK,
+                captureParams = capture
+            )
+            room.localParticipant.videoTrackCaptureDefaults = options
+            room.localParticipant.videoTrackPublishDefaults = VideoTrackPublishDefaults(
+                videoEncoding = VideoEncoding(maxBitrate = 3_000_000, maxFps = 30),
+                simulcast = true,
+                videoCodec = "VP8",
+                simulcastLayers = listOf(VideoPreset169.H720, VideoPreset169.H360)
+            )
+            room.localParticipant.setCameraEnabled(true)
+            val track = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+            if (track != null && track.options.position != options.position) {
+                runCatching { track.switchCamera(position = options.position) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
         }
     }
 
@@ -289,49 +369,60 @@ internal class LiveEngine(private val appContext: Context) {
     private fun listen(room: Room) {
         eventsJob?.cancel()
         eventsJob = scope.launch {
-            room.events.collect { event ->
-                when (event) {
-                    is RoomEvent.Reconnecting -> _state.value = _state.value.copy(link = LiveLinkState.Reconnecting)
-                    is RoomEvent.Reconnected -> {
-                        _state.value = _state.value.copy(link = LiveLinkState.Connected)
-                        refreshTracks(room)
-                    }
-                    is RoomEvent.Disconnected -> _state.value = _state.value.copy(link = LiveLinkState.Failed)
-                    is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed,
-                    is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
-                    is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
-                    is RoomEvent.LocalTrackSubscribed -> refreshTracks(room)
-                    is RoomEvent.ConnectionQualityChanged -> {
-                        if (event.participant == room.localParticipant) {
-                            _state.value = _state.value.copy(quality = mapQuality(event.quality))
+            try {
+                room.events.collect { event ->
+                    when (event) {
+                        is RoomEvent.Reconnecting -> _state.value = _state.value.copy(link = LiveLinkState.Reconnecting)
+                        is RoomEvent.Reconnected -> {
+                            _state.value = _state.value.copy(link = LiveLinkState.Connected)
+                            refreshTracks(room)
                         }
+                        is RoomEvent.Disconnected -> _state.value = _state.value.copy(link = LiveLinkState.Failed)
+                        is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed,
+                        is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
+                        is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
+                        is RoomEvent.LocalTrackSubscribed -> refreshTracks(room)
+                        is RoomEvent.ConnectionQualityChanged -> {
+                            if (event.participant == room.localParticipant) {
+                                _state.value = _state.value.copy(quality = mapQuality(event.quality))
+                            }
+                        }
+                        is RoomEvent.ActiveSpeakersChanged -> {
+                            _state.value = _state.value.copy(
+                                speakingIds = event.speakers.mapNotNull { it.identity?.value ?: it.sid.value }.toSet()
+                            )
+                        }
+                        else -> Unit
                     }
-                    is RoomEvent.ActiveSpeakersChanged -> {
-                        _state.value = _state.value.copy(
-                            speakingIds = event.speakers.mapNotNull { it.identity?.value ?: it.sid.value }.toSet()
-                        )
-                    }
-                    else -> Unit
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
             }
         }
     }
 
     private fun refreshTracks(room: Room) {
-        val local = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-        val remotes = mutableMapOf<String, VideoTrack>()
-        room.remoteParticipants.values.forEach { p ->
-            val track = p.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-            val key = p.identity?.value ?: p.sid.value
-            if (track != null) remotes[key] = track
+        try {
+            val publication = room.localParticipant.getTrackPublication(Track.Source.CAMERA)
+            val local = publication?.track as? VideoTrack
+            val remotes = mutableMapOf<String, VideoTrack>()
+            room.remoteParticipants.values.forEach { p ->
+                val track = p.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+                val key = p.identity?.value ?: p.sid.value
+                if (track != null) remotes[key] = track
+            }
+            val micPub = room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)
+            _state.value = _state.value.copy(
+                localVideo = local,
+                remoteVideo = remotes,
+                participantCount = 1 + room.remoteParticipants.size,
+                localPreview = if (_state.value.cameraOn && local == null) true else if (local != null) false else _state.value.localPreview,
+                previewActive = _state.value.cameraOn && local == null,
+                micOn = if (micPub != null) micPub.muted != true else _state.value.micOn
+            )
+        } catch (_: Throwable) {
         }
-        _state.value = _state.value.copy(
-            localVideo = local,
-            remoteVideo = remotes,
-            participantCount = 1 + room.remoteParticipants.size,
-            cameraOn = local != null && room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.muted != true,
-            micOn = room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.muted != true
-        )
     }
 
     private fun mapQuality(q: ConnectionQuality) = when (q) {
@@ -340,6 +431,15 @@ internal class LiveEngine(private val appContext: Context) {
         ConnectionQuality.POOR -> LiveQuality.Poor
         ConnectionQuality.LOST -> LiveQuality.Lost
         else -> LiveQuality.Unknown
+    }
+
+    private suspend fun runLive(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
     }
 }
 
@@ -362,20 +462,27 @@ internal fun LiveCameraPreview(
     }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     DisposableEffect(enabled, front, lifecycleOwner) {
-        if (!enabled) {
+        var disposed = false
+        var provider: ProcessCameraProvider? = null
+        fun unbindQuietly() {
             boundCamera = null
             engine.bindPreviewCamera(null, front)
-            return@DisposableEffect onDispose { }
+            runCatching { provider?.unbindAll() }
         }
-        var disposed = false
+        if (!enabled) {
+            unbindQuietly()
+            return@DisposableEffect onDispose { unbindQuietly() }
+        }
         val future = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
-        var provider: ProcessCameraProvider? = null
         val listener = Runnable {
             if (disposed) return@Runnable
-            runCatching {
+            try {
                 val p = future.get()
-                if (disposed) return@runCatching
+                if (disposed) {
+                    runCatching { p.unbindAll() }
+                    return@Runnable
+                }
                 provider = p
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -383,19 +490,18 @@ internal fun LiveCameraPreview(
                 val cam = p.bindToLifecycle(lifecycleOwner, selector, preview)
                 if (disposed) {
                     runCatching { p.unbindAll() }
-                    return@runCatching
+                    return@Runnable
                 }
                 boundCamera = cam
                 engine.bindPreviewCamera(cam, front)
                 engine.setTorch(torch)
+            } catch (_: Throwable) {
             }
         }
         future.addListener(listener, executor)
         onDispose {
             disposed = true
-            boundCamera = null
-            engine.bindPreviewCamera(null, front)
-            runCatching { provider?.unbindAll() }
+            unbindQuietly()
         }
     }
     LaunchedEffect(torch, boundCamera, front) {
@@ -473,17 +579,19 @@ internal fun LiveKitVideo(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
             TextureViewRenderer(context).apply {
-                room.initVideoRenderer(this)
-                setMirror(mirror)
-                track.addRenderer(this)
+                runCatching {
+                    room.initVideoRenderer(this)
+                    setMirror(mirror)
+                    track.addRenderer(this)
+                }
             }
         },
         update = { view ->
-            view.setMirror(mirror)
+            runCatching { view.setMirror(mirror) }
         },
         onRelease = { view ->
-            track.removeRenderer(view)
-            view.release()
+            runCatching { track.removeRenderer(view) }
+            runCatching { view.release() }
         }
     )
 }

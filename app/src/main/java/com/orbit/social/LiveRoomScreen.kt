@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
@@ -125,6 +127,9 @@ private fun LiveRoomPage(
     val sparks = remember { mutableStateListOf<Long>() }
     var sparkSeq by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var statsOpen by remember { mutableStateOf(false) }
+    var totalViews by remember { mutableStateOf(stream.viewerCount.coerceAtLeast(1)) }
+    var sparkCount by remember { mutableStateOf(stream.totalReactions) }
     val signedIn = Auth.email(context) != null
     val hudAlpha by animateFloatAsState(if (ui.cleanView) 0f else 1f, label = "liveHud")
 
@@ -151,6 +156,9 @@ private fun LiveRoomPage(
         }
         val role = if (asHost) LiveRole.Host else LiveRole.Viewer
         ui = ui.copy(role = role, stream = stream)
+        if (asHost || role == LiveRole.Cohost) {
+            engine.applyHostMedia(ui.cameraOn, ui.micOn, ui.frontCamera, ui.torch)
+        }
         try {
             if (signedIn) {
                 val token = LiveRepository.fetchToken(context, stream.id, role)
@@ -162,7 +170,6 @@ private fun LiveRoomPage(
             if (LiveRepository.isBanned(context, stream.id)) ui = LiveLogic.reduce(ui, LiveRoomEvent.Banned)
             if (asHost) {
                 engine.setMic(ui.micOn)
-                engine.setCamera(ui.cameraOn)
                 engine.setTorch(ui.torch && ui.cameraOn)
             }
         } catch (e: CancellationException) {
@@ -181,6 +188,8 @@ private fun LiveRoomPage(
                 val fresh = LiveRepository.fetchStream(context, stream.id)
                 if (fresh != null) {
                     ui = LiveLogic.reduce(ui, LiveRoomEvent.Stream(fresh))
+                    totalViews = maxOf(totalViews, fresh.viewerCount, fresh.peakViewers)
+                    sparkCount = maxOf(sparkCount, fresh.totalReactions)
                     if (!fresh.live && ui.summary == null) {
                         ui = LiveLogic.reduce(ui, LiveRoomEvent.Ended(LiveLogic.summaryOf(fresh, ui.messages.size, now)))
                     }
@@ -237,6 +246,7 @@ private fun LiveRoomPage(
         sparkSeq += 1L
         val id = sparkSeq
         sparks.add(id)
+        sparkCount += 1
         scope.launch {
             LiveRepository.incrementReactions(context, current.id, 1)
             engine.publishReaction()
@@ -261,10 +271,18 @@ private fun LiveRoomPage(
             }
             Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
                 when {
-                    local && engineState.localPreview && ui.cameraOn ->
-                        LiveCameraPreview(engine, ui.frontCamera, ui.torch, enabled = active, modifier = Modifier.fillMaxSize())
-                    track != null && ui.cameraOn || (!local && track != null) ->
-                        LiveKitVideo(engine, track, mirror = local && ui.frontCamera, modifier = Modifier.fillMaxSize())
+                    local && ui.cameraOn && track != null && !engineState.localPreview ->
+                        LiveKitVideo(engine, track, mirror = ui.frontCamera, modifier = Modifier.fillMaxSize())
+                    local && ui.cameraOn ->
+                        LiveCameraPreview(
+                            engine,
+                            ui.frontCamera,
+                            ui.torch,
+                            enabled = active && engineState.previewActive,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    !local && track != null ->
+                        LiveKitVideo(engine, track, mirror = false, modifier = Modifier.fillMaxSize())
                     else -> LiveAudioWaveform(engineState.micLevel, active = true, modifier = Modifier.fillMaxWidth().height(140.dp).padding(32.dp))
                 }
             }
@@ -279,6 +297,8 @@ private fun LiveRoomPage(
                 reconnecting = ui.link == LiveLinkState.Reconnecting,
                 following = ui.followingHost,
                 isHost = asHost,
+                sparks = sparkCount,
+                onOpenStats = { statsOpen = true },
                 onFollow = {
                     if (!signedIn) onNeedSignIn()
                     else {
@@ -325,7 +345,11 @@ private fun LiveRoomPage(
             }
             Box(Modifier.fillMaxWidth()) {
                 LiveBottomFade(Modifier.align(Alignment.BottomCenter))
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
                     LiveChatFeed(
                         messages = ui.messages,
                         pinnedText = current.pinnedMessageText,
@@ -399,19 +423,10 @@ private fun LiveRoomPage(
                             ui = LiveLogic.reduce(ui, LiveRoomEvent.Torch(next))
                             engine.setTorch(next)
                         },
-
                         onPoll = { pollOpen = true },
                         onStage = { stageOpen = true },
-                        onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(!ui.cleanView)) },
-                        onEnd = {
-                            if (asHost) {
-                                scope.launch {
-                                    val ended = LiveRepository.endStream(context, current.id) ?: current
-                                    ui = LiveLogic.reduce(ui, LiveRoomEvent.Ended(LiveLogic.summaryOf(ended, ui.messages.size, System.currentTimeMillis())))
-                                    engine.disconnect()
-                                }
-                            } else onClose()
-                        }
+                        onStats = { statsOpen = true },
+                        onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(!ui.cleanView)) }
                     )
                 }
             }
@@ -426,6 +441,19 @@ private fun LiveRoomPage(
                     .clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.45f))
                     .noRippleClickable { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        if (statsOpen) {
+            LiveStatsOverlay(
+                totalViews = totalViews.coerceAtLeast(current.viewerCount),
+                peakViewers = current.peakViewers.coerceAtLeast(current.viewerCount),
+                sparks = sparkCount,
+                messages = ui.messages.size,
+                elapsed = elapsed,
+                localPreview = ui.localPreview,
+                quality = ui.quality,
+                reconnecting = ui.link == LiveLinkState.Reconnecting,
+                onClose = { statsOpen = false }
             )
         }
         if (stageOpen) {
