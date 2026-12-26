@@ -452,9 +452,10 @@ private fun OrbitApp() {
     val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
     val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
     val barVisible = feedChrome && !nearbySheetOpen && !state.inboxChatOpen
-    val immersive = feedChrome && (state.tab == 0 || state.tab == 1)
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
+    // Friends is only a full-bleed feed once there is an account; signed out it follows the theme.
+    val immersive = feedChrome && (state.tab == 0 || (state.tab == 1 && signedIn))
     val onProfile = barVisible && state.tab >= 3 && signedIn
     val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
     // The feed, create studio, and profile video player stay dark over full-bleed video.

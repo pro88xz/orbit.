@@ -88,7 +88,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = .5f)).noRippleClickable(onClick = onClose)) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().padding(top = 36.dp)
+            Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.bg)
                 .noRippleClickable {}
                 .navigationBarsPadding().imePadding()
@@ -105,7 +105,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                 when (mode) { null -> "Original videos only."; true -> "Create your account"; false -> "Log in" },
                 color = c.muted, fontSize = 15.sp
             )
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(40.dp))
             if (resetMode) {
                 SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
                 fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
@@ -142,13 +142,14 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
 @Composable
 private fun SheetButton(label: String, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = OrbitTheme.colors
+    val card = if (c.isDark) c.panel else Color.White
+    val fill = if (filled) OrbitSignal.copy(alpha = if (enabled) 1f else .4f) else card
     Box(
-        Modifier.padding(bottom = 10.dp).fillMaxWidth().height(52.dp).clip(CircleShape)
-            .background(if (filled) c.accent.copy(alpha = if (enabled) 1f else .3f) else Color.Transparent)
-            .border(1.dp, if (filled) Color.Transparent else c.line, CircleShape)
+        Modifier.padding(bottom = 14.dp).fillMaxWidth().height(54.dp)
+            .liftedProfile(CircleShape, 27.dp, 20.dp, 8.dp, if (enabled) 0.14f else 0f, fill = fill, hairline = !filled)
             .noRippleClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (filled) c.onAccent else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(label, color = if (filled) OrbitVoid else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
