@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -97,10 +96,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         ) {
             Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.align(Alignment.Start).noRippleClickable { back() }.padding(4.dp))
             Spacer(Modifier.height(20.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_splash_icon), null, tint = c.ink, modifier = Modifier.size(60.dp))
-                Text("orbit", color = c.ink, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
-            }
+            Text("orbit", color = c.ink, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
             Text(
                 when (mode) { null -> "Original videos only."; true -> "Create your account"; false -> "Log in" },
                 color = c.muted, fontSize = 15.sp

@@ -159,7 +159,7 @@ internal const val RING_OUTER = 1
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Hands off from the system launch screen (black + ring icon) to LaunchScreen.
+        // Hands off from the system launch screen (Void + wordmark) to LaunchScreen.
         installSplashScreen()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

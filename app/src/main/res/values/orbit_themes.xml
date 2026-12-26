@@ -5,7 +5,7 @@
         <item name="android:windowBackground">#0B0B0C</item>
     </style>
 
-    <!-- Launch screen: Void with the ring icon in the centre. The wordmark is drawn by LaunchScreen. -->
+    <!-- Launch screen: Void with the locked-in wordmark in the centre, matching LaunchScreen. -->
     <style name="Theme.Orbit.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#0B0B0C</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_icon</item>
