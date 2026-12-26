@@ -14,7 +14,7 @@ Orbit is a short-video app for Android, built to compete directly with TikTok.
 
 - Vertical video feed with like, save, share, seek and real view counts
 - **Your Orbit** (private publishing history), **Nearby** (opt-in, city-level), **Discover** (worldwide), and **Friends** (mutual follows)
-- Record (15 s or 60 s, flash and flip) or pick a video, then share it (up to 50 MB)
+- Record in the app (15 s and 60 s at 1080p, 3 min at 720p, flash and flip) or pick a video, then share it (up to 50 MB)
 - Email and password accounts, Continue with Google, saved passwords
 - Database-generated unique usernames, plus username editing on Edit profile
 - Profile name, bio, link, photo and cover synced to Supabase

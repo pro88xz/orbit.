@@ -136,7 +136,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
@@ -255,17 +254,26 @@ private fun TagChip(label: String, onClick: () -> Unit) {
 // ───────────────────────────── Camera ─────────────────────────────
 
 /**
- * limitMs == 0 is a photo, -1 opens the Text composer, and 10m is a placeholder (uploads are capped
- * at 50 MB, so a 10-minute clip can't be shared yet). Bitrates keep a full-length clip under the cap.
+ * limitMs == 0 is a photo. Uploads are capped at 50 MB, so each mode spends that budget on quality:
+ * short clips get 1080p at a high bitrate, the 60 second mode 1080p at a lower one, and the 3 minute
+ * mode stays at 720p because 1080p would be starved of bits at that length. bitrate x length (plus
+ * audio) stays under [CAMERA_BYTE_BUDGET], and the recorder also stops itself if a clip runs over.
  */
-private data class CaptureMode(val label: String, val limitMs: Long, val bitrate: Int)
+private data class CaptureMode(val label: String, val limitMs: Long, val bitrate: Int, val fullHd: Boolean = false)
 
 private val captureModes = listOf(
-    CaptureMode("15s", 15_000L, 2_500_000),
-    CaptureMode("60s", 60_000L, 2_200_000),
-    CaptureMode("3m", 180_000L, 1_800_000),
+    CaptureMode("15s", 15_000L, 16_000_000, fullHd = true),   // ~31 MB at full length
+    CaptureMode("60s", 60_000L, 5_500_000, fullHd = true),    // ~42 MB at full length
+    CaptureMode("3m", 180_000L, 1_800_000),                   // ~43 MB at full length, 720p
     CaptureMode("Photo", 0L, 0)
 )
+
+/** 46 MiB: leaves about 4 MiB under the 50 MiB upload cap for stitching clips and the container. */
+private const val CAMERA_BYTE_BUDGET = 46L * 1024 * 1024
+
+private fun clipBytes(context: Context, uri: android.net.Uri): Long =
+    runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }
+        .getOrNull()?.takeIf { it > 0 } ?: 0L
 
 private fun hasPermission(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -374,10 +382,14 @@ private fun CameraCapture(state: OrbitState) {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(95).build() }
     val videoCapture = remember(modeIndex) {
         val recorder = Recorder.Builder()
-            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+            .setQualitySelector(
+                if (mode.fullHd) QualitySelector.fromOrderedList(
+                    listOf(Quality.FHD, Quality.HD, Quality.SD), FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+                ) else QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+            )
             .apply { if (mode.bitrate > 0) setTargetVideoEncodingBitRate(mode.bitrate) }
             .build()
         VideoCapture.Builder(recorder).setTargetFrameRate(Range(15, 30)).build()
@@ -497,7 +509,9 @@ private fun CameraCapture(state: OrbitState) {
 
     fun startRecording() {
         val remaining = (mode.limitMs - clipsRef[0].sumOf { it.durationMs }).coerceAtLeast(0L)
-        if (remaining < 400L) {
+        // Clips are stitched into one upload, so the size budget is shared across every clip so far.
+        val remainingBytes = CAMERA_BYTE_BUDGET - clipsRef[0].sumOf { clipBytes(context, it.uri) }
+        if (remaining < 400L || remainingBytes < 1_500_000L) {
             Notice.show("That's the full length for this mode")
             return
         }
@@ -509,6 +523,7 @@ private fun CameraCapture(state: OrbitState) {
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
             .setDurationLimitMillis(remaining)
+            .setFileSizeLimit(remainingBytes)
             .build()
         var pending = videoCapture.output.prepareRecording(context, output)
         if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
@@ -527,7 +542,9 @@ private fun CameraCapture(state: OrbitState) {
                     recording = false
                     elapsedMs = 0L
                     // Hitting the length limit ends the clip normally; the file is fine.
-                    val ok = !event.hasError() || event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                    val ok = !event.hasError() ||
+                        event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ||
+                        event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
                     if (!alive[0]) return@start
                     val uri = event.outputResults.outputUri
                     if (!ok) {
