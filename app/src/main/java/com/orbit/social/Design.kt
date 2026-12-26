@@ -86,10 +86,55 @@ internal object OrbitNav {
     const val CREATE_SATELLITE_HALO_DP = 4.5f
     const val CREATE_SATELLITE_DOT_DP = 3f
     const val CREATE_CANVAS_DP = 52
+    /** Light-mode Void badge matches the dark-mode Create footprint. */
+    const val CREATE_LIGHT_BADGE_DP = CREATE_RING_DP
+    /** Signal ring sits inside the Void badge at 82% of the badge radius. */
+    const val CREATE_LIGHT_RING_RADIUS_RATIO = 0.82f
     const val VISIBLE_LABELS = true
     const val CREATE_VISIBLE_LABEL = false
     const val CREATE_CONTENT_DESCRIPTION = "Create"
 }
+
+/**
+ * Create-button colours. Dark mode keeps the Orbit Ring; light mode uses the
+ * Void Badge + Signal Ring so the control stays high-contrast on Bone bars.
+ */
+internal data class OrbitCreateButtonSpec(
+    val dark: Boolean,
+    val badge: Color?,
+    val ring: Color,
+    val disc: Color?,
+    val plus: Color,
+    val satellite: Color,
+    val halo: Color,
+)
+
+internal fun orbitCreateButtonSpec(dark: Boolean): OrbitCreateButtonSpec =
+    if (dark) {
+        OrbitCreateButtonSpec(
+            dark = true,
+            badge = null,
+            ring = OrbitSignal,
+            disc = OrbitBone,
+            plus = OrbitVoid,
+            satellite = OrbitSignal,
+            halo = OrbitVoid,
+        )
+    } else {
+        OrbitCreateButtonSpec(
+            dark = false,
+            badge = OrbitVoid,
+            ring = OrbitSignal,
+            disc = null,
+            plus = OrbitBone,
+            satellite = OrbitSignal,
+            halo = OrbitVoid,
+        )
+    }
+
+/** Light-mode Signal ring radius, inset inside the Void badge. */
+internal fun orbitCreateLightRingRadius(badgeDiameter: Float): Float =
+    (badgeDiameter / 2f) * OrbitNav.CREATE_LIGHT_RING_RADIUS_RATIO
 
 /** Liked posts use Heart Red; unliked posts stay Bone. */
 internal fun orbitLikeIconTint(liked: Boolean): Color = if (liked) OrbitHeartRed else OrbitBone

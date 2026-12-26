@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,12 +22,37 @@ class LayoutRegressionTest {
         val create = main.substringAfter("private fun CreateNavItem(").substringBefore("\n}")
         assertFalse("CreateNavItem must wrap its ring so the bar cannot expand", create.contains("fillMaxHeight"))
         assertTrue(create.contains("Canvas("))
-        assertTrue(create.contains("OrbitSignal"))
-        assertTrue(create.contains("OrbitBone"))
-        assertTrue(create.contains("OrbitVoid"))
+        assertTrue(create.contains("orbitCreateButtonSpec"))
+        assertTrue(create.contains("OrbitTheme.colors.isDark"))
         assertTrue(create.contains("orbitCreateSatelliteOffset"))
+        assertTrue(create.contains("orbitCreateLightRingRadius"))
         assertTrue(create.contains("OrbitNav.CREATE_CONTENT_DESCRIPTION"))
         assertTrue(create.contains("indication = null"))
+        val darkCreate = create.substringAfter("if (spec.dark)").substringBefore("} else {")
+        assertTrue(darkCreate.contains("drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))"))
+        assertTrue(darkCreate.contains("drawCircle(color = spec.disc ?: OrbitBone, radius = discRadius)"))
+        assertTrue(darkCreate.contains("color = spec.plus"))
+        assertTrue(darkCreate.contains("color = spec.halo"))
+        assertTrue(darkCreate.contains("color = spec.satellite"))
+        assertTrue(darkCreate.contains("(OrbitNav.CREATE_RING_DP.dp.toPx() - stroke) / 2f"))
+        val lightCreate = create.substringAfter("} else {")
+        assertTrue(lightCreate.contains("drawCircle(color = spec.badge ?: OrbitVoid, radius = badgeRadius)"))
+        assertTrue(lightCreate.contains("drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))"))
+        assertTrue(lightCreate.contains("color = spec.plus"))
+        assertTrue(lightCreate.contains("color = spec.halo"))
+        assertTrue(lightCreate.contains("color = spec.satellite"))
+        val darkSpec = orbitCreateButtonSpec(dark = true)
+        assertEquals(OrbitSignal, darkSpec.ring)
+        assertEquals(OrbitBone, darkSpec.disc)
+        assertEquals(OrbitVoid, darkSpec.plus)
+        assertEquals(OrbitVoid, darkSpec.halo)
+        assertEquals(OrbitSignal, darkSpec.satellite)
+        val lightSpec = orbitCreateButtonSpec(dark = false)
+        assertEquals(OrbitVoid, lightSpec.badge)
+        assertEquals(OrbitVoid, lightSpec.halo)
+        assertEquals(OrbitSignal, lightSpec.ring)
+        assertEquals(OrbitSignal, lightSpec.satellite)
+        assertEquals(OrbitBone, lightSpec.plus)
         assertEqualsBarHeight()
     }
 
