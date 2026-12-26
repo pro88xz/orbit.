@@ -230,9 +230,13 @@ internal fun CreateFlow(state: OrbitState) {
             state.createTab == TAB_LIVE -> LiveStudioScreen(
                 onClose = { state.createTab = TAB_CAMERA },
                 onWatchLive = { state.liveDiscoveryOpen = true },
-                onLive = { stream, _ ->
+                onLive = { stream, draft ->
+                    // Close Create before the live room mounts so CameraScreen never binds CameraX
+                    // underneath LiveRoomScreen.
+                    state.createOpen = false
                     state.createTab = TAB_CAMERA
                     state.liveAsHost = true
+                    state.liveHostDraft = draft
                     state.liveRoom = stream
                     state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
                 }

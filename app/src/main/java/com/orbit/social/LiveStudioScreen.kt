@@ -5,7 +5,13 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -29,7 +35,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -47,16 +56,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.sin
 
 @Composable
 internal fun LiveStudioScreen(
@@ -94,21 +108,25 @@ internal fun LiveStudioScreen(
             engine.disconnect()
         }
     }
+    LaunchedEffect(draft.torch, draft.frontCamera, draft.cameraOn) {
+        engine.setTorch(draft.torch && draft.cameraOn)
+    }
 
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         if (granted && draft.cameraOn) {
-            LiveCameraPreview(engine, draft.frontCamera, draft.torch, enabled = countdown == 0, modifier = Modifier.fillMaxSize())
+            LiveCameraPreview(engine, draft.frontCamera, draft.torch, enabled = true, modifier = Modifier.fillMaxSize())
         } else {
             Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
-                LiveAudioWaveform(engineState.micLevel, active = granted, modifier = Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 40.dp))
+                LiveAudioWaveform(engineState.micLevel, active = granted && draft.micOn, modifier = Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 40.dp))
             }
         }
+        LiveFrontFillLight(enabled = granted && draft.cameraOn && draft.frontCamera && draft.torch)
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(160.dp)
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = 0.7f), androidx.compose.ui.graphics.Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = 0.7f), Color.Transparent)))
         )
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(26.dp).noRippleClickable(onClick = onClose))
@@ -120,26 +138,46 @@ internal fun LiveStudioScreen(
                 color = OrbitBone,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.noRippleClickable(onClick = onWatchLive)
+                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
+                    .background(OrbitBone.copy(alpha = 0.12f))
+                    .border(1.dp, OrbitBone.copy(alpha = 0.16f), RoundedCornerShape(OrbitRadius.pill))
+                    .noRippleClickable(onClick = onWatchLive)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             )
         }
+        StudioMicPill(
+            level = engineState.micLevel,
+            muted = !draft.micOn || !granted,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 16.dp, top = 58.dp)
+                .noRippleClickable {
+                    val next = !draft.micOn
+                    draft = draft.copy(micOn = next)
+                    scope.launch { engine.setMic(next) }
+                }
+        )
         Column(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            StudioRound(Icons.Outlined.Cameraswitch, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera, torch = false) }
-            StudioRound(Icons.Outlined.FlashOn, "Torch", active = draft.torch) {
-                if (!draft.frontCamera) draft = draft.copy(torch = !draft.torch)
-            }
+            StudioRound(
+                if (draft.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff,
+                if (draft.cameraOn) "Camera on" else "Camera off",
+                active = draft.cameraOn
+            ) { draft = draft.copy(cameraOn = !draft.cameraOn) }
+            StudioRound(Icons.Outlined.Cameraswitch, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
+            StudioRound(
+                if (draft.torch) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                if (draft.torch) "Flash on" else "Flash off",
+                active = draft.torch
+            ) { draft = draft.copy(torch = !draft.torch) }
         }
-        val ring by animateFloatAsState(0.35f + engineState.micLevel * 0.65f, label = "micRing")
-        Box(
-            Modifier.align(Alignment.Center).size(92.dp).graphicsLayer { alpha = 0.9f }
-                .border((2 + 6 * ring).dp, OrbitSignal.copy(alpha = 0.35f + 0.5f * engineState.micLevel), CircleShape)
-        )
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, OrbitVoid.copy(alpha = 0.92f))))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, OrbitVoid.copy(alpha = 0.78f), OrbitVoid.copy(alpha = 0.96f))
+                    )
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
@@ -180,6 +218,7 @@ internal fun LiveStudioScreen(
                 )
                 Spacer(Modifier.width(12.dp))
                 Text("Co-hosts", color = OrbitBone.copy(alpha = 0.8f), fontSize = 13.sp)
+                Spacer(Modifier.width(10.dp))
                 Switch(
                     checked = draft.allowGuests,
                     onCheckedChange = { draft = draft.copy(allowGuests = it) },
@@ -210,15 +249,23 @@ internal fun LiveStudioScreen(
                         starting = true
                         error = null
                         scope.launch {
-                            for (n in 3 downTo 1) {
-                                countdown = n
-                                delay(700)
+                            try {
+                                for (n in 3 downTo 1) {
+                                    countdown = n
+                                    delay(700)
+                                }
+                                countdown = 0
+                                val stream = LiveRepository.createStream(context, draft)
+                                starting = false
+                                if (stream == null) error = "Couldn't start live. Sign in and try again."
+                                else onLive(stream, draft)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                countdown = 0
+                                starting = false
+                                error = "Couldn't start live. Sign in and try again."
                             }
-                            countdown = 0
-                            val stream = LiveRepository.createStream(context, draft)
-                            starting = false
-                            if (stream == null) error = "Couldn't start live. Sign in and try again."
-                            else onLive(stream, draft)
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -240,6 +287,46 @@ internal fun LiveStudioScreen(
                 }.padding(horizontal = 18.dp, vertical = 8.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun StudioMicPill(level: Float, muted: Boolean, modifier: Modifier = Modifier) {
+    val phase by rememberInfiniteTransition(label = "studioMic").animateFloat(
+        0f, 6.28f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "studioMicPhase"
+    )
+    Row(
+        modifier
+            .clip(RoundedCornerShape(OrbitRadius.pill))
+            .background(OrbitVoid.copy(alpha = 0.55f))
+            .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(OrbitRadius.pill))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
+            val bars = 4
+            val gap = size.width / bars
+            val energy = if (muted) 0.12f else (0.22f + level * 0.78f)
+            for (i in 0 until bars) {
+                val wave = (sin((phase + i * 0.9f).toDouble()).toFloat() * 0.5f + 0.5f)
+                val h = size.height * (0.22f + 0.78f * wave * energy)
+                val x = gap * i + gap / 2f
+                drawLine(
+                    color = if (muted) OrbitBone.copy(alpha = 0.4f) else OrbitSignal,
+                    start = Offset(x, size.height / 2f - h / 2f),
+                    end = Offset(x, size.height / 2f + h / 2f),
+                    strokeWidth = 3.2f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (muted) "Muted" else "Mic ready",
+            color = OrbitBone,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

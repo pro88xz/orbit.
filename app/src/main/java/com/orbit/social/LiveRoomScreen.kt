@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -61,7 +62,8 @@ internal fun LiveRoomScreen(
     onFollow: (String, Boolean) -> Unit,
     onOpenProfile: (String) -> Unit,
     onClose: () -> Unit,
-    onNeedSignIn: () -> Unit
+    onNeedSignIn: () -> Unit,
+    hostDraft: LiveStudioDraft = LiveStudioDraft()
 ) {
     val rooms = remember(start.id, catalog) {
         val list = catalog.filter { it.live }.ifEmpty { listOf(start) }
@@ -79,7 +81,8 @@ internal fun LiveRoomScreen(
             onFollow = onFollow,
             onOpenProfile = onOpenProfile,
             onClose = onClose,
-            onNeedSignIn = onNeedSignIn
+            onNeedSignIn = onNeedSignIn,
+            hostDraft = hostDraft
         )
     }
 }
@@ -93,20 +96,34 @@ private fun LiveRoomPage(
     onFollow: (String, Boolean) -> Unit,
     onOpenProfile: (String) -> Unit,
     onClose: () -> Unit,
-    onNeedSignIn: () -> Unit
+    onNeedSignIn: () -> Unit,
+    hostDraft: LiveStudioDraft
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val engine = remember(stream.id) { LiveEngine(context.applicationContext) }
     val engineState by engine.state.collectAsState()
-    var ui by remember(stream.id) { mutableStateOf(LiveRoomUi(stream = stream, role = if (asHost) LiveRole.Host else LiveRole.Viewer, followingHost = following)) }
+    var ui by remember(stream.id) {
+        mutableStateOf(
+            LiveRoomUi(
+                stream = stream,
+                role = if (asHost) LiveRole.Host else LiveRole.Viewer,
+                followingHost = following,
+                frontCamera = if (asHost) hostDraft.frontCamera else true,
+                torch = if (asHost) hostDraft.torch else false,
+                cameraOn = if (asHost) hostDraft.cameraOn else true,
+                micOn = if (asHost) hostDraft.micOn else true
+            )
+        )
+    }
     var draft by remember { mutableStateOf("") }
     var stageOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
     var pollQuestion by remember { mutableStateOf("") }
     var pollOptions by remember { mutableStateOf(listOf("", "")) }
     val sparks = remember { mutableStateListOf<Long>() }
+    var sparkSeq by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val signedIn = Auth.email(context) != null
     val hudAlpha by animateFloatAsState(if (ui.cleanView) 0f else 1f, label = "liveHud")
@@ -134,47 +151,63 @@ private fun LiveRoomPage(
         }
         val role = if (asHost) LiveRole.Host else LiveRole.Viewer
         ui = ui.copy(role = role, stream = stream)
-        if (signedIn) {
-            val token = LiveRepository.fetchToken(context, stream.id, role)
-            if (token != null) engine.connect(token, publish = role != LiveRole.Viewer)
-            else engine.connect(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
-        } else {
-            engine.connect(LiveToken(false, null, null, stream.roomName, LiveRole.Viewer, emptyList()), publish = false)
+        try {
+            if (signedIn) {
+                val token = LiveRepository.fetchToken(context, stream.id, role)
+                if (token != null) engine.connect(token, publish = role != LiveRole.Viewer)
+                else engine.connect(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
+            } else {
+                engine.connect(LiveToken(false, null, null, stream.roomName, LiveRole.Viewer, emptyList()), publish = false)
+            }
+            if (LiveRepository.isBanned(context, stream.id)) ui = LiveLogic.reduce(ui, LiveRoomEvent.Banned)
+            if (asHost) {
+                engine.setMic(ui.micOn)
+                engine.setCamera(ui.cameraOn)
+                engine.setTorch(ui.torch && ui.cameraOn)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            engine.connect(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
         }
-        if (LiveRepository.isBanned(context, stream.id)) ui = LiveLogic.reduce(ui, LiveRoomEvent.Banned)
     }
 
     LaunchedEffect(active, stream.id) {
         if (!active) return@LaunchedEffect
         while (true) {
-            now = System.currentTimeMillis()
-            ui = LiveLogic.reduce(ui, LiveRoomEvent.Tick(now))
-            val fresh = LiveRepository.fetchStream(context, stream.id)
-            if (fresh != null) {
-                ui = LiveLogic.reduce(ui, LiveRoomEvent.Stream(fresh))
-                if (!fresh.live && ui.summary == null) {
-                    ui = LiveLogic.reduce(ui, LiveRoomEvent.Ended(LiveLogic.summaryOf(fresh, ui.messages.size, now)))
+            try {
+                now = System.currentTimeMillis()
+                ui = LiveLogic.reduce(ui, LiveRoomEvent.Tick(now))
+                val fresh = LiveRepository.fetchStream(context, stream.id)
+                if (fresh != null) {
+                    ui = LiveLogic.reduce(ui, LiveRoomEvent.Stream(fresh))
+                    if (!fresh.live && ui.summary == null) {
+                        ui = LiveLogic.reduce(ui, LiveRoomEvent.Ended(LiveLogic.summaryOf(fresh, ui.messages.size, now)))
+                    }
                 }
-            }
-            val messages = LiveRepository.fetchMessages(context, stream.id)
-            ui = ui.copy(messages = LiveLogic.mergeMessages(ui.messages, messages))
-            if (signedIn) {
-                val guests = LiveRepository.fetchGuests(context, stream.id)
-                ui = LiveLogic.reduce(ui, LiveRoomEvent.Guests(guests))
-                val mine = guests.firstOrNull { it.userId == Session.userId(context) }
-                if (!asHost && mine?.status == LiveGuestStatus.Approved && ui.role != LiveRole.Cohost) {
-                    ui = ui.copy(role = LiveRole.Cohost)
-                    val token = LiveRepository.fetchToken(context, stream.id, LiveRole.Cohost)
-                    if (token != null) engine.connect(token, publish = true)
+                val messages = LiveRepository.fetchMessages(context, stream.id)
+                ui = ui.copy(messages = LiveLogic.mergeMessages(ui.messages, messages))
+                if (signedIn) {
+                    val guests = LiveRepository.fetchGuests(context, stream.id)
+                    ui = LiveLogic.reduce(ui, LiveRoomEvent.Guests(guests))
+                    val mine = guests.firstOrNull { it.userId == Session.userId(context) }
+                    if (!asHost && mine?.status == LiveGuestStatus.Approved && ui.role != LiveRole.Cohost) {
+                        ui = ui.copy(role = LiveRole.Cohost)
+                        val token = LiveRepository.fetchToken(context, stream.id, LiveRole.Cohost)
+                        if (token != null) engine.connect(token, publish = true)
+                    }
                 }
+                val poll = LiveRepository.fetchActivePoll(context, stream.id)
+                val votes = poll?.let { LiveRepository.fetchVotes(context, it.id) }.orEmpty()
+                val myVote = votes.firstOrNull { it.userId == Session.userId(context) }?.optionIndex
+                ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(poll, votes, myVote))
+                ui = LiveLogic.reduce(ui, LiveRoomEvent.Link(engineState.link, engineState.localPreview))
+                ui = LiveLogic.reduce(ui, LiveRoomEvent.Quality(engineState.quality))
+                if (asHost) LiveRepository.updateViewerCount(context, stream.id, engineState.participantCount.coerceAtLeast(ui.stream?.viewerCount ?: 1))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
             }
-            val poll = LiveRepository.fetchActivePoll(context, stream.id)
-            val votes = poll?.let { LiveRepository.fetchVotes(context, it.id) }.orEmpty()
-            val myVote = votes.firstOrNull { it.userId == Session.userId(context) }?.optionIndex
-            ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(poll, votes, myVote))
-            ui = LiveLogic.reduce(ui, LiveRoomEvent.Link(engineState.link, engineState.localPreview))
-            ui = LiveLogic.reduce(ui, LiveRoomEvent.Quality(engineState.quality))
-            if (asHost) LiveRepository.updateViewerCount(context, stream.id, engineState.participantCount.coerceAtLeast(ui.stream?.viewerCount ?: 1))
             delay(1500)
         }
     }
@@ -201,7 +234,8 @@ private fun LiveRoomPage(
 
     fun spark() {
         if (!signedIn) { onNeedSignIn(); return }
-        val id = System.nanoTime()
+        sparkSeq += 1L
+        val id = sparkSeq
         sparks.add(id)
         scope.launch {
             LiveRepository.incrementReactions(context, current.id, 1)
@@ -235,6 +269,7 @@ private fun LiveRoomPage(
                 }
             }
         }
+        LiveFrontFillLight(enabled = active && ui.cameraOn && ui.frontCamera && ui.torch)
         LiveReactionLayer(sparks)
         Column(Modifier.fillMaxSize().graphicsLayer { alpha = hudAlpha }) {
             LiveTopBar(
@@ -364,6 +399,7 @@ private fun LiveRoomPage(
                             ui = LiveLogic.reduce(ui, LiveRoomEvent.Torch(next))
                             engine.setTorch(next)
                         },
+
                         onPoll = { pollOpen = true },
                         onStage = { stageOpen = true },
                         onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(!ui.cleanView)) },

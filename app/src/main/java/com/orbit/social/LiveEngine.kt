@@ -1,12 +1,14 @@
 package com.orbit.social
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -14,8 +16,14 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,11 +32,16 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
@@ -100,8 +113,9 @@ internal class LiveEngine(private val appContext: Context) {
         return cam && mic
     }
 
-    fun bindPreviewCamera(camera: Camera?) {
+    fun bindPreviewCamera(camera: Camera?, front: Boolean) {
         this.camera = camera
+        _state.value = _state.value.copy(frontCamera = front)
         applyTorch()
     }
 
@@ -137,7 +151,7 @@ internal class LiveEngine(private val appContext: Context) {
             } catch (_: Exception) {
             } finally {
                 runCatching { recorder.stop() }
-                recorder.release()
+                runCatching { recorder.release() }
             }
         }
     }
@@ -202,7 +216,7 @@ internal class LiveEngine(private val appContext: Context) {
 
     suspend fun flipCamera() {
         val next = !_state.value.frontCamera
-        _state.value = _state.value.copy(frontCamera = next, torch = if (next) false else _state.value.torch)
+        _state.value = _state.value.copy(frontCamera = next)
         val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
         if (track != null) {
             track.switchCamera(position = if (next) CameraPosition.FRONT else CameraPosition.BACK)
@@ -212,12 +226,13 @@ internal class LiveEngine(private val appContext: Context) {
     }
 
     fun setTorch(on: Boolean) {
-        _state.value = _state.value.copy(torch = on && !_state.value.frontCamera)
+        _state.value = _state.value.copy(torch = on)
         applyTorch()
         val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
         runCatching {
+            val hardware = on && !_state.value.frontCamera
             track?.javaClass?.methods?.firstOrNull { it.name == "enableTorch" && it.parameterTypes.size == 1 }
-                ?.invoke(track, _state.value.torch)
+                ?.invoke(track, hardware)
         }
     }
 
@@ -267,7 +282,7 @@ internal class LiveEngine(private val appContext: Context) {
 
     private fun applyTorch() {
         val cam = camera ?: return
-        val enable = _state.value.torch && cam.cameraInfo.hasFlashUnit()
+        val enable = _state.value.torch && !_state.value.frontCamera && cam.cameraInfo.hasFlashUnit()
         runCatching { cam.cameraControl.enableTorch(enable) }
     }
 
@@ -345,32 +360,101 @@ internal fun LiveCameraPreview(
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
     DisposableEffect(enabled, front, lifecycleOwner) {
         if (!enabled) {
-            engine.bindPreviewCamera(null)
+            boundCamera = null
+            engine.bindPreviewCamera(null, front)
             return@DisposableEffect onDispose { }
         }
+        var disposed = false
         val future = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         var provider: ProcessCameraProvider? = null
         val listener = Runnable {
-            provider = future.get()
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            if (disposed) return@Runnable
             runCatching {
-                provider?.unbindAll()
-                val cam = provider?.bindToLifecycle(lifecycleOwner, selector, preview)
-                engine.bindPreviewCamera(cam)
+                val p = future.get()
+                if (disposed) return@runCatching
+                provider = p
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                p.unbindAll()
+                val cam = p.bindToLifecycle(lifecycleOwner, selector, preview)
+                if (disposed) {
+                    runCatching { p.unbindAll() }
+                    return@runCatching
+                }
+                boundCamera = cam
+                engine.bindPreviewCamera(cam, front)
                 engine.setTorch(torch)
             }
         }
         future.addListener(listener, executor)
         onDispose {
-            engine.bindPreviewCamera(null)
+            disposed = true
+            boundCamera = null
+            engine.bindPreviewCamera(null, front)
             runCatching { provider?.unbindAll() }
         }
     }
+    LaunchedEffect(torch, boundCamera, front) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        runCatching {
+            cam.cameraControl.enableTorch(torch && !front && cam.cameraInfo.hasFlashUnit())
+        }
+        engine.setTorch(torch)
+    }
     AndroidView(factory = { previewView }, modifier = modifier.fillMaxSize())
+}
+
+/** Soft Bone / warm-white screen fill so the front camera can light a face without an LED. */
+@Composable
+internal fun LiveFrontFillLight(enabled: Boolean, modifier: Modifier = Modifier) {
+    val view = LocalView.current
+    DisposableEffect(enabled) {
+        val window = (view.context as? Activity)?.window
+        val attrs = window?.attributes
+        val previous = attrs?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (enabled && window != null && attrs != null) {
+            attrs.screenBrightness = 1f
+            window.attributes = attrs
+        }
+        onDispose {
+            if (window != null && attrs != null) {
+                attrs.screenBrightness = previous
+                window.attributes = attrs
+            }
+        }
+    }
+    if (!enabled) return
+    val glow = Color(0xFFFFF4E4)
+    Box(modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
+                .background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.72f), Color.Transparent)))
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, glow.copy(alpha = 0.72f))))
+        )
+        Box(
+            Modifier.align(Alignment.CenterStart).width(42.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(glow.copy(alpha = 0.62f), Color.Transparent)))
+        )
+        Box(
+            Modifier.align(Alignment.CenterEnd).width(42.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, glow.copy(alpha = 0.62f))))
+        )
+        Box(
+            Modifier.fillMaxSize().padding(6.dp)
+                .border(10.dp, OrbitBone.copy(alpha = 0.42f))
+        )
+        Box(
+            Modifier.fillMaxSize().padding(16.dp)
+                .border(18.dp, glow.copy(alpha = 0.22f))
+        )
+    }
 }
 
 @Composable

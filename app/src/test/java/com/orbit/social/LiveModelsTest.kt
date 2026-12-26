@@ -91,4 +91,33 @@ class LiveModelsTest {
         assertEquals("0:05", LiveLogic.elapsedLabel(start, startMs + 5_000))
         assertEquals("1:01:01", LiveLogic.elapsedLabel(start, startMs + 3_661_000))
     }
+
+    @Test
+    fun parseTimeMsReadsUtcAndOffsetTimestampsWithoutJavaTime() {
+        val utc = LiveLogic.parseTimeMs("2026-12-26T03:00:00Z")
+        assertTrue(utc > 0L)
+        assertEquals(utc, LiveLogic.parseTimeMs("2026-12-26T03:00:00.000Z"))
+        assertEquals(utc, LiveLogic.parseTimeMs("2026-12-26 03:00:00+00"))
+        assertEquals(utc, LiveLogic.parseTimeMs("2026-12-26T03:00:00+00:00"))
+        assertEquals(0L, LiveLogic.parseTimeMs(""))
+        assertEquals(0L, LiveLogic.parseTimeMs("not-a-time"))
+    }
+
+    @Test
+    fun utcNowIsoIsApi24SafeAndParseable() {
+        val stamp = LiveLogic.utcNowIso()
+        assertTrue(stamp.endsWith("Z"))
+        assertTrue(LiveLogic.parseTimeMs(stamp) > 0L)
+    }
+
+    @Test
+    fun mergeMessagesKeepsBlankIdsDistinct() {
+        val a = LiveMessage("", "s", "u1", "a", "viewer", "one", "2026-12-26T03:00:00Z")
+        val b = LiveMessage("", "s", "u2", "b", "viewer", "two", "2026-12-26T03:00:01Z")
+        val merged = LiveLogic.mergeMessages(listOf(a), listOf(b))
+        assertEquals(2, merged.size)
+        val keyed = LiveLogic.mergeMessages(emptyList(), listOf(a.copy(id = "m1"), a.copy(id = "m1", body = "updated")))
+        assertEquals(1, keyed.size)
+        assertEquals("updated", keyed.single().body)
+    }
 }
