@@ -37,10 +37,43 @@ class DesignTokensTest {
         assertEquals(3f, OrbitNav.CREATE_SATELLITE_DOT_DP)
         assertTrue(OrbitNav.CREATE_RING_DP in 42..44)
         assertTrue(OrbitNav.CREATE_CANVAS_DP > OrbitNav.CREATE_RING_DP)
+        assertEquals(OrbitNav.CREATE_RING_DP, OrbitNav.CREATE_LIGHT_BADGE_DP)
+        assertTrue(OrbitNav.CREATE_LIGHT_RING_RADIUS_RATIO in 0.80f..0.84f)
         assertEquals(true, OrbitNav.VISIBLE_LABELS)
         assertEquals(false, OrbitNav.CREATE_VISIBLE_LABEL)
         assertEquals("Create", OrbitNav.CREATE_CONTENT_DESCRIPTION)
         OrbitNav.bottomTabs.forEach { label -> assertTrue(label.isNotBlank()) }
+    }
+
+    @Test
+    fun darkCreateButtonKeepsSignalRingBoneDiscAndVoidPlus() {
+        val spec = orbitCreateButtonSpec(dark = true)
+        assertEquals(true, spec.dark)
+        assertEquals(null, spec.badge)
+        assertEquals(OrbitSignal, spec.ring)
+        assertEquals(OrbitBone, spec.disc)
+        assertEquals(OrbitVoid, spec.plus)
+        assertEquals(OrbitSignal, spec.satellite)
+        assertEquals(OrbitVoid, spec.halo)
+    }
+
+    @Test
+    fun lightCreateButtonUsesVoidBadgeSignalRingAndBonePlus() {
+        val spec = orbitCreateButtonSpec(dark = false)
+        assertEquals(false, spec.dark)
+        assertEquals(OrbitVoid, spec.badge)
+        assertEquals(OrbitVoid, spec.halo)
+        assertEquals(OrbitSignal, spec.ring)
+        assertEquals(OrbitSignal, spec.satellite)
+        assertEquals(OrbitBone, spec.plus)
+        assertEquals(null, spec.disc)
+        val badgeDiameter = OrbitNav.CREATE_LIGHT_BADGE_DP.toFloat()
+        val ringRadius = orbitCreateLightRingRadius(badgeDiameter)
+        assertEquals(badgeDiameter / 2f * OrbitNav.CREATE_LIGHT_RING_RADIUS_RATIO, ringRadius, 0.0001f)
+        assertTrue(ringRadius < badgeDiameter / 2f)
+        val (dx, dy) = orbitCreateSatelliteOffset(ringRadius)
+        assertTrue(dx > 0f)
+        assertTrue(dy < 0f)
     }
 
     @Test
