@@ -1,0 +1,84 @@
+package com.orbit.social
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class LayoutRegressionTest {
+    private fun source(name: String): String {
+        val candidates = listOf(
+            File("src/main/java/com/orbit/social/$name"),
+            File("app/src/main/java/com/orbit/social/$name")
+        )
+        return candidates.first { it.isFile }.readText()
+    }
+
+    @Test
+    fun bottomBarPinsHeightAndCreateItemDoesNotFillMax() {
+        val main = source("MainActivity.kt")
+        assertTrue(main.contains("height(OrbitNav.BAR_CONTENT_DP.dp)"))
+        val create = main.substringAfter("private fun CreateNavItem(").substringBefore("\n}")
+        assertFalse("CreateNavItem must wrap its ring so the bar cannot expand", create.contains("fillMaxHeight"))
+        assertEqualsBarHeight()
+    }
+
+    private fun assertEqualsBarHeight() {
+        org.junit.Assert.assertEquals(58, OrbitNav.BAR_CONTENT_DP)
+    }
+
+    @Test
+    fun followingListDoesNotRepeatRootStatusBarPadding() {
+        val friends = source("Friends.kt")
+        val screen = friends.substringAfter("internal fun FollowingListScreen").substringBefore("internal fun")
+        assertFalse(screen.contains("statusBarsPadding()"))
+    }
+
+    @Test
+    fun nearbySheetScrollsAndPadsTheKeyboard() {
+        val nearby = source("Nearby.kt")
+        val sheet = nearby.substringAfter("internal fun NearbyControlsSheet").substringBefore("internal fun NearbyGate")
+        assertTrue(sheet.contains("imePadding()"))
+        assertTrue(sheet.contains("verticalScroll("))
+    }
+
+    @Test
+    fun commentsFromProfilePlayerDoNotDoublePadInsets() {
+        val main = source("MainActivity.kt")
+        assertTrue(main.contains("state.commentsFor != null) Modifier"))
+        val comments = source("Comments.kt")
+        assertTrue(comments.contains("navigationBarsPadding()"))
+    }
+
+    @Test
+    fun cameraControlsDoNotRepeatNavigationBarPadding() {
+        val create = source("CreateFlow.kt")
+        val camera = create.substringAfter("private fun CameraCapture").substringAfter("Alignment.BottomCenter")
+        assertFalse(camera.substringBefore("captureModes.forEachIndexed").contains("navigationBarsPadding()"))
+    }
+
+    @Test
+    fun draftsAndUsernameStayReachable() {
+        val drafts = source("PostVideoScreen.kt").substringAfter("private fun DraftsSheet")
+        assertTrue(drafts.contains("LazyColumn"))
+        assertTrue(drafts.contains("heightIn(max = 420.dp)"))
+        val username = source("Username.kt")
+        assertTrue(username.contains("verticalScroll("))
+    }
+
+    @Test
+    fun profilePillsEllipsizeAndChatHidesTheBottomBar() {
+        val profile = source("Profile.kt")
+        val pill = profile.substringAfter("internal fun ProfileOutlinePill").substringBefore("internal fun ProfilePublishPill")
+        assertTrue(pill.contains("TextOverflow.Ellipsis"))
+        assertTrue(pill.contains("padding(horizontal = 10.dp)"))
+        val main = source("MainActivity.kt")
+        assertTrue(main.contains("!state.inboxChatOpen"))
+        val inbox = source("Inbox.kt")
+        val chat = inbox.substringAfter("private fun ChatThread").substringBefore("internal fun shortTime")
+        assertFalse(chat.contains("imePadding()"))
+        val nav = main.substringAfter("private fun NavItem(").substringBefore("private fun CreateNavItem")
+        assertTrue(nav.contains("BadgedBox"))
+        assertFalse(nav.contains("offset(x = 9.dp, y = (-5).dp)"))
+    }
+}

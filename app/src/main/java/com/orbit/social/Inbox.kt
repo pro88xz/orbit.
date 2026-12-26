@@ -57,6 +57,12 @@ internal fun InboxScreen(state: OrbitState) {
             delay(4000)
         }
     }
+    DisposableEffect(Unit) {
+        onDispose { state.inboxChatOpen = false }
+    }
+    LaunchedEffect(open) {
+        state.inboxChatOpen = open != null
+    }
     LaunchedEffect(state.pendingChatHandle, threads) {
         val handle = state.pendingChatHandle ?: return@LaunchedEffect
         if (SafetyStore.isBlocked(context, handle)) {
@@ -67,6 +73,7 @@ internal fun InboxScreen(state: OrbitState) {
         val existing = threads.firstOrNull { it.otherHandle.equals(handle, true) }
         if (existing != null) {
             open = existing
+            state.inboxChatOpen = true
             state.pendingChatHandle = null
             return@LaunchedEffect
         }
@@ -82,6 +89,7 @@ internal fun InboxScreen(state: OrbitState) {
             state.pendingChatHandle = null
         } else {
             open = ConversationPreview(cid, otherId, handle, "", "", false)
+            state.inboxChatOpen = true
             state.pendingChatHandle = null
         }
     }
@@ -89,7 +97,7 @@ internal fun InboxScreen(state: OrbitState) {
     open?.let { thread ->
         ChatThread(
             thread,
-            onBack = { open = null; scope.launch { reload() } },
+            onBack = { open = null; state.inboxChatOpen = false; scope.launch { reload() } },
             onOpenProfile = { state.openProfile(thread.otherHandle, deviceHandle(context)) }
         )
         return
@@ -157,7 +165,7 @@ internal fun InboxScreen(state: OrbitState) {
             tab == 0 -> LazyColumn(Modifier.fillMaxSize(), state = dmScroll) {
                 items(threads, key = { it.id }) { t ->
                     Row(
-                        Modifier.fillMaxWidth().noRippleClickable { open = t }.padding(horizontal = OrbitSpace.gutter, vertical = 12.dp),
+                        Modifier.fillMaxWidth().noRippleClickable { open = t; state.inboxChatOpen = true }.padding(horizontal = OrbitSpace.gutter, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -195,7 +203,7 @@ internal fun InboxScreen(state: OrbitState) {
                             when (n.kind) {
                                 "message" -> {
                                     val thread = threads.firstOrNull { it.id == n.conversationId }
-                                    if (thread != null) open = thread else tab = 0
+                                    if (thread != null) { open = thread; state.inboxChatOpen = true } else tab = 0
                                 }
                                 "like", "comment", "comment_like", "save" -> {
                                     val post = state.posts.firstOrNull { it.id == n.postId }
@@ -280,7 +288,7 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
         }
     }
 
-    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).imePadding()) {
+    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable(onClick = onBack).padding(end = 12.dp))
             Row(Modifier.weight(1f).noRippleClickable(onClick = onOpenProfile), verticalAlignment = Alignment.CenterVertically) {

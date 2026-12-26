@@ -212,7 +212,7 @@ internal fun FollowingListScreen(state: OrbitState) {
         state.following.addAll(people.map { it.username })
     }
     val people = androidx.compose.runtime.remember(state.following.toList()) { state.following.toList() }
-    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
