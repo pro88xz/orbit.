@@ -10,7 +10,7 @@ import java.util.UUID
 internal object LiveRepository {
     private fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
 
-    private fun token(c: Context?) = c?.let { Session.access(it) }
+    private fun token(c: Context?) = c?.let { Session.ensure(it)?.token }
 
     private fun rest(
         method: String,
@@ -44,7 +44,7 @@ internal object LiveRepository {
         parseRows(text, parse).firstOrNull()
 
     private fun session(context: Context): Session.Info? =
-        runCatching { Session.refresh(context) }.getOrNull()
+        runCatching { Session.ensure(context) }.getOrNull()
 
     suspend fun fetchLiveStreams(context: Context?): List<LiveStream> = withContext(Dispatchers.IO) {
         val (code, text) = rest(
@@ -216,7 +216,7 @@ internal object LiveRepository {
     }
 
     suspend fun fetchGuests(context: Context, streamId: String): List<LiveGuest> = withContext(Dispatchers.IO) {
-        val t = session(context)?.token ?: Session.access(context) ?: return@withContext emptyList()
+        val t = session(context)?.token ?: return@withContext emptyList()
         val (code, text) = rest(
             "GET",
             "live_guests?stream_id=eq.${q(streamId)}&select=*&order=requested_at.asc",
@@ -294,8 +294,8 @@ internal object LiveRepository {
             val s = session(context) ?: return@withContext null
             val body = JSONObject().put("stream_id", streamId).put("role", role.wire)
             val (code, text) = runCatching {
-                Session.call(
-                    "POST", "functions/v1/live-token", s.token, "application/json",
+                Session.authedCall(
+                    context, "POST", "functions/v1/live-token", "application/json",
                     body.toString().toByteArray()
                 )
             }.getOrDefault(0 to "")

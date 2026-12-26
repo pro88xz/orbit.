@@ -374,6 +374,7 @@ private fun OrbitApp() {
     // Orbit, likes and saves live on the server when signed in. Local copies stay for instant UI.
     LaunchedEffect(Unit) {
         if (Auth.email(context) == null) return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Auth.ensureSession(context) }
         ProfileData.fetchMine(context)?.let { p ->
             val username = p.optString("username")
             if (username.isNotBlank()) {

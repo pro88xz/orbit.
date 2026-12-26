@@ -79,7 +79,7 @@ object SupabaseApi {
 
     private fun q(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
 
-    private fun token(c: Context?) = c?.let { Session.access(it) }
+    private fun token(c: Context?) = c?.let { Session.ensure(it)?.token }
 
     private fun rest(
         method: String,
@@ -99,8 +99,12 @@ object SupabaseApi {
     private fun ok(pair: Pair<Int, String>) = pair.first in 200..299
 
     private fun rpc(c: Context, name: String, body: JSONObject, refresh: Boolean = true): Pair<Int, String> {
-        val t = if (refresh) Session.refresh(c)?.token else Session.access(c)
-        return rest("POST", "rpc/$name", body.toString(), t)
+        if (!refresh) return rest("POST", "rpc/$name", body.toString(), Session.access(c))
+        val session = Session.ensure(c) ?: return 401 to """{"message":"Sign in to continue."}"""
+        val first = rest("POST", "rpc/$name", body.toString(), session.token)
+        if (!Session.authFailure(first.first, first.second)) return first
+        val renewed = Session.refresh(c, force = true) ?: return first
+        return rest("POST", "rpc/$name", body.toString(), renewed.token)
     }
 
     fun compact(n: Int) = if (n >= 1000) "%.1fk".format(n / 1000.0) else n.toString()
@@ -167,7 +171,7 @@ object SupabaseApi {
         visibility: String = "public",
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
-        val session = Session.refresh(context) ?: throw UploadException("Sign in to share a video.")
+        var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
         val mime = resolver.getType(uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
         val ext = when (mime) {
             "video/quicktime" -> "mov"
@@ -202,40 +206,55 @@ object SupabaseApi {
             throw UploadException("That video is ${uploadSize / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
         }
 
-        val path = "uploads/${session.id}/${UUID.randomUUID()}.$ext"
-        val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 60_000
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            conn.setRequestProperty("Authorization", "Bearer ${session.token}")
-            conn.setRequestProperty("Content-Type", mime)
-            conn.setRequestProperty("Cache-Control", "public, max-age=31536000, immutable")
-            conn.setRequestProperty("x-upsert", "false")
-            if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
-            ready.inputStream().use { src ->
-                conn.outputStream.use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var sent = 0L
-                    var lastReport = 0f
-                    while (true) {
-                        ensureActive()
-                        val n = src.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        sent += n
-                        if (uploadSize > 0) {
-                            val p = (sent.toFloat() / uploadSize).coerceIn(0f, 1f)
-                            if (p - lastReport >= 0.01f) { lastReport = p; onProgress(p) }
+        val path = Session.videoStoragePath(session.id, "${UUID.randomUUID()}.$ext")
+        fun uploadOnce(token: String): Pair<Int, String> {
+            val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
+            return try {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 60_000
+                conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+                Session.bearer(token)?.let { conn.setRequestProperty("Authorization", it) }
+                conn.setRequestProperty("Content-Type", mime)
+                conn.setRequestProperty("Cache-Control", "public, max-age=31536000, immutable")
+                conn.setRequestProperty("x-upsert", "false")
+                if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
+                ready.inputStream().use { src ->
+                    conn.outputStream.use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var sent = 0L
+                        var lastReport = 0f
+                        while (true) {
+                            ensureActive()
+                            val n = src.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            sent += n
+                            if (uploadSize > 0) {
+                                val p = (sent.toFloat() / uploadSize).coerceIn(0f, 1f)
+                                if (p - lastReport >= 0.01f) { lastReport = p; onProgress(p) }
+                            }
                         }
                     }
                 }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            } finally {
+                conn.disconnect()
             }
-            if (conn.responseCode !in 200..299) throw UploadException(describe("Upload", conn))
+        }
+        try {
+            var uploaded = uploadOnce(session.token)
+            if (Session.authFailure(uploaded.first, uploaded.second)) {
+                session = Session.refresh(context, force = true) ?: session
+                uploaded = uploadOnce(session.token)
+            }
+            if (uploaded.first !in 200..299) {
+                throw UploadException(describeUpload(uploaded.first, uploaded.second))
+            }
         } finally {
-            conn.disconnect()
             if (ready != copied) ready.delete()
             copied.delete()
         }
@@ -258,8 +277,8 @@ object SupabaseApi {
             else -> "public"
         })
 
-        val fn = Session.call(
-            "POST", "functions/v1/publish-video", session.token, "application/json",
+        val fn = Session.authedCall(
+            context, "POST", "functions/v1/publish-video", "application/json",
             payload.toString().toByteArray()
         )
         if (fn.first == 404 || fn.first == 0) {
@@ -273,14 +292,13 @@ object SupabaseApi {
         parsePost(post)
     }
 
-    private fun describe(what: String, conn: HttpURLConnection): String {
-        val raw = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+    private fun describeUpload(code: Int, raw: String): String {
         val detail = runCatching { JSONObject(raw).optString("message").ifBlank { null } }.getOrNull()
-        return when (conn.responseCode) {
-            401, 403 -> "$what failed: sign in again and retry."
-            413 -> "$what failed: the video is too large (limit 50 MB)."
-            415 -> "$what failed: that video format isn't supported."
-            else -> "$what failed (HTTP ${conn.responseCode})" + (detail?.let { ": $it" } ?: ".")
+        return when (code) {
+            401, 403 -> "Upload failed: sign in again and retry."
+            413 -> "Upload failed: the video is too large (limit 50 MB)."
+            415 -> "Upload failed: that video format isn't supported."
+            else -> "Upload failed (HTTP $code)" + (detail?.let { ": $it" } ?: ".")
         }
     }
 
@@ -302,7 +320,7 @@ object SupabaseApi {
     suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
         val rpcResult = rpc(context, "your_orbit_posts", JSONObject().put("p_limit", 50))
         if (rpcResult.first in 200..299) return@withContext parsePosts(rpcResult.second)
-        val s = Session.refresh(context) ?: return@withContext emptyList()
+        val s = Session.ensure(context) ?: return@withContext emptyList()
         val fallback = rest(
             "GET",
             "posts?author_id=eq.${s.id}&select=*&order=created_at.desc&limit=50",
@@ -342,7 +360,7 @@ object SupabaseApi {
     suspend fun fetchFollowing(context: Context): List<SocialPerson> = withContext(Dispatchers.IO) {
         val (code, text) = rpc(context, "following_list", JSONObject())
         if (code in 200..299) return@withContext parsePeople(text)
-        val s = Session.refresh(context) ?: return@withContext emptyList()
+        val s = Session.ensure(context) ?: return@withContext emptyList()
         val fallback = rest(
             "GET",
             "follows?follower_id=eq.${s.id}&select=followed_handle,followed_id",
@@ -382,7 +400,7 @@ object SupabaseApi {
     }
 
     suspend fun remoteOrbit(context: Context): Map<String, Int>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest("GET", "orbit_rings?owner_id=eq.${s.id}&select=member_handle,ring", token = s.token)
         if (code !in 200..299) return@withContext null
         val a = JSONArray(text)
@@ -393,7 +411,7 @@ object SupabaseApi {
     }
 
     suspend fun remoteLikes(context: Context): Set<String>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest("GET", "post_likes?user_id=eq.${s.id}&select=posts(video_url)", token = s.token)
         if (code !in 200..299) return@withContext null
         val a = JSONArray(text)
@@ -401,7 +419,7 @@ object SupabaseApi {
     }
 
     suspend fun remoteSaves(context: Context): Set<String>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest("GET", "post_saves?user_id=eq.${s.id}&select=posts(video_url)", token = s.token)
         if (code !in 200..299) return@withContext null
         val a = JSONArray(text)
@@ -419,7 +437,7 @@ object SupabaseApi {
     }
 
     private fun fetchJoinedPosts(context: Context, table: String): List<FeedPost> {
-        val s = Session.refresh(context) ?: return emptyList()
+        val s = Session.ensure(context) ?: return emptyList()
         val (code, text) = rest(
             "GET",
             "$table?user_id=eq.${s.id}&select=created_at,posts(*)&order=created_at.desc",
@@ -489,7 +507,7 @@ object SupabaseApi {
     }
 
     suspend fun followRelation(context: Context, otherId: String): Pair<Boolean, Boolean> = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext false to false
+        val s = Session.ensure(context) ?: return@withContext false to false
         fun linked(follower: String, followed: String): Boolean {
             val (code, text) = rest(
                 "GET",
@@ -525,7 +543,7 @@ object SupabaseApi {
 
     suspend fun recordView(context: Context?, videoUrl: String, sessionKey: String): Int? = withContext(Dispatchers.IO) {
         val body = JSONObject().put("p_video_url", videoUrl).put("p_session", sessionKey).toString()
-        val t = context?.let { Session.refresh(it)?.token ?: Session.access(it) }
+        val t = context?.let { Session.ensure(it)?.token }
         val (code, text) = rest("POST", "rpc/record_video_view", body, t)
         if (code !in 200..299) return@withContext null
         text.trim().toIntOrNull()
@@ -570,7 +588,7 @@ object SupabaseApi {
     }
 
     private fun likedCommentIds(context: Context?): Set<String> {
-        val s = context?.let { Session.refresh(it) } ?: return emptySet()
+        val s = context?.let { Session.ensure(it) } ?: return emptySet()
         val (code, text) = rest("GET", "comment_likes?user_id=eq.${s.id}&select=comment_id", token = s.token)
         if (code !in 200..299) return emptySet()
         val a = JSONArray(text)
@@ -606,7 +624,7 @@ object SupabaseApi {
     }
 
     suspend fun loadPrivacy(context: Context): PrivacySettings? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest("GET", "user_privacy_settings?user_id=eq.${s.id}&select=*", token = s.token)
         if (code !in 200..299) return@withContext null
         val o = JSONArray(text).optJSONObject(0) ?: return@withContext PrivacySettings()
@@ -620,7 +638,7 @@ object SupabaseApi {
     }
 
     suspend fun savePrivacy(context: Context, settings: PrivacySettings): Boolean = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext false
+        val s = Session.ensure(context) ?: return@withContext false
         val body = JSONObject()
             .put("user_id", s.id)
             .put("private_account", settings.privateAccount)
@@ -629,11 +647,16 @@ object SupabaseApi {
             .put("hide_liked", settings.hideLiked)
             .put("nearby_opt_in", settings.nearbyOptIn)
             .toString()
-        val patch = rest(
-            "PATCH", "user_privacy_settings?user_id=eq.${s.id}", body, s.token, "return=representation"
+        val patch = Session.authedCall(
+            context, "PATCH", "rest/v1/user_privacy_settings?user_id=eq.${s.id}", "application/json",
+            body.toByteArray(), mapOf("Prefer" to "return=representation")
         )
         if (ok(patch) && JSONArray(patch.second).length() == 1) return@withContext true
-        ok(rest("POST", "user_privacy_settings", body, s.token, "resolution=merge-duplicates,return=minimal"))
+        val inserted = Session.authedCall(
+            context, "POST", "rest/v1/user_privacy_settings", "application/json",
+            body.toByteArray(), mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+        )
+        ok(inserted)
     }
 
     suspend fun setNearbyLocation(context: Context, geohash: String, region: String?): Boolean = withContext(Dispatchers.IO) {
@@ -650,7 +673,7 @@ object SupabaseApi {
     }
 
     suspend fun fetchNotifications(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest(
             "GET",
             "notifications?recipient_id=eq.${s.id}&select=id,kind,body,post_id,conversation_id,created_at,read_at,actor:orbit_profiles!notifications_actor_id_fkey(username)&order=created_at.desc&limit=50",
@@ -693,7 +716,7 @@ object SupabaseApi {
     }
 
     suspend fun fetchConversations(context: Context): List<ConversationPreview>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val mine = rest(
             "GET",
             "conversation_participants?user_id=eq.${s.id}&select=conversation_id,last_read_at,conversations(id,last_message_at,last_preview)",
@@ -735,7 +758,7 @@ object SupabaseApi {
     }
 
     suspend fun fetchMessages(context: Context, conversationId: String): List<ChatMessage>? = withContext(Dispatchers.IO) {
-        val s = Session.refresh(context) ?: return@withContext null
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest(
             "GET",
             "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.asc&limit=200",

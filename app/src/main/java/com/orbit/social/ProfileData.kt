@@ -26,8 +26,11 @@ internal object ProfileData {
         return text.takeIf { code in 200..299 }
     }
 
-    /** Access tokens last an hour, so each change starts by renewing the sign-in. */
-    private fun session(c: Context): Session.Info? = Session.refresh(c)
+    private fun authed(c: Context, method: String, path: String, type: String?, body: ByteArray?, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
+        Session.authedCall(c, method, path, type, body, headers)
+
+    /** Access tokens last an hour, so each change starts by renewing the sign-in when needed. */
+    private fun session(c: Context): Session.Info? = Session.ensure(c)
 
     suspend fun fetch(username: String, token: String? = null): JSONObject? = withContext(Dispatchers.IO) {
         val path = "rest/v1/orbit_profiles?username=eq.${Uri.encode(username)}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
@@ -37,19 +40,20 @@ internal object ProfileData {
     suspend fun fetchMine(c: Context): JSONObject? = withContext(Dispatchers.IO) {
         val s = session(c) ?: return@withContext null
         val path = "rest/v1/orbit_profiles?id=eq.${s.id}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
-        call("GET", path, s.token, null, null)?.let { JSONArray(it).optJSONObject(0) }
+        val (code, text) = authed(c, "GET", path, null, null)
+        text.takeIf { code in 200..299 }?.let { JSONArray(it).optJSONObject(0) }
     }
 
-    private fun patch(s: Session.Info, changes: JSONObject): Boolean {
-        val reply = call(
-            "PATCH", "rest/v1/orbit_profiles?id=eq.${s.id}", s.token, "application/json",
+    private fun patch(c: Context, s: Session.Info, changes: JSONObject): Boolean {
+        val (code, text) = authed(
+            c, "PATCH", "rest/v1/orbit_profiles?id=eq.${s.id}", "application/json",
             changes.toString().toByteArray(), mapOf("Prefer" to "return=representation")
         )
-        return reply != null && JSONArray(reply).length() == 1
+        return code in 200..299 && JSONArray(text).length() == 1
     }
 
     suspend fun save(c: Context, changes: JSONObject): Boolean = withContext(Dispatchers.IO) {
-        runCatching { session(c)?.let { patch(it, changes) } ?: false }.getOrDefault(false)
+        runCatching { session(c)?.let { patch(c, it, changes) } ?: false }.getOrDefault(false)
     }
 
     /** Uploads the cropped picture to the owner's folder and returns its address. */
@@ -57,11 +61,12 @@ internal object ProfileData {
         runCatching {
             val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
             val s = session(c) ?: return@runCatching null
-            val path = "profiles/${s.id}/$column.jpg"
-            call("POST", "storage/v1/object/$path", s.token, "image/jpeg", jpeg, mapOf("x-upsert" to "true")) ?: return@runCatching null
+            val path = Session.profileStoragePath(s.id, column)
+            val uploaded = authed(c, "POST", "storage/v1/object/$path", "image/jpeg", jpeg, mapOf("x-upsert" to "true"))
+            if (uploaded.first !in 200..299) return@runCatching null
             // The version number makes phones fetch the new picture instead of a cached one.
             val url = "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/$path?v=${System.currentTimeMillis()}"
-            url.takeIf { patch(s, JSONObject().put("${column}_url", url)) }
+            url.takeIf { patch(c, s, JSONObject().put("${column}_url", url)) }
         }.getOrNull()
     }
 
@@ -71,7 +76,7 @@ internal object ProfileData {
      */
     suspend fun adoptGooglePhoto(c: Context): String? = withContext(Dispatchers.IO) {
         val bitmap = runCatching {
-            val source = session(c)?.googlePhoto.orEmpty()
+            val source = Session.refresh(c)?.googlePhoto.orEmpty().ifBlank { session(c)?.googlePhoto.orEmpty() }
             val address = URL(source.replace("=s96-c", "=s512-c"))
             if (address.protocol != "https" || !address.host.endsWith(".googleusercontent.com")) null
             else address.openStream().use { BitmapFactory.decodeStream(it) }

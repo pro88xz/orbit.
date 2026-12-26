@@ -114,6 +114,46 @@ class LayoutRegressionTest {
     }
 
     @Test
+    fun profileHeaderUsesAddPeopleAndKeepsSharePill() {
+        val profile = source("Profile.kt")
+        val header = profile.substringAfter("internal fun ProfileScreen").substringBefore("LiftedAvatar")
+        assertTrue(header.contains("HaloAction(Ph.UserPlusBold, \"Add people\")"))
+        assertTrue(header.contains("state.searchOpen = true"))
+        assertTrue(header.contains("Arrangement.spacedBy(12.dp)"))
+        assertFalse(header.contains("HaloAction(Ph.ExportBold, \"Share profile\")"))
+        assertTrue(profile.contains("ProfileOutlinePill(\"Share profile\""))
+        val collapsed = profile.substringAfter("if (collapse > 0f)").substringBefore("if (tabsPinned)")
+        assertTrue(collapsed.contains("HaloAction(Ph.UserPlusBold, \"Add people\")"))
+        assertTrue(collapsed.contains("Spacer(Modifier.width(12.dp))"))
+        assertFalse(collapsed.contains("ShareNetworkBold"))
+        val edit = profile.substringAfter("internal fun ProfileScreen").substringAfter("EditCard(\"About\")")
+        assertTrue(edit.contains("padding(start = 4.dp, top = 16.dp, bottom = 28.dp)"))
+        assertTrue(edit.contains("Visible to everyone."))
+    }
+
+    @Test
+    fun authenticatedWritesRefreshAndRetryOnce() {
+        val session = source("Session.kt")
+        assertTrue(session.contains("fun ensure("))
+        assertTrue(session.contains("fun authedCall("))
+        assertTrue(session.contains("grant_type=refresh_token"))
+        assertTrue(session.contains("Authorization"))
+        assertTrue(session.contains("Bearer"))
+        val api = source("SupabaseApi.kt")
+        val rpc = api.substringAfter("private fun rpc(").substringBefore("fun compact")
+        assertTrue(rpc.contains("Session.ensure(c)"))
+        assertTrue(rpc.contains("Session.authFailure"))
+        assertTrue(rpc.contains("Session.refresh(c, force = true)"))
+        assertTrue(api.contains("Session.videoStoragePath"))
+        val profile = source("ProfileData.kt")
+        assertTrue(profile.contains("Session.profileStoragePath"))
+        assertTrue(profile.contains("Session.authedCall"))
+        val username = source("Username.kt")
+        assertTrue(username.contains("Session.authedCall"))
+        assertFalse(username.contains("Session.access(c)"))
+    }
+
+    @Test
     fun liveStageDropsHostBadgeOnSingleSeat() {
         val overlays = source("LiveOverlays.kt")
         val grid = overlays.substringAfter("internal fun LiveStageGrid")
