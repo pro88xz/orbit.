@@ -515,7 +515,7 @@ private fun OrbitApp() {
                     Modifier.weight(1f).fillMaxWidth().then(
                         // Comments own the bottom inset; the sibling sheet pads the nav bar and the
                         // root column pads the IME. Applying those here as well doubles the gap.
-                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null) || state.commentsFor != null) Modifier
+                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null) || state.commentsFor != null || liveOpen) Modifier
                         else Modifier.navigationBarsPadding().imePadding()
                     )
                 ) {

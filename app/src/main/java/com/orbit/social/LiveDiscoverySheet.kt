@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.sin
 
-private val DISCOVERY_TOPICS = listOf("All", "General", "Music", "Gaming", "Tech", "Q&A")
+private val DISCOVERY_TOPICS = listOf("All", "General", "Music", "Gaming", "Tech", "Q&A", "IRL", "Art")
 
 @Composable
 internal fun LiveDiscoverySheet(
@@ -160,7 +160,7 @@ internal fun LiveDiscoverySheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Go Live", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Go LIVE", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
                 }
                 Spacer(Modifier.height(14.dp))
                 LazyColumn(
@@ -250,7 +250,7 @@ private fun BroadcastHeroCard(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text("Go Live", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Go LIVE", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
         }
     }
 }

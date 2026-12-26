@@ -81,4 +81,45 @@ class LayoutRegressionTest {
         assertTrue(nav.contains("BadgedBox"))
         assertFalse(nav.contains("offset(x = 9.dp, y = (-5).dp)"))
     }
+
+    @Test
+    fun createLiveOpensDiscoveryHubBeforeStudio() {
+        val create = source("CreateFlow.kt")
+        val open = create.substringAfter("internal fun openCreateLive").substringBefore("internal fun CreateFlow")
+        assertTrue(open.contains("state.createOpen = false"))
+        assertTrue(open.contains("state.liveDiscoveryOpen = true"))
+        assertFalse(create.contains("state.createTab == TAB_LIVE -> LiveStudioScreen"))
+        val main = source("MainActivity.kt")
+        assertTrue(main.contains("onGoLive = { state.liveDiscoveryOpen = false; state.liveStudioOpen = true }"))
+    }
+
+    @Test
+    fun liveHostKeepsCameraPreviewUntilTrackExists() {
+        val room = source("LiveRoomScreen.kt")
+        assertTrue(room.contains("engine.applyHostMedia"))
+        assertFalse(room.contains("engine.setCamera(ui.cameraOn)"))
+        assertTrue(room.contains("local && ui.cameraOn && track != null && !engineState.localPreview"))
+        assertTrue(room.contains("LiveCameraPreview"))
+        val engine = source("LiveEngine.kt")
+        assertFalse(engine.contains("localPreview = false, error = null"))
+        assertFalse(engine.contains("VOICE_COMMUNICATION"))
+        assertTrue(engine.contains("MediaRecorder.AudioSource.MIC"))
+        assertTrue(engine.contains("AudioType.MediaAudioType()"))
+        assertFalse(engine.contains("restartTrack"))
+        val rules = java.io.File("proguard-rules.pro").takeIf { it.isFile }
+            ?: java.io.File("app/proguard-rules.pro")
+        val text = rules.readText()
+        assertTrue(text.contains("livekit.org.webrtc.**"))
+        assertTrue(text.contains("com.google.protobuf.**"))
+    }
+
+    @Test
+    fun liveStageDropsHostBadgeOnSingleSeat() {
+        val overlays = source("LiveOverlays.kt")
+        val grid = overlays.substringAfter("internal fun LiveStageGrid")
+        assertTrue(grid.contains("if (seats.size > 1)"))
+        assertFalse(grid.contains("if (seat.host) \"HOST\""))
+        assertTrue(overlays.contains("LiveStatsOverlay"))
+        assertTrue(overlays.contains("Icons.Rounded.PowerSettingsNew"))
+    }
 }

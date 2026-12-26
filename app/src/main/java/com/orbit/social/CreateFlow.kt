@@ -197,15 +197,19 @@ internal fun closeCreate(state: OrbitState) {
     state.createOpen = false
 }
 
-/** Open Live Studio from Create. Going live needs an account. */
+/** Open the Live discovery hub from Create. Going live needs an account. */
 internal fun openCreateLive(state: OrbitState, context: Context) {
     if (Auth.email(context) == null) state.promptSignIn("Sign in to go live")
-    else state.createTab = TAB_LIVE
+    else {
+        state.createTab = TAB_CAMERA
+        state.createOpen = false
+        state.liveDiscoveryOpen = true
+    }
 }
 
 /**
  * The Create hub: Camera, Templates and Live, plus the Text composer. Camera, gallery, recording,
- * photo, flash and flip are live. Live opens Orbit Live Studio. Templates and other marked
+ * photo, flash and flip are live. Live opens the Orbit Live discovery hub. Templates and other marked
  * "coming soon" items are placeholders awaiting wiring.
  */
 @Composable
@@ -227,20 +231,6 @@ internal fun CreateFlow(state: OrbitState) {
             picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
-            state.createTab == TAB_LIVE -> LiveStudioScreen(
-                onClose = { state.createTab = TAB_CAMERA },
-                onWatchLive = { state.liveDiscoveryOpen = true },
-                onLive = { stream, draft ->
-                    // Close Create before the live room mounts so CameraScreen never binds CameraX
-                    // underneath LiveRoomScreen.
-                    state.createOpen = false
-                    state.createTab = TAB_CAMERA
-                    state.liveAsHost = true
-                    state.liveHostDraft = draft
-                    state.liveRoom = stream
-                    state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
-                }
-            )
             else -> CameraScreen(state)
         }
     }
@@ -873,7 +863,7 @@ private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean 
     ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
-/** Create - Live - Drafts. Create is this camera; Live opens Live Studio; Drafts is still a placeholder. */
+/** Create - Live - Drafts. Create is this camera; Live opens the Live discovery hub; Drafts is still a placeholder. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
