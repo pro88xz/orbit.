@@ -452,9 +452,13 @@ private fun OrbitApp() {
     val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic
     val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
     val barVisible = feedChrome && !nearbySheetOpen && !state.inboxChatOpen
-    val immersive = feedChrome && (state.tab == 0 || state.tab == 1)
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
+    // Friends is only a full-bleed feed once there is an account.
+    val immersive = feedChrome && (state.tab == 0 || (state.tab == 1 && signedIn))
+    // The signed-out tabs run their green stage to the top of the screen.
+    val signedOutTab = !signedIn && state.tab >= 1 && !state.searchOpen && !state.settingsOpen && !state.createOpen &&
+        !state.followingListOpen && state.publicProfileHandle == null && state.profilePlayerPosts.isEmpty()
     val onProfile = barVisible && state.tab >= 3 && signedIn
     val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
     // The feed, create studio, and profile video player stay dark over full-bleed video.
@@ -496,7 +500,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             Column(
-                Modifier.fillMaxSize().then(if (immersive || createCamera || onYou || viewingPublic || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
+                Modifier.fillMaxSize().then(if (immersive || createCamera || signedOutTab || onYou || viewingPublic || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
                     .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
             ) {
                 Box(

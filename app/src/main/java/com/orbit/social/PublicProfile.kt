@@ -311,12 +311,12 @@ private fun RingedAvatar(handle: String, photo: String) {
 
 /** The green stage behind a person, with wide orbit rings running off its edges. */
 @Composable
-private fun SignalStage(content: @Composable ColumnScope.() -> Unit) {
+internal fun SignalStage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     // Light icons in the dark theme would vanish on green, so there the stage starts below the clock.
     val dark = profileLook().canvas.luminance() < .5f
     val shape = RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)
     Column(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .then(if (dark) Modifier.statusBarsPadding() else Modifier)
             .clip(shape).background(OrbitSignal)
             .drawBehind {
