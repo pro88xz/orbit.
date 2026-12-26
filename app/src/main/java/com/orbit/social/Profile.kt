@@ -363,8 +363,8 @@ internal fun ProfileScreen(state: OrbitState) {
                     HaloAction(Ph.DotsThreeBold, "Settings") { state.settingsOpen = true }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    HaloAvatar(handle, avatar, 84.dp, showBadge = false) { pick("avatar") }
-                    Spacer(Modifier.height(10.dp))
+                    LiftedAvatar(handle, avatar) { pick("avatar") }
+                    Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             name.ifBlank { handle }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
@@ -382,7 +382,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         modifier = Modifier.padding(top = 2.dp)
                     )
                     if (bio.isNotBlank() && bio != "Original videos only.") {
-                        Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.Center) { ProfileBio(bio) }
+                        Box(Modifier.padding(top = 14.dp), contentAlignment = Alignment.Center) { ProfileBio(bio) }
                     } else {
                         Text(
                             "Add bio", color = look.mute, fontSize = 13.sp, fontWeight = FontWeight.Medium,
@@ -395,12 +395,12 @@ internal fun ProfileScreen(state: OrbitState) {
                             link.substringAfter("://").trimEnd('/'),
                             color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp).noRippleClickable { runCatching { opener.openUri(link) } }
+                            modifier = Modifier.padding(top = 10.dp).noRippleClickable { runCatching { opener.openUri(link) } }
                         )
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp),
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Stat(SupabaseApi.compact(state.following.size), "Following", Modifier.weight(1f)) { state.followingListOpen = true }
@@ -408,13 +408,14 @@ internal fun ProfileScreen(state: OrbitState) {
                     Stat(SupabaseApi.compact(likesReceived), "Likes", Modifier.weight(1f))
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ProfileOutlinePill("Edit profile", Modifier.weight(1f)) { state.editingProfile = true }
                     ProfileOutlinePill("Share profile", Modifier.weight(1f)) { shareProfile() }
                     ProfilePublishPill(Modifier.weight(1f)) { state.createOpen = true }
                 }
+                Spacer(Modifier.height(12.dp))
                 ProfileTabs(tab, tabsH) { tab = it }
             }
         }
@@ -711,8 +712,8 @@ private fun PillButton(
 internal fun ProfileOutlinePill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val look = profileLook()
     Box(
-        modifier.height(40.dp).clip(RoundedCornerShape(20.dp))
-            .border(1.dp, look.ink.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+        modifier.height(44.dp)
+            .liftedProfile(RoundedCornerShape(22.dp), 22.dp, 18.dp, 6.dp, 0.14f, fill = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White)
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
@@ -727,7 +728,7 @@ internal fun ProfileOutlinePill(label: String, modifier: Modifier = Modifier, on
 @Composable
 internal fun ProfilePublishPill(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(OrbitSignal)
+        modifier.height(44.dp).liftedProfile(RoundedCornerShape(22.dp), 22.dp, 18.dp, 6.dp, 0.14f, fill = OrbitSignal, hairline = false)
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -884,4 +885,16 @@ private fun mergeProfilePosts(primary: List<FeedPost>, fallback: List<FeedPost>)
         out.add(post)
     }
     return out
+}
+
+/** The photo, or the first letter, raised off the page. Used on your profile and on other people's. */
+@Composable
+internal fun LiftedAvatar(handle: String, photo: String, onClick: () -> Unit) {
+    val ink = OrbitTheme.colors.ink
+    Box(Modifier.liftedProfile(CircleShape, 48.dp, 24.dp, 8.dp, 0.16f).noRippleClickable(onClick = onClick).padding(4.dp)) {
+        Box(Modifier.size(88.dp).clip(CircleShape).background(ink.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+            Text(handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            if (photo.isNotBlank()) RemotePicture(photo, Modifier.fillMaxSize())
+        }
+    }
 }
