@@ -1,5 +1,8 @@
 package com.orbit.social
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,6 +45,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Keeps the latest import or recording so the Create screen can show the user's own work. */
 internal fun rememberLastVideo(context: Context, uri: Uri) {
@@ -98,9 +103,23 @@ private fun OwnVideoBackdrop(uri: Uri) {
             }
         },
         // Blur needs Android 12; the heavy dim covers older phones.
-        modifier = Modifier.fillMaxSize().clipToBounds().blur(28.dp)
+        modifier = Modifier.fillMaxSize().clipToBounds().blur(48.dp)
     )
-    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .45f else .78f)))
+    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .6f else .86f)))
+}
+
+/** Faint rings and one planet: drawn, so there is no picture of anyone. */
+@Composable
+private fun OrbitRingsBackdrop() {
+    Canvas(Modifier.fillMaxSize()) {
+        val centre = Offset(size.width / 2f, size.height * .3f)
+        listOf(.2f, .34f, .5f).forEachIndexed { i, r ->
+            drawCircle(OrbitBone.copy(alpha = .12f - i * .03f), size.width * r, centre, style = Stroke(1.dp.toPx()))
+        }
+        val a = Math.toRadians(-35.0)
+        val r = size.width * .34f
+        drawCircle(OrbitSignal, 6.dp.toPx(), Offset(centre.x + r * cos(a).toFloat(), centre.y + r * sin(a).toFloat()))
+    }
 }
 
 @Composable
@@ -112,12 +131,8 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
     }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        // A new account has nothing of its own yet, so it gets the example picture.
-        if (own != null) OwnVideoBackdrop(own)
-        else androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(R.drawable.create_hero), null,
-            modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop
-        )
+        // Only the person's own work goes back here. With none yet, Orbit's rings stand in.
+        if (own != null) OwnVideoBackdrop(own) else OrbitRingsBackdrop()
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to OrbitVoid.copy(alpha = 0f), 0.75f to OrbitVoid)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
