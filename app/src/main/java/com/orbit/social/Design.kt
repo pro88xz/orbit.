@@ -6,10 +6,13 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Locked Void / Bone / Signal tokens plus the shared spacing, radius, type and motion grammar. */
 internal object OrbitTokens {
@@ -18,6 +21,7 @@ internal object OrbitTokens {
     val Signal = OrbitSignal
     val SignalDark = OrbitSignalDark
     val Clay = OrbitClay
+    val Heart = OrbitHeartRed
 }
 
 internal object OrbitSpace {
@@ -72,12 +76,37 @@ internal object OrbitNav {
     const val ICON_DP = 26
     const val LABEL_SP = 12
     const val ICON_LABEL_GAP_DP = 3
-    const val CREATE_RING_DP = 36
-    const val CREATE_DISC_DP = 27
-    const val CREATE_PLUS_DP = 20
+    const val CREATE_RING_DP = 43
+    const val CREATE_RING_STROKE_DP = 2
+    const val CREATE_RING_GAP_DP = 3
+    const val CREATE_DISC_DP = 33
+    const val CREATE_PLUS_DP = 16
+    const val CREATE_PLUS_STROKE_DP = 2.4f
+    const val CREATE_SATELLITE_DEG = -38f
+    const val CREATE_SATELLITE_HALO_DP = 4.5f
+    const val CREATE_SATELLITE_DOT_DP = 3f
+    const val CREATE_CANVAS_DP = 52
     const val VISIBLE_LABELS = true
     const val CREATE_VISIBLE_LABEL = false
     const val CREATE_CONTENT_DESCRIPTION = "Create"
+}
+
+/** Liked posts use Heart Red; unliked posts stay Bone. */
+internal fun orbitLikeIconTint(liked: Boolean): Color = if (liked) OrbitHeartRed else OrbitBone
+
+/** Saved posts use Signal; unsaved posts stay Bone. */
+internal fun orbitSaveIconTint(saved: Boolean): Color = if (saved) OrbitSignal else OrbitBone
+
+/**
+ * Satellite sits on the Create ring at [OrbitNav.CREATE_SATELLITE_DEG] from 3 o'clock.
+ * Screen y grows downward, so a negative angle lands in the top-right.
+ */
+internal fun orbitCreateSatelliteOffset(
+    ringRadiusPx: Float,
+    angleDeg: Float = OrbitNav.CREATE_SATELLITE_DEG
+): Pair<Float, Float> {
+    val rad = Math.toRadians(angleDeg.toDouble())
+    return (cos(rad) * ringRadiusPx).toFloat() to (sin(rad) * ringRadiusPx).toFloat()
 }
 
 /** Signal scrubber stays hidden during clean playback, and returns for pause, drag, or a stall. */
