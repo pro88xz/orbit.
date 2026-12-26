@@ -1,5 +1,7 @@
 package com.orbit.social
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,23 +15,40 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** What Inbox and Profile show until there is an account. */
+/** What Friends, Inbox and Profile show until there is an account. */
 @Composable
 internal fun SignedOutScreen(title: String, line: String, icon: ImageVector, onLogin: () -> Unit) {
     val c = OrbitTheme.colors
-    Column(Modifier.fillMaxSize().background(c.bg).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val context = LocalContext.current
+    // Friends draws edge to edge, so the screen keeps itself clear of the status bar.
+    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.weight(1f))
-        Icon(icon, null, tint = c.muted, modifier = Modifier.size(72.dp))
-        Spacer(Modifier.height(20.dp))
-        Text(line, color = c.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Icon(icon, null, tint = c.ink, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(24.dp))
-        // Same button as "Create a video" on the profile.
+        Text(line.removeSuffix("."), color = c.ink, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
         Button(
             onClick = onLogin,
             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-            shape = CircleShape
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().height(52.dp)
         ) { Text("Log in or sign up", fontWeight = FontWeight.Bold) }
+        if (title == "Friends") {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Join me on Orbit: https://github.com/pro88xz/orbit./releases/download/v0.1.0-debug/orbit-release.apk")
+                    }
+                    context.startActivity(Intent.createChooser(send, "Invite friends"))
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = c.tile, contentColor = c.ink),
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("Invite friends", fontWeight = FontWeight.Bold) }
+        }
         Spacer(Modifier.weight(1.4f))
     }
 }
