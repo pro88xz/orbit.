@@ -214,58 +214,14 @@ internal fun CreateFlow(state: OrbitState) {
             else -> closeCreate(state)
         }
     }
+    val videoContext = LocalContext.current
+    LaunchedEffect(picked) { if (picked != null) rememberLastVideo(videoContext, picked) }
     Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
             else -> CameraScreen(state)
-        }
-    }
-}
-
-@Composable
-private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.pickedVideo = uri
-    }
-    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
-    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(.6f)) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(R.drawable.create_hero), null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to OrbitVoid.copy(alpha = .7f), .25f to Color.Transparent, .55f to Color.Transparent, 1f to OrbitVoid)))
-        }
-        Icon(
-            Icons.Outlined.Close, "Close", tint = OrbitBone,
-            modifier = Modifier.align(Alignment.TopStart).padding(20.dp).size(32.dp).noRippleClickable { closeCreate(state) }
-        )
-        Text("Orbit", color = OrbitBone, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopEnd).padding(24.dp))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
-            Box(Modifier.width(24.dp).height(2.dp).background(OrbitSignal))
-            Text("Create an\noriginal video", color = OrbitBone, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
-            Text("Record here, or import one you already made.", color = CfMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp, bottom = 32.dp))
-            if (onAllowCamera != null) {
-                Button(
-                    onClick = { onAllowCamera() },
-                    colors = ButtonDefaults.buttonColors(containerColor = OrbitSignal, contentColor = OrbitVoid),
-                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) { Text("Record in Orbit  →", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-                Spacer(Modifier.height(12.dp))
-            }
-            androidx.compose.material3.OutlinedButton(
-                onClick = { choose() },
-                border = androidx.compose.foundation.BorderStroke(1.dp, OrbitBone.copy(alpha = .4f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = OrbitBone),
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text("Import a video", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-            if (onAllowCamera != null) Text(
-                "Camera and mic are asked only if you record.", color = CfMuted, fontSize = 12.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
-            )
         }
     }
 }
@@ -361,7 +317,7 @@ private fun CameraScreen(state: OrbitState) {
                 }.padding(12.dp)
             )
         }
-        else -> Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+        else -> ChooseVideoScreen(state, onAllowCamera = { ask() })
     }
 }
 

@@ -45,6 +45,7 @@ internal fun SignedOutScreen(title: String, line: String, icon: ImageVector, onL
                     context.startActivity(Intent.createChooser(send, "Invite friends"))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = c.tile, contentColor = c.ink),
+                border = androidx.compose.foundation.BorderStroke(1.dp, c.ink.copy(alpha = .4f)),
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) { Text("Invite friends", fontWeight = FontWeight.Bold) }
