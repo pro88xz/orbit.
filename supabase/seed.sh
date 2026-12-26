@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates the public "videos" bucket, uploads test clips (all with audio) in many aspect ratios,
 # upserts them as feed rows, and removes older seeded rows that are not in this list (user uploads under uploads/ are never touched).
+if [ "${ALLOW_BLENDER_RESEED:-0}" != "1" ]; then echo "Refusing to wipe/reseed Blender clips without ALLOW_BLENDER_RESEED=1"; exit 0; fi
 set -euo pipefail
 : "${SUPABASE_URL:?}" "${SUPABASE_SECRET_KEY:?}" "${SUPABASE_ACCESS_TOKEN:?}" "${SUPABASE_REF:?}"
 KEY=(-H "apikey: $SUPABASE_SECRET_KEY")

@@ -77,7 +77,7 @@ In the GitHub repo, open **Settings → Secrets and variables → Actions** and 
 
 The **Build Orbit Android APK** workflow requires those four secrets on pushes to `main`, `workflow_dispatch`, and pull requests from this repository. Release assemble and bundle tasks fail if any secret is missing. Debug builds use the standard Android debug key and do not need the production keystore. Fork pull requests cannot read repository secrets, so they skip the signed release APK.
 
-Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase setup workflow can apply schema and seed the feed.
+Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase setup workflow can apply schema and verify the feed.
 
 ## Build
 

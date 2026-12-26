@@ -197,9 +197,16 @@ internal fun closeCreate(state: OrbitState) {
     state.createOpen = false
 }
 
+/** Open Live Studio from Create. Going live needs an account. */
+internal fun openCreateLive(state: OrbitState, context: Context) {
+    if (Auth.email(context) == null) state.promptSignIn("Sign in to go live")
+    else state.createTab = TAB_LIVE
+}
+
 /**
  * The Create hub: Camera, Templates and Live, plus the Text composer. Camera, gallery, recording,
- * photo, flash and flip are live. Everything marked "coming soon" is a placeholder awaiting wiring.
+ * photo, flash and flip are live. Live opens Orbit Live Studio. Templates and other marked
+ * "coming soon" items are placeholders awaiting wiring.
  */
 @Composable
 internal fun CreateFlow(state: OrbitState) {
@@ -220,6 +227,16 @@ internal fun CreateFlow(state: OrbitState) {
             picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
+            state.createTab == TAB_LIVE -> LiveStudioScreen(
+                onClose = { state.createTab = TAB_CAMERA },
+                onWatchLive = { state.liveDiscoveryOpen = true },
+                onLive = { stream, _ ->
+                    state.createTab = TAB_CAMERA
+                    state.liveAsHost = true
+                    state.liveRoom = stream
+                    state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
+                }
+            )
             else -> CameraScreen(state)
         }
     }
@@ -712,7 +729,7 @@ private fun CameraCapture(state: OrbitState) {
                             "Retouch" to { soon(context, "Retouch") },
                             "Templates" to { state.createTab = TAB_TEMPLATES },
                             "Text" to { state.textOpen = true },
-                            "Live" to { soon(context, "Live") },
+                            "Live" to { openCreateLive(state, context) },
                             "Close" to { closeCreate(state) }
                         ).forEach { (label, action) ->
                             DropdownMenuItem(text = { Text(label, color = OrbitBone) }, onClick = { menuOpen = false; action() })
@@ -852,7 +869,7 @@ private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean 
     ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
-/** Create - Live - Drafts. Create is this camera; the other two are placeholders. */
+/** Create - Live - Drafts. Create is this camera; Live opens Live Studio; Drafts is still a placeholder. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -862,7 +879,11 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    if (i == 0) state.createTab = TAB_CAMERA else soon(context, label)
+                    when (i) {
+                        0 -> state.createTab = TAB_CAMERA
+                        1 -> openCreateLive(state, context)
+                        else -> soon(context, label)
+                    }
                 }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -951,7 +972,7 @@ private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    if (i == TAB_LIVE) soon(context, "Live") else state.createTab = i
+                    if (i == TAB_LIVE) openCreateLive(state, context) else state.createTab = i
                 }
             ) {
                 Text(
