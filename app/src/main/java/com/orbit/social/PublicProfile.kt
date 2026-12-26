@@ -1,5 +1,14 @@
 package com.orbit.social
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +72,8 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var views by remember(handle) { mutableIntStateOf(0) }
     var followingThem by remember(handle) { mutableStateOf(handle in state.following) }
     var theyFollowMe by remember(handle) { mutableStateOf(false) }
+    var statsReady by remember(handle) { mutableStateOf(false) }
+    var postsReady by remember(handle) { mutableStateOf(false) }
     val opener = LocalUriHandler.current
     val look = profileLook()
 
@@ -77,14 +88,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             loading = false
             return@LaunchedEffect
         }
-        profile = remote
         Avatars.set(remote.username, remote.avatarUrl)
-        SupabaseApi.profileStats(handle)?.let { (f, l, v) ->
-            followers = f; likes = l; views = v
-        }
-        posts = if (remote.canView) {
-            runCatching { SupabaseApi.fetchPublicPosts(context, handle) }.getOrDefault(emptyList())
-        } else emptyList()
         if (signedIn && remote.id.isNotBlank()) {
             val (iFollow, theyFollow) = runCatching { SupabaseApi.followRelation(context, remote.id) }.getOrDefault(false to false)
             followingThem = iFollow || handle in state.following
@@ -93,7 +97,18 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             followingThem = handle in state.following
             theyFollowMe = false
         }
+        profile = remote
         loading = false
+        launch {
+            SupabaseApi.profileStats(handle)?.let { (f, l, v) ->
+                followers = f; likes = l; views = v
+                statsReady = true
+            }
+        }
+        posts = if (remote.canView) {
+            runCatching { SupabaseApi.fetchPublicPosts(context, handle) }.getOrDefault(emptyList())
+        } else emptyList()
+        postsReady = true
     }
 
     fun share() {
@@ -141,7 +156,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
 
     Box(Modifier.fillMaxSize().background(look.canvas)) {
         when {
-            loading -> SkeletonGrid("Loading profile")
+            loading -> ProfileSkeleton { state.publicProfileHandle = null }
             missing -> Column(
                 Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -174,8 +189,13 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                HaloAvatar(p.username, p.avatarUrl, 84.dp, showBadge = false) {}
-                                Spacer(Modifier.height(10.dp))
+                                Box(Modifier.liftedProfile(CircleShape, 48.dp, 24.dp, 8.dp, 0.16f).padding(4.dp)) {
+                                    Box(Modifier.size(88.dp).clip(CircleShape).background(look.ink.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+                                        Text(p.username.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = look.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                                        if (p.avatarUrl.isNotBlank()) RemotePicture(p.avatarUrl, Modifier.fillMaxSize())
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
                                 Text(
                                     p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
                                     fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
@@ -183,29 +203,29 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 )
                                 Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                                 if (p.bio.isNotBlank() && p.bio != "Original videos only.") {
-                                    Box(Modifier.padding(top = 8.dp)) { ProfileBio(p.bio) }
+                                    Box(Modifier.padding(top = 14.dp)) { ProfileBio(p.bio) }
                                 }
                                 if (p.link.isNotBlank()) {
                                     Text(
                                         p.link.substringAfter("://").trimEnd('/'),
                                         color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 6.dp).noRippleClickable { runCatching { opener.openUri(p.link) } }
+                                        modifier = Modifier.padding(top = 10.dp).noRippleClickable { runCatching { opener.openUri(p.link) } }
                                     )
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp),
+                                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Stat(SupabaseApi.compact(p.following), "Following", Modifier.weight(1f))
-                                Stat(SupabaseApi.compact(followers), "Followers", Modifier.weight(1f))
-                                Stat(SupabaseApi.compact(likes), "Likes", Modifier.weight(1f))
+                                Stat(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers", Modifier.weight(1f))
+                                Stat(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes", Modifier.weight(1f))
                             }
                             if (!p.username.equals(me, true)) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     FollowPill(
                                         label = when {
@@ -213,12 +233,19 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                             followingThem -> "Following"
                                             else -> "Follow"
                                         },
-                                        primary = followingThem || friends,
+                                        primary = !followingThem,
                                         checked = friends,
                                         modifier = Modifier.weight(1f)
                                     ) { toggleFollow() }
                                     FollowPill("Message", primary = false, checked = false, Modifier.weight(1f)) { message() }
                                 }
+                            }
+                            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Ph.SquaresFourBold, null, tint = look.ink, modifier = Modifier.size(16.dp))
+                                    Text("Videos", color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+                                }
+                                Box(Modifier.padding(top = 6.dp).size(28.dp, 2.dp).background(look.ink))
                             }
                         }
                     }
@@ -236,6 +263,8 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 )
                             }
                         }
+                    } else if (!postsReady) {
+                        items(3) { Box(Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp)).background(look.ink.copy(alpha = .07f))) }
                     } else if (shown.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
@@ -262,6 +291,36 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     }
 }
 
+/** The page's own shape while it loads, clear of the clock and with Back already working. */
+@Composable
+private fun ProfileSkeleton(onBack: () -> Unit) {
+    val look = profileLook()
+    val pulse by rememberInfiniteTransition(label = "profile").animateFloat(
+        .05f, .1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "profilePulse"
+    )
+    val tone = look.ink.copy(alpha = pulse)
+    @Composable
+    fun bone(modifier: Modifier, radius: Int = 8) = Box(modifier.clip(RoundedCornerShape(radius.dp)).background(tone))
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().semantics { contentDescription = "Loading profile" }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
+            HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+        }
+        bone(Modifier.size(96.dp), 48)
+        bone(Modifier.padding(top = 14.dp).size(170.dp, 22.dp))
+        bone(Modifier.padding(top = 8.dp).size(110.dp, 12.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            repeat(3) { bone(Modifier.size(56.dp, 32.dp)) }
+        }
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(2) { bone(Modifier.weight(1f).height(44.dp), 22) }
+        }
+        Row(Modifier.padding(start = 2.dp, end = 2.dp, top = 56.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(3) { bone(Modifier.weight(1f).aspectRatio(3f / 4f), 4) }
+        }
+    }
+}
+
 @Composable
 private fun FollowPill(
     label: String,
@@ -271,23 +330,22 @@ private fun FollowPill(
     onClick: () -> Unit
 ) {
     val look = profileLook()
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
+    val card = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White
     Row(
-        modifier.height(40.dp)
-            .clip(shape)
-            .background(if (primary) look.ink else Color.Transparent)
-            .border(1.dp, if (primary) look.ink else look.ink.copy(alpha = 0.28f), shape)
+        modifier.height(44.dp)
+            .liftedProfile(shape, 22.dp, 18.dp, 6.dp, 0.14f, fill = if (primary) OrbitSignal else card, hairline = !primary)
             .noRippleClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (checked) {
-            Icon(Ph.CheckBold, null, tint = if (primary) look.followInk else look.secondaryInk, modifier = Modifier.size(14.dp))
+            Icon(Ph.CheckBold, null, tint = if (primary) OrbitVoid else look.secondaryInk, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
             label,
-            color = if (primary) look.followInk else look.secondaryInk,
+            color = if (primary) OrbitVoid else look.secondaryInk,
             fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
         )
     }
