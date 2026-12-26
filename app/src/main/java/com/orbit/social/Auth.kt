@@ -122,12 +122,19 @@ internal object Auth {
                 }
                 val user = json.getJSONObject("user")
                 val token = json.getString("access_token")
+                val meta = user.optJSONObject("user_metadata")
+                val photo = meta?.optString("avatar_url").orEmpty().ifBlank { meta?.optString("picture").orEmpty() }
+                val expiresAt = json.optLong("expires_at").takeIf { it > 0L }
+                    ?: Session.jwtExpiryMs(token)?.div(1000L)
+                    ?: ((System.currentTimeMillis() / 1000L) + json.optLong("expires_in", 3600L))
                 prefs(c).edit().apply {
                     putString("auth_email", user.optString("email"))
                     putString("auth_access", token)
                     putString("auth_refresh", json.optString("refresh_token"))
                     putString("auth_uid", user.getString("id"))
-                    putString("auth_name", user.optJSONObject("user_metadata")?.optString("full_name"))
+                    putString("auth_name", meta?.optString("full_name"))
+                    putString("auth_photo", photo)
+                    putLong("auth_expires", expiresAt)
                     remove("stat_followers"); remove("stat_likes")
                 }.apply()
                 val profile = runCatching {
@@ -171,9 +178,12 @@ internal object Auth {
         }
     }
 
+    /** Renews the access token when it is expired or close to expiry. */
+    fun ensureSession(c: Context): Session.Info? = Session.ensure(c)
+
     /** Changes the signed-in password. Null means it saved. */
     suspend fun updatePassword(c: Context, password: String): String? = withContext(Dispatchers.IO) {
-        val session = Session.refresh(c) ?: return@withContext "Sign in to change your password."
+        val session = Session.ensure(c) ?: return@withContext "Sign in to change your password."
         var conn: HttpURLConnection? = null
         try {
             conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/user").openConnection() as HttpURLConnection
@@ -182,10 +192,18 @@ internal object Auth {
             conn.readTimeout = 15_000
             conn.doOutput = true
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            conn.setRequestProperty("Authorization", "Bearer ${session.token}")
+            Session.bearer(session.token)?.let { conn.setRequestProperty("Authorization", it) }
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(JSONObject().put("password", password).toString().toByteArray()) }
-            if (conn.responseCode in 200..299) null else "Couldn't change the password. Try again."
+            if (conn.responseCode in 200..299) null
+            else if (Session.authFailure(conn.responseCode, "")) {
+                val renewed = Session.refresh(c, force = true) ?: return@withContext "Couldn't change the password. Try again."
+                val retry = Session.call(
+                    "PUT", "auth/v1/user", renewed.token, "application/json",
+                    JSONObject().put("password", password).toString().toByteArray()
+                )
+                if (retry.first in 200..299) null else "Couldn't change the password. Try again."
+            } else "Couldn't change the password. Try again."
         } catch (_: Exception) {
             "Can't reach Orbit. Check your connection."
         } finally {
@@ -196,7 +214,7 @@ internal object Auth {
     /** Forgets the account and everything tied to it on this phone. */
     fun signOut(c: Context) {
         prefs(c).edit().apply {
-            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
+            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "auth_photo", "auth_expires", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
                 .forEach { remove(it) }
         }.apply()
     }

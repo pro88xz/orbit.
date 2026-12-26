@@ -43,8 +43,8 @@ internal suspend fun claimUsername(c: Context, name: String): String? = withCont
     val error = SupabaseApi.setUsername(c, name) ?: run {
         c.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit()
             .putString("handle", name).putBoolean("has_name", true).apply()
-        Session.call(
-            "PUT", "auth/v1/user", Session.access(c), "application/json",
+        Session.authedCall(
+            c, "PUT", "auth/v1/user", "application/json",
             org.json.JSONObject().put("data", org.json.JSONObject().put("username", name)).toString().toByteArray()
         )
         return@withContext null

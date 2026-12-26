@@ -250,7 +250,7 @@ internal fun ProfileScreen(state: OrbitState) {
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     LaunchedEffect(handle, signedIn, state.reloadTick) {
         if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
-        val p = ProfileData.fetchMine(context) ?: ProfileData.fetch(handle, Session.access(context)) ?: return@LaunchedEffect
+        val p = ProfileData.fetchMine(context) ?: ProfileData.fetch(handle, Session.ensure(context)?.token) ?: return@LaunchedEffect
         fun text(k: String) = if (p.isNull(k)) "" else p.optString(k)
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
@@ -356,10 +356,11 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Spacer(Modifier.weight(1f))
-                    HaloAction(Ph.ExportBold, "Share profile") { shareProfile() }
+                    HaloAction(Ph.UserPlusBold, "Add people") { state.searchOpen = true }
                     HaloAction(Ph.DotsThreeBold, "Settings") { state.settingsOpen = true }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -476,9 +477,9 @@ internal fun ProfileScreen(state: OrbitState) {
                 Text("@$handle", color = look.mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             HaloAction(Ph.PencilSimpleLineBold, "Edit profile") { state.editingProfile = true }
-            Spacer(Modifier.width(8.dp))
-            HaloAction(Ph.ShareNetworkBold, "Share") { shareProfile() }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
+            HaloAction(Ph.UserPlusBold, "Add people") { state.searchOpen = true }
+            Spacer(Modifier.width(12.dp))
             HaloAction(Ph.DotsThreeBold, "Settings") { state.settingsOpen = true }
         }
     }
@@ -586,7 +587,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 }
                 Text(
                     if (signedIn) "${draftBio.length}/150 \u00b7 Visible to everyone." else "Saved on this phone. Sign in to save it to your account.",
-                    color = look.mute, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp)
+                    color = look.mute, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 28.dp)
                 )
             }
         }
