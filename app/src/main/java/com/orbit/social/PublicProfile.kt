@@ -1,15 +1,14 @@
 package com.orbit.social
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +77,6 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var views by remember(handle) { mutableIntStateOf(0) }
     var followingThem by remember(handle) { mutableStateOf(handle in state.following) }
     var theyFollowMe by remember(handle) { mutableStateOf(false) }
-    var cover by remember(handle) { mutableStateOf("") }
     var statsReady by remember(handle) { mutableStateOf(false) }
     var postsReady by remember(handle) { mutableStateOf(false) }
     val opener = LocalUriHandler.current
@@ -106,10 +104,6 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
         }
         profile = remote
         loading = false
-        launch {
-            val row = ProfileData.fetch(handle)
-            cover = if (row == null || row.isNull("cover_url")) "" else row.optString("cover_url")
-        }
         launch {
             SupabaseApi.profileStats(handle)?.let { (f, l, v) ->
                 followers = f; likes = l; views = v
@@ -191,34 +185,20 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(Modifier.fillMaxWidth()) {
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val coverHeight = maxWidth / 2.35f + 24.dp
-                                Box(Modifier.fillMaxWidth().height(coverHeight)) {
-                                    if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize()) else EclipseCover(Modifier.fillMaxSize())
-                                    // Keeps the clock readable and lets the picture settle into the page.
-                                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                                        0f to look.canvas.copy(alpha = .85f), .35f to Color.Transparent,
-                                        .7f to Color.Transparent, 1f to look.canvas
-                                    )))
-                                }
-                                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                    HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
-                                    Spacer(Modifier.weight(1f))
-                                    HaloAction(Ph.ExportBold, "Share profile") { share() }
-                                }
-                                Row(
-                                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = coverHeight - 44.dp),
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    RingedAvatar(p.username, p.avatarUrl)
-                                    Column(Modifier.weight(1f).padding(start = 8.dp, bottom = 10.dp)) {
-                                        Text(
-                                            p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
-                                            fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
+                                Spacer(Modifier.weight(1f))
+                                HaloAction(Ph.ExportBold, "Share profile") { share() }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RingedAvatar(p.username, p.avatarUrl)
+                                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                    Text(
+                                        p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
+                                        fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -338,26 +318,22 @@ private fun ProfileSkeleton(onBack: () -> Unit) {
     fun bone(modifier: Modifier, radius: Int = 8) = Box(modifier.clip(RoundedCornerShape(radius.dp)).background(tone))
 
     Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading profile" }) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val coverHeight = maxWidth / 2.35f + 24.dp
-            Box(Modifier.fillMaxWidth().height(coverHeight).background(tone))
-            Column(Modifier.fillMaxWidth().padding(top = coverHeight - 44.dp)) {
-                Row(Modifier.padding(start = 20.dp), verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.size(88.dp).clip(CircleShape).background(look.canvas).background(tone))
-                    Column(Modifier.padding(start = 16.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        bone(Modifier.width(150.dp).height(18.dp))
-                        bone(Modifier.width(100.dp).height(12.dp))
-                    }
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 60.dp)) {
+            Row(Modifier.padding(start = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                bone(Modifier.size(88.dp), 44)
+                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bone(Modifier.width(150.dp).height(18.dp))
+                    bone(Modifier.width(100.dp).height(12.dp))
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    repeat(3) { bone(Modifier.width(64.dp).height(30.dp)) }
-                }
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(2) { bone(Modifier.weight(1f).height(40.dp), 20) }
-                }
-                Row(Modifier.padding(top = 16.dp, start = 2.dp, end = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(3) { bone(Modifier.weight(1f).aspectRatio(3f / 4f), 4) }
-                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                repeat(3) { bone(Modifier.width(64.dp).height(30.dp)) }
+            }
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) { bone(Modifier.weight(1f).height(40.dp), 20) }
+            }
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                repeat(3) { bone(Modifier.weight(1f).aspectRatio(3f / 4f), 4) }
             }
         }
         Box(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
