@@ -120,22 +120,38 @@ internal fun LiveQualityDot(quality: LiveQuality, reconnecting: Boolean, modifie
 }
 
 @Composable
-internal fun LivePreviewBanner(visible: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    if (!visible) return
+internal fun LivePreviewBanner(
+    visible: Boolean,
+    message: String,
+    onDismiss: () -> Unit,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    if (!visible || message.isBlank()) return
     Row(
         modifier
             .clip(RoundedCornerShape(OrbitRadius.pill))
             .background(OrbitVoid.copy(alpha = 0.72f))
             .border(1.dp, OrbitSignal.copy(alpha = 0.45f), RoundedCornerShape(OrbitRadius.pill))
+            .then(if (onRetry != null) Modifier.noRippleClickable(onClick = onRetry) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "Local preview mode — add LiveKit keys in Supabase to stream globally",
+            message,
             color = OrbitBone,
             fontSize = 11.sp,
             modifier = Modifier.weight(1f, fill = false)
         )
+        if (onRetry != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Retry",
+                color = OrbitSignal,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.Outlined.Close, "Dismiss", tint = OrbitBone, modifier = Modifier.size(16.dp).noRippleClickable(onClick = onDismiss))
     }
@@ -236,10 +252,14 @@ internal fun LiveStatsOverlay(
     localPreview: Boolean,
     quality: LiveQuality,
     reconnecting: Boolean,
+    keysConfigured: Boolean = false,
+    connectionError: String? = null,
     onClose: () -> Unit
 ) {
     val connection = when {
-        localPreview -> "Local preview"
+        localPreview && !keysConfigured -> "Local preview"
+        !connectionError.isNullOrBlank() -> "Couldn't connect"
+        localPreview -> "Camera preview"
         reconnecting -> "Reconnecting"
         quality == LiveQuality.Poor || quality == LiveQuality.Lost -> "Weak connection"
         else -> "Good connection"

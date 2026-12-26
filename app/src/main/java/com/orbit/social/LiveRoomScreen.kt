@@ -130,8 +130,16 @@ private fun LiveRoomPage(
     var statsOpen by remember { mutableStateOf(false) }
     var totalViews by remember { mutableStateOf(stream.viewerCount.coerceAtLeast(1)) }
     var sparkCount by remember { mutableStateOf(stream.totalReactions) }
+    var liveToken by remember(stream.id) { mutableStateOf<LiveToken?>(null) }
+    var livePublish by remember(stream.id) { mutableStateOf(false) }
     val signedIn = Auth.email(context) != null
     val hudAlpha by animateFloatAsState(if (ui.cleanView) 0f else 1f, label = "liveHud")
+
+    suspend fun connectLive(token: LiveToken, publish: Boolean) {
+        liveToken = token
+        livePublish = publish
+        engine.connect(token, publish)
+    }
 
     DisposableEffect(active) {
         val window = (view.context as? android.app.Activity)?.window
@@ -162,10 +170,10 @@ private fun LiveRoomPage(
         try {
             if (signedIn) {
                 val token = LiveRepository.fetchToken(context, stream.id, role)
-                if (token != null) engine.connect(token, publish = role != LiveRole.Viewer)
-                else engine.connect(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
+                if (token != null) connectLive(token, publish = role != LiveRole.Viewer)
+                else connectLive(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
             } else {
-                engine.connect(LiveToken(false, null, null, stream.roomName, LiveRole.Viewer, emptyList()), publish = false)
+                connectLive(LiveToken(false, null, null, stream.roomName, LiveRole.Viewer, emptyList()), publish = false)
             }
             if (LiveRepository.isBanned(context, stream.id)) ui = LiveLogic.reduce(ui, LiveRoomEvent.Banned)
             if (asHost) {
@@ -174,9 +182,42 @@ private fun LiveRoomPage(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
-            engine.connect(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
+        } catch (t: Throwable) {
+            val existing = liveToken
+            if (existing?.configured == true) {
+                ui = LiveLogic.reduce(
+                    ui,
+                    LiveRoomEvent.EngineSync(
+                        link = LiveLinkState.LocalPreview,
+                        localPreview = true,
+                        quality = engineState.quality,
+                        error = t.message ?: "Couldn't connect to LiveKit",
+                        keysConfigured = true
+                    )
+                )
+            } else {
+                connectLive(LiveToken(false, null, null, stream.roomName, role, listOf("live-token")), publish = false)
+            }
         }
+    }
+
+    LaunchedEffect(
+        engineState.link,
+        engineState.localPreview,
+        engineState.quality,
+        engineState.error,
+        engineState.keysConfigured
+    ) {
+        ui = LiveLogic.reduce(
+            ui,
+            LiveRoomEvent.EngineSync(
+                link = engineState.link,
+                localPreview = engineState.localPreview,
+                quality = engineState.quality,
+                error = engineState.error,
+                keysConfigured = engineState.keysConfigured
+            )
+        )
     }
 
     LaunchedEffect(active, stream.id) {
@@ -203,15 +244,13 @@ private fun LiveRoomPage(
                     if (!asHost && mine?.status == LiveGuestStatus.Approved && ui.role != LiveRole.Cohost) {
                         ui = ui.copy(role = LiveRole.Cohost)
                         val token = LiveRepository.fetchToken(context, stream.id, LiveRole.Cohost)
-                        if (token != null) engine.connect(token, publish = true)
+                        if (token != null) connectLive(token, publish = true)
                     }
                 }
                 val poll = LiveRepository.fetchActivePoll(context, stream.id)
                 val votes = poll?.let { LiveRepository.fetchVotes(context, it.id) }.orEmpty()
                 val myVote = votes.firstOrNull { it.userId == Session.userId(context) }?.optionIndex
                 ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(poll, votes, myVote))
-                ui = LiveLogic.reduce(ui, LiveRoomEvent.Link(engineState.link, engineState.localPreview))
-                ui = LiveLogic.reduce(ui, LiveRoomEvent.Quality(engineState.quality))
                 if (asHost) LiveRepository.updateViewerCount(context, stream.id, engineState.participantCount.coerceAtLeast(ui.stream?.viewerCount ?: 1))
             } catch (e: CancellationException) {
                 throw e
@@ -318,9 +357,29 @@ private fun LiveRoomPage(
                 },
                 onOpenProfile = { onOpenProfile(current.hostHandle) }
             )
+            val bannerKind = LiveLogic.previewBannerKind(
+                keysConfigured = ui.keysConfigured,
+                link = ui.link,
+                localPreview = ui.localPreview,
+                localVideoPresent = engineState.localVideo != null,
+                error = ui.error,
+                dismissed = ui.previewBannerDismissed
+            )
             LivePreviewBanner(
-                visible = ui.localPreview && !ui.previewBannerDismissed,
+                visible = bannerKind != LivePreviewBannerKind.Hidden,
+                message = LiveLogic.previewBannerMessage(bannerKind, ui.error).orEmpty(),
                 onDismiss = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(true)) },
+                onRetry = if (bannerKind == LivePreviewBannerKind.ConnectionError) {
+                    {
+                        ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(false))
+                        scope.launch {
+                            val token = liveToken ?: if (signedIn) {
+                                LiveRepository.fetchToken(context, stream.id, ui.role)
+                            } else null
+                            if (token != null) connectLive(token, livePublish || asHost || ui.role == LiveRole.Cohost)
+                        }
+                    }
+                } else null,
                 modifier = Modifier.padding(horizontal = 14.dp)
             )
             if (ui.link == LiveLinkState.Reconnecting) {
@@ -453,6 +512,8 @@ private fun LiveRoomPage(
                 localPreview = ui.localPreview,
                 quality = ui.quality,
                 reconnecting = ui.link == LiveLinkState.Reconnecting,
+                keysConfigured = ui.keysConfigured,
+                connectionError = ui.error,
                 onClose = { statsOpen = false }
             )
         }
