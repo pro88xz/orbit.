@@ -21,6 +21,11 @@ Orbit is a short-video app for Android, built to compete directly with TikTok.
 - Server-side comments, likes, saves, orbit rings, messages and notifications
 - Privacy controls: private account, who can message or comment, hide liked videos, Nearby opt-in
 - Light, Dark and System themes (the video feed stays black)
+- Live with guests on stage, chat, polls and tools for each type of live: screen share and scoreboard for Gaming, questions for Q&A, song requests for Music, and more
+
+## Look and feel
+
+**[docs/BRAND.md](docs/BRAND.md)** is the brand guide: colours, type, spacing, icons, motion and wording. Read it before changing anything on screen.
 
 ## Usernames
 

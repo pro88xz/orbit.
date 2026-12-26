@@ -1,0 +1,130 @@
+# Orbit brand guide
+
+Read this before changing anything a person can see. It describes the app as it is built, and the code is the source of truth: `Theme.kt` holds the colours, `Design.kt` the spacing, radius, type and motion, `PhosphorIcons.kt` the icons. `DesignTokensTest` fails if a locked value changes.
+
+**The feeling:** near-black, quiet, confident. The video is the loudest thing on screen. One bright colour, used rarely, so it always means something.
+
+## Colour
+
+Six colours. There is no seventh.
+
+| Name | Hex | In code | Use it for |
+|---|---|---|---|
+| Void | `#0B0B0C` | `OrbitVoid` | Dark background, text on Bone or Signal, scrims over video |
+| Bone | `#F2EFE9` | `OrbitBone` | Light background, text and icons on Void. Orbit's white |
+| Signal | `#D9FF3D` | `OrbitSignal` | The one main action, and things happening right now |
+| Signal Dark | `#7A9A00` | `OrbitSignalDark` | Signal as text or an icon on Bone, where Signal itself can't be read |
+| Clay | `#E4572E` | `OrbitClay` | Errors, destructive actions, something switched off that matters |
+| Heart Red | `#FF2D55` | `OrbitHeartRed` | Likes only |
+
+### When Signal is allowed
+
+- Publish, record, Go LIVE, and the main sign-in or follow button on a screen
+- The LIVE badge, and the ring around someone who is speaking
+- Progress: seek bar, upload, loader, a live goal
+- A saved bookmark, a spark, and a small dot that says something is waiting
+
+Not for: selected chips, on/off switches, borders, Send, Done, Retry, links, or decoration. Those use Bone on Void, or Void on Bone. One filled Signal button per screen.
+
+### Light and dark
+
+Screens read colours from `OrbitTheme.colors`, never directly, so both themes work.
+
+| Token | Dark | Light |
+|---|---|---|
+| `bg`, `panel`, `tile` | Void | Bone |
+| `ink` | Bone | Void |
+| `muted` | Bone 60% | Void 55% |
+| `line` | Bone 14% | Void 12% |
+| `accent` / `onAccent` | Bone / Void | Void / Bone |
+| `signalText` | Signal | Signal Dark |
+| `clay` | Clay | Clay |
+
+The feed, camera, video player and everything in Live are **always Void**, whatever the theme. Profile, Inbox, Settings, Search and sign-in follow Light, Dark or System.
+
+### Over video
+
+- Controls: Void at 45–55% behind Bone icons. Panels with text to read: Void at 72%.
+- Hairlines: Bone at 14%, 1 dp.
+- Fade to Void at the bottom under text. No blur, no glass, no colour gradients.
+
+## Type
+
+The system font. Weight and size do the work.
+
+| Token | Size | Use |
+|---|---|---|
+| `OrbitType.display` | 28 | Big numbers, hero titles |
+| `title` | 22 | Screen titles |
+| `section` | 18 | Sheet and section titles |
+| `body` | 15 | Reading text, fields |
+| `label` | 13 | Buttons, chips, captions |
+| `meta` | 12 | Time, counts, small print |
+
+Nothing below 11. Titles are Bold, names and buttons SemiBold or Bold. Any number that changes uses `OrbitType.tabular`, so it doesn't jiggle.
+
+## Space, corners, touch
+
+- `OrbitSpace`: 4, 8, 12, 16, 20, 24, 32. Screen edge is 20 (`gutter`).
+- `OrbitRadius`: 8 small, 12 fields and cards, 18 sheets, pill for buttons and chips. Circles for icon buttons and avatars.
+- Anything you can tap is at least 48 dp (`OrbitSpace.touch`), or 44 for a text button.
+
+## Icons
+
+Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. One icon per job. Add new ones to `PhosphorIcons.kt` from the same set and weight. Don't add Material icons.
+
+## Motion
+
+`OrbitMotion`: 120 ms for a tap, 180 for a component, 260 for a screen, 320 for media. Presses shrink to 0.98. No ripples: use `noRippleClickable`. Check `rememberReducedMotion()` before anything that loops or flies.
+
+## Signature pieces
+
+- **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
+- **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
+- **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.
+- **Home filters**: Your Orbit, Nearby, Discover. Also frozen.
+
+## States
+
+Every screen that loads something needs all of these. Use the shared ones in `States.kt`.
+
+| State | Use |
+|---|---|
+| Loading | `OrbitLoader`, or `SkeletonList` / `SkeletonGrid`. No "Loading…" text |
+| Empty | `EmptyState`: what goes here, and one way to start |
+| Failed | `ErrorState` with Try again |
+| Offline | Keep showing what is already on the phone. If there is nothing, `OfflineState`. Never look like an empty account |
+| Short news | `Notice.show`, never Android's toast |
+
+## Live
+
+- LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
+- A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
+- Ending a live is Clay and always asks first.
+- What the host puts on screen goes in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
+- Each live type lists its tools in `LiveToolLogic.toolsFor`.
+
+## Words
+
+- Short and plain. Say what happened, then what to do: "Couldn't send. Try again."
+- Sentence case. No full stop on buttons and titles. No exclamation marks.
+- Orbit's words: **sparks** (live reactions), **stage** (people on camera in a live), **Your Orbit** (your own videos), **Share** a video.
+- Never show a vendor name, an error code or a key name to a person using the app.
+
+## Known drift
+
+Older screens that don't match yet. Fix them when you work on them, and don't copy them.
+
+- One-off card colours: `#161618` and `#FAF8F4` (Settings, Blocked accounts), `#16171C` (Notice), and pure white cards on light Profile, Login and signed-out screens.
+- Corners of 14, 16, 20, 22, 24 and 28 where 12 or 18 is meant, including Live's studio, stats and summary cards.
+- Material icons in Create, Post, Search, Nearby and parts of Profile.
+- Text at 9 and 10.
+- "Local preview mode — add LiveKit keys in Supabase" names two vendors. It only appears if live was never set up.
+
+## Before you ship a screen
+
+1. Only the six colours, only the tokens.
+2. At most one filled Signal button.
+3. Looks right in Light and Dark, or is one of the always-Void screens.
+4. Works with no signal and with no content.
+5. Every tap target is 44 or more, and every icon button has a label for screen readers.
