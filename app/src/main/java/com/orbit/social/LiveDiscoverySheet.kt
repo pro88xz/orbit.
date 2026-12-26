@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -55,7 +54,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.sin
 
-private val DISCOVERY_TOPICS = listOf("All", "General", "Music", "Gaming", "Tech", "Q&A", "IRL", "Art")
+private val DISCOVERY_TOPICS = listOf("All") + LIVE_TOPICS
 
 @Composable
 internal fun LiveDiscoverySheet(
@@ -76,14 +75,14 @@ internal fun LiveDiscoverySheet(
     BackHandler(onBack = onClose)
     LaunchedEffect(refreshTick) {
         loading = live.isEmpty()
-        live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrDefault(live)
+        live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull() ?: live
         loading = false
         now = System.currentTimeMillis()
     }
     LaunchedEffect(Unit) {
         while (true) {
             delay(4000)
-            live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrDefault(live)
+            live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull() ?: live
             loading = false
             now = System.currentTimeMillis()
         }
@@ -108,38 +107,20 @@ internal fun LiveDiscoverySheet(
                 modifier = Modifier.size(22.dp).noRippleClickable { refreshTick++ }
             )
             Spacer(Modifier.width(14.dp))
-            Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(24.dp).noRippleClickable(onClick = onClose))
+            Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(24.dp).noRippleClickable(onClick = onClose))
         }
         Text(
-            "Cinema-clean rooms. Swipe to move between broadcasts.",
+            "Swipe up in a live to see the next one.",
             color = OrbitBone.copy(alpha = 0.55f),
             fontSize = 14.sp,
             modifier = Modifier.padding(horizontal = 18.dp)
         )
         Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DISCOVERY_TOPICS.forEach { label ->
-                val on = topic == label
-                Text(
-                    label,
-                    color = if (on) OrbitVoid else OrbitBone,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                        .background(if (on) OrbitSignal else OrbitBone.copy(alpha = 0.10f))
-                        .border(1.dp, if (on) OrbitSignal else OrbitBone.copy(alpha = 0.12f), RoundedCornerShape(OrbitRadius.pill))
-                        .noRippleClickable { topic = label }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-        }
+        LiveChips(DISCOVERY_TOPICS, topic, onSelect = { topic = it }, modifier = Modifier.padding(horizontal = 18.dp))
         Spacer(Modifier.height(16.dp))
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Looking for live rooms", color = OrbitBone.copy(alpha = 0.6f))
+                OrbitLoader()
             }
             live.isEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                 BroadcastHeroCard(
@@ -228,7 +209,7 @@ private fun BroadcastHeroCard(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("1080p HD", "Co-host Stage", "Live Polls", "Clean HUD").forEach { pill ->
+            listOf("Screen share", "Questions", "Song requests", "Guests on stage", "Polls").forEach { pill ->
                 Text(
                     pill,
                     color = OrbitBone,
@@ -315,18 +296,10 @@ private fun LiveDiscoveryRow(stream: LiveStream, now: Long, onClick: () -> Unit)
                     color = OrbitVoid,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitSignal).padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).padding(horizontal = 8.dp, vertical = 3.dp)
                 )
-                Row(
-                    Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.45f)).padding(horizontal = 7.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LivePulseDot(true)
-                    Spacer(Modifier.width(5.dp))
-                    Text("LIVE", color = OrbitSignal, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-                }
-                Text("${LiveLogic.compactCount(stream.viewerCount)} watching", color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp)
-                Text(LiveLogic.elapsedLabel(stream.startedAt, now), color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp, style = OrbitType.tabular)
+                Text("${LiveLogic.compactCount(stream.viewerCount)} watching", color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
+                Text(LiveLogic.elapsedLabel(stream.startedAt, now), color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp, style = OrbitType.tabular, maxLines = 1)
             }
         }
     }

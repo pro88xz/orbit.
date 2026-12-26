@@ -109,6 +109,9 @@ internal data class LiveToken(
     val missing: List<String>
 )
 
+/** What the server said when asked for a pass into a live. [retry] is false when asking again cannot help. */
+internal data class LiveTokenReply(val token: LiveToken?, val error: String = "", val retry: Boolean = false)
+
 internal data class LiveSeat(
     val identity: String,
     val handle: String,
@@ -195,6 +198,9 @@ internal sealed class LiveRoomEvent {
 }
 
 internal object LiveLogic {
+    /** Chat keeps the newest. A long live would otherwise fill the phone's memory. */
+    const val MAX_MESSAGES = 200
+
     fun parseStream(o: JSONObject) = LiveStream(
         id = o.getString("id"),
         hostId = o.optString("host_id"),
@@ -396,7 +402,7 @@ internal object LiveLogic {
             val key = if (msg.id.isNotBlank()) msg.id else keyOf(msg, existing.size + index)
             map[key] = msg
         }
-        return map.values.sortedBy { it.createdAt }
+        return map.values.sortedBy { it.createdAt }.takeLast(MAX_MESSAGES)
     }
 
     fun reduce(state: LiveRoomUi, event: LiveRoomEvent): LiveRoomUi = when (event) {
@@ -512,8 +518,8 @@ internal object LiveLogic {
             "Local preview mode — add LiveKit keys in Supabase to stream globally"
         LivePreviewBannerKind.ConnectionError -> {
             val short = shortenLiveError(error)
-            if (short.isBlank()) "Couldn't connect to LiveKit — tap to retry"
-            else "Couldn't connect to LiveKit — $short"
+            if (short.isBlank()) "Couldn't connect — tap to retry"
+            else "Couldn't connect — $short"
         }
     }
 
@@ -524,6 +530,45 @@ internal object LiveLogic {
     }
 
     fun localPreviewWhileConnecting(): Boolean = false
+
+    /** How long to wait before the next try, or null when it is time to stop and show Retry. About two minutes in all. */
+    fun reconnectDelayMs(attempt: Int): Long? =
+        listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 20_000L, 30_000L, 30_000L).getOrNull(attempt)
+
+    /** Why a connection is over for good, or null when the live is worth rejoining. */
+    fun finalDropMessage(reason: String): String? = when (reason) {
+        "DUPLICATE_IDENTITY" -> "This account opened the live on another phone"
+        "PARTICIPANT_REMOVED" -> "You were removed from this live"
+        "ROOM_DELETED", "ROOM_CLOSED" -> "This live has ended"
+        else -> null
+    }
+
+    /** Being offline is not the same as live not being set up, and the screen must not mix them up. */
+    fun tokenReply(code: Int, text: String, role: LiveRole): LiveTokenReply {
+        val said = Regex("\"error\"\\s*:\\s*\"(.*?)\"").find(text)?.groupValues?.get(1).orEmpty().trimEnd('.')
+        return when {
+            code in 200..299 -> runCatching { parseToken(text) }.getOrNull()
+                ?.let { LiveTokenReply(it) } ?: LiveTokenReply(null, "The live didn't answer", retry = true)
+            code == 404 && !said.contains("room", ignoreCase = true) ->
+                LiveTokenReply(LiveToken(false, null, null, "", role, listOf("live-token")))
+            // An expired sign-in that could not be renewed also comes back as 401, but without the live's own reason.
+            code == 0 || (code == 401 && said.isBlank()) -> LiveTokenReply(null, "You're offline", retry = true)
+            code == 408 || code == 429 || code >= 500 -> LiveTokenReply(null, "The live is busy", retry = true)
+            else -> LiveTokenReply(null, said.ifBlank { "You can't join this live" })
+        }
+    }
+
+    /** People watching: everyone connected who is not on stage. */
+    fun audience(present: Set<String>, onStage: Set<String>): Int = (present - onStage).size
+
+    /**
+     * The order of lives while swiping. It must not change under the viewer's thumb: a refresh only adds new
+     * lives at the end, and one that ended keeps its place.
+     */
+    fun extendRooms(rooms: List<LiveStream>, fresh: List<LiveStream>): List<LiveStream> {
+        val known = rooms.mapTo(HashSet()) { it.id }
+        return rooms + fresh.filter { it.live && it.id !in known }
+    }
 }
 
 internal enum class LivePreviewBannerKind { Hidden, KeysMissing, ConnectionError }

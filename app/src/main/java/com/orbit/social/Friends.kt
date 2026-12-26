@@ -207,9 +207,11 @@ private fun FriendsNoVideos(state: OrbitState) {
 internal fun FollowingListScreen(state: OrbitState) {
     val context = LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val people = runCatching { SupabaseApi.fetchFollowing(context) }.getOrDefault(emptyList())
+        // Null means it could not be read. Clearing on failure would make the sync unfollow everyone.
+        val people = SupabaseApi.remoteFollowing(context) ?: return@LaunchedEffect
         state.following.clear()
-        state.following.addAll(people.map { it.username })
+        state.following.addAll(people)
+        state.followingReady = true
     }
     val people = androidx.compose.runtime.remember(state.following.toList()) { state.following.toList() }
     Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) {

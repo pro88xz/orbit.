@@ -31,20 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cameraswitch
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FlashOff
-import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MicOff
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.SlowMotionVideo
-import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material.icons.outlined.VideocamOff
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,7 +92,15 @@ internal fun LiveStudioScreen(
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) {
         if (!granted) ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-        engine.startMicMeter()
+    }
+    // The first time, the meter can only start once the microphone has been allowed.
+    LaunchedEffect(granted) { if (granted) engine.startMicMeter() }
+    LaunchedEffect(Unit) {
+        while (!granted) {
+            delay(1000)
+            granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -114,16 +108,17 @@ internal fun LiveStudioScreen(
             engine.disconnect()
         }
     }
-    LaunchedEffect(draft.torch, draft.frontCamera, draft.cameraOn) {
+    LaunchedEffect(draft.torch, draft.frontCamera, draft.cameraOn, draft.micOn) {
+        engine.applyHostMedia(draft.cameraOn, draft.micOn, draft.frontCamera, draft.torch && draft.cameraOn)
         engine.setTorch(draft.torch && draft.cameraOn)
     }
 
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         if (granted && draft.cameraOn) {
-            LiveCameraPreview(engine, draft.frontCamera, draft.torch, enabled = true, modifier = Modifier.fillMaxSize())
+            LiveCameraPreview(engine, draft.frontCamera, enabled = true, modifier = Modifier.fillMaxSize())
         } else {
-            Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
-                LiveAudioWaveform(engineState.micLevel, active = granted && draft.micOn, modifier = Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 40.dp))
+            if (granted) Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
+                LiveAudioWaveform(engine.micLevel, active = draft.micOn, modifier = Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 40.dp))
             }
         }
         LiveFrontFillLight(enabled = granted && draft.cameraOn && draft.frontCamera && draft.torch)
@@ -140,11 +135,11 @@ internal fun LiveStudioScreen(
                     .noRippleClickable(onClick = onClose),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.weight(1f))
             StudioMicPill(
-                level = engineState.micLevel,
+                level = engine.micLevel,
                 muted = !draft.micOn || !granted,
                 modifier = Modifier.noRippleClickable {
                     val next = !draft.micOn
@@ -165,7 +160,7 @@ internal fun LiveStudioScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
-        Column(
+        if (granted) Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
@@ -201,31 +196,23 @@ internal fun LiveStudioScreen(
                             inner()
                         }
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        draft.topic,
-                        color = OrbitVoid,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitSignal)
-                            .noRippleClickable {
-                                val i = LIVE_TOPICS.indexOf(draft.topic).let { if (it < 0) 0 else it }
-                                draft = draft.copy(topic = LIVE_TOPICS[(i + 1) % LIVE_TOPICS.size])
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(OrbitSpace.md))
+                LiveTypePicker(draft.topic, onSelect = { draft = draft.copy(topic = it) })
+                Text(LiveToolLogic.pitch(draft.topic), color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label, modifier = Modifier.padding(top = OrbitSpace.xs))
+                Spacer(Modifier.height(OrbitSpace.md))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StudioControl(Icons.Outlined.Cameraswitch, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
+                    StudioControl(Ph.CameraRotateBold, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
                     StudioControl(
-                        if (draft.torch) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
-                        "Flash",
+                        Ph.LightningBold,
+                        "Light",
                         active = draft.torch
-                    ) { draft = draft.copy(torch = !draft.torch) }
+                    ) {
+                        if (engineState.torchReady) draft = draft.copy(torch = !draft.torch) else Notice.show("This camera has no light")
+                    }
                     StudioControl(
-                        if (draft.micOn) Icons.Outlined.Mic else Icons.Outlined.MicOff,
-                        "Mic",
+                        if (draft.micOn) Ph.MicrophoneBold else Ph.MicrophoneSlashBold,
+                        if (draft.micOn) "Mic" else "Muted",
                         active = draft.micOn
                     ) {
                         val next = !draft.micOn
@@ -233,18 +220,18 @@ internal fun LiveStudioScreen(
                         scope.launch { engine.setMic(next) }
                     }
                     StudioControl(
-                        if (draft.cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff,
+                        if (draft.cameraOn) Ph.VideoCameraBold else Ph.VideoCameraSlashBold,
                         "Camera",
                         active = draft.cameraOn
                     ) { draft = draft.copy(cameraOn = !draft.cameraOn, torch = if (draft.cameraOn) false else draft.torch) }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StudioControl(Icons.Outlined.Groups, "Guests", active = draft.allowGuests) {
+                    StudioControl(Ph.UsersThreeBold, "Guests", active = draft.allowGuests) {
                         draft = draft.copy(allowGuests = !draft.allowGuests)
                     }
                     StudioControl(
-                        Icons.Outlined.SlowMotionVideo,
+                        Ph.HourglassBold,
                         if (draft.slowModeSeconds == 0) "Slow mode" else "${draft.slowModeSeconds}s",
                         active = draft.slowModeSeconds > 0
                     ) {
@@ -252,15 +239,14 @@ internal fun LiveStudioScreen(
                         draft = draft.copy(slowModeSeconds = LIVE_SLOW_MODES[(i + 1) % LIVE_SLOW_MODES.size])
                     }
                     StudioControl(
-                        if (draft.visibility == "public") Icons.Outlined.Public else Icons.Outlined.Visibility,
+                        if (draft.visibility == "public") Ph.GlobeBold else Ph.UsersBold,
                         if (draft.visibility == "public") "Public" else "Followers",
                         active = draft.visibility == "public"
                     ) {
                         draft = draft.copy(visibility = if (draft.visibility == "public") "followers" else "public")
                     }
-                    StudioControl(Icons.Outlined.GraphicEq, "Audio", active = !draft.cameraOn) {
-                        draft = draft.copy(cameraOn = !draft.cameraOn, torch = false)
-                    }
+                    // Keeps the three lined up under the row above.
+                    Spacer(Modifier.width(72.dp))
                 }
             }
             error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
@@ -307,19 +293,28 @@ internal fun LiveStudioScreen(
             }
         }
         if (!granted) {
-            Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Camera and microphone are needed to go live.", color = OrbitBone, fontSize = 16.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("Allow", color = OrbitVoid, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitSignal).noRippleClickable {
-                    ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-                }.padding(horizontal = 18.dp, vertical = 8.dp))
-            }
+            PermissionState(
+                "Camera and microphone", "Orbit needs both to go live.", "Allow",
+                onAction = { ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) },
+                // Android stops asking after two refusals, and then only its own settings can turn them on.
+                secondary = "Open settings",
+                onSecondary = {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", context.packageName, null)
+                        )
+                    )
+                },
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
     }
 }
 
 @Composable
-private fun StudioMicPill(level: Float, muted: Boolean, modifier: Modifier = Modifier) {
+private fun StudioMicPill(level: kotlinx.coroutines.flow.StateFlow<Float>, muted: Boolean, modifier: Modifier = Modifier) {
+    val loud by level.collectAsState()
     val phase by rememberInfiniteTransition(label = "studioMic").animateFloat(
         0f, 6.28f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "studioMicPhase"
     )
@@ -334,7 +329,7 @@ private fun StudioMicPill(level: Float, muted: Boolean, modifier: Modifier = Mod
         Canvas(Modifier.size(width = 22.dp, height = 14.dp)) {
             val bars = 4
             val gap = size.width / bars
-            val energy = if (muted) 0.12f else (0.22f + level * 0.78f)
+            val energy = if (muted) 0.12f else (0.22f + loud * 0.78f)
             for (i in 0 until bars) {
                 val wave = (sin((phase + i * 0.9f).toDouble()).toFloat() * 0.5f + 0.5f)
                 val h = size.height * (0.22f + 0.78f * wave * energy)
@@ -363,11 +358,11 @@ private fun StudioControl(icon: ImageVector, label: String, active: Boolean = fa
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp).noRippleClickable(onClick = onClick)) {
         Box(
             Modifier.size(48.dp).clip(CircleShape)
-                .background(if (active) OrbitSignal.copy(alpha = 0.18f) else OrbitBone.copy(alpha = 0.08f))
-                .border(1.dp, if (active) OrbitSignal.copy(alpha = 0.45f) else OrbitBone.copy(alpha = 0.10f), CircleShape),
+                .background(if (active) OrbitBone else OrbitBone.copy(alpha = 0.08f))
+                .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, tint = if (active) OrbitSignal else OrbitBone, modifier = Modifier.size(22.dp))
+            Icon(icon, label, tint = if (active) OrbitVoid else OrbitBone, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
