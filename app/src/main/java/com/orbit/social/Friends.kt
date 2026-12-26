@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -132,18 +133,24 @@ private fun FriendsEmpty(state: OrbitState) {
         .filter { it.videoUrl != null && it.handle !in state.following && !SafetyStore.hiddenFromFeed(context, it.handle) }
         .distinctBy { it.handle }
         .take(6)
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
         Text("Friends", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-        EmptyState(
-            title = "No Friends yet",
-            body = "Friends are mutual follows. Following someone is one-way and does not need them to follow you back. Contact sync stays off unless you turn it on later.",
-            action = "Find people on Discover",
-            onAction = { state.tab = 0; state.feed = 2 },
-            secondary = "Search creators",
-            onSecondary = { state.searchOpen = true },
-            ink = OrbitBone,
-            mute = FriendsMuted
-        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+            Box(Modifier.size(width = 24.dp, height = 2.dp).background(OrbitSignal))
+            Text("Find your friends", color = OrbitBone, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
+            Text("Follow each other to become friends.", color = FriendsMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(OrbitSignal)
+                    .noRippleClickable { state.tab = 0; state.feed = 2 },
+                contentAlignment = Alignment.Center
+            ) { Text("Find people", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            Box(
+                Modifier.padding(top = 12.dp).fillMaxWidth().height(52.dp)
+                    .border(1.dp, OrbitBone.copy(alpha = .4f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .noRippleClickable { state.searchOpen = true },
+                contentAlignment = Alignment.Center
+            ) { Text("Search creators", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        }
         if (suggestions.isNotEmpty()) {
             Text("Suggested from Discover", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             suggestions.forEach { post ->

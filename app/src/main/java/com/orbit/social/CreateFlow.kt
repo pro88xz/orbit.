@@ -1,5 +1,6 @@
 package com.orbit.social
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -213,69 +214,14 @@ internal fun CreateFlow(state: OrbitState) {
             else -> closeCreate(state)
         }
     }
+    val videoContext = LocalContext.current
+    LaunchedEffect(picked) { if (picked != null) rememberLastVideo(videoContext, picked) }
     Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             picked != null -> PostVideoScreen(state, picked)
             state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
             state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
             else -> CameraScreen(state)
-        }
-    }
-}
-
-@Composable
-private fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.pickedVideo = uri
-    }
-    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
-            Icon(
-                Icons.Outlined.Close, "Close", tint = OrbitBone,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
-            )
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(Modifier.size(200.dp).noRippleClickable { choose() }, contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val r = size.minDimension / 2
-                    drawCircle(OrbitBone.copy(alpha = 0.14f), r - 2.dp.toPx(), style = Stroke(2.dp.toPx()))
-                    drawCircle(OrbitAccent.copy(alpha = .55f), r * .66f, style = Stroke(2.dp.toPx()))
-                    drawCircle(OrbitAccent, 7.dp.toPx(), Offset(center.x + r * .66f * .7f, center.y - r * .66f * .7f))
-                }
-                Icon(Icons.Outlined.Image, "Choose a video", tint = OrbitAccent, modifier = Modifier.size(44.dp))
-            }
-            Spacer(Modifier.height(28.dp))
-            Text("Create an original video", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Record in Orbit, or import a video you already made. Camera access is only requested if you choose to record.",
-                color = CfMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = { choose() },
-                colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Import a video", fontWeight = FontWeight.Bold) }
-            if (onAllowCamera != null) {
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { onAllowCamera() },
-                    colors = ButtonDefaults.buttonColors(containerColor = OrbitSignal, contentColor = OrbitVoid),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Record in Orbit", fontWeight = FontWeight.Bold) }
-                Text(
-                    "Orbit asks for camera and microphone only after you choose Record.",
-                    color = CfMuted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
         }
     }
 }
@@ -371,7 +317,7 @@ private fun CameraScreen(state: OrbitState) {
                 }.padding(12.dp)
             )
         }
-        else -> Box(Modifier.statusBarsPadding()) { ChooseVideoScreen(state, onAllowCamera = { ask() }) }
+        else -> ChooseVideoScreen(state, onAllowCamera = { ask() })
     }
 }
 

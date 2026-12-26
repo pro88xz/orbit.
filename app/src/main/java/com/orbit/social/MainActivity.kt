@@ -516,7 +516,7 @@ private fun OrbitApp() {
                         state.followingListOpen -> FollowingListScreen(state)
                         else -> when (state.tab) {
                             0 -> HomeScreen(state)
-                            1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Log in to see people who follow you back.", Ph.UsersBold) { state.authOpen = true }
+                            1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Connect with friends to view their posts", Ph.UsersBold) { state.authOpen = true }
                             2 -> if (signedIn) InboxScreen(state) else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
                             else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
                         }
