@@ -295,7 +295,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         ) {
             if (mode == null) {
                 Spacer(Modifier.height(screen * .5f))
-                Text("orbit", color = OrbitBone, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2.4).sp)
+                OrbitWordmark(height = 44.dp, onDark = true)
                 Spacer(Modifier.height(8.dp))
                 Text("Original videos only.", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(28.dp))
