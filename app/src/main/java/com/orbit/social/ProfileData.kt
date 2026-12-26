@@ -33,20 +33,20 @@ internal object ProfileData {
     private fun session(c: Context): Session.Info? = Session.ensure(c)
 
     suspend fun fetch(username: String, token: String? = null): JSONObject? = withContext(Dispatchers.IO) {
-        val path = "rest/v1/orbit_profiles?username=eq.${Uri.encode(username)}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
+        val path = orbitProfileByUsernamePath(Uri.encode(username))
         call("GET", path, token, null, null)?.let { JSONArray(it).optJSONObject(0) }
     }
 
     suspend fun fetchMine(c: Context): JSONObject? = withContext(Dispatchers.IO) {
         val s = session(c) ?: return@withContext null
-        val path = "rest/v1/orbit_profiles?id=eq.${s.id}&select=id,username,display_name,bio,link,avatar_url,cover_url,pinned,username_claimed"
+        val path = orbitProfileByIdPath(s.id)
         val (code, text) = authed(c, "GET", path, null, null)
         text.takeIf { code in 200..299 }?.let { JSONArray(it).optJSONObject(0) }
     }
 
     private fun patch(c: Context, s: Session.Info, changes: JSONObject): Boolean {
         val (code, text) = authed(
-            c, "PATCH", "rest/v1/orbit_profiles?id=eq.${s.id}", "application/json",
+            c, "PATCH", orbitProfilePatchPath(s.id), "application/json",
             changes.toString().toByteArray(), mapOf("Prefer" to "return=representation")
         )
         return code in 200..299 && JSONArray(text).length() == 1
