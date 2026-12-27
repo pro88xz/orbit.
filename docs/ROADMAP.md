@@ -64,10 +64,11 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 ## Decided
 
 - `orbit.me` is the first reviewer
+- Orbit's server may run `check_request`, which it needs for posting videos
 - Streaming stays on LiveKit's free plan. That is about 50 GB of video a month, 100 people connected at once and 60 minutes of recording, so replays wait until there is a budget
 
 ## Waiting on a decision
 
-- What `check_request` and `delete-account` on the live project belong to. Neither is in this repository, and `check_request` stops every video from being posted
+- What `check_request` and `delete-account` on the live project belong to. Neither is in this repository
 - How long replays are kept (30 days suggested)
 - Whether the live tables can be copied into this public repository

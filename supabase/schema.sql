@@ -1927,6 +1927,17 @@ create policy "open private video" on storage.objects for select to authenticate
 drop policy if exists "public videos read" on storage.objects;
 drop policy if exists "public profiles read" on storage.objects;
 
+-- The live project runs a function called check_request before every request. It was not made in this repository
+-- and is not changed here. Orbit's own server was not allowed to run it, so publishing a video always failed.
+-- The owner allowed this on 27 December 2026.
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p where p.proname = 'check_request' and p.pronargs = 0 and p.prokind = 'f' loop
+    execute format('grant execute on function %s to service_role', f);
+  end loop;
+end $$;
+
 -- ───────────── Last check ─────────────
 -- The live tables were made outside this file, and their rules may lean on the functions above. If anything
 -- here would lock people out of Live, stop and undo the whole run.
