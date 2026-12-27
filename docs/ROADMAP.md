@@ -39,6 +39,34 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [ ] Ask once, accept no, for location and the camera too
 - [ ] Corners: 12 and 18 only
 
+## Stage 3B: Create studio
+
+Everything taken out in Stage 3 comes back here, one at a time, each when it works. They share one editor between recording and posting, so a video is only processed once. It runs on the phone and costs nothing to run.
+
+**1. The editor**
+- [ ] The editor itself: see changes live, then make one finished video. Everything below plugs into it
+- [ ] Looks: a small set of colour looks with a strength slider, and Original always one tap away
+- [ ] Text on video: Orbit's type and colours, kept clear of the name and buttons
+- [ ] Cover: choose the frame people see first. Needs a small database change
+- [ ] Download mark: the wordmark on saved copies, with its switch back in Settings
+
+**2. Sound and words**
+- [ ] Add sound: a sound from the phone, with separate volume for it and the video. Only sound people made or may use
+- [ ] Text posts: words on a Void or Bone card, posted as a short video
+- [ ] Typed captions that viewers can switch off. Needs a small database change
+
+**3. On top of the editor**
+- [ ] Templates: our own ready-made mixes of look, text and timing. A few good ones, never a fake wall of them
+- [ ] Layout: two or three clips on one screen
+
+**4. Needs something first**
+- [ ] Phone alerts for messages, replies and followed lives, each with a switch. Needs a free Firebase project from the owner
+- [ ] Activity status: Public, Friends or No one, starting at No one. Needs a database change
+- [ ] Automatic captions. Needs a speech service, chosen and priced, that is good at the languages people here speak
+
+**5. Last**
+- [ ] Retouch: the hardest, because it has to follow a moving face on low-cost phones without heating them. Off by default and never hidden
+
 ## Stage 4: A feed that obeys
 
 - [ ] Topics and an AI-made mark on videos, when posting and later
@@ -51,9 +79,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 ## Stage 5: Reach and comfort
 
-- [ ] Phone notifications for messages, replies and followed lives, each with a switch
 - [ ] Orbit links that open the video, or a simple page without the app
-- [ ] Captions, and choosing a cover
 - [ ] Lighter versions of videos for slow networks
 
 ## Stage 6: Live
