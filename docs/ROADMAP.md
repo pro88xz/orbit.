@@ -26,11 +26,18 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 ## Stage 3: Nothing that pretends
 
-- [ ] Autoplay, captions, reduced motion, Data Saver, activity status and download mark do what they say, or go
-- [ ] Hide "coming soon" buttons until they work
-- [ ] Red counts can be switched off
-- [ ] Ask once, accept no: no repeated permission requests
-- [ ] Finish the brand: Material icons, small text and one-off colours
+- [x] Autoplay, start muted, reduce motion and Data Saver do what they say. Phone
+- [x] Captions, activity status, download mark, push and alert switches removed until they exist
+- [x] "Coming soon" buttons, the Templates and Text screens and the cover picker removed until they work
+- [x] Drafts keep their own copy of the video, and can be opened, changed, posted and deleted. Phone
+- [x] Zoom button on the camera. Phone
+- [x] Unread counts can be switched off
+- [x] Uploading no longer asks for the whole gallery
+- [x] Changing one privacy setting can no longer reset the others on a weak signal
+- [x] Offline is no longer shown as "account removed", "nothing nearby" or "no videos"
+- [x] One icon set, the six colours, nothing smaller than 11
+- [ ] Ask once, accept no, for location and the camera too
+- [ ] Corners: 12 and 18 only
 
 ## Stage 4: A feed that obeys
 
@@ -46,12 +53,12 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 - [ ] Phone notifications for messages, replies and followed lives, each with a switch
 - [ ] Orbit links that open the video, or a simple page without the app
-- [ ] Drafts, zoom and captions
+- [ ] Captions, and choosing a cover
 - [ ] Lighter versions of videos for slow networks
 
 ## Stage 6: Live
 
-1. **Solid ground**. The first five are written and tested on `claude/live-rules`, and not live yet
+1. **Solid ground**. The first five are on the live server. Phone
    - [x] Live tables and their rules are in this repository
    - [x] Names, HOST badges and counts are written by the server, so nobody can speak as anyone else
    - [x] Followers-only lives, blocks, bans and slow mode are enforced by the server

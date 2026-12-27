@@ -56,7 +56,7 @@ internal fun rememberHeroVideo(posts: List<FeedPost>): String? {
         // Keep what is already on screen, unless that video is no longer in the feed.
         if (shown == null || posts.none { it.videoUrl == shown }) shown = best
         prefs.edit().putString("hero_url", best).apply()
-        withContext(Dispatchers.IO) { warm(context, best) }
+        if (!Comfort.savingData(context)) withContext(Dispatchers.IO) { warm(context, best) }
     }
     return shown
 }

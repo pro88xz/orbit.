@@ -1,6 +1,7 @@
 package com.devbangs.orbit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -39,7 +40,7 @@ internal object Notice {
         Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 32.dp, end = 32.dp, bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
             Text(
                 message.text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xE616171C)).padding(horizontal = 20.dp, vertical = 12.dp)
+                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = 0.92f)).border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(OrbitRadius.sheet)).padding(horizontal = 20.dp, vertical = 12.dp)
             )
         }
     }

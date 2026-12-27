@@ -124,11 +124,16 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 
 Older screens that don't match yet. Fix them when you work on them, and don't copy them.
 
-- One-off card colours: `#161618` and `#FAF8F4` (Settings, Blocked accounts), `#16171C` (Notice), and pure white cards on light Profile, Login and signed-out screens.
 - Corners of 14, 16, 20, 22, 24 and 28 where 12 or 18 is meant, including Live's studio, stats and summary cards.
-- Material icons in Create, Post, Search, Nearby and parts of Profile.
-- Text at 9 and 10.
-- "Local preview mode — add LiveKit keys in Supabase" names two vendors. It only appears if live was never set up.
+
+Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
+
+## Nothing pretends
+
+- A button does its job or isn't there. No "coming soon".
+- A switch in Settings changes something. Device switches live in `Comfort`.
+- Not knowing is said as not knowing. A failed load is never shown as empty, "no results" or "this account was removed", and a guess is never saved.
+- Nothing is made up: no invented suggestions, counts or trends.
 
 ## Before you ship a screen
 

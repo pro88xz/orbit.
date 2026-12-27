@@ -291,10 +291,12 @@ internal object LiveLogic {
     }
 
     /** UTC ISO-8601 timestamp that works on API 24–25, where java.time is missing. */
-    fun utcNowIso(): String {
+    fun utcNowIso(): String = utcIso(System.currentTimeMillis())
+
+    fun utcIso(ms: Long): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
-        return fmt.format(Date())
+        return fmt.format(Date(ms))
     }
 
     fun parseTimeMs(raw: String): Long {
@@ -515,7 +517,7 @@ internal object LiveLogic {
     fun previewBannerMessage(kind: LivePreviewBannerKind, error: String?): String? = when (kind) {
         LivePreviewBannerKind.Hidden -> null
         LivePreviewBannerKind.KeysMissing ->
-            "Local preview mode — add LiveKit keys in Supabase to stream globally"
+            "Live isn't available right now. Only you can see this."
         LivePreviewBannerKind.ConnectionError -> {
             val short = shortenLiveError(error)
             if (short.isBlank()) "Couldn't connect — tap to retry"

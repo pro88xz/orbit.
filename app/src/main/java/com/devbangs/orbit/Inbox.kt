@@ -172,8 +172,8 @@ internal fun InboxScreen(state: OrbitState) {
             ) { Icon(Ph.PencilSimpleLineBold, "New message", tint = c.ink, modifier = Modifier.size(24.dp)) }
         }
         Row(Modifier.padding(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.lg)) {
-            InboxTab("Direct Messages", threads.count { it.unread }, tab == 0) { openTab(0) }
-            InboxTab("Notifications", notices.count { it.unread }, tab == 1) { openTab(1) }
+            InboxTab("Direct Messages", if (Comfort.UnreadCounts.on) threads.count { it.unread } else 0, tab == 0) { openTab(0) }
+            InboxTab("Notifications", if (Comfort.UnreadCounts.on) notices.count { it.unread } else 0, tab == 1) { openTab(1) }
         }
         when {
             loading -> SkeletonList("Loading inbox")

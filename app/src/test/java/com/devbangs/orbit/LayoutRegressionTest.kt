@@ -105,9 +105,9 @@ class LayoutRegressionTest {
 
     @Test
     fun draftsAndUsernameStayReachable() {
-        val drafts = source("PostVideoScreen.kt").substringAfter("private fun DraftsSheet")
+        val drafts = source("Drafts.kt").substringAfter("internal fun DraftsPage")
         assertTrue(drafts.contains("LazyColumn"))
-        assertTrue(drafts.contains("heightIn(max = 420.dp)"))
+        assertTrue(source("CreateFlow.kt").contains("state.draftsOpen = true"))
         val username = source("Username.kt")
         assertTrue(username.contains("verticalScroll("))
     }
@@ -207,6 +207,6 @@ class LayoutRegressionTest {
         assertTrue(grid.contains("if (seats.size > 1)"))
         assertFalse(grid.contains("if (seat.host) \"HOST\""))
         assertTrue(overlays.contains("LiveStatsOverlay"))
-        assertTrue(overlays.contains("Icons.Rounded.PowerSettingsNew"))
+        assertTrue(overlays.contains("Ph.PowerBold"))
     }
 }

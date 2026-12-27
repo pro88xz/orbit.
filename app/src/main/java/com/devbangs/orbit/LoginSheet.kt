@@ -3,7 +3,6 @@ package com.devbangs.orbit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -138,7 +137,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
 @Composable
 private fun SheetButton(label: String, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = OrbitTheme.colors
-    val card = if (c.isDark) c.panel else Color.White
+    val card = c.panel
     val fill = if (filled) OrbitSignal.copy(alpha = if (enabled) 1f else .4f) else card
     Box(
         Modifier.padding(bottom = 14.dp).fillMaxWidth().height(54.dp)

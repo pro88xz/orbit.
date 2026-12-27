@@ -1232,7 +1232,8 @@ returns table (
 declare pid uuid; priv public.user_privacy_settings;
 begin
   select p.id into pid from public.orbit_profiles p where lower(p.username) = lower(p_handle) limit 1;
-  if pid is null then return; end if;
+  -- This runs with the server's own rights, so it has to ask about blocks itself.
+  if pid is null or public.blocked_with_me(pid) then return; end if;
   priv := public.privacy_of(pid);
   return query
     select p.id, p.username, p.display_name, p.bio, p.link, p.avatar_url, p.pinned,

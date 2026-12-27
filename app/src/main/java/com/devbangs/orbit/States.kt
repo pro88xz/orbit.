@@ -75,17 +75,6 @@ internal fun EmptyState(
     }
 }
 
-@Composable
-internal fun LoadingState(
-    label: String,
-    progress: Float? = null,
-    ink: Color = OrbitTheme.colors.ink,
-    mute: Color = OrbitTheme.colors.muted,
-    modifier: Modifier = Modifier
-) {
-    SkeletonList(label = label, ink = ink, modifier = modifier)
-}
-
 /** Quiet list placeholders. No loading sentence and no horizontal bar. */
 @Composable
 internal fun SkeletonList(

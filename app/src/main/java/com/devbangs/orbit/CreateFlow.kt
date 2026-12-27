@@ -1,45 +1,11 @@
 package com.devbangs.orbit
 
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Cameraswitch
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.CloseFullscreen
-import androidx.compose.material.icons.outlined.FaceRetouchingNatural
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.PhotoFilter
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.Portrait
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import android.content.Intent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
@@ -50,10 +16,6 @@ import android.Manifest
 import androidx.camera.core.FocusMeteringAction
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,7 +23,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Build
@@ -83,9 +44,6 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material.icons.outlined.FlashOff
-import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.FlipCameraAndroid
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -99,17 +57,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import android.content.Context
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Range
 import androidx.compose.foundation.Image
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,31 +73,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -150,13 +85,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -168,32 +101,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val CfMuted = OrbitBone.copy(alpha = 0.60f)
-private val CfError = OrbitClay
 private val CfChip = OrbitVoid
-
-private const val TAB_CAMERA = 0
-private const val TAB_TEMPLATES = 1
-private const val TAB_LIVE = 2
-private val createTabs = listOf("Camera", "Templates", "Live")
-
-private fun soon(context: Context, what: String) {
-    Notice.show("$what is coming soon")
-}
 
 internal fun closeCreate(state: OrbitState) {
     state.pickedVideo = null
-    state.textOpen = false
-    state.createTab = TAB_CAMERA
+    state.openDraft = null
+    state.draftsOpen = false
     state.createOpen = false
 }
 
@@ -201,16 +118,13 @@ internal fun closeCreate(state: OrbitState) {
 internal fun openCreateLive(state: OrbitState, context: Context) {
     if (Auth.email(context) == null) state.promptSignIn("Sign in to go live")
     else {
-        state.createTab = TAB_CAMERA
         state.createOpen = false
         state.liveDiscoveryOpen = true
     }
 }
 
 /**
- * The Create hub: Camera, Templates and Live, plus the Text composer. Camera, gallery, recording,
- * photo, flash and flip are live. Live opens the Orbit Live discovery hub. Templates and other marked
- * "coming soon" items are placeholders awaiting wiring.
+ * Create: the camera, drafts, and the screen that posts a video. Live opens its own hub.
  */
 @Composable
 internal fun CreateFlow(state: OrbitState) {
@@ -218,9 +132,8 @@ internal fun CreateFlow(state: OrbitState) {
     // Back steps out one level at a time; leaving the New video screen also cancels an upload.
     BackHandler {
         when {
-            picked != null -> state.pickedVideo = null
-            state.textOpen -> state.textOpen = false
-            state.createTab != TAB_CAMERA -> state.createTab = TAB_CAMERA
+            picked != null -> { state.pickedVideo = null; state.openDraft = null }
+            state.draftsOpen -> state.draftsOpen = false
             else -> closeCreate(state)
         }
     }
@@ -229,8 +142,12 @@ internal fun CreateFlow(state: OrbitState) {
     Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             picked != null -> PostVideoScreen(state, picked)
-            state.textOpen -> Box(Modifier.statusBarsPadding()) { TextMomentScreen(state) }
-            state.createTab == TAB_TEMPLATES -> Box(Modifier.statusBarsPadding()) { TemplatesScreen(state) }
+            state.draftsOpen -> Box(Modifier.statusBarsPadding()) {
+                DraftsScreen(
+                    onOpen = { draft -> state.openDraft = draft; state.pickedVideo = Uri.fromFile(Drafts.file(videoContext, draft)) },
+                    onClose = { state.draftsOpen = false }
+                )
+            }
             else -> CameraScreen(state)
         }
     }
@@ -242,24 +159,9 @@ internal fun deviceHandle(context: Context): String {
         ?: OrbitNames.random().also { prefs.edit().putString("handle", it).apply() }
 }
 
-private data class VideoInfo(val durationMs: Long, val sizeBytes: Long, val width: Int = 0, val height: Int = 0)
-
 private fun formatDuration(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     return "%d:%02d".format(total / 60, total % 60)
-}
-
-private val suggestedTags = listOf("#orbit", "#discover", "#community", "#funny", "#music", "#learn")
-
-@Composable
-private fun TagChip(label: String, onClick: () -> Unit) {
-    Text(
-        label, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(CfChip)
-            .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
 }
 
 // ───────────────────────────── Camera ─────────────────────────────
@@ -308,7 +210,7 @@ private fun CameraScreen(state: OrbitState) {
         cameraGranted -> CameraCapture(state)
         asked -> Column(Modifier.fillMaxSize().statusBarsPadding().background(OrbitVoid)) {
             Icon(
-                Icons.Outlined.Close, "Close", tint = OrbitBone,
+                Ph.XBold, "Close", tint = OrbitBone,
                 modifier = Modifier.padding(16.dp).size(28.dp).noRippleClickable { closeCreate(state) }
             )
             PermissionState(
@@ -354,7 +256,6 @@ private fun CameraCapture(state: OrbitState) {
     val isPhoto = mode.limitMs == 0L
     var lens by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashOn by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var clips by remember { mutableStateOf(listOf<RecordedClip>()) }
@@ -668,22 +569,7 @@ private fun CameraCapture(state: OrbitState) {
             modifier = Modifier.align(Alignment.Center)
         )
         val fraction = if (mode.limitMs > 0) (sessionMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
-        if (!inSession) Box(
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).height(44.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(OrbitVoid.copy(alpha = .35f))
-                    .border(1.dp, OrbitBone.copy(alpha = .2f), RoundedCornerShape(20.dp))
-                    .noRippleClickable { soon(context, "Add sound") }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ph.MusicNotesFill, null, tint = OrbitBone, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add sound", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
-            }
-        }
-        // Header: close / flash / more at rest. While a recording is in progress, only the timer and flash stay.
+        // Header: close and flash at rest. While a recording is in progress, only the timer and flash stay.
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -703,36 +589,16 @@ private fun CameraCapture(state: OrbitState) {
                 }
                 Spacer(Modifier.weight(1f))
             } else {
-                BareIcon(Icons.Outlined.Close, "Close") { closeCreate(state) }
+                BareIcon(Ph.XBold, "Close") { closeCreate(state) }
                 Spacer(Modifier.weight(1f))
             }
             BareIcon(
-                if (flashOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
+                if (flashOn) Ph.LightningFill else Ph.LightningSlashBold,
                 if (flashOn) "Flash on" else "Flash off",
                 highlight = flashOn
             ) { flashOn = !flashOn }
-            if (!inSession) {
-                Spacer(Modifier.width(6.dp))
-                Box {
-                    BareIcon(Icons.Outlined.MoreHoriz, "More") { menuOpen = true }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(OrbitVoid)) {
-                        listOf<Pair<String, () -> Unit>>(
-                            "Soundtrack" to { soon(context, "Soundtrack") },
-                            "Layout" to { soon(context, "Layouts") },
-                            "Zoom" to { soon(context, "Zoom") },
-                            "Retouch" to { soon(context, "Retouch") },
-                            "Templates" to { state.createTab = TAB_TEMPLATES },
-                            "Text" to { state.textOpen = true },
-                            "Live" to { openCreateLive(state, context) },
-                            "Close" to { closeCreate(state) }
-                        ).forEach { (label, action) ->
-                            DropdownMenuItem(text = { Text(label, color = OrbitBone) }, onClick = { menuOpen = false; action() })
-                        }
-                    }
-                }
-            }
         }
-        // Right rail: flip, timer, grid, looks.
+        // Right rail: timer, grid, zoom.
         if (!inSession) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
@@ -741,13 +607,15 @@ private fun CameraCapture(state: OrbitState) {
                     .padding(horizontal = 3.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                RailItem(Icons.Outlined.Timer, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
+                RailItem(Ph.TimerBold, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
                 Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
-                RailItem(Icons.Outlined.GridView, "Grid", gridOn) { gridOn = !gridOn }
+                RailItem(Ph.GridNineBold, "Grid", gridOn) { gridOn = !gridOn }
                 Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
-                RailItem(Icons.Outlined.AutoAwesome, "Looks", false) { soon(context, "Looks") }
+                RailItem(Ph.MagnifyingGlassPlusBold, zoomLabel(zoomRatio), zoomRatio > 1.05f || zoomRatio < 0.95f) {
+                    setZoom(nextZoom(zoomRatio, zoomRange))
+                }
             }
         }
         // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
@@ -794,7 +662,7 @@ private fun CameraCapture(state: OrbitState) {
                                 discardLastClip()
                             }
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                            Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
                         }
                     } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         GalleryThumb(photoTick) {
@@ -823,9 +691,9 @@ private fun CameraCapture(state: OrbitState) {
                                 completeRecording()
                             }
                         ) {
-                            Icon(Icons.Filled.Check, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
+                            Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
                         }
-                    } else CameraButton(Icons.Outlined.Cameraswitch, "Flip camera", 56.dp) { flip() }
+                    } else CameraButton(Ph.CameraRotateBold, "Flip camera", 56.dp) { flip() }
                 }
             }
             if (!inSession) {
@@ -834,6 +702,17 @@ private fun CameraCapture(state: OrbitState) {
             }
         }
     }
+}
+
+/** The stops a tap goes through: the widest this lens has, then 1x, 2x and 5x where it can. */
+internal fun nextZoom(now: Float, range: ClosedFloatingPointRange<Float>): Float {
+    val stops = (listOf(range.start) + listOf(1f, 2f, 5f)).filter { it in range }.distinct().sorted()
+    return stops.firstOrNull { it > now + 0.05f } ?: stops.firstOrNull() ?: 1f
+}
+
+internal fun zoomLabel(ratio: Float): String {
+    val tenths = Math.round(ratio * 10)
+    return if (tenths % 10 == 0) "${tenths / 10}x" else "${tenths / 10}.${tenths % 10}x"
 }
 
 /** One button on the right rail: the icon with its label under it, inside the shared capsule. Brighter when it's switched on. */
@@ -847,7 +726,7 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
         Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else OrbitBone, fontSize = 10.sp,
+            label, color = if (active) OrbitAccent else OrbitBone, fontSize = 11.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -863,7 +742,7 @@ private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean 
     ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
-/** Create - Live - Drafts. Create is this camera; Live opens the Live discovery hub; Drafts is still a placeholder. */
+/** Create - Live - Drafts. Create is this camera, Live opens its hub, Drafts opens what was saved for later. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -874,9 +753,9 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     when (i) {
-                        0 -> state.createTab = TAB_CAMERA
                         1 -> openCreateLive(state, context)
-                        else -> soon(context, label)
+                        2 -> state.draftsOpen = true
+                        else -> Unit
                     }
                 }
             ) {
@@ -897,7 +776,10 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Newest photo or video on the phone as a small thumbnail (Android 10+). Without media access it only sees Orbit's own captures. */
+/**
+ * The last thing recorded here, as a small thumbnail (Android 10+). Orbit has no access to anyone's gallery and asks
+ * for none: Android's own picker hands over the one video somebody chooses.
+ */
 private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
     if (Build.VERSION.SDK_INT < 29) return null
     return runCatching {
@@ -925,230 +807,22 @@ private fun latestOrbitThumb(context: Context): android.graphics.Bitmap? {
 private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     val context = LocalContext.current
     var thumb by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    val mediaPerms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    var access by remember { mutableIntStateOf(0) }
-    val askMedia = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        access++
-        if (mediaPerms.all { hasPermission(context, it) }) onClick()
-    }
-    // Media access is requested only when the person opens the gallery, never on camera launch.
-    val openGallery = {
-        if (mediaPerms.all { hasPermission(context, it) }) onClick()
-        else askMedia.launch(mediaPerms)
-    }
-    LaunchedEffect(refresh, access) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
+    LaunchedEffect(refresh) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Icons.Outlined.Image, "Gallery", 50.dp, openGallery)
+        CameraButton(Ph.ImageBold, "Gallery", 50.dp, onClick)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
             Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
                 .border(1.5.dp, OrbitBone, RoundedCornerShape(13.dp))
-                .noRippleClickable(onClick = openGallery),
+                .noRippleClickable(onClick = onClick),
             contentScale = ContentScale.Crop
         )
     }
 }
 
-/** Camera - Templates - Live. The selected tab is white with a small dot under it. */
-@Composable
-private fun CreateTabs(state: OrbitState, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        createTabs.forEachIndexed { i, label ->
-            val selected = state.createTab == i
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    if (i == TAB_LIVE) openCreateLive(state, context) else state.createTab = i
-                }
-            ) {
-                Text(
-                    label, color = if (selected) OrbitAccent else OrbitBone.copy(alpha = .6f),
-                    fontSize = 15.sp, fontWeight = FontWeight.Bold, softWrap = false
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitAccent else Color.Transparent))
-            }
-        }
-    }
-}
-
 // ───────────────────────────── Templates (placeholders) ─────────────────────────────
-
-private data class Template(val name: String, val height: Int, val top: Color, val bottom: Color)
-
-private val templates = listOf(
-    Template("Golden hour", 250, OrbitBone, OrbitVoid),
-    Template("Glow up", 210, OrbitBone, OrbitVoid),
-    Template("Beat drop", 230, OrbitBone, OrbitVoid),
-    Template("Slow motion", 200, OrbitBone, OrbitVoid),
-    Template("Day in my life", 240, OrbitBone, OrbitVoid),
-    Template("Sunset loop", 190, OrbitBone, OrbitVoid),
-    Template("Mirror mix", 220, OrbitBone, OrbitVoid),
-    Template("City lights", 260, OrbitBone, OrbitVoid)
-)
-private val templateTabs = listOf("For You", "Songs", "Trending", "AI", "Recaps")
-private val editTools = listOf(
-    Icons.Outlined.PhotoFilter to "Photo editor",
-    Icons.Outlined.Movie to "Auto edit",
-    Icons.Outlined.ClosedCaption to "Captions",
-    Icons.Outlined.Portrait to "Cutout"
-)
-
-/** The Create hub. Only "New video" works; the editing tools, drafts, search and templates are placeholders. */
-@Composable
-private fun TemplatesScreen(state: OrbitState) {
-    val context = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
-    val list = remember(tab) { templates.shuffled(java.util.Random(tab.toLong())) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp)) {
-            Icon(
-                Icons.Outlined.Close, "Close", tint = OrbitBone,
-                modifier = Modifier.align(Alignment.CenterStart).size(34.dp).noRippleClickable { closeCreate(state) }
-            )
-            Text("Create", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            editTools.forEach { (icon, label) ->
-                Column(
-                    Modifier.weight(1f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { soon(context, label) },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        Modifier.size(56.dp).clip(CircleShape).border(1.5.dp, OrbitAccent.copy(alpha = .7f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(icon, label, tint = OrbitAccent, modifier = Modifier.size(26.dp)) }
-                    Spacer(Modifier.height(8.dp))
-                    Text(label, color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Medium, softWrap = false)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp).height(86.dp)) {
-            Column(
-                Modifier.weight(3.2f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(OrbitAccent)
-                    .noRippleClickable { state.createTab = TAB_CAMERA },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(Modifier.size(32.dp).border(2.5.dp, OrbitOnAccent, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Add, null, tint = OrbitOnAccent, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("New video", color = OrbitOnAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(
-                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(18.dp)).background(CfChip)
-                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                    .noRippleClickable { soon(context, "Drafts") },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Outlined.Folder, null, tint = OrbitBone, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(4.dp))
-                Text("Drafts", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Templates", color = OrbitBone, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid)
-                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape)
-                    .noRippleClickable { soon(context, "Template search") },
-                contentAlignment = Alignment.Center
-            ) { Icon(Ph.MagnifyingGlassBold, "Search templates", tint = OrbitBone, modifier = Modifier.size(24.dp)) }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(26.dp)
-        ) {
-            templateTabs.forEachIndexed { i, label ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = i }
-                ) {
-                    Text(
-                        label, fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false,
-                        color = if (tab == i) OrbitAccent else CfMuted
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.width(26.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-                            .background(if (tab == i) OrbitAccent else Color.Transparent)
-                    )
-                }
-            }
-        }
-        LazyVerticalStaggeredGrid(
-            columns = StaggeredGridCells.Fixed(2),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalItemSpacing = 14.dp
-        ) {
-            items(list) { t ->
-                Column(Modifier.noRippleClickable { soon(context, "Templates") }) {
-                    Box(
-                        Modifier.fillMaxWidth().height(t.height.dp).clip(RoundedCornerShape(20.dp))
-                            .background(Brush.verticalGradient(listOf(t.top, t.bottom)))
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(t.name, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("Coming soon", color = CfMuted, fontSize = 13.sp, maxLines = 1)
-                }
-            }
-        }
-        CreateTabs(state, Modifier.fillMaxWidth().padding(vertical = 12.dp))
-    }
-}
-
-/** The Text mode composer. A placeholder: it takes your words but nothing is posted yet. */
-@Composable
-private fun TextMomentScreen(state: OrbitState) {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Text", color = OrbitBone, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Close", color = OrbitAccent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.noRippleClickable { state.textOpen = false }
-            )
-        }
-        Spacer(Modifier.height(24.dp))
-        Text("Share a thought or moment.", color = CfMuted, fontSize = 14.sp)
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = state.draft, onValueChange = { state.draft = it },
-            modifier = Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(12.dp),
-            placeholder = { Text("What's on your mind?", color = CfMuted) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = OrbitAccent, cursorColor = OrbitAccent,
-                focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone
-            )
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Image, null, tint = OrbitAccent)
-            Text("  Add photo or video", color = CfMuted, fontSize = 14.sp)
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = { soon(context, "Text posts") },
-                enabled = state.draft.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = OrbitAccent, contentColor = OrbitOnAccent),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Share", fontWeight = FontWeight.Bold) }
-        }
-    }
-}
 
 @Composable
 private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {

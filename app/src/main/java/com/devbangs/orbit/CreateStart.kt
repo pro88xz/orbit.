@@ -15,10 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -41,7 +37,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import org.json.JSONArray
 
 /** Keeps the latest import or recording so the Create screen can show the user's own work. */
 internal fun rememberLastVideo(context: Context, uri: Uri) {
@@ -52,9 +47,8 @@ internal fun rememberLastVideo(context: Context, uri: Uri) {
 /** Newest draft first, then the latest import; only one that still opens. */
 private fun ownVideo(context: Context): Uri? {
     val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-    val drafts = runCatching { JSONArray(prefs.getString("video_drafts", "[]")) }.getOrDefault(JSONArray())
-    val candidates = (0 until drafts.length()).mapNotNull { drafts.optJSONObject(it)?.optString("uri") } +
-        listOfNotNull(prefs.getString("last_video", null))
+    Drafts.list(context).firstOrNull()?.let { return Uri.fromFile(Drafts.file(context, it)) }
+    val candidates = listOfNotNull(prefs.getString("last_video", null))
     return candidates.filter { it.isNotBlank() }.map(Uri::parse).firstOrNull { uri ->
         runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
     }
@@ -128,7 +122,7 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to OrbitVoid.copy(alpha = 0f), 0.75f to OrbitVoid)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Close, "Close", tint = OrbitBone, modifier = Modifier.size(34.dp).noRippleClickable { closeCreate(state) })
+                Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(34.dp).noRippleClickable { closeCreate(state) })
                 Spacer(Modifier.weight(1f))
                 Text("Orbit", color = OrbitBone, fontSize = 20.sp)
             }
@@ -151,11 +145,16 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
                     .border(1.dp, OrbitBone.copy(alpha = .35f), shape).clickable { choose() },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.FileUpload, null, tint = OrbitBone, modifier = Modifier.size(20.dp))
+                Icon(Ph.UploadSimpleBold, null, tint = OrbitBone, modifier = Modifier.size(20.dp))
                 Text("Import a video", color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
+            val drafts = remember { Drafts.list(context).size }
+            if (drafts > 0) Text(
+                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
             if (onAllowCamera != null) Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Lock, null, tint = OrbitBone.copy(alpha = .55f), modifier = Modifier.size(14.dp))
+                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = .55f), modifier = Modifier.size(14.dp))
                 Text("Camera and mic are asked only if you record.", color = OrbitBone.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
             }
         }

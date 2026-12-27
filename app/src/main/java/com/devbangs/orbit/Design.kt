@@ -1,5 +1,12 @@
 package com.devbangs.orbit
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -178,5 +185,14 @@ internal fun rememberReducedMotion(): Boolean {
     return remember {
         val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         scale == 0f
-    }
+    } || Comfort.ReduceMotion.on
+}
+
+/** A value that loops for ever, or stands still at [rest] for people who asked for less movement. */
+@Composable
+internal fun rememberLoop(from: Float, to: Float, ms: Int, back: Boolean = false, rest: Float = to, label: String): State<Float> {
+    if (rememberReducedMotion()) return rememberUpdatedState(rest)
+    return rememberInfiniteTransition(label).animateFloat(
+        from, to, infiniteRepeatable(tween(ms, easing = LinearEasing), if (back) RepeatMode.Reverse else RepeatMode.Restart), label
+    )
 }

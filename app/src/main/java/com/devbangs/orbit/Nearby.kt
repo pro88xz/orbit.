@@ -34,9 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -173,6 +169,20 @@ internal suspend fun geohashForPlace(context: Context, query: String): Pair<Stri
     }.getOrNull()
 }
 
+/** What was on screen stays when Orbit can't be reached, and the screen says so instead of "nothing nearby". */
+private suspend fun loadNearby(context: Context, state: OrbitState, hash: String) {
+    val found = try {
+        SupabaseApi.fetchNearby(context, hash.take(4))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+    state.nearbyFailed = found == null
+    if (found != null) state.nearbyPosts = found
+    state.nearbyReady = true
+}
+
 /** Keeps Nearby loaded whenever the tab is open, including when the feed already has videos. */
 @Composable
 internal fun NearbyLoader(state: OrbitState) {
@@ -194,8 +204,7 @@ internal fun NearbyLoader(state: OrbitState) {
             state.nearbyRegion = coarseRegionName(context, lastCoarseFix(context) ?: resolveCoarseFix(context))
         }
         SupabaseApi.setNearbyLocation(context, hash, state.nearbyRegion)
-        state.nearbyPosts = runCatching { SupabaseApi.fetchNearby(context, hash.take(4)) }.getOrDefault(emptyList())
-        state.nearbyReady = true
+        loadNearby(context, state, hash)
         state.nearbyLocationMissing = false
     }
 }
@@ -218,7 +227,7 @@ internal fun NearbyLocationPill(state: OrbitState, modifier: Modifier = Modifier
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.LocationOn, null, tint = OrbitBone.copy(alpha = .9f), modifier = Modifier.size(14.dp))
+        Icon(Ph.MapPinBold, null, tint = OrbitBone.copy(alpha = .9f), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             label.orEmpty(),
@@ -229,7 +238,7 @@ internal fun NearbyLocationPill(state: OrbitState, modifier: Modifier = Modifier
             softWrap = false
         )
         Spacer(Modifier.width(8.dp))
-        Icon(Icons.Outlined.Tune, "Nearby location controls", tint = OrbitBone.copy(alpha = .8f), modifier = Modifier.size(14.dp))
+        Icon(Ph.SlidersHorizontalBold, "Nearby location controls", tint = OrbitBone.copy(alpha = .8f), modifier = Modifier.size(14.dp))
     }
 }
 
@@ -293,17 +302,18 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                         if (found == null) {
                             Notice.show("Couldn't find that city or area")
                         } else {
+                            if (!state.nearbyOptIn) {
+                                if (SupabaseApi.updatePrivacy(context) { it.copy(nearbyOptIn = true) } == null) {
+                                    Notice.show("Couldn't turn on Nearby. Try again.")
+                                    return@launch
+                                }
+                                state.nearbyOptIn = true
+                            }
                             state.nearbyPrefix = found.first
                             state.nearbyRegion = found.second
                             state.nearbyLocationMissing = false
-                            if (!state.nearbyOptIn) {
-                                val next = (SupabaseApi.loadPrivacy(context) ?: PrivacySettings()).copy(nearbyOptIn = true)
-                                SupabaseApi.savePrivacy(context, next)
-                                state.nearbyOptIn = true
-                            }
                             SupabaseApi.setNearbyLocation(context, found.first, found.second)
-                            state.nearbyPosts = runCatching { SupabaseApi.fetchNearby(context, found.first.take(4)) }.getOrDefault(emptyList())
-                            state.nearbyReady = true
+                            loadNearby(context, state, found.first)
                             state.nearbyControlsOpen = false
                         }
                     }
@@ -327,8 +337,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                         state.nearbyLocationMissing = false
                         city = region.orEmpty()
                         SupabaseApi.setNearbyLocation(context, hash, region)
-                        state.nearbyPosts = runCatching { SupabaseApi.fetchNearby(context, hash.take(4)) }.getOrDefault(emptyList())
-                        state.nearbyReady = true
+                        loadNearby(context, state, hash)
                         state.nearbyControlsOpen = false
                     }
                 },
@@ -343,9 +352,9 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
                     scope.launch {
-                        val current = SupabaseApi.loadPrivacy(context) ?: PrivacySettings()
-                        val next = current.copy(nearbyOptIn = !current.nearbyOptIn)
-                        if (SupabaseApi.savePrivacy(context, next)) {
+                        val turnOn = !state.nearbyOptIn
+                        val next = SupabaseApi.updatePrivacy(context) { it.copy(nearbyOptIn = turnOn) }
+                        if (next != null) {
                             state.nearbyOptIn = next.nearbyOptIn
                             if (!next.nearbyOptIn) {
                                 state.nearbyPosts = emptyList()
@@ -407,6 +416,11 @@ internal fun NearbyGate(
                     color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
                 )
                 Button(onClick = { state.nearbyControlsOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Choose a city") }
+            }
+            state.nearbyReady && state.nearbyFailed && state.nearbyPosts.isEmpty() -> {
+                Text("Nearby didn't load", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Check your connection and try again.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+                Button(onClick = { state.reload() }, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Try again") }
             }
             state.nearbyReady && state.nearbyPosts.isEmpty() -> {
                 Text("Nothing nearby yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)

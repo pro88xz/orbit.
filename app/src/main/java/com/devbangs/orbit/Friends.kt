@@ -110,7 +110,7 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
                         Text(
-                            "Message", color = OrbitBone.copy(alpha = .85f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                            "Message", color = OrbitBone.copy(alpha = .85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
                             modifier = Modifier.clickable(
                                 interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
                                 indication = null

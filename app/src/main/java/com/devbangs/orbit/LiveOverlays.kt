@@ -3,11 +3,6 @@ package com.devbangs.orbit
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,14 +28,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,32 +60,13 @@ import kotlin.random.Random
 
 @Composable
 internal fun LivePulseDot(active: Boolean, modifier: Modifier = Modifier) {
-    val pulse by rememberInfiniteTransition(label = "livePulse").animateFloat(
-        0.45f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "livePulseA"
-    )
+    val pulse by rememberLoop(0.45f, 1f, 900, back = true, label = "livePulse")
     Box(
         modifier
             .size(8.dp)
             .clip(CircleShape)
             .background(if (active) OrbitSignal.copy(alpha = pulse) else OrbitBone.copy(alpha = 0.35f))
     )
-}
-
-@Composable
-internal fun LiveBadge(elapsed: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(OrbitVoid.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LivePulseDot(true)
-        Spacer(Modifier.width(6.dp))
-        Text("LIVE", color = OrbitSignal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-        Spacer(Modifier.width(8.dp))
-        Text(elapsed, color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
-    }
 }
 
 @Composable
@@ -233,7 +205,7 @@ internal fun LiveTopBar(
             Modifier.size(40.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.48f)).noRippleClickable(onClick = onClose),
             contentAlignment = Alignment.Center
         ) {
-            Icon(if (isHost) Icons.Rounded.PowerSettingsNew else Ph.XBold, if (isHost) "End live" else "Leave", tint = OrbitBone, modifier = Modifier.size(18.dp))
+            Icon(if (isHost) Ph.PowerBold else Ph.XBold, if (isHost) "End live" else "Leave", tint = OrbitBone, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -394,7 +366,7 @@ private fun LiveChatRow(
                 Text(
                     if (role == "host") "HOST" else "CO-HOST",
                     color = if (role == "host") OrbitVoid else OrbitVoid,
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -462,8 +434,6 @@ internal fun LiveComposer(
         )
     }
 }
-
-private data class Spark(val id: Long, val drift: Float, val lift: Float)
 
 @Composable
 internal fun LiveReactionLayer(

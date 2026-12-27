@@ -2,17 +2,12 @@ package com.devbangs.orbit
 
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.graphics.vector.group
-import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.SolidColor
 import android.os.Bundle
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -23,12 +18,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -36,84 +25,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.Spa
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Spa
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,24 +59,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
-import androidx.compose.foundation.pager.HorizontalPager
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.collectLatest
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.ViewCarousel
-import androidx.compose.material.icons.outlined.ViewCarousel
-import androidx.compose.material.icons.outlined.Inbox
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -165,6 +91,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        Comfort.load(this)
         setContent {
             OrbitApp()
             Notice.Host()
@@ -180,8 +107,6 @@ data class FeedPost(
     val likes: String,
     val comments: String,
     val videoUrl: String? = null,
-    /** Shows a verification badge next to the creator's name. Nothing sets this yet. */
-    val verified: Boolean = false,
     val id: String? = null,
     val views: String = "0",
     val authorId: String? = null,
@@ -287,12 +212,13 @@ class OrbitState {
     var nearbyOptIn by mutableStateOf(false)
     /** True when Nearby is on and permitted, but no coarse fix arrived before the timeout. */
     var nearbyLocationMissing by mutableStateOf(false)
+    /** The last try didn't reach Orbit, which is not the same as nobody posting nearby. */
+    var nearbyFailed by mutableStateOf(false)
     var pendingChatHandle by mutableStateOf<String?>(null)
-    /** Create hub: 0 = Camera, 1 = Templates, 2 = Live Studio. */
-    var createTab by mutableIntStateOf(0)
-    /** Text moment composer (placeholder: nothing is posted yet). */
-    var textOpen by mutableStateOf(false)
-    var draft by mutableStateOf("")
+    /** The list of drafts, opened from the camera. */
+    var draftsOpen by mutableStateOf(false)
+    /** The draft on the "New video" screen, if that is where it came from. */
+    internal var openDraft by mutableStateOf<Draft?>(null)
     /** Handle of another person's public profile, or null when that screen is closed. */
     var publicProfileHandle by mutableStateOf<String?>(null)
     var profilePlayerPosts by mutableStateOf<List<FeedPost>>(emptyList())
@@ -661,44 +587,10 @@ private fun OrbitApp() {
 
 // Design tokens: shape and type used across every screen.
 private val ButtonShape = RoundedCornerShape(12.dp)
-private val FieldShape = RoundedCornerShape(12.dp)
 private val NavIconSize = 26.dp
 
 @Composable
 private fun accentButtonColors() = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent)
-
-@Composable
-private fun orbitFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = OrbitTheme.colors.ink, unfocusedTextColor = OrbitTheme.colors.ink,
-    focusedBorderColor = OrbitTheme.colors.ink, unfocusedBorderColor = OrbitTheme.colors.line,
-    cursorColor = OrbitTheme.colors.ink
-)
-
-/** Shared screen title: 28sp Bold. */
-@Composable
-private fun ScreenTitle(text: String) {
-    Text(text, color = OrbitTheme.colors.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-}
-
-/** Shared top-right text action (Close / Done / Cancel). */
-@Composable
-private fun TitleAction(text: String, onClick: () -> Unit) {
-    Text(text, color = OrbitTheme.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = onClick))
-}
-
-@Composable
-private fun TopBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ScreenTitle(title)
-        Spacer(Modifier.weight(1f))
-        Icon(Ph.MagnifyingGlassBold, "Search", tint = OrbitTheme.colors.ink, modifier = Modifier.size(NavIconSize).noRippleClickable { onSearch() })
-        Spacer(Modifier.width(22.dp))
-        Icon(Icons.Outlined.Tune, "Settings", tint = OrbitTheme.colors.ink, modifier = Modifier.size(NavIconSize).noRippleClickable { onSettings() })
-    }
-}
 
 // ───────────────────────────── Feed ─────────────────────────────
 
@@ -788,15 +680,17 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                 context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE).edit().putString("view_session", it).apply()
             }
     }
-    LaunchedEffect(posts.getOrNull(currentPage)?.videoUrl, currentPage) {
+    // Applies to one page only, so every other page starts the way Settings says.
+    var touch by remember { mutableStateOf(FeedTouch()) }
+    val paused = touch.isPaused(currentPage, Comfort.Autoplay.on)
+    // A video that is standing still has not been watched.
+    LaunchedEffect(posts.getOrNull(currentPage)?.videoUrl, currentPage, paused) {
+        if (paused) return@LaunchedEffect
         val url = posts.getOrNull(currentPage)?.videoUrl ?: return@LaunchedEffect
         kotlinx.coroutines.delay(1200)
         val counted = SupabaseApi.recordView(context, url, sessionKey) ?: return@LaunchedEffect
         state.setViews(url, counted)
     }
-    // The page the viewer paused. It only applies to that page, so every other page starts playing.
-    var pausedPage by remember { mutableIntStateOf(-1) }
-    val paused = pausedPage == currentPage
     var foreground by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -824,7 +718,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     LaunchedEffect(currentPage) { scrubbing = false }
     val haptic = LocalHapticFeedback.current
     menuFor?.let { post ->
-        PostMenu(context, post.videoUrl, post.id, post.handle, state, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+        PostMenu(context, post.videoUrl, post.id, post.handle, state, onHide = { touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
     }
     VerticalPager(
         state = pagerState,
@@ -845,7 +739,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     detectTapGestures(
                         // Tap = play/pause, double-tap = like (never unlike), hold = options.
                         onTap = {
-                            if (page == currentPage && p.videoUrl != null) pausedPage = if (pausedPage == page) -1 else page
+                            if (page == currentPage && p.videoUrl != null) touch = touch.tap(page, Comfort.Autoplay.on)
                         },
                         onDoubleTap = { offset ->
                             if (Auth.email(context) == null) {
@@ -882,7 +776,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                             .clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.PlayArrow, "Paused", tint = White, modifier = Modifier.size(44.dp))
+                        Icon(Ph.PlayFill, "Play", tint = White, modifier = Modifier.size(34.dp))
                     }
                 }
             } else {
@@ -911,10 +805,6 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                                 state.openProfile(p.handle, deviceHandle(context))
                             }
                         )
-                        if (p.verified) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Filled.Verified, "Verified", tint = White, modifier = Modifier.size(17.dp))
-                        }
                         if (p.viewCount > 0 || (p.views.isNotBlank() && p.views != "0")) {
                             Spacer(Modifier.width(8.dp))
                             val viewsLabel = if (p.viewCount > 0) SupabaseApi.compact(p.viewCount) else p.views
@@ -1280,25 +1170,6 @@ private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
     }
 }
 
-/** Nearby needs location on posts and an opt-in flow, neither of which exists yet, so it says so. */
-@Composable
-private fun NearbyNotLive(modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxWidth().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(Ph.PlanetBold, null, tint = Accent, modifier = Modifier.size(42.dp))
-        Spacer(Modifier.height(14.dp))
-        Text("Nearby isn't live yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Videos from people around you will show up here once location is added. It will always be opt-in.",
-            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-    }
-}
-
 @Composable
 private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
     Row(
@@ -1308,7 +1179,7 @@ private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Lock, null, tint = White.copy(alpha = .9f), modifier = Modifier.size(13.dp))
+        Icon(Ph.LockBold, null, tint = White.copy(alpha = .9f), modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             "Your Orbit · Only you can see this collection",
@@ -1328,7 +1199,7 @@ private fun YourOrbitSignedOut(onSignIn: () -> Unit, modifier: Modifier = Modifi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Outlined.Lock, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Icon(Ph.LockBold, null, tint = Accent, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
         Text("Sign in to view Your Orbit", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
@@ -1445,103 +1316,6 @@ private fun FeedStatus(state: OrbitState, modifier: Modifier = Modifier) {
 
 // ───────────────────────────── Orbit ─────────────────────────────
 
-/** Your people as planets circling you; close ones fly nearer. Tap to watch, hold to move or remove. */
-@Composable
-private fun OrbitSystem(
-    close: List<String>, others: List<String>, onPlay: (String) -> Unit, onHold: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val spin by rememberInfiniteTransition(label = "sky").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "spin"
-    )
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val side = minOf(maxWidth, maxHeight)
-        val near = side * .26f
-        val far = side * .43f
-        val ringInk = OrbitTheme.colors.ink
-        Canvas(Modifier.size(side)) {
-            drawCircle(ringInk.copy(alpha = .22f), near.toPx(), center, style = Stroke(1.dp.toPx()))
-            drawCircle(ringInk.copy(alpha = .10f), far.toPx(), center, style = Stroke(1.dp.toPx()))
-        }
-        Icon(Ph.PlanetFill, "You", tint = OrbitTheme.colors.ink, modifier = Modifier.size(52.dp))
-        listOf(Triple(close.take(6), near, 44), Triple(others.take(10), far, 36)).forEachIndexed { ring, (people, radius, dot) ->
-            people.forEachIndexed { i, handle ->
-                val turn = if (ring == 0) spin else -spin
-                val a = Math.toRadians((turn + 360f * i / people.size + ring * 40f).toDouble())
-                Box(
-                    Modifier.offset(radius * cos(a).toFloat(), radius * sin(a).toFloat())
-                        .pointerInput(handle) { detectTapGestures(onTap = { onPlay(handle) }, onLongPress = { onHold(handle) }) }
-                ) { Avatar(handle, dot) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OrbitsScreen(state: OrbitState) {
-    val close = state.orbit.filterValues { it == RING_INNER }.keys.sorted()
-    val others = state.orbit.filterValues { it != RING_INNER }.keys.sorted()
-    val videos = state.posts.filter { it.videoUrl != null }
-    val mine = videos.filter { it.handle in state.orbit }.sortedBy { state.orbit[it.handle] }
-    val suggested = videos.filter { it.handle !in state.orbit }.distinctBy { it.handle }.take(6)
-    fun play(post: FeedPost, feed: Int) {
-        state.startKey = post.key
-        state.feed = feed
-        state.tab = 0
-    }
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Your orbit", { state.searchOpen = true }, { state.settingsOpen = true })
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 20.dp)) {
-            item {
-                Text("Your people. Their videos. Nothing else.", color = OrbitTheme.colors.muted, fontSize = 14.sp)
-                OrbitSystem(
-                    close, others,
-                    { handle ->
-                        val post = mine.firstOrNull { it.handle == handle }
-                        if (post != null) play(post, FEED_ORBIT) else { state.toggleOrbit(handle) }
-                    },
-                    { state.toggleOrbit(it) },
-                    Modifier.fillMaxWidth().height(280.dp)
-                )
-                Text(
-                    if (state.orbit.isEmpty()) "Pull someone in" else "From your people",
-                    color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-                if (state.orbit.isNotEmpty()) Text("Tap a planet to watch. Hold it to remove.", color = OrbitTheme.colors.muted, fontSize = 13.sp)
-            }
-            if (state.orbit.isNotEmpty()) {
-                items(mine, key = { "v" + it.key }) { post ->
-                    OrbitRow(post.handle, post.description.ifBlank { "New video" }, { play(post, FEED_ORBIT) }) {
-                        Icon(Icons.Default.PlayArrow, "Play", tint = OrbitTheme.colors.ink, modifier = Modifier.size(30.dp))
-                    }
-                }
-                if (suggested.isNotEmpty()) item {
-                    Text("Pull in more", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-                }
-            }
-            items(suggested, key = { "s" + it.handle }) { post ->
-                OrbitRow(post.handle, post.description.ifBlank { "Tap to watch" }, { play(post, FEED_DISCOVER) }) {
-                    OrbitChip(null) { state.toggleOrbit(post.handle) }
-                }
-            }
-            if (videos.isEmpty()) item { Text("No videos loaded yet. Check your connection.", color = OrbitTheme.colors.muted, fontSize = 14.sp) }
-        }
-    }
-}
-
-@Composable
-private fun OrbitRow(handle: String, line: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().noRippleClickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(handle, 48)
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(handle, color = OrbitTheme.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(line, color = OrbitTheme.colors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        trailing()
-    }
-}
-
 @Composable
 private fun SearchScreen(state: OrbitState) {
     OrbitSearchScreen(state)
@@ -1574,7 +1348,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
             CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
-            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
+            NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Comfort.UnreadCounts.on && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
             NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }

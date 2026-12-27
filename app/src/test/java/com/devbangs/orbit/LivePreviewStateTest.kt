@@ -74,7 +74,7 @@ class LivePreviewStateTest {
         )
         assertEquals(LivePreviewBannerKind.KeysMissing, kind)
         assertEquals(
-            "Local preview mode — add LiveKit keys in Supabase to stream globally",
+            "Live isn't available right now. Only you can see this.",
             LiveLogic.previewBannerMessage(kind, null)
         )
     }

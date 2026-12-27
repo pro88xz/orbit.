@@ -1,12 +1,6 @@
 package com.devbangs.orbit
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +95,7 @@ internal fun LiveDiscoverySheet(
             LiveStatusChip(if (live.isEmpty()) "Studio ready" else "${live.size} live now")
             Spacer(Modifier.weight(1f))
             Icon(
-                Icons.Outlined.Refresh, "Refresh", tint = OrbitBone,
+                Ph.ArrowClockwiseBold, "Refresh", tint = OrbitBone,
                 modifier = Modifier.size(22.dp).noRippleClickable { refreshTick++ }
             )
             Spacer(Modifier.width(14.dp))
@@ -238,9 +230,7 @@ private fun BroadcastHeroCard(
 
 @Composable
 private fun LiveSignalBadge() {
-    val phase by rememberInfiniteTransition(label = "heroWave").animateFloat(
-        0f, 6.28f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "heroWavePhase"
-    )
+    val phase by rememberLoop(0f, 6.28f, 1100, rest = 1f, label = "heroWave")
     Row(
         Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
             .background(OrbitVoid.copy(alpha = 0.55f))

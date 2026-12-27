@@ -17,10 +17,10 @@ class SearchSuggestTest {
     }
 
     @Test
-    fun emptyFeedUsesOrbitFallbacksAndRefreshRotates() {
-        val first = searchSuggestions(emptyList(), seed = 0, limit = 3)
-        val next = searchSuggestions(emptyList(), seed = 1, limit = 3)
-        assertEquals(orbitSearchFallbacks.take(3), first)
-        assertEquals(orbitSearchFallbacks[1], next.first())
+    fun nothingIsMadeUpWhenThereIsNothingToSuggest() {
+        assertEquals(emptyList<String>(), searchSuggestions(emptyList(), seed = 0))
+        val posts = listOf(FeedPost("maya", "", "", "#one #two", "0", "0"))
+        assertEquals(listOf("#one", "#two", "maya"), searchSuggestions(posts, seed = 0))
+        assertEquals("#two", searchSuggestions(posts, seed = 1).first())
     }
 }

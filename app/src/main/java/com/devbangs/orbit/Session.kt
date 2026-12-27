@@ -140,6 +140,7 @@ internal object Session {
             .putString("auth_refresh", json.optString("refresh_token").ifBlank { refresh })
             .putString("auth_uid", user.getString("id"))
             .putString("auth_photo", photo)
+            .putString("auth_provider", user.optJSONObject("app_metadata")?.optString("provider"))
             .putLong("auth_expires", expiresAt)
             .apply()
         return Info(token, user.getString("id"), photo)

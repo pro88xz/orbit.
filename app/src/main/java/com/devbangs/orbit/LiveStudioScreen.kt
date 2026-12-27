@@ -5,12 +5,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -315,9 +309,7 @@ internal fun LiveStudioScreen(
 @Composable
 private fun StudioMicPill(level: kotlinx.coroutines.flow.StateFlow<Float>, muted: Boolean, modifier: Modifier = Modifier) {
     val loud by level.collectAsState()
-    val phase by rememberInfiniteTransition(label = "studioMic").animateFloat(
-        0f, 6.28f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "studioMicPhase"
-    )
+    val phase by rememberLoop(0f, 6.28f, 900, rest = 1f, label = "studioMic")
     Row(
         modifier
             .clip(RoundedCornerShape(OrbitRadius.pill))

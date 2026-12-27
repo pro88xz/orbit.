@@ -45,6 +45,8 @@ internal object VideoThumbs {
     }
 
     private fun extract(context: Context, url: String): Bitmap? {
+        // A file already on the phone is read where it is. It belongs to someone, so nothing here may delete it.
+        if (!url.startsWith("http")) return frameFromRetriever { it.setDataSource(url.removePrefix("file://")) }
         fromFeedCache(context, url)?.let { return it }
         frameFromRetriever { it.setDataSource(url, HashMap(MediaAccess.headers(context, url))) }?.let { return it }
         val local = downloadTemp(context, url) ?: return null
@@ -86,10 +88,6 @@ internal object VideoThumbs {
     }
 
     private fun downloadTemp(context: Context, url: String): File? {
-        if (!url.startsWith("http")) {
-            val local = File(url.removePrefix("file://"))
-            return local.takeIf { it.isFile }
-        }
         val dest = File(context.cacheDir, "thumbs/${sha256(url)}.dl")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true

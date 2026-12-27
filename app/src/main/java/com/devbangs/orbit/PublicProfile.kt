@@ -1,12 +1,6 @@
 package com.devbangs.orbit
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
@@ -30,9 +24,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +55,9 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     val signedIn = Auth.email(context) != null
     var loading by remember(handle) { mutableStateOf(true) }
     var missing by remember(handle) { mutableStateOf(false) }
+    var offline by remember(handle) { mutableStateOf(false) }
+    var postsFailed by remember(handle) { mutableStateOf(false) }
+    var attempt by remember(handle) { mutableIntStateOf(0) }
     var profile by remember(handle) { mutableStateOf<PublicProfile?>(null) }
     var posts by remember(handle) { mutableStateOf<List<FeedPost>>(emptyList()) }
     var followers by remember(handle) { mutableIntStateOf(0) }
@@ -82,10 +75,17 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
 
     BackHandler { state.publicProfileHandle = null }
 
-    LaunchedEffect(handle, state.reloadTick, signedIn) {
+    LaunchedEffect(handle, state.reloadTick, signedIn, attempt) {
         loading = true
         missing = false
-        val remote = runCatching { SupabaseApi.fetchPublicProfile(context, handle) }.getOrNull()
+        offline = false
+        val answer = runCatching { SupabaseApi.fetchPublicProfile(context, handle) }
+        if (answer.isFailure) {
+            offline = true
+            loading = false
+            return@LaunchedEffect
+        }
+        val remote = answer.getOrNull()
         if (remote == null) {
             missing = true
             loading = false
@@ -109,7 +109,9 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             }
         }
         posts = if (remote.canView) {
-            runCatching { SupabaseApi.fetchPublicPosts(context, handle) }.getOrDefault(emptyList())
+            val found = runCatching { SupabaseApi.fetchPublicPosts(context, handle) }
+            postsFailed = found.isFailure
+            found.getOrDefault(posts)
         } else emptyList()
         postsReady = true
     }
@@ -189,12 +191,16 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     Box(Modifier.fillMaxSize().background(look.canvas)) {
         when {
             loading -> ProfileSkeleton { state.publicProfileHandle = null }
+            offline -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.padding(start = 12.dp, top = 8.dp)) { HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null } }
+                CenteredState { OfflineState(onRetry = { attempt++ }, ink = look.ink, mute = look.mute) }
+            }
             missing -> Column(
                 Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
+                HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null }
                 Spacer(Modifier.height(24.dp))
                 Text("Couldn't find that account", color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("This profile may have been removed.", color = look.mute, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
@@ -216,7 +222,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
+                                HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null }
                                 Spacer(Modifier.weight(1f))
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
                                 if (signedIn && !p.username.equals(me, true)) {
@@ -309,6 +315,10 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                         }
                     } else if (!postsReady) {
                         items(3) { Box(Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp)).background(look.ink.copy(alpha = .07f))) }
+                    } else if (postsFailed && shown.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ErrorState("Videos didn't load", "Check your connection and try again.") { attempt++ }
+                        }
                     } else if (shown.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
@@ -339,16 +349,14 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
 @Composable
 private fun ProfileSkeleton(onBack: () -> Unit) {
     val look = profileLook()
-    val pulse by rememberInfiniteTransition(label = "profile").animateFloat(
-        .05f, .1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "profilePulse"
-    )
+    val pulse by rememberLoop(.05f, .1f, 900, back = true, rest = .07f, label = "profile")
     val tone = look.ink.copy(alpha = pulse)
     @Composable
     fun bone(modifier: Modifier, radius: Int = 8) = Box(modifier.clip(RoundedCornerShape(radius.dp)).background(tone))
 
     Column(Modifier.fillMaxSize().statusBarsPadding().semantics { contentDescription = "Loading profile" }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
-            HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+            HaloAction(Ph.ArrowLeftBold, "Back", onBack)
         }
         bone(Modifier.size(96.dp), 48)
         bone(Modifier.padding(top = 14.dp).size(170.dp, 22.dp))
@@ -375,7 +383,7 @@ private fun FollowPill(
 ) {
     val look = profileLook()
     val shape = RoundedCornerShape(22.dp)
-    val card = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White
+    val card = OrbitTheme.colors.panel
     Row(
         modifier.height(44.dp)
             .liftedProfile(shape, 22.dp, 18.dp, 6.dp, 0.14f, fill = if (primary) OrbitSignal else card, hairline = !primary)
@@ -405,7 +413,7 @@ internal fun ProfilePlayerScreen(state: OrbitState) {
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         FeedPager(state, state.profilePlayerPosts, Modifier.fillMaxSize())
         Box(Modifier.statusBarsPadding().padding(12.dp)) {
-            HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") {
+            HaloAction(Ph.ArrowLeftBold, "Back") {
                 state.profilePlayerPosts = emptyList()
                 state.profilePlayerKey = null
             }

@@ -76,3 +76,14 @@ internal class FeedAudioFocus(
         }
     }
 }
+
+/**
+ * What the viewer has tapped. With autoplay on, a tap pauses that one page. With it off nothing starts by itself,
+ * and a tap plays that one page.
+ */
+internal data class FeedTouch(val paused: Int = -1, val started: Int = -1) {
+    fun isPaused(page: Int, autoplay: Boolean): Boolean = if (autoplay) paused == page else started != page
+
+    fun tap(page: Int, autoplay: Boolean): FeedTouch =
+        if (autoplay) copy(paused = if (paused == page) -1 else page) else copy(started = if (started == page) -1 else page)
+}

@@ -5,12 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -88,14 +83,8 @@ internal fun SeekBar(
         frac = (x / width).coerceIn(0f, 1f)
         player.seekTo((frac * d).toLong())
     }
-    val shimmer = rememberInfiniteTransition(label = "seekShimmer").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "seekShimmerX"
-    )
-    val pulse = rememberInfiniteTransition(label = "seekPulse").animateFloat(
-        0.42f, 0.92f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
-        label = "seekPulseA"
-    )
+    val shimmer = rememberLoop(0f, 1f, 1100, label = "seekShimmer")
+    val pulse = rememberLoop(0.42f, 0.92f, 700, back = true, rest = 0.7f, label = "seekPulse")
     val visible = seekBarVisible(playing = playing && !paused, dragging = dragging, stalled = showBuffer)
     val shown by animateFloatAsState(if (visible) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "seekReveal")
     val scrubShown by animateFloatAsState(if (dragging) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "scrubReveal")

@@ -214,10 +214,8 @@ class FeedPlayerPool(context: Context) {
 
     private fun applyActiveVolume() {
         if (released || lastCurrent < 0) return
-        val startMuted = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-            .getBoolean("setting_start_muted", false)
         players[Math.floorMod(lastCurrent, SIZE)].volume =
-            feedPlaybackVolume(focusGranted, startMuted, forceSilent)
+            feedPlaybackVolume(focusGranted, Comfort.StartMuted.on, forceSilent)
     }
 
     private fun bindStandby(slot: Int, url: String?) {
@@ -292,6 +290,8 @@ class FeedPlayerPool(context: Context) {
         override fun run() {
             main.removeCallbacks(this)
             if (released || lastCurrent < 0 || !activeReady) return
+            // Data Saver: people pay for the video they are watching, not for one they may never reach.
+            if (Comfort.savingData(app)) return
             val p = players[Math.floorMod(lastCurrent, SIZE)]
             val safe = p.bufferedPosition - p.currentPosition >= STANDBY_AFTER_MS ||
                 (p.duration > 0 && p.bufferedPosition >= p.duration - 500)

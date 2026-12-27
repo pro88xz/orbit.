@@ -111,6 +111,7 @@ select t.ok(t.count(format('select 1 from public.comments where id = %L', :'zc')
 select t.be('zed');
 select t.ok(t.count($$select 1 from public.posts where author_handle = 'ama'$$) = 0, 'blocked: cannot see the videos');
 select t.ok(t.count($$select 1 from public.orbit_profiles where username = 'ama'$$) = 0, 'blocked: cannot find the profile');
+select t.ok(t.count($$select 1 from public.public_profile('ama')$$) = 0, 'blocked: cannot open the profile page either');
 select t.refused(format('select public.send_message(%L, %L)', :'conv', 'again'), 'blocked: messaging in an old chat');
 select t.refused($$select public.open_conversation(t.id('ama'))$$, 'blocked: opening a chat');
 select t.refused(format('select public.post_comment(%L, %L)', (select 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('ama') || '/pub.mp4'), 'again'), 'blocked: commenting');

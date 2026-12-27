@@ -82,7 +82,7 @@ internal fun CommentsSheet(
             return@LaunchedEffect
         }
         val remote = SupabaseApi.fetchComments(context, url)
-        if (remote == null) error = "Couldn't load comments. Check your connection."
+        if (remote == null) error = "Check your connection, then open them again."
         else {
             comments.clear()
             comments.addAll(remote)
@@ -118,7 +118,7 @@ internal fun CommentsSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("Start the conversation", color = OrbitTheme.colors.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(if (error != null) "Comments didn't load" else "Start the conversation", color = OrbitTheme.colors.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(error ?: "Comments are saved to your account.", color = OrbitTheme.colors.muted, fontSize = 13.sp)
                 }
             }

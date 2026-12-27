@@ -134,6 +134,7 @@ internal object Auth {
                     putString("auth_uid", user.getString("id"))
                     putString("auth_name", meta?.optString("full_name"))
                     putString("auth_photo", photo)
+                    putString("auth_provider", user.optJSONObject("app_metadata")?.optString("provider"))
                     putLong("auth_expires", expiresAt)
                     remove("stat_followers"); remove("stat_likes")
                 }.apply()
@@ -215,7 +216,8 @@ internal object Auth {
     /** After deleting an account: nothing of it stays on this phone either. */
     fun forget(c: Context) {
         signOut(c)
-        prefs(c).edit().remove("liked").remove("saved").remove("video_drafts").apply()
+        prefs(c).edit().remove("liked").remove("saved").apply()
+        Drafts.deleteAll(c)
         listOf("orbit_inbox", "orbit_live").forEach { c.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
         InboxCache.open(null)
     }
@@ -224,7 +226,7 @@ internal object Auth {
         // The next person to sign in here has their own list.
         prefs(c).edit().remove("blocked").remove("muted").remove("blocks_waiting").apply()
         prefs(c).edit().apply {
-            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "auth_photo", "auth_expires", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
+            listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "auth_photo", "auth_provider", "auth_expires", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
                 .forEach { remove(it) }
         }.apply()
     }

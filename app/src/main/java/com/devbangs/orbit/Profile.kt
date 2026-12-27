@@ -1,19 +1,12 @@
 package com.devbangs.orbit
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,25 +15,17 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.VerifiedUser
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -50,11 +35,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import org.json.JSONArray
 import org.json.JSONObject
 import android.graphics.Bitmap
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,17 +57,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -214,7 +185,6 @@ internal fun ProfileScreen(state: OrbitState) {
     var name by remember { mutableStateOf(prefs.getString("profile_name", "").orEmpty()) }
     var bio by remember { mutableStateOf(prefs.getString("profile_bio", "").orEmpty()) }
     // No verification field exists yet, so the tick stays hidden. Flip this from the profile data once there is one.
-    val verified = false
     var tab by remember { mutableIntStateOf(0) }
 
     val signedInEarly = Auth.email(context) != null
@@ -251,7 +221,7 @@ internal fun ProfileScreen(state: OrbitState) {
     var avatar by remember { mutableStateOf(prefs.getString("profile_avatar", "").orEmpty()) }
     var cover by remember { mutableStateOf(prefs.getString("profile_cover", "").orEmpty()) }
     var pins by remember { mutableStateOf(emptyList<String>()) }
-    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun say(text: String) = Notice.show(text)
     LaunchedEffect(handle, signedIn, state.reloadTick) {
         if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
         // Never call Session.ensure here: it can refresh over the network, and this effect runs on the main thread.
@@ -378,10 +348,6 @@ internal fun ProfileScreen(state: OrbitState) {
                             fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        if (verified) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Outlined.VerifiedUser, "Verified", tint = look.ink, modifier = Modifier.size(16.dp))
-                        }
                     }
                     Text(
                         if (uploading) "Uploading…" else "@$handle",
@@ -626,7 +592,7 @@ internal fun Stat(value: String, label: String, modifier: Modifier = Modifier, o
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = look.mute, fontSize = 10.sp, lineHeight = 12.sp,
+            label, color = look.mute, fontSize = 11.sp, lineHeight = 13.sp,
             fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
         )
@@ -687,46 +653,12 @@ internal fun HaloAvatar(handle: String, photo: String, diameter: Dp, showBadge: 
     }
 }
 
-/** Round button on the cover (translucent black) or on the page (tile colour). */
-@Composable
-private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onCover: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(40.dp).clip(CircleShape)
-            .background(if (onCover) OrbitVoid.copy(alpha = .45f) else Color.Transparent)
-            .noRippleClickable(onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, label, tint = if (onCover) OrbitBone else OrbitTheme.colors.ink, modifier = Modifier.size(22.dp)) }
-}
-
-/** Pill with an icon and a label. Filled is the main action. */
-@Composable
-private fun PillButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, filled: Boolean,
-    modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit
-) {
-    val c = OrbitTheme.colors
-    val h = if (compact) 36.dp else 42.dp
-    Row(
-        modifier.height(h).clip(RoundedCornerShape(12.dp))
-            .background(if (filled) c.accent else Color.Transparent)
-            .border(1.dp, if (filled) c.accent else c.line, RoundedCornerShape(12.dp))
-            .noRippleClickable(onClickLabel = label, onClick = onClick)
-            .padding(horizontal = if (compact) 14.dp else 16.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = if (filled) c.onAccent else c.ink, modifier = Modifier.size(if (compact) 17.dp else 18.dp))
-        Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
-        Text(label, color = if (filled) c.onAccent else c.ink, fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
 @Composable
 internal fun ProfileOutlinePill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val look = profileLook()
     Box(
         modifier.height(44.dp)
-            .liftedProfile(RoundedCornerShape(22.dp), 22.dp, 18.dp, 6.dp, 0.14f, fill = if (OrbitTheme.colors.isDark) OrbitTheme.colors.panel else Color.White)
+            .liftedProfile(RoundedCornerShape(22.dp), 22.dp, 18.dp, 6.dp, 0.14f, fill = OrbitTheme.colors.panel)
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
@@ -806,7 +738,7 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
             else -> "0"
         }
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.PlayArrow, null, tint = OrbitBone, modifier = Modifier.size(13.dp))
+            Icon(Ph.PlayFill, null, tint = OrbitBone, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(4.dp))
             Text(
                 viewsLabel, color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = shadow.copy(fontFeatureSettings = "tnum")
@@ -816,7 +748,7 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
             Modifier.align(Alignment.TopStart).padding(7.dp).size(22.dp).clip(CircleShape)
                 .background(OrbitVoid.copy(alpha = .62f)).border(1.dp, OrbitBone.copy(alpha = .22f), CircleShape),
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Filled.PushPin, "Pinned", tint = OrbitBone, modifier = Modifier.size(12.dp)) }
+        ) { Icon(Ph.PushPinFill, "Pinned", tint = OrbitBone, modifier = Modifier.size(12.dp)) }
     }
 }
 

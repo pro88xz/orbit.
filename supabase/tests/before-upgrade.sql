@@ -8,7 +8,9 @@ insert into public.posts (author_id, author_handle, caption, video_url, visibili
 insert into public.follows (follower_handle, followed_handle, follower_id, followed_id) values
   ('ben', 'ama', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a');
 
--- The live tables as they were before this file had them, with the rules they had.
+-- Schemas from before Live was in this repository need its tables made first, as they were on the live project.
+select to_regclass('public.live_streams') is null as no_live \gset
+\if :no_live
 create table public.live_streams (
   id uuid not null default gen_random_uuid(),
   host_id uuid not null,
@@ -168,5 +170,7 @@ create policy live_streams_delete on public.live_streams for delete to authentic
 create policy live_streams_insert on public.live_streams for insert to authenticated with check ((( SELECT auth.uid() AS uid) = host_id));
 create policy live_streams_select on public.live_streams for select to anon,authenticated using (((status = 'live'::text) OR (( SELECT auth.uid() AS uid) = host_id)));
 create policy live_streams_update on public.live_streams for update to authenticated using ((( SELECT auth.uid() AS uid) = host_id)) with check ((( SELECT auth.uid() AS uid) = host_id));
+\endif
 insert into public.live_streams (host_id, host_handle, room_name, viewer_count) values ('00000000-0000-0000-0000-00000000000a', 'ama', 'r1', 3);
 insert into public.live_messages (stream_id, user_id, author_handle, body) select id, '00000000-0000-0000-0000-00000000000b', 'ben', 'hi' from public.live_streams;
+update public.live_streams set viewer_count = 3;

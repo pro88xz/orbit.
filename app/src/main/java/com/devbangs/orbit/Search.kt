@@ -16,18 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,16 +48,7 @@ import kotlinx.coroutines.delay
 
 internal data class SearchCreator(val username: String, val displayName: String, val bio: String)
 
-internal val orbitSearchFallbacks = listOf(
-    "original videos",
-    "blender animation",
-    "nearby creators",
-    "short films",
-    "discover originals",
-    "first publish"
-)
-
-/** Build suggestion rows from live posts. Fallbacks appear only when the feed has nothing usable. */
+/** Words, tags and people from videos that are really on Orbit. With none there is nothing to suggest, and nothing is made up. */
 internal fun searchSuggestions(posts: List<FeedPost>, seed: Int, limit: Int = 10): List<String> {
     val tags = LinkedHashSet<String>()
     val handles = LinkedHashSet<String>()
@@ -76,10 +60,9 @@ internal fun searchSuggestions(posts: List<FeedPost>, seed: Int, limit: Int = 10
         if (topic.length in 8..42) topics.add(topic)
     }
     val live = (tags + handles + topics).toList()
-    val source = live.ifEmpty { orbitSearchFallbacks }
-    if (source.isEmpty()) return emptyList()
-    val start = seed.mod(source.size)
-    return (source.drop(start) + source.take(start)).distinct().take(limit)
+    if (live.isEmpty()) return emptyList()
+    val start = seed.mod(live.size)
+    return (live.drop(start) + live.take(start)).distinct().take(limit)
 }
 
 @Composable
@@ -162,7 +145,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                 Modifier.size(48.dp).noRippleClickable { state.searchOpen = false },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
+                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
             }
             Row(
                 Modifier.weight(1f).height(44.dp)
@@ -172,7 +155,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Search, null, tint = c.muted, modifier = Modifier.size(20.dp))
+                Icon(Ph.MagnifyingGlassBold, null, tint = c.muted, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = query,
@@ -197,7 +180,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                         },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Close, "Clear search", tint = c.muted, modifier = Modifier.size(18.dp))
+                        Icon(Ph.XBold, "Clear search", tint = c.muted, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -236,7 +219,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                             Modifier.fillMaxWidth().height(44.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.History, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                            Icon(Ph.ClockCounterClockwiseBold, null, tint = c.muted, modifier = Modifier.size(18.dp))
                             Text(
                                 item,
                                 color = c.ink,
@@ -252,40 +235,39 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                                 },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Close, "Remove $item", tint = c.muted, modifier = Modifier.size(16.dp))
+                                Icon(Ph.XBold, "Remove $item", tint = c.muted, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
-                item {
+                if (suggestions.isNotEmpty()) item {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Suggested on Orbit", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("From videos on Orbit", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Row(
                             Modifier.noRippleClickable { suggestSeed++ }.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Refresh, "Refresh suggestions", tint = c.muted, modifier = Modifier.size(16.dp))
+                            Icon(Ph.ArrowClockwiseBold, "Refresh suggestions", tint = c.muted, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Refresh", color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-                itemsIndexed(suggestions, key = { _, item -> "s$item" }) { index, item ->
-                    val hot = index < 2
+                items(suggestions, key = { "s$it" }) { item ->
                     Row(
                         Modifier.fillMaxWidth().height(44.dp).noRippleClickable { runSearch(item.removePrefix("#")) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(if (hot) c.signalText else c.muted))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(c.muted))
                         Spacer(Modifier.width(12.dp))
                         Text(
                             item,
-                            color = if (hot) c.signalText else c.ink,
+                            color = c.ink,
                             fontSize = 15.sp,
-                            fontWeight = if (hot) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

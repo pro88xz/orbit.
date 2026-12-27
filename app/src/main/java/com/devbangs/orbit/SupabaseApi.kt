@@ -3,7 +3,6 @@ package com.devbangs.orbit
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -174,17 +173,9 @@ object SupabaseApi {
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
-        val mime = resolver.getType(uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
-        val ext = when (mime) {
-            "video/quicktime" -> "mov"
-            "video/webm" -> "webm"
-            "video/3gpp" -> "3gp"
-            "video/x-matroska" -> "mkv"
-            else -> "mp4"
-        }
-        val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
-        } ?: -1L
+        val mime = videoMime(resolver, uri)
+        val ext = extensionFor(mime)
+        val size = videoSize(resolver, uri)
         if (size > MAX_VIDEO_BYTES) {
             throw UploadException("That video is ${size / 1_048_576} MB. Orbit accepts videos up to 50 MB.")
         }
@@ -258,7 +249,7 @@ object SupabaseApi {
                 uploaded = uploadOnce(session.token)
             }
             if (uploaded.first !in 200..299) {
-                throw UploadException(describeUpload(uploaded.first, uploaded.second))
+                throw UploadException(describeUpload(uploaded.first))
             }
         } finally {
             if (ready != copied) ready.delete()
@@ -289,23 +280,22 @@ object SupabaseApi {
             payload.toString().toByteArray()
         )
         if (fn.first == 404 || fn.first == 0) {
-            throw UploadException("Server publish isn't deployed yet. Ask the Orbit owner to deploy the publish-video Edge Function, then try again.")
+            throw UploadException("Orbit can't post videos right now. Your video is still on this phone. Try again later.")
         }
         if (fn.first !in 200..299) {
-            throw UploadException(Session.errorMessage(fn.second, "Publishing failed (HTTP ${fn.first})."))
+            throw UploadException(Session.errorMessage(fn.second, "Couldn't post that video. Try again."))
         }
         val post = JSONObject(fn.second).optJSONObject("post")
             ?: throw UploadException("Publishing finished without a video row.")
         parsePost(post)
     }
 
-    private fun describeUpload(code: Int, raw: String): String {
-        val detail = runCatching { JSONObject(raw).optString("message").ifBlank { null } }.getOrNull()
+    private fun describeUpload(code: Int): String {
         return when (code) {
             401, 403 -> "Upload failed: sign in again and retry."
             413 -> "Upload failed: the video is too large (limit 50 MB)."
             415 -> "Upload failed: that video format isn't supported."
-            else -> "Upload failed (HTTP $code)" + (detail?.let { ": $it" } ?: ".")
+            else -> "Upload failed. Check your connection and try again."
         }
     }
 
@@ -320,7 +310,7 @@ object SupabaseApi {
             "posts?select=*&order=created_at.desc&limit=50",
             token = token(context)
         )
-        if (code !in 200..299) error("Supabase HTTP $code")
+        if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" }
     }
 
@@ -363,28 +353,6 @@ object SupabaseApi {
         val (code, text) = rpc(context, "mutual_friends_feed", JSONObject().put("p_limit", 40))
         if (code !in 200..299) return@withContext emptyList()
         parsePosts(text).filter { it.status == "published" }
-    }
-
-    suspend fun fetchFollowing(context: Context): List<SocialPerson> = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "following_list", JSONObject())
-        if (code in 200..299) return@withContext parsePeople(text)
-        val s = Session.ensure(context) ?: return@withContext emptyList()
-        val fallback = rest(
-            "GET",
-            "follows?follower_id=eq.${s.id}&select=followed_handle,followed_id",
-            token = s.token
-        )
-        if (fallback.first !in 200..299) return@withContext emptyList()
-        val arr = JSONArray(fallback.second)
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
-            SocialPerson(
-                id = o.optString("followed_id"),
-                username = o.optString("followed_handle"),
-                displayName = "",
-                avatarUrl = ""
-            )
-        }
     }
 
     /** Null when the list could not be read. An empty set means "follows nobody" and must never stand for a failure. */
@@ -496,7 +464,8 @@ object SupabaseApi {
                 following = o.optInt("following")
             )
         }
-        val fallback = ProfileData.fetch(handle, token(context)) ?: return@withContext null
+        // Not reaching the server is not the same as nobody having this name.
+        val fallback = ProfileData.fetch(handle, token(context)) ?: error("HTTP $code")
         PublicProfile(
             id = fallback.optString("id"),
             username = fallback.optString("username").ifBlank { handle },
@@ -536,7 +505,7 @@ object SupabaseApi {
             "posts?author_handle=eq.${q(handle)}&status=eq.published&moderation_status=eq.published&select=*&order=created_at.desc",
             token = token(context)
         )
-        if (code !in 200..299) return@withContext emptyList()
+        if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" && it.videoUrl != null }
     }
 
@@ -649,26 +618,38 @@ object SupabaseApi {
         )
     }
 
-    suspend fun savePrivacy(context: Context, settings: PrivacySettings): Boolean = withContext(Dispatchers.IO) {
-        val s = Session.ensure(context) ?: return@withContext false
-        val body = JSONObject()
-            .put("user_id", s.id)
-            .put("private_account", settings.privateAccount)
-            .put("who_can_message", normalizeAudience(settings.whoCanMessage))
-            .put("who_can_comment", normalizeAudience(settings.whoCanComment))
-            .put("hide_liked", settings.hideLiked)
-            .put("nearby_opt_in", settings.nearbyOptIn)
-            .toString()
+    /** Only the settings that differ, named as the server names them. */
+    internal fun privacyChanges(from: PrivacySettings, to: PrivacySettings): JSONObject = JSONObject().apply {
+        if (from.privateAccount != to.privateAccount) put("private_account", to.privateAccount)
+        if (from.whoCanMessage != to.whoCanMessage) put("who_can_message", normalizeAudience(to.whoCanMessage))
+        if (from.whoCanComment != to.whoCanComment) put("who_can_comment", normalizeAudience(to.whoCanComment))
+        if (from.hideLiked != to.hideLiked) put("hide_liked", to.hideLiked)
+        if (from.nearbyOptIn != to.nearbyOptIn) put("nearby_opt_in", to.nearbyOptIn)
+    }
+
+    /**
+     * Changes one thing about what the server has now, and sends only that. Null means nothing was saved.
+     * It never falls back to defaults: saving those over settings that had failed to load could turn a private
+     * account public.
+     */
+    suspend fun updatePrivacy(context: Context, edit: (PrivacySettings) -> PrivacySettings): PrivacySettings? = withContext(Dispatchers.IO) {
+        val current = loadPrivacy(context) ?: return@withContext null
+        val next = edit(current)
+        val body = privacyChanges(current, next)
+        if (body.length() == 0) return@withContext next
+        val s = Session.ensure(context) ?: return@withContext null
         val patch = Session.authedCall(
             context, "PATCH", "rest/v1/user_privacy_settings?user_id=eq.${s.id}", "application/json",
-            body.toByteArray(), mapOf("Prefer" to "return=representation")
+            body.toString().toByteArray(), mapOf("Prefer" to "return=representation")
         )
-        if (ok(patch) && JSONArray(patch.second).length() == 1) return@withContext true
-        val inserted = Session.authedCall(
+        if (!ok(patch)) return@withContext null
+        if (rows(patch.second)?.size == 1) return@withContext next
+        // An account from before this table existed has no row to change yet.
+        val made = Session.authedCall(
             context, "POST", "rest/v1/user_privacy_settings", "application/json",
-            body.toByteArray(), mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+            body.put("user_id", s.id).toString().toByteArray(), mapOf("Prefer" to "return=minimal")
         )
-        ok(inserted)
+        if (ok(made)) next else null
     }
 
     suspend fun setNearbyLocation(context: Context, geohash: String, region: String?): Boolean = withContext(Dispatchers.IO) {
@@ -854,7 +835,7 @@ object SupabaseApi {
             "orbit_profiles?or=(username.ilike.*${q(qtext)}*,display_name.ilike.*${q(qtext)}*)&select=username,display_name,bio&limit=20",
             token = token(context)
         )
-        if (code !in 200..299) error("Supabase HTTP $code")
+        if (code !in 200..299) error("HTTP $code")
         val arr = JSONArray(text)
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
@@ -870,7 +851,7 @@ object SupabaseApi {
             "posts?select=*&status=eq.published&or=(caption.ilike.*${q(qtext)}*,author_handle.ilike.*${q(qtext)}*)&order=created_at.desc&limit=30",
             token = token(context)
         )
-        if (code !in 200..299) error("Supabase HTTP $code")
+        if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" }
     }
 
@@ -886,7 +867,7 @@ object SupabaseApi {
 
     private fun parseTime(raw: String): Long {
         if (raw.isBlank()) return System.currentTimeMillis()
-        return runCatching { java.time.Instant.parse(raw.replace(" ", "T").let { if (it.endsWith("Z") || it.contains("+")) it else it + "Z" }).toEpochMilli() }
-            .getOrDefault(System.currentTimeMillis())
+        // Not java.time: it is missing on Android 7, where every comment looked brand new.
+        return LiveLogic.parseTimeMs(raw).takeIf { it > 0L } ?: System.currentTimeMillis()
     }
 }

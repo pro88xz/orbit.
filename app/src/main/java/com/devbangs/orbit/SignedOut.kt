@@ -9,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -25,7 +24,7 @@ internal fun SignedOutScreen(title: String, line: String, icon: ImageVector, onL
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.weight(1f))
-        val card = if (c.isDark) c.panel else Color.White
+        val card = c.panel
         Box(Modifier.size(112.dp).liftedProfile(CircleShape, 56.dp, 28.dp, 10.dp, 0.14f, fill = card), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.ink, modifier = Modifier.size(48.dp))
         }

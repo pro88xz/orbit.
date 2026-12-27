@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -36,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -74,50 +75,46 @@ internal fun SettingsScreen(state: OrbitState) {
     LaunchedEffect(Unit) { state.settingsPage = null }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
-    var privacy by remember { mutableStateOf(PrivacySettings()) }
+    // Null until the server has answered. Showing or saving a guess here could undo someone's choices.
+    var privacy by remember { mutableStateOf<PrivacySettings?>(null) }
+    var privacyFailed by remember { mutableStateOf(false) }
+    var privacyTry by remember { mutableIntStateOf(0) }
     var passwordOpen by remember { mutableStateOf(false) }
     var signOutAsk by remember { mutableStateOf(false) }
-    var activityOn by remember { mutableStateOf(prefs.getBoolean("activity_status", false)) }
-    var pushOn by remember { mutableStateOf(prefs.getBoolean("setting_push", true)) }
-    var commentAlerts by remember { mutableStateOf(prefs.getBoolean("setting_comment_alerts", true)) }
-    var followAlerts by remember { mutableStateOf(prefs.getBoolean("setting_follow_alerts", true)) }
-    var autoplay by remember { mutableStateOf(prefs.getBoolean("setting_autoplay", true)) }
-    var startMuted by remember { mutableStateOf(prefs.getBoolean("setting_start_muted", false)) }
-    var dataSaver by remember { mutableStateOf(prefs.getBoolean("setting_data_saver", false)) }
-    var reduceMotion by remember { mutableStateOf(prefs.getBoolean("setting_reduce_motion", false)) }
-    var captions by remember { mutableStateOf(prefs.getBoolean("setting_captions", true)) }
-    var watermark by remember { mutableStateOf(prefs.getBoolean("setting_mark_downloads", true)) }
     var cacheTick by remember { mutableStateOf(0) }
     val cacheLabel = remember(cacheTick) { formatCacheSize(cacheSize(context.cacheDir)) }
     val blockedCount = SafetyStore.blocked(context).size + SafetyStore.muted(context).size
     val handle = remember { deviceHandle(context) }
 
-    LaunchedEffect(email) {
-        if (email != null) SupabaseApi.loadPrivacy(context)?.let {
-            privacy = it
-            state.nearbyOptIn = it.nearbyOptIn
+    LaunchedEffect(email, privacyTry) {
+        if (email == null) return@LaunchedEffect
+        privacyFailed = false
+        val loaded = SupabaseApi.loadPrivacy(context)
+        privacyFailed = loaded == null
+        if (loaded != null) {
+            privacy = loaded
+            state.nearbyOptIn = loaded.nearbyOptIn
         }
     }
 
     LaunchedEffect(email, page) { if (email != null && page == "main") reviewing = TrustApi.reviewerWaiting(context) }
 
-    fun persist(next: PrivacySettings) {
-        val audienceChanged = next.privateAccount != privacy.privateAccount
-        privacy = next
-        state.nearbyOptIn = next.nearbyOptIn
-        if (email == null) {
-            Notice.show("Sign in to save privacy settings")
-            return
-        }
+    fun change(edit: (PrivacySettings) -> PrivacySettings) {
+        val before = privacy ?: return
+        privacy = edit(before)
         (state.scope ?: scope).launch {
-            if (!SupabaseApi.savePrivacy(context, next)) Notice.show("Couldn't save that. Try again.")
+            val saved = SupabaseApi.updatePrivacy(context, edit)
+            if (saved == null) {
+                // The switch goes back, so it never shows a choice the server doesn't have.
+                privacy = before
+                Notice.show("Couldn't save that. Try again.")
+                return@launch
+            }
+            privacy = saved
+            state.nearbyOptIn = saved.nearbyOptIn
             // The videos already posted have to follow the new choice, not only the next ones.
-            else if (audienceChanged) settleAndReload(context, state)
+            if (saved.privateAccount != before.privateAccount) settleAndReload(context, state)
         }
-    }
-
-    fun saveLocal(key: String, on: Boolean) {
-        prefs.edit().putBoolean(key, on).apply()
     }
 
     fun openEntry(entry: SettingEntry) {
@@ -133,7 +130,7 @@ internal fun SettingsScreen(state: OrbitState) {
                     state.authOpen = true
                 } else passwordOpen = true
             }
-            "sessions", "sign_in_methods" -> page = "account"
+            "sign_in_methods" -> page = "account"
             "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else page = "delete"
             else -> page = entry.destination
         }
@@ -176,29 +173,12 @@ internal fun SettingsScreen(state: OrbitState) {
             state = state,
             email = email,
             privacy = privacy,
-            activityOn = activityOn,
-            pushOn = pushOn,
-            commentAlerts = commentAlerts,
-            followAlerts = followAlerts,
-            autoplay = autoplay,
-            startMuted = startMuted,
-            captions = captions,
-            reduceMotion = reduceMotion,
-            dataSaver = dataSaver,
-            watermark = watermark,
+            privacyFailed = privacyFailed,
             cacheLabel = cacheLabel,
             onBack = { page = "main" },
-            onPrivacy = { persist(it) },
-            onActivity = { activityOn = it; saveLocal("activity_status", it) },
-            onPush = { pushOn = it; saveLocal("setting_push", it) },
-            onCommentAlerts = { commentAlerts = it; saveLocal("setting_comment_alerts", it) },
-            onFollowAlerts = { followAlerts = it; saveLocal("setting_follow_alerts", it) },
-            onAutoplay = { autoplay = it; saveLocal("setting_autoplay", it) },
-            onStartMuted = { startMuted = it; saveLocal("setting_start_muted", it) },
-            onCaptions = { captions = it; saveLocal("setting_captions", it) },
-            onReduceMotion = { reduceMotion = it; saveLocal("setting_reduce_motion", it) },
-            onDataSaver = { dataSaver = it; saveLocal("setting_data_saver", it) },
-            onWatermark = { watermark = it; saveLocal("setting_mark_downloads", it) },
+            onRetry = { privacyTry++ },
+            onSignIn = { state.settingsOpen = false; state.authOpen = true },
+            onPrivacy = ::change,
             onPassword = {
                 if (email == null) {
                     state.settingsOpen = false
@@ -217,9 +197,6 @@ internal fun SettingsScreen(state: OrbitState) {
             state = state,
             email = email,
             privacy = privacy,
-            activityOn = activityOn,
-            watermark = watermark,
-            dataSaver = dataSaver,
             blockedCount = blockedCount,
             reviewing = reviewing,
             cacheLabel = cacheLabel,
@@ -258,10 +235,7 @@ internal fun SettingsScreen(state: OrbitState) {
 private fun SettingsHome(
     state: OrbitState,
     email: String?,
-    privacy: PrivacySettings,
-    activityOn: Boolean,
-    watermark: Boolean,
-    dataSaver: Boolean,
+    privacy: PrivacySettings?,
     blockedCount: Int,
     reviewing: Int?,
     cacheLabel: String,
@@ -344,7 +318,7 @@ private fun SettingsHome(
                         SettingsNavRow(
                             iconFor(entry.id),
                             entry.title,
-                            valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
+                            valueFor(entry, state, privacy, blockedCount, cacheLabel, email)
                         ) { onOpen(entry) }
                         if (index < hits.lastIndex) SettingsDivider()
                     }
@@ -375,7 +349,7 @@ private fun SettingsHome(
                                 iconFor(entry.id),
                                 if (entry.id == "signin") "Log in" else entry.title,
                                 if (entry.id == "review") reviewing?.takeIf { it > 0 }?.toString().orEmpty()
-                                else valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
+                                else valueFor(entry, state, privacy, blockedCount, cacheLabel, email)
                             ) { onOpen(entry) }
                             if (index < rows.lastIndex) SettingsDivider()
                         }
@@ -398,30 +372,13 @@ private fun SettingsDetail(
     page: String,
     state: OrbitState,
     email: String?,
-    privacy: PrivacySettings,
-    activityOn: Boolean,
-    pushOn: Boolean,
-    commentAlerts: Boolean,
-    followAlerts: Boolean,
-    autoplay: Boolean,
-    startMuted: Boolean,
-    captions: Boolean,
-    reduceMotion: Boolean,
-    dataSaver: Boolean,
-    watermark: Boolean,
+    privacy: PrivacySettings?,
+    privacyFailed: Boolean,
     cacheLabel: String,
     onBack: () -> Unit,
-    onPrivacy: (PrivacySettings) -> Unit,
-    onActivity: (Boolean) -> Unit,
-    onPush: (Boolean) -> Unit,
-    onCommentAlerts: (Boolean) -> Unit,
-    onFollowAlerts: (Boolean) -> Unit,
-    onAutoplay: (Boolean) -> Unit,
-    onStartMuted: (Boolean) -> Unit,
-    onCaptions: (Boolean) -> Unit,
-    onReduceMotion: (Boolean) -> Unit,
-    onDataSaver: (Boolean) -> Unit,
-    onWatermark: (Boolean) -> Unit,
+    onRetry: () -> Unit,
+    onSignIn: () -> Unit,
+    onPrivacy: ((PrivacySettings) -> PrivacySettings) -> Unit,
     onPassword: () -> Unit,
     onDelete: () -> Unit,
     onClearCache: () -> Unit
@@ -436,16 +393,14 @@ private fun SettingsDetail(
         "account" -> "Account"
         "security" -> "Security and permissions"
         "private_account" -> "Private account"
-        "activity_status" -> "Activity status"
         "who_comment" -> "Comments"
         "who_message" -> "Direct messages"
-        "downloads" -> "Downloads & watermark"
         "liked_visibility" -> "Liked videos"
         "notifications" -> "Notifications"
         "playback" -> "Playback"
         "display" -> "Display"
         "accessibility" -> "Accessibility"
-        "location" -> "Contacts and location"
+        "location" -> "Location"
         "storage" -> "Free up space"
         "data_saver" -> "Data Saver"
         "help" -> "Help Centre"
@@ -472,10 +427,10 @@ private fun SettingsDetail(
                         SettingsValueRow("Username", deviceHandle(context))
                         SettingsDivider()
                         SettingsNavRow(Ph.KeyBold, "Password", "") { onPassword() }
-                        SettingsDivider()
-                        SettingsValueRow("Active sessions", "This phone")
-                        SettingsDivider()
-                        SettingsValueRow("Sign-in methods", if (email != null) "Email" else "Signed out")
+                        signInMethod(context)?.let {
+                            SettingsDivider()
+                            SettingsValueRow("Signed in with", it)
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                     SettingsGroupCard {
@@ -496,51 +451,38 @@ private fun SettingsDetail(
                         )
                     }
                 }
-                "private_account" -> ToggleDetail(
-                    "Private account",
-                    "People ask before they can follow you, and only followers see your videos. Your name, photo and bio stay visible. Anyone already following you keeps access until you remove them.",
-                    privacy.privateAccount
-                ) { onPrivacy(privacy.copy(privateAccount = it)) }
-                "activity_status" -> ToggleDetail(
-                    "Activity status",
-                    "Show when you were last active. This stays off until you turn it on.",
-                    activityOn,
-                    onActivity
-                )
-                "who_comment" -> ChoiceDetail(
-                    "Choose who can comment on your videos.",
-                    privacy.whoCanComment,
-                    audienceOptions
-                ) { onPrivacy(privacy.copy(whoCanComment = it)) }
-                "who_message" -> ChoiceDetail(
-                    "Choose who can start a conversation with you.",
-                    privacy.whoCanMessage,
-                    audienceOptions
-                ) { onPrivacy(privacy.copy(whoCanMessage = it)) }
-                "downloads" -> ToggleDetail(
-                    "Orbit watermark on saved videos",
-                    "Saved copies can carry a small Orbit mark so the original stays identifiable. This does not change the video on Orbit.",
-                    watermark,
-                    onWatermark
-                )
-                "liked_visibility" -> ChoiceDetail(
-                    "Choose who can see the videos you liked.",
-                    if (privacy.hideLiked) "only_you" else "everyone",
-                    listOf("everyone" to "Everyone", "only_you" to "Only you")
-                ) { onPrivacy(privacy.copy(hideLiked = it == "only_you")) }
-                "notifications" -> SettingsGroupCard {
-                    SettingsToggleRow("Push notifications", pushOn, onPush)
-                    SettingsDivider()
-                    SettingsToggleRow("Comment alerts", commentAlerts, onCommentAlerts)
-                    SettingsDivider()
-                    SettingsToggleRow("New follower alerts", followAlerts, onFollowAlerts)
+                "private_account" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    ToggleDetail(
+                        "Private account",
+                        "People ask before they can follow you, and only followers see your videos. Your name, photo and bio stay visible. Anyone already following you keeps access until you remove them.",
+                        p.privateAccount
+                    ) { on -> onPrivacy { it.copy(privateAccount = on) } }
                 }
-                "playback" -> SettingsGroupCard {
-                    SettingsToggleRow("Autoplay", autoplay, onAutoplay)
-                    SettingsDivider()
-                    SettingsToggleRow("Captions", captions, onCaptions)
-                    SettingsDivider()
-                    SettingsToggleRow("Start muted", startMuted, onStartMuted)
+                "who_comment" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    ChoiceDetail("Choose who can comment on your videos.", p.whoCanComment, audienceOptions) { who -> onPrivacy { it.copy(whoCanComment = who) } }
+                }
+                "who_message" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    ChoiceDetail("Choose who can start a conversation with you.", p.whoCanMessage, audienceOptions) { who -> onPrivacy { it.copy(whoCanMessage = who) } }
+                }
+                "liked_visibility" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    ChoiceDetail(
+                        "Choose who can see the videos you liked.",
+                        if (p.hideLiked) "only_you" else "everyone",
+                        listOf("everyone" to "Everyone", "only_you" to "Only you")
+                    ) { who -> onPrivacy { it.copy(hideLiked = who == "only_you") } }
+                }
+                "notifications" -> ToggleDetail(
+                    "Unread counts",
+                    "The number on Inbox. Turn it off and Orbit stops counting at you. Everything still waits for you inside. Orbit doesn't send alerts to your phone yet.",
+                    Comfort.UnreadCounts.on
+                ) { Comfort.UnreadCounts.set(context, it) }
+                "playback" -> {
+                    SettingsGroupCard {
+                        SettingsToggleRow("Autoplay", Comfort.Autoplay.on) { Comfort.Autoplay.set(context, it) }
+                        SettingsDivider()
+                        SettingsToggleRow("Start muted", Comfort.StartMuted.on) { Comfort.StartMuted.set(context, it) }
+                    }
+                    SettingsNote("With autoplay off, a video waits until you tap it.")
                 }
                 "display" -> ChoiceDetail(
                     "Light, Dark, or follow the system.",
@@ -553,22 +495,19 @@ private fun SettingsDetail(
                 }
                 "accessibility" -> {
                     SettingsGroupCard {
-                        SettingsToggleRow("Reduce motion", reduceMotion, onReduceMotion)
+                        SettingsToggleRow("Reduce motion", Comfort.ReduceMotion.on) { Comfort.ReduceMotion.set(context, it) }
                         SettingsDivider()
-                        SettingsToggleRow("Captions", captions, onCaptions)
-                        SettingsDivider()
-                        SettingsValueRow("Text size", "System")
+                        SettingsValueRow("Text size", "Follows your phone")
                     }
-                    Text(
-                        "Orbit follows the system font size. Reduce motion uses fades instead of spatial transitions.",
-                        color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                    )
+                    SettingsNote("Reduce motion stops things that pulse or loop. The ring that shows Orbit is loading still turns.")
                 }
-                "location" -> ToggleDetail(
-                    "Location sharing",
-                    "Nearby stays off until you turn this on. Orbit uses a coarse area only, and you can turn it off at any time.",
-                    privacy.nearbyOptIn
-                ) { onPrivacy(privacy.copy(nearbyOptIn = it)) }
+                "location" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    ToggleDetail(
+                        "Nearby",
+                        "Off until you turn it on. Orbit uses an area of about 5 km, never your exact place, and doesn't show it on your videos.",
+                        p.nearbyOptIn
+                    ) { on -> onPrivacy { it.copy(nearbyOptIn = on) } }
+                }
                 "storage" -> {
                     SettingsGroupCard {
                         SettingsValueRow("Cache", cacheLabel)
@@ -582,10 +521,9 @@ private fun SettingsDetail(
                 }
                 "data_saver" -> ToggleDetail(
                     "Data Saver",
-                    "Prefer a smaller stream on mobile data. Playback quality can drop while this is on.",
-                    dataSaver,
-                    onDataSaver
-                )
+                    "On mobile data, Orbit loads only the video you're watching and never the next one. Swiping can take a moment longer. On Wi-Fi nothing changes.",
+                    Comfort.DataSaver.on
+                ) { Comfort.DataSaver.set(context, it) }
                 "help" -> InfoDetail("Orbit is for original videos. Use Search to find creators, Create to publish, and Settings to control privacy.")
                 "privacy_policy" -> InfoDetail("Orbit stores your account, videos, and the privacy choices you save. Location for Nearby stays off until you turn it on.")
                 "terms" -> InfoDetail("Post original videos only. Do not upload another app's watermarked export. You can log out without deleting the account.")
@@ -593,6 +531,33 @@ private fun SettingsDetail(
         }
     }
 }
+
+/** For settings kept on the account: shows them once they are really known, and never a guess. */
+@Composable
+private fun NeedsPrivacy(
+    email: String?, privacy: PrivacySettings?, failed: Boolean, onRetry: () -> Unit, onSignIn: () -> Unit,
+    content: @Composable (PrivacySettings) -> Unit
+) {
+    when {
+        email == null -> EmptyState("Log in to choose this", "It's saved on your account, so it's the same on every phone.", action = "Log in", onAction = onSignIn)
+        privacy != null -> content(privacy)
+        failed -> OfflineState(onRetry)
+        else -> SkeletonList("Loading your settings", rows = 1)
+    }
+}
+
+@Composable
+private fun SettingsNote(text: String) {
+    Text(text, color = OrbitTheme.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+}
+
+/** What the sign-in service told us. Null until it has, and then the row isn't shown. */
+private fun signInMethod(context: Context): String? =
+    when (context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("auth_provider", null)) {
+        "google" -> "Google"
+        "email" -> "Email and password"
+        else -> null
+    }
 
 @Composable
 private fun SettingsGroupCard(content: @Composable () -> Unit) {
@@ -698,14 +663,14 @@ private fun OrbitSwitch(on: Boolean) {
     Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) c.ink else c.line).padding(2.dp)) {
         Box(
             Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(26.dp)
-                .clip(CircleShape).background(settingsCardColor())
+                .clip(CircleShape).background(c.bg)
         )
     }
 }
 
+/** The page colour with a breath of ink, so a card shows without being a new colour. */
 @Composable
-private fun settingsCardColor(): Color =
-    if (OrbitTheme.colors.isDark) Color(0xFF161618) else Color(0xFFFAF8F4)
+private fun settingsCardColor(): Color = OrbitTheme.colors.let { it.ink.copy(alpha = 0.05f).compositeOver(it.bg) }
 
 private fun iconFor(id: String): ImageVector = when (id) {
     "account", "signin" -> Ph.UserBold
@@ -715,14 +680,12 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "share_profile" -> Ph.ShareNetworkBold
     "security" -> Ph.ShieldBold
     "password" -> Ph.KeyBold
-    "sessions", "sign_in_methods" -> Ph.UserBold
+    "sign_in_methods" -> Ph.UserBold
     "delete" -> Ph.TrashBold
     "private_account" -> Ph.LockBold
-    "activity_status" -> Ph.EyeBold
     "blocked" -> Ph.ProhibitBold
     "who_comment" -> Ph.ChatCircleBold
     "who_message" -> Ph.EnvelopeSimpleBold
-    "downloads" -> Ph.DownloadSimpleBold
     "liked_visibility" -> Ph.HeartBold
     "notifications" -> Ph.BellBold
     "playback" -> Ph.PlayCircleBold
@@ -741,28 +704,26 @@ private fun iconFor(id: String): ImageVector = when (id) {
 private fun valueFor(
     entry: SettingEntry,
     state: OrbitState,
-    privacy: PrivacySettings,
-    activityOn: Boolean,
-    watermark: Boolean,
-    dataSaver: Boolean,
+    privacy: PrivacySettings?,
     blockedCount: Int,
     cacheLabel: String,
     email: String?
 ): String = when (entry.id) {
-    "private_account" -> if (privacy.privateAccount) "On" else "Off"
-    "activity_status" -> if (activityOn) "On" else "Off"
+    "private_account" -> onOff(privacy?.privateAccount)
     "blocked" -> if (blockedCount > 0) "$blockedCount" else ""
-    "who_comment" -> audienceLabel(privacy.whoCanComment)
-    "who_message" -> audienceLabel(privacy.whoCanMessage)
-    "downloads" -> if (watermark) "On" else "Off"
-    "liked_visibility" -> if (privacy.hideLiked) "Only you" else "Everyone"
+    "who_comment" -> privacy?.let { audienceLabel(it.whoCanComment) }.orEmpty()
+    "who_message" -> privacy?.let { audienceLabel(it.whoCanMessage) }.orEmpty()
+    "liked_visibility" -> privacy?.let { if (it.hideLiked) "Only you" else "Everyone" }.orEmpty()
     "display" -> state.themeMode.label
-    "location" -> if (privacy.nearbyOptIn) "On" else "Off"
+    "location" -> onOff(privacy?.nearbyOptIn)
     "storage" -> cacheLabel
-    "data_saver" -> if (dataSaver) "On" else "Off"
+    "data_saver" -> onOff(Comfort.DataSaver.on)
     "account" -> email?.substringBefore("@").orEmpty()
     else -> ""
 }
+
+/** Blank while it isn't known. */
+private fun onOff(on: Boolean?): String = when (on) { true -> "On"; false -> "Off"; null -> "" }
 
 private fun audienceLabel(value: String) = when (SupabaseApi.normalizeAudience(value)) {
     "friends" -> "Friends"
