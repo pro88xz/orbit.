@@ -52,7 +52,10 @@ import java.io.File
 import java.util.UUID
 
 /** A video someone means to finish later. [owner] is the account it was made on, or blank when signed out. */
-internal data class Draft(val id: String, val fileName: String, val caption: String, val visibility: String, val savedAt: Long, val owner: String)
+internal data class Draft(
+    val id: String, val fileName: String, val caption: String, val visibility: String, val savedAt: Long, val owner: String,
+    val edit: VideoEdit = VideoEdit()
+)
 
 /**
  * Drafts keep their own copy of the video. The address a gallery hands out stops working once Orbit is closed,
@@ -71,7 +74,7 @@ internal object Drafts {
         drafts.forEach {
             put(
                 JSONObject().put("id", it.id).put("file", it.fileName).put("caption", it.caption)
-                    .put("visibility", it.visibility).put("saved_at", it.savedAt).put("owner", it.owner)
+                    .put("visibility", it.visibility).put("saved_at", it.savedAt).put("owner", it.owner).put("edit", it.edit.encode())
             )
         }
     }.toString()
@@ -85,7 +88,7 @@ internal object Drafts {
                 Draft(
                     o.getString("id"), o.getString("file").also { require('/' !in it) }, o.optString("caption"),
                     o.optString("visibility").takeIf { it in listOf("public", "friends", "orbit") } ?: "public",
-                    o.optLong("saved_at"), o.optString("owner")
+                    o.optLong("saved_at"), o.optString("owner"), VideoEdit.decode(o.optString("edit"))
                 )
             }.getOrNull()
         }
@@ -100,10 +103,10 @@ internal object Drafts {
     private fun write(c: Context, drafts: List<Draft>) = prefs(c).edit().putString(KEY, encode(drafts)).apply()
 
     /** Saves a new draft, or the new state of [editing]. Null when the video couldn't be copied; nothing changes then. */
-    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String): Draft? = withContext(Dispatchers.IO) {
+    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String, edit: VideoEdit = VideoEdit()): Draft? = withContext(Dispatchers.IO) {
         val kept = editing?.takeIf { Uri.fromFile(file(c, it)) == video }
         val name = kept?.fileName ?: copyIn(c, video) ?: return@withContext null
-        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c))
+        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c), edit)
         write(c, decode(prefs(c).getString(KEY, null)).filter { it.id != draft.id } + draft)
         if (editing != null && kept == null) file(c, editing).delete()
         draft
