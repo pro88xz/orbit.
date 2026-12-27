@@ -48,6 +48,9 @@ is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Range: bytes=
 curl -s -o /dev/null -D - "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" | grep -i "^cache-control\|^cf-cache" || true
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
+# The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file
+# says about being kept. A sign-in lasts an hour. So this asks with a fresh one, which is what decides everything after.
+sleep 2; TB=$(login "$B")
 is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] && echo open || echo shut)" shut "blocking shuts it again"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":false}"
 as "$TA" -X PATCH "$SUPABASE_URL/rest/v1/user_privacy_settings?user_id=eq.$IA" -d '{"private_account":true}'

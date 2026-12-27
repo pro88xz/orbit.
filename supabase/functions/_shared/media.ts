@@ -21,7 +21,7 @@ export function splitKey(key: string): { bucket: string; path: string } | null {
 // Written after "max-age=". A private file must be asked for every time, or a copy kept along the way would go on
 // opening for someone who has since been blocked. A public one is kept for a day, not for ever, because it can
 // become private later.
-const KEEP = { [PUBLIC_BUCKET]: "86400, public", [PRIVATE_BUCKET]: "0, private, no-store" };
+const KEEP: Record<string, string> = { [PUBLIC_BUCKET]: "86400, public", [PRIVATE_BUCKET]: "0, private, no-store" };
 
 type Due = { id: string; media_key: string; make_private: boolean };
 
