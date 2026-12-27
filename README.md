@@ -58,7 +58,7 @@ Until the function is deployed, the app shows a clear error instead of publishin
 
 ### Google sign-in
 
-1. In Google Cloud, create an **Android** OAuth client (package `com.orbit.social` and your signing key’s SHA-1) and a **Web application** client.
+1. In Google Cloud, create an **Android** OAuth client (package `com.devbangs.orbit` and your signing key’s SHA-1) and a **Web application** client. Orbit's release key has SHA-1 `7F:86:95:AB:AC:91:EC:AB:7E:52:E7:9B:C3:65:CE:BF:1B:9E:D5:47`.
 2. In Supabase, open **Authentication → Providers → Google** and add the Web client ID and secret.
 3. Put the Web client ID in `GOOGLE_CLIENT_ID` in `app/build.gradle.kts`. Never commit the secret.
 
@@ -86,7 +86,7 @@ Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase 
 
 ## Build
 
-GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on pushes to `main` and on pull requests. It runs on 64-bit ARM phones, Android 7.0 or later.
+GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on pushes to `main` and on pull requests. It runs on 64-bit ARM phones, Android 7.0 or later. Each build also saves `orbit-r8-mapping` for 90 days, which turns a release crash report back into readable names.
 
 ## Go-live checklist
 

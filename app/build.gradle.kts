@@ -31,11 +31,11 @@ fun missingReleaseSigningMessage(): String =
         "plus non-blank ORBIT_KEYSTORE_PASSWORD, ORBIT_KEY_ALIAS, and ORBIT_KEY_PASSWORD."
 
 android {
-    namespace = "com.orbit.social"
+    namespace = "com.devbangs.orbit"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.orbit.social"
+        applicationId = "com.devbangs.orbit"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
