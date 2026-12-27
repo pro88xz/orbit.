@@ -1,0 +1,92 @@
+package com.devbangs.orbit
+
+import android.content.Context
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/** Orbit's own copies of the sounds people add. A draft may need one weeks later, long after a music app let go of it. */
+internal object AddedSounds {
+    private const val MOST_BYTES = 60L * 1024 * 1024
+    private fun folder(c: Context) = File(c.filesDir, "sounds").apply { mkdirs() }
+    fun file(c: Context, sound: AddedSound) = File(folder(c), sound.file)
+
+    sealed interface Taken {
+        data class Ready(val sound: AddedSound) : Taken
+        data class Refused(val why: String) : Taken
+    }
+
+    suspend fun take(c: Context, from: Uri): Taken = withContext(Dispatchers.IO) {
+        val ending = MimeTypeMap.getSingleton().getExtensionFromMimeType(c.contentResolver.getType(from)) ?: "audio"
+        val target = File(folder(c), "${UUID.randomUUID()}.$ending")
+        var kept = false
+        try {
+            val input = c.contentResolver.openInputStream(from) ?: return@withContext Taken.Refused("Couldn't open that sound. Pick another one.")
+            input.use { source ->
+                target.outputStream().use { out ->
+                    val part = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        ensureActive()
+                        val n = source.read(part)
+                        if (n < 0) break
+                        total += n
+                        if (total > MOST_BYTES) return@withContext Taken.Refused("That sound is over 60 MB. Pick a shorter one.")
+                        out.write(part, 0, n)
+                    }
+                }
+            }
+            val length = playableMs(target)
+            if (length < 500) return@withContext Taken.Refused("Orbit can't play that file. Pick an MP3, M4A or WAV.")
+            kept = true
+            Taken.Ready(AddedSound(target.name, nameOf(c, from), length))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            Taken.Refused("Couldn't copy that sound. Your phone may be out of space.")
+        } catch (_: Exception) {
+            Taken.Refused("Couldn't open that sound. Pick another one.")
+        } finally {
+            if (!kept) target.delete()
+        }
+    }
+
+    /** How long it plays, or 0 when this phone can't play it. Asked now, so nobody finds out when they post. */
+    private fun playableMs(file: File): Long {
+        val x = MediaExtractor()
+        return try {
+            x.setDataSource(file.path)
+            val format = (0 until x.trackCount).map { x.getTrackFormat(it) }.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") } ?: return 0L
+            val asked = MediaFormat.createAudioFormat(format.getString(MediaFormat.KEY_MIME)!!, format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+            val plain = asked.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_RAW
+            if (!plain && MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(asked) == null) 0L
+            else if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000 else 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            x.release()
+        }
+    }
+
+    private fun nameOf(c: Context, from: Uri): String = runCatching {
+        c.contentResolver.query(from, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.substringBeforeLast('.')?.replace('_', ' ')?.trim()?.take(80)?.ifBlank { null } ?: "Your sound"
+
+    /** Removes sounds no draft uses. Runs when Orbit starts, before anyone can be adding one. */
+    fun clearUnused(c: Context) {
+        val used = Drafts.everySound(c)
+        folder(c).listFiles()?.forEach { if (it.name !in used) it.delete() }
+    }
+
+    fun deleteAll(c: Context) { folder(c).deleteRecursively() }
+}

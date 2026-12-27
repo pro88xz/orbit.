@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
@@ -133,28 +136,54 @@ internal object TextPainter {
 /** Turns a video and its changes into one finished file, on this phone. */
 @OptIn(UnstableApi::class)
 internal object VideoMaker {
-    private fun folder(context: Context) = File(context.cacheDir, "made").apply { mkdirs() }
+    fun folder(context: Context) = File(context.cacheDir, "made").apply { mkdirs() }
 
     /** Left over from a run that was cut short. */
     fun clear(context: Context) { folder(context).listFiles()?.forEach { it.delete() } }
 
-    suspend fun make(context: Context, source: Uri, edit: VideoEdit, onProgress: (Float) -> Unit): File {
+    /** [mark] is the name that goes under the Orbit mark on a copy someone saves. */
+    suspend fun make(context: Context, source: Uri, edit: VideoEdit, mark: String? = null, onProgress: (Float) -> Unit): File {
         val facts = withContext(Dispatchers.IO) { videoFacts(context, source) }
         require(facts.width > 0 && facts.durationMs > 0) { "This video can't be read." }
-        // Some phones refuse full size. A slightly smaller video is better than none.
-        return try {
-            attempt(context, source, edit, facts, MakeRules.plan(facts, edit.keptMs(facts.durationMs)), Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL, onProgress)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ExportException) {
-            onProgress(0f)
-            // Some also film in HDR but can only turn it into normal colours the other way.
-            val hdr = if (Build.VERSION.SDK_INT >= 31) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
-            attempt(context, source, edit, facts, MakeRules.plan(facts, edit.keptMs(facts.durationMs), most = 720), hdr, onProgress)
+        val track = edit.track?.takeIf { it.volume > 0f }?.let { it to AddedSounds.file(context, it) }
+        require(track == null || track.second.isFile) { "The added sound is gone." }
+        return twice(onProgress) { most, hdrMode ->
+            val plan = MakeRules.plan(facts, edit.keptMs(facts.durationMs), most)
+            val badge = mark?.let { withContext(Dispatchers.Default) { OrbitMark.picture(context, it, plan.width, plan.height) } }
+            export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge), onProgress)
         }
     }
 
-    private suspend fun attempt(context: Context, source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, onProgress: (Float) -> Unit): File {
+    /** Turns one picture into a video of [seconds], for words posted on their own. */
+    suspend fun still(context: Context, seconds: Int, draw: (Canvas, Float, Float) -> Unit, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
+        val plan = if (most >= 1080) MakePlan(1080, 1920, 2_500_000) else MakePlan(720, 1280, 1_500_000)
+        val picture = File(folder(context), "${UUID.randomUUID()}.png")
+        try {
+            withContext(Dispatchers.IO) {
+                val b = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
+                draw(Canvas(b), plan.width.toFloat(), plan.height.toFloat())
+                picture.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            val item = MediaItem.Builder().setUri(Uri.fromFile(picture)).setMimeType(MimeTypes.IMAGE_PNG).setImageDurationMs(seconds * 1000L).build()
+            // Nothing moves, so half the usual frames look the same and take half the time.
+            val edited = EditedMediaItem.Builder(item).setFrameRate(15)
+                .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)))).build()
+            export(context, plan, Composition.Builder(EditedMediaItemSequence.Builder(edited).build()).setHdrMode(hdrMode).build(), onProgress)
+        } finally {
+            picture.delete()
+        }
+    }
+
+    /** Some phones refuse full size. A slightly smaller video is better than none. */
+    private suspend fun twice(onProgress: (Float) -> Unit, attempt: suspend (most: Int, hdrMode: Int) -> File): File = try {
+        attempt(1080, Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    } catch (e: ExportException) {
+        onProgress(0f)
+        // Some also film in HDR but can only turn it into normal colours the other way.
+        attempt(720, if (Build.VERSION.SDK_INT >= 31) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    }
+
+    private suspend fun export(context: Context, plan: MakePlan, composition: Composition, onProgress: (Float) -> Unit): File {
         val out = File(folder(context), "${UUID.randomUUID()}.mp4")
         var done = false
         try {
@@ -183,7 +212,7 @@ internal object VideoMaker {
                                 if (cont.isActive) cont.resumeWithException(exportException)
                             }
                         })
-                        transformer.start(composition(source, edit, facts, plan, hdrMode), out.absolutePath)
+                        transformer.start(composition, out.absolutePath)
                     }
                 } finally {
                     watch.cancel()
@@ -199,34 +228,56 @@ internal object VideoMaker {
         }
     }
 
-    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int): Composition {
+    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, track: Pair<AddedSound, File>?, badge: Bitmap?): Composition {
         val item = MediaItem.Builder().setUri(source)
         val end = when {
             edit.endMs in 1 until facts.durationMs -> edit.endMs
             facts.durationMs - edit.startMs > MakeRules.LONGEST_MS -> edit.startMs + MakeRules.LONGEST_MS
             else -> 0L
         }
-        if (edit.startMs > 0L || end > 0L) {
-            item.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(edit.startMs).apply { if (end > 0L) setEndPositionMs(end) }.build()
-            )
-        }
+        if (edit.startMs > 0L || end > 0L) item.setClippingConfiguration(clip(edit.startMs, end))
         val effects = ArrayList<Effect>()
         if (edit.tint !== Tint.NONE) {
             val numbers = edit.tint.forVideo()
             effects += RgbMatrix { _, _ -> numbers }
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)
-        if (edit.texts.isNotEmpty()) {
-            val words = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
-            TextPainter.draw(Canvas(words), plan.width.toFloat(), plan.height.toFloat(), edit.texts)
-            effects += OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(words)))
+        if (edit.texts.isNotEmpty() || badge != null) {
+            val over = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(over)
+            TextPainter.draw(canvas, plan.width.toFloat(), plan.height.toFloat(), edit.texts)
+            badge?.let { OrbitMark.stamp(canvas, it, plan.width, plan.height) }
+            effects += OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(over)))
         }
-        val edited = EditedMediaItem.Builder(item.build()).setRemoveAudio(!edit.sound).setEffects(Effects(emptyList(), effects)).build()
-        return Composition.Builder(EditedMediaItemSequence.Builder(edited).build())
+        val own = edit.voiceVolume
+        val video = EditedMediaItem.Builder(item.build()).setRemoveAudio(own <= 0f)
+            .setEffects(Effects(if (track != null || own < 1f) listOf(loudness(own)) else emptyList(), effects)).build()
+        val sequences = arrayListOf(EditedMediaItemSequence.Builder(video).build())
+        track?.let { (sound, file) ->
+            val kept = (if (end > 0L) end else facts.durationMs) - edit.startMs
+            val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(sound.fromMs, minOf(sound.lengthMs, sound.fromMs + kept))).build()
+            // Music files often carry their cover as a picture. Only the sound is wanted.
+            sequences += EditedMediaItemSequence.Builder(EditedMediaItem.Builder(added).setRemoveVideo(true).setEffects(Effects(listOf(loudness(sound.volume)), emptyList())).build()).build()
+        }
+        return Composition.Builder(sequences)
             // Newer phones film in HDR. Everyone else would see it washed out.
             .setHdrMode(hdrMode)
             .build()
+    }
+
+    private fun clip(startMs: Long, endMs: Long) =
+        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).apply { if (endMs > 0L) setEndPositionMs(endMs) }.build()
+
+    /** Sets how loud a sound is, and makes everything stereo so two sounds can always be put together. */
+    private fun loudness(volume: Float): AudioProcessor = ChannelMixingAudioProcessor().apply {
+        putChannelMixingMatrix(ChannelMixingMatrix(1, 2, floatArrayOf(volume, volume)))
+        for (channels in 2..8) putChannelMixingMatrix(ChannelMixingMatrix(channels, 2, stereo(channels, volume)))
+    }
+
+    /** Front left and right stay where they are. Anything beyond those is shared quietly between both sides. */
+    internal fun stereo(channels: Int, volume: Float): FloatArray = FloatArray(channels * 2) { i ->
+        val from = i / 2; val to = i % 2
+        when { from < 2 -> if (from == to) volume else 0f; else -> volume * 0.35f }
     }
 }
 

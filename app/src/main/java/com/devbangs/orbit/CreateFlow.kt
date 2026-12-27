@@ -131,22 +131,22 @@ internal fun CreateFlow(state: OrbitState) {
     // Back steps out one level at a time; leaving the New video screen also cancels an upload.
     BackHandler {
         when {
-            picked != null && state.openDraft == null -> state.editing = true
-            picked != null -> state.dropPicked()
+            picked != null -> state.backFromPost()
             state.draftsOpen -> state.draftsOpen = false
             else -> closeCreate(state)
         }
     }
     val videoContext = LocalContext.current
-    LaunchedEffect(picked) { if (picked != null) rememberLastVideo(videoContext, picked) }
-    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing) OrbitTheme.colors.bg else OrbitVoid)) {
+    LaunchedEffect(picked) { if (picked != null && state.words == null) rememberLastVideo(videoContext, picked) }
+    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
+            state.writingPost -> TextPostScreen(state)
             picked != null && state.editing -> EditorScreen(
                 picked, state.edit, onChange = { state.edit = it }, onNext = { state.editing = false },
                 onClose = {
-                    // A draft goes back to how it was saved. A new video goes back to the camera.
+                    // A draft goes back to how it was saved, and a text post to its words alone. A new video goes back to the camera.
                     val draft = state.openDraft
-                    if (draft == null) state.dropPicked() else { state.edit = draft.edit; state.editing = false }
+                    if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
                 }
             )
             picked != null -> PostVideoScreen(state, picked)
@@ -199,20 +199,27 @@ private fun clipBytes(context: Context, uri: android.net.Uri): Long =
 private fun hasPermission(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+/** Before Android 10, putting a video in the gallery needs its own permission. */
+internal fun canSaveToGallery(context: Context): Boolean = Build.VERSION.SDK_INT >= 29 || hasPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
+/** Recording saves into the gallery as it goes, so it needs both. */
+private fun canFilm(context: Context): Boolean = hasPermission(context, Manifest.permission.CAMERA) && canSaveToGallery(context)
+
 private data class RecordedClip(val uri: Uri, val durationMs: Long)
 
 /** Asks for camera access; until it's granted, the gallery picker is still available. */
 @Composable
 private fun CameraScreen(state: OrbitState) {
     val context = LocalContext.current
-    var cameraGranted by remember { mutableStateOf(hasPermission(context, Manifest.permission.CAMERA)) }
+    var cameraGranted by remember { mutableStateOf(canFilm(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        cameraGranted = hasPermission(context, Manifest.permission.CAMERA)
+        cameraGranted = canFilm(context)
     }
     var asked by remember { mutableStateOf(false) }
     val ask = {
         asked = true
-        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        val saving = if (Build.VERSION.SDK_INT < 29) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray()
+        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO) + saving)
     }
     when {
         cameraGranted -> CameraCapture(state)
@@ -750,19 +757,20 @@ private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean 
     ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
-/** Create - Live - Drafts. Create is this camera, Live opens its hub, Drafts opens what was saved for later. */
+/** Create - Text - Live - Drafts. Create is this camera, Text is a post made of words, Live opens its hub, Drafts opens what was saved for later. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(36.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        listOf("Create", "Live", "Drafts").forEachIndexed { i, label ->
-            val selected = i == 0
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        listOf("Create", "Text", "Live", "Drafts").forEach { label ->
+            val selected = label == "Create"
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    when (i) {
-                        1 -> openCreateLive(state, context)
-                        2 -> state.draftsOpen = true
+                    when (label) {
+                        "Text" -> state.writingPost = true
+                        "Live" -> openCreateLive(state, context)
+                        "Drafts" -> state.draftsOpen = true
                         else -> Unit
                     }
                 }

@@ -133,6 +133,8 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 - Always Void. The video sits in the middle with 18 corners, tools along the bottom, one panel open at a time.
 - Looks are set in `Look`, as numbers that the preview and the finished video share. A look may change the mood. It may not lighten or darken people, and `EditTest` checks that on five skin tones.
 - Words on a video are Bone, Bone on a Void card, or Void on a Bone card. All three are drawn by `TextPainter`, never anywhere else, so what people see is what gets posted.
+- A text post is always on a Void stage, with the words in Bone or in Void on a Bone card. `PostPainter` keeps them clear of the feed's tabs, buttons, name and caption.
+- Saved copies carry the wordmark and the maker's name in the bottom left corner, drawn by `OrbitMark`. It never moves around the picture.
 - Next is a Bone button. Post, on the screen after it, is the Signal one.
 
 ## Nothing pretends

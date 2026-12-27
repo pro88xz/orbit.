@@ -2,6 +2,7 @@ package com.devbangs.orbit
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -117,19 +118,29 @@ internal data class TextItem(
     }
 }
 
+/**
+ * A sound someone added from their phone. [file] names Orbit's own copy of it, because the address a music app hands
+ * out stops working later. [fromMs] is the point in the sound where the video starts.
+ */
+internal data class AddedSound(val file: String, val name: String, val lengthMs: Long, val volume: Float = 0.5f, val fromMs: Long = 0L)
+
 /** Everything someone changed about a video. The video itself is never touched until the finished one is made. */
 internal data class VideoEdit(
     val look: Look = Look.Original, val strength: Float = 1f, val texts: List<TextItem> = emptyList(),
     /** What is kept, in milliseconds. An [endMs] of 0 means up to the end. */
-    val startMs: Long = 0L, val endMs: Long = 0L, val sound: Boolean = true
+    val startMs: Long = 0L, val endMs: Long = 0L, val sound: Boolean = true,
+    /** How loud the video's own sound is, when [sound] is on, and what plays along with it. */
+    val voice: Float = 1f, val track: AddedSound? = null
 ) {
+    val voiceVolume: Float get() = if (sound) voice else 0f
     val tint: Tint get() = if (look == Look.Original) Tint.NONE else look.tint.at(strength)
-    val untouched: Boolean get() = (look == Look.Original || strength <= 0f) && texts.isEmpty() && startMs <= 0L && endMs <= 0L && sound
+    val untouched: Boolean get() = (look == Look.Original || strength <= 0f) && texts.isEmpty() && startMs <= 0L && endMs <= 0L && sound && voice >= 1f && track == null
 
     fun keptMs(durationMs: Long): Long = ((if (endMs > 0L) minOf(endMs, durationMs) else durationMs) - startMs).coerceAtLeast(0L)
 
     fun encode(): String = JSONObject()
-        .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound)
+        .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound).put("voice", voice.toDouble())
+        .put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs) })
         .put("texts", JSONArray().also { all ->
             texts.forEach { t ->
                 all.put(
@@ -154,7 +165,14 @@ internal data class VideoEdit(
                         t.share("size", 0.075f).coerceIn(TextItem.MIN_SIZE, TextItem.MAX_SIZE), t.share("turn", 0f)
                     )
                 },
-                startMs = o.optLong("start").coerceAtLeast(0L), endMs = o.optLong("end").coerceAtLeast(0L), sound = o.optBoolean("sound", true)
+                startMs = o.optLong("start").coerceAtLeast(0L), endMs = o.optLong("end").coerceAtLeast(0L), sound = o.optBoolean("sound", true),
+                voice = o.share("voice", 1f).coerceIn(0f, 1f),
+                track = o.optJSONObject("track")?.takeIf { it.optString("file").isNotBlank() && '/' !in it.optString("file") && it.optLong("length") > 0 }?.let { t ->
+                    AddedSound(
+                        t.optString("file"), t.optString("name"), t.optLong("length"), t.share("volume", 0.5f).coerceIn(0f, 1f),
+                        t.optLong("from").coerceIn(0L, t.optLong("length"))
+                    )
+                }
             )
         }.getOrDefault(VideoEdit())
     }
@@ -190,7 +208,9 @@ internal object MakeRules {
         val w = even(facts.width); val h = even(facts.height)
         // About 10 Mbit for 1080 by 1920, and in step with the size below that.
         val wanted = 10_000_000.0 * sqrt(w.toDouble() * h / (1080.0 * 1920.0)).let { it * it * 0.75 + it * 0.25 }
-        return MakePlan(w, h, minOf(wanted, room).toInt())
+        // Writing it far bigger than it came adds megabytes and no detail.
+        val came = if (facts.bytes > 0 && facts.durationMs > 0) facts.bytes * 8000.0 / facts.durationMs else Double.MAX_VALUE
+        return MakePlan(w, h, minOf(wanted, room, maxOf(came * 2, 1_500_000.0)).toInt())
     }
 }
 
@@ -213,5 +233,24 @@ internal fun trimTo(startMs: Long, endMs: Long, durationMs: Long, movedStart: Bo
     } else {
         val e = endMs.coerceIn(minOf(startMs + shortest, durationMs), durationMs)
         maxOf(startMs, e - MakeRules.LONGEST_MS) to e
+    }
+}
+
+/** Where an added sound should be when the video is at [videoMs], or null when it should be quiet. */
+internal fun AddedSound.at(videoMs: Long, startMs: Long): Long? = (fromMs + videoMs - startMs).takeIf { it >= fromMs && it < lengthMs }
+
+/** Words posted on their own, as a short video. */
+internal data class TextPost(val text: String = "", val card: TextCard = TextCard.Dark) {
+    /** Long enough to read twice over for something short, and never a wait. */
+    val seconds: Int get() = ceil(2.0 + text.length / 13.0).toInt().coerceIn(5, 20)
+
+    fun encode(): String = JSONObject().put("text", text).put("card", card.id).toString()
+
+    companion object {
+        const val MAX_LENGTH = 280
+        fun decode(raw: String?): TextPost? = runCatching {
+            val o = JSONObject(raw.orEmpty())
+            o.optString("text").take(MAX_LENGTH).takeIf { it.isNotBlank() }?.let { TextPost(it, if (TextCard.of(o.optString("card")) == TextCard.Light) TextCard.Light else TextCard.Dark) }
+        }.getOrNull()
     }
 }

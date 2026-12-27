@@ -15,7 +15,8 @@ internal enum class Comfort(private val key: String, private val normal: Boolean
     StartMuted("setting_start_muted", false),
     DataSaver("setting_data_saver", false),
     ReduceMotion("setting_reduce_motion", false),
-    UnreadCounts("setting_unread_counts", true);
+    UnreadCounts("setting_unread_counts", true),
+    MarkMyCopies("setting_mark_my_copies", true);
 
     var on by mutableStateOf(normal)
         private set

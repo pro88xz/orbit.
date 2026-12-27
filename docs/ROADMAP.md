@@ -50,11 +50,11 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Looks: eight colour looks with a strength slider, and hold to see the original. Phone
 - [x] Text on video: Orbit's type and colours, with a guide that shows where the name and buttons sit. Phone
 - [ ] Cover: choose the frame people see first. Needs a small database change
-- [ ] Download mark: the wordmark on saved copies, with its switch back in Settings
+- [x] Download mark: the wordmark and the maker's name on saved copies. A switch in Settings covers your own videos. Other people's always carry it. Phone
 
 **2. Sound and words**
-- [ ] Add sound: a sound from the phone, with separate volume for it and the video. Only sound people made or may use
-- [ ] Text posts: words on a Void or Bone card, posted as a short video
+- [x] Add sound: a sound from the phone, with separate volume for it and the video, and a choice of where it starts. Orbit asks people to use only sound they made or may use, and cannot check it yet. Phone
+- [x] Text posts: words on Void or on a Bone card, posted as a short video. Drafts keep the words so they can be changed. Phone
 - [ ] Typed captions that viewers can switch off. Needs a small database change
 
 **3. On top of the editor**

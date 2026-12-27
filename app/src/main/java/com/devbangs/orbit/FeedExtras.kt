@@ -1,10 +1,6 @@
 package com.devbangs.orbit
 
-import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -176,21 +172,6 @@ internal fun SeekBar(
     }
 }
 
-private fun saveVideo(context: Context, url: String, headers: Map<String, String>) {
-    val name = "orbit-${System.currentTimeMillis()}.mp4"
-    val request = DownloadManager.Request(Uri.parse(url))
-    headers.forEach { (k, v) -> request.addRequestHeader(k, v) }
-    request
-        .setTitle(name)
-        .setMimeType("video/mp4")
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-    // Older Android needs a storage permission for the shared folder, so it gets the app's own folder.
-    if (Build.VERSION.SDK_INT >= 29) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-    else request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MOVIES, name)
-    val ok = runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request) }.isSuccess
-    Notice.show(if (ok) "Saving video…" else "Couldn't save this video")
-}
-
 /** Long-press menu. Blocking and muting ask first and can be undone in Settings. */
 @Composable
 internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
@@ -230,10 +211,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
         text = {
             Column {
                 if (videoUrl?.startsWith("http") == true && (!MediaAccess.isPrivate(videoUrl) || handle == deviceHandle(context))) Item("Save video") {
-                    state.scope?.launch {
-                        val headers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaAccess.headers(context, videoUrl) }
-                        saveVideo(context, videoUrl, headers)
-                    }
+                    state.scope?.let { SavedCopies.save(context, it, videoUrl, handle, mine = handle == deviceHandle(context)) }
                 }
                 val mine = handle == deviceHandle(context)
                 val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
