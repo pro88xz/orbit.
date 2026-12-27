@@ -157,6 +157,33 @@ select t.be('zed'); select public.appeal_decision((select id from public.my_stan
 select t.be('rev'); select public.review_answer_appeal((select id from public.review_appeals() limit 1), true);
 select t.be('zed'); select public.set_follow('cal', true); select t.ok(public.follow_state(t.id('cal')) = 'following', 'a won appeal ends a suspension');
 
+\echo '— live'
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name, viewer_count, total_reactions) values (t.id('dee'), 'ama', 'r-dee', 900, 900) returning id as dl \gset
+select t.ok((select host_handle = 'dee' and viewer_count = 0 and total_reactions = 0 from public.live_streams where id = :'dl'), 'a live carries its host''s real name and starts from zero');
+update public.live_streams set viewer_count = 900, host_handle = 'ama', title = 'New title' where id = :'dl';
+select t.ok((select viewer_count = 0 and host_handle = 'dee' and title = 'New title' from public.live_streams where id = :'dl'), 'a host can change the title but not the numbers or the name');
+select public.increment_live_reactions(:'dl', 5); select public.update_live_viewer_count(:'dl', 2);
+select t.ok((select total_reactions = 0 and viewer_count = 2 from public.live_streams where id = :'dl'), 'a host cannot spark their own live');
+select t.be('ben');
+insert into public.live_messages (stream_id, user_id, author_handle, author_role, body) values (:'dl', t.id('ben'), 'dee', 'host', 'send me money');
+select t.ok((select author_handle = 'ben' and author_role = 'viewer' from public.live_messages where stream_id = :'dl'), 'nobody can speak as the host');
+select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'dee', 'dee', 'x'), 'writing from someone else''s account');
+select t.refused(format('insert into public.live_streams (host_id, host_handle, room_name) values (t.id(%L), %L, %L)', 'dee', 'dee', 'fake'), 'starting a live as someone else');
+select t.refused(format('insert into public.live_guests (stream_id, user_id, user_handle, status) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'dee', 'approved'), 'walking on stage without being let in');
+select t.be('dee'); update public.live_streams set slow_mode_seconds = 30 where id = :'dl';
+select t.be('ben'); select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'ben', 'again'), 'talking through slow mode');
+select t.be('dee'); insert into public.live_bans (stream_id, user_id, banned_by) values (:'dl', t.id('ben'), t.id('dee')); update public.live_streams set slow_mode_seconds = 0 where id = :'dl';
+select t.be('ben'); select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'ben', 'hi'), 'talking after being removed');
+select t.be('dee'); select public.block_user('zed', true);
+select t.be('zed'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L union all select 1 from public.live_messages where stream_id = %L', :'dl', :'dl')) = 0, 'someone blocked cannot see the live or its chat');
+select t.be('dee'); select public.block_user('zed', false); update public.live_streams set visibility = 'followers' where id = :'dl';
+select t.be('ben'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'dl')) = 0, 'a live for followers is hidden from others');
+select t.be('cal'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'dl')) = 1, 'and open to a follower');
+select t.be('dee'); update public.live_streams set status = 'ended' where id = :'dl';
+select t.be('cal'); select t.ok((select status = 'ended' from public.live_streams where id = :'dl'), 'viewers are told when a live ends');
+select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'cal', 'cal', 'hi'), 'talking after it ended');
+select t.be('dee'); update public.live_streams set status = 'live' where id = :'dl'; select t.ok((select status = 'ended' from public.live_streams where id = :'dl'), 'an ended live stays ended');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
@@ -165,13 +192,13 @@ select t.ok((select make_private from public.media_to_move(t.id('ama')) where id
 select public.set_media_url(:'pub', (select media_key from public.posts where id = :'pub'), 'https://x.supabase.co/storage/v1/object/authenticated/private_videos/uploads/a/pub.mp4');
 select t.ok((select media_key = 'private_videos/uploads/a/pub.mp4' from public.posts where id = :'pub'), 'the new place is recorded');
 select t.ok((select pinned[1] like '%private_videos%' from public.orbit_profiles where id = t.id('ama')), 'a pinned video stays pinned');
-insert into public.live_streams (host_id) values (t.id('ama')) returning id as ls \gset
-insert into public.live_messages (stream_id, user_id) values (:'ls', t.id('ben'));
-insert into public.live_polls (stream_id, host_id) values (:'ls', t.id('ama')) returning id as lp \gset
-insert into public.live_poll_votes values (:'lp', t.id('ben'), 0);
+select t.be('ama'); insert into public.live_streams (host_id, room_name, viewer_count) values (t.id('ama'), 'r-ama', 1) returning id as ls \gset
+insert into public.live_polls (stream_id, host_id, question, options) values (:'ls', t.id('ama'), 'Q', '["a","b"]') returning id as lp \gset
+select t.be('ben'); insert into public.live_messages (stream_id, user_id, body) values (:'ls', t.id('ben'), 'hi'); insert into public.live_poll_votes values (:'lp', t.id('ben'), 0);
+select t.be('server');
 select public.purge_account(t.id('ama')); delete from auth.users where email = 'ama';
 select t.ok(not exists (select 1 from public.posts where author_handle = 'ama') and not exists (select 1 from public.follows where 'ama' in (follower_handle, followed_handle))
-        and not exists (select 1 from public.conversations where id = :'conv') and not exists (select 1 from public.live_streams where host_id is not null)
+        and not exists (select 1 from public.conversations where id = :'conv') and not exists (select 1 from public.live_streams where host_handle = 'ama')
         and not exists (select 1 from public.orbit_profiles where username = 'ama'), 'deleting an account leaves nothing behind');
 select t.ok((select count(*) = 6 from public.orbit_profiles), 'and touches nobody else');
 select t.be('cal'); select public.record_video_view((select video_url from public.posts where author_handle = 'dee' limit 1));

@@ -1610,7 +1610,7 @@ begin
   delete from public.notifications where recipient_id = p_user or actor_id = p_user;
   -- A conversation needs two people.
   delete from public.conversations where id in (select conversation_id from public.conversation_participants where user_id = p_user);
-  -- The live tables were made outside this file, so ask before touching each one.
+  -- These come later in this file, so on a first run they may not be there yet.
   if to_regclass('public.live_streams') is not null then
     if to_regclass('public.live_poll_votes') is not null and to_regclass('public.live_polls') is not null then
       execute 'delete from public.live_poll_votes where poll_id in (select id from public.live_polls where host_id = $1)' using p_user;
@@ -1929,9 +1929,312 @@ create policy "open private video" on storage.objects for select to authenticate
 drop policy if exists "public videos read" on storage.objects;
 drop policy if exists "public profiles read" on storage.objects;
 
+-- ───────────── Live ─────────────
+
+create table if not exists public.live_streams (
+  id uuid not null default gen_random_uuid(),
+  host_id uuid not null,
+  host_handle text not null,
+  host_avatar_url text,
+  room_name text not null,
+  title text not null default ''::text,
+  topic text not null default 'General'::text,
+  visibility text not null default 'public'::text,
+  status text not null default 'live'::text,
+  allow_guests boolean not null default true,
+  slow_mode_seconds integer not null default 0,
+  pinned_message_id uuid,
+  pinned_message_text text,
+  viewer_count integer not null default 0,
+  peak_viewers integer not null default 0,
+  total_reactions integer not null default 0,
+  started_at timestamp with time zone not null default now(),
+  ended_at timestamp with time zone,
+  constraint live_streams_host_id_fkey FOREIGN KEY (host_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_streams_pkey PRIMARY KEY (id),
+  constraint live_streams_room_name_key UNIQUE (room_name),
+  constraint live_streams_slow_mode_seconds_check CHECK (((slow_mode_seconds >= 0) AND (slow_mode_seconds <= 60))),
+  constraint live_streams_status_check CHECK ((status = ANY (ARRAY['live'::text, 'ended'::text]))),
+  constraint live_streams_visibility_check CHECK ((visibility = ANY (ARRAY['public'::text, 'followers'::text])))
+);
+create index if not exists live_streams_live_started_idx ON public.live_streams (status, started_at DESC) WHERE (status = 'live'::text);
+create index if not exists live_streams_host_id_idx ON public.live_streams (host_id);
+
+create table if not exists public.live_messages (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  user_id uuid not null,
+  author_handle text not null,
+  author_role text not null default 'viewer'::text,
+  body text not null,
+  created_at timestamp with time zone not null default now(),
+  constraint live_messages_author_role_check CHECK ((author_role = ANY (ARRAY['host'::text, 'cohost'::text, 'mod'::text, 'viewer'::text]))),
+  constraint live_messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 300))),
+  constraint live_messages_pkey PRIMARY KEY (id),
+  constraint live_messages_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_messages_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_messages_stream_created_idx ON public.live_messages (stream_id, created_at DESC);
+create index if not exists live_messages_user_id_idx ON public.live_messages (user_id);
+
+create table if not exists public.live_polls (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  host_id uuid not null,
+  question text not null,
+  options jsonb not null,
+  is_active boolean not null default true,
+  created_at timestamp with time zone not null default now(),
+  closed_at timestamp with time zone,
+  constraint live_polls_host_id_fkey FOREIGN KEY (host_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_polls_options_check CHECK (((jsonb_typeof(options) = 'array'::text) AND ((jsonb_array_length(options) >= 2) AND (jsonb_array_length(options) <= 4)))),
+  constraint live_polls_pkey PRIMARY KEY (id),
+  constraint live_polls_question_check CHECK (((char_length(question) >= 1) AND (char_length(question) <= 140))),
+  constraint live_polls_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE
+);
+create index if not exists live_polls_stream_created_idx ON public.live_polls (stream_id, created_at DESC);
+create index if not exists live_polls_host_id_idx ON public.live_polls (host_id);
+
+create table if not exists public.live_poll_votes (
+  poll_id uuid not null,
+  user_id uuid not null,
+  option_index smallint not null,
+  created_at timestamp with time zone not null default now(),
+  constraint live_poll_votes_option_index_check CHECK (((option_index >= 0) AND (option_index <= 3))),
+  constraint live_poll_votes_pkey PRIMARY KEY (poll_id, user_id),
+  constraint live_poll_votes_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.live_polls(id) ON DELETE CASCADE,
+  constraint live_poll_votes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_poll_votes_user_id_idx ON public.live_poll_votes (user_id);
+
+create table if not exists public.live_guests (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  user_id uuid not null,
+  user_handle text not null,
+  user_avatar_url text,
+  status text not null default 'requested'::text,
+  requested_at timestamp with time zone not null default now(),
+  updated_at timestamp with time zone not null default now(),
+  constraint live_guests_pkey PRIMARY KEY (id),
+  constraint live_guests_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'declined'::text, 'left'::text, 'removed'::text]))),
+  constraint live_guests_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_guests_stream_id_user_id_key UNIQUE (stream_id, user_id),
+  constraint live_guests_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_guests_stream_status_idx ON public.live_guests (stream_id, status);
+create index if not exists live_guests_user_id_idx ON public.live_guests (user_id);
+
+create table if not exists public.live_bans (
+  stream_id uuid not null,
+  user_id uuid not null,
+  banned_by uuid not null,
+  reason text,
+  created_at timestamp with time zone not null default now(),
+  constraint live_bans_banned_by_fkey FOREIGN KEY (banned_by) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_bans_pkey PRIMARY KEY (stream_id, user_id),
+  constraint live_bans_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_bans_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_bans_user_id_idx ON public.live_bans (user_id);
+create index if not exists live_bans_banned_by_idx ON public.live_bans (banned_by);
+
+-- Who may see a live: not blocked, allowed by a private host, and a follower when it is for followers.
+create or replace function public.can_view_live(p_host uuid, p_visibility text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() = p_host or (public.can_view_author(p_host) and (p_visibility = 'public' or public.is_following(auth.uid(), p_host)));
+$$;
+
+-- Names, badges and counts are written by the server. The app used to send them, so anyone could speak as anyone.
+create or replace function public.stamp_live_stream()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.live_may_act(new.host_id);
+    new.host_handle := coalesce(public.handle_of(new.host_id), 'orbit');
+    select avatar_url into new.host_avatar_url from public.orbit_profiles where id = new.host_id;
+    new.status := 'live'; new.started_at := now(); new.ended_at := null;
+    new.viewer_count := 0; new.peak_viewers := 0; new.total_reactions := 0;
+  elsif current_user = 'authenticated' then
+    -- A host may change the title, pin a message or end it. The rest only moves through the functions below.
+    new.host_id := old.host_id; new.host_handle := old.host_handle; new.host_avatar_url := old.host_avatar_url;
+    new.room_name := old.room_name; new.started_at := old.started_at;
+    new.viewer_count := old.viewer_count; new.peak_viewers := old.peak_viewers; new.total_reactions := old.total_reactions;
+    if old.status = 'ended' then new.status := 'ended'; end if;
+    if new.status = 'ended' then new.ended_at := coalesce(old.ended_at, now()); end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.live_may_act(p_user uuid)
+returns void language sql stable security definer set search_path = public as $$
+  select public.assert_not_suspended(p_user);
+$$;
+
+create or replace function public.stamp_live_message()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare s public.live_streams; last timestamptz;
+begin
+  select * into s from public.live_streams where id = new.stream_id;
+  if s.id is null or s.status <> 'live' then raise exception 'This live has ended'; end if;
+  perform public.assert_not_suspended(new.user_id);
+  if not public.can_view_live(s.host_id, s.visibility) then raise exception 'You cannot join this live'; end if;
+  new.author_handle := coalesce(public.handle_of(new.user_id), 'orbit');
+  new.author_role := case when new.user_id = s.host_id then 'host'
+    when exists (select 1 from public.live_guests where stream_id = s.id and user_id = new.user_id and status = 'approved') then 'cohost'
+    else 'viewer' end;
+  new.created_at := now();
+  if s.slow_mode_seconds > 0 and new.author_role = 'viewer' then
+    select max(created_at) into last from public.live_messages where stream_id = s.id and user_id = new.user_id;
+    if last > now() - make_interval(secs => s.slow_mode_seconds) then raise exception 'Slow mode is on. Wait a moment.'; end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.stamp_live_guest()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare s public.live_streams;
+begin
+  if tg_op = 'UPDATE' then new.user_id := old.user_id; new.stream_id := old.stream_id; end if;
+  new.user_handle := coalesce(public.handle_of(new.user_id), 'orbit');
+  select avatar_url into new.user_avatar_url from public.orbit_profiles where id = new.user_id;
+  new.updated_at := now();
+  if new.status = 'requested' and (tg_op = 'INSERT' or old.status is distinct from 'requested') then
+    select * into s from public.live_streams where id = new.stream_id;
+    perform public.assert_not_suspended(new.user_id);
+    if s.status <> 'live' or not s.allow_guests or not public.can_view_live(s.host_id, s.visibility)
+       or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
+      raise exception 'You cannot join this stage';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.check_live_vote()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare p public.live_polls; s public.live_streams;
+begin
+  select * into p from public.live_polls where id = new.poll_id;
+  select * into s from public.live_streams where id = p.stream_id;
+  if not coalesce(p.is_active, false) or new.option_index >= jsonb_array_length(p.options) then raise exception 'This poll is closed'; end if;
+  if not public.can_view_live(s.host_id, s.visibility) or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
+    raise exception 'You cannot vote here';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists live_streams_stamp on public.live_streams;
+create trigger live_streams_stamp before insert or update on public.live_streams for each row execute function public.stamp_live_stream();
+drop trigger if exists live_messages_stamp on public.live_messages;
+create trigger live_messages_stamp before insert on public.live_messages for each row execute function public.stamp_live_message();
+drop trigger if exists live_guests_stamp on public.live_guests;
+create trigger live_guests_stamp before insert or update on public.live_guests for each row execute function public.stamp_live_guest();
+drop trigger if exists live_votes_check on public.live_poll_votes;
+create trigger live_votes_check before insert or update on public.live_poll_votes for each row execute function public.check_live_vote();
+
+create or replace function public.update_live_viewer_count(p_stream_id uuid, p_count integer)
+returns integer language plpgsql security definer set search_path = public as $$
+declare n int := greatest(coalesce(p_count, 0), 0); got int;
+begin
+  update public.live_streams set viewer_count = n, peak_viewers = greatest(peak_viewers, n)
+   where id = p_stream_id and host_id = auth.uid() and status = 'live' returning viewer_count into got;
+  if got is null then raise exception 'Only the host can do this'; end if;
+  return got;
+end $$;
+
+-- Sparks come from the people watching. A host cannot add to their own.
+create or replace function public.increment_live_reactions(p_stream_id uuid, p_delta integer default 1)
+returns integer language plpgsql security definer set search_path = public as $$
+declare got int;
+begin
+  if auth.uid() is null then raise exception 'Sign in'; end if;
+  update public.live_streams set total_reactions = total_reactions + least(greatest(coalesce(p_delta, 1), 1), 20)
+   where id = p_stream_id and status = 'live' and host_id <> auth.uid() and public.can_view_live(host_id, visibility)
+  returning total_reactions into got;
+  return got;
+end $$;
+
+alter table public.live_streams enable row level security;
+alter table public.live_messages enable row level security;
+alter table public.live_polls enable row level security;
+alter table public.live_poll_votes enable row level security;
+alter table public.live_guests enable row level security;
+alter table public.live_bans enable row level security;
+
+drop policy if exists live_streams_select on public.live_streams;
+-- An ended live stays readable for a day, so the people in it can be told that it ended.
+create policy live_streams_select on public.live_streams for select to anon, authenticated
+  using (host_id = (select auth.uid()) or ((status = 'live' or ended_at > now() - interval '1 day') and public.can_view_live(host_id, visibility)));
+drop policy if exists live_streams_insert on public.live_streams;
+create policy live_streams_insert on public.live_streams for insert to authenticated with check (host_id = (select auth.uid()));
+drop policy if exists live_streams_update on public.live_streams;
+create policy live_streams_update on public.live_streams for update to authenticated using (host_id = (select auth.uid())) with check (host_id = (select auth.uid()));
+drop policy if exists live_streams_delete on public.live_streams;
+create policy live_streams_delete on public.live_streams for delete to authenticated using (host_id = (select auth.uid()));
+
+-- Chat, polls and votes are open to whoever may see the live they belong to.
+drop policy if exists live_messages_select on public.live_messages;
+create policy live_messages_select on public.live_messages for select to anon, authenticated
+  using (not public.blocked_with_me(user_id) and exists (select 1 from public.live_streams s where s.id = stream_id));
+drop policy if exists live_messages_insert on public.live_messages;
+create policy live_messages_insert on public.live_messages for insert to authenticated
+  with check (user_id = (select auth.uid()) and not exists (select 1 from public.live_bans b where b.stream_id = live_messages.stream_id and b.user_id = (select auth.uid())));
+drop policy if exists live_messages_delete on public.live_messages;
+create policy live_messages_delete on public.live_messages for delete to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+
+drop policy if exists live_polls_select on public.live_polls;
+create policy live_polls_select on public.live_polls for select to anon, authenticated using (exists (select 1 from public.live_streams s where s.id = stream_id));
+drop policy if exists live_polls_insert on public.live_polls;
+create policy live_polls_insert on public.live_polls for insert to authenticated
+  with check (host_id = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_polls_update on public.live_polls;
+create policy live_polls_update on public.live_polls for update to authenticated
+  using (host_id = (select auth.uid())) with check (host_id = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_polls_delete on public.live_polls;
+create policy live_polls_delete on public.live_polls for delete to authenticated using (host_id = (select auth.uid()));
+
+drop policy if exists live_poll_votes_select on public.live_poll_votes;
+create policy live_poll_votes_select on public.live_poll_votes for select to anon, authenticated using (exists (select 1 from public.live_polls p where p.id = poll_id));
+drop policy if exists live_poll_votes_insert on public.live_poll_votes;
+create policy live_poll_votes_insert on public.live_poll_votes for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists live_poll_votes_update on public.live_poll_votes;
+create policy live_poll_votes_update on public.live_poll_votes for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists live_guests_select on public.live_guests;
+create policy live_guests_select on public.live_guests for select to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and (status = 'approved' or s.host_id = (select auth.uid()))));
+drop policy if exists live_guests_insert on public.live_guests;
+create policy live_guests_insert on public.live_guests for insert to authenticated with check (user_id = (select auth.uid()) and status = 'requested');
+drop policy if exists live_guests_update on public.live_guests;
+create policy live_guests_update on public.live_guests for update to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())))
+  with check ((user_id = (select auth.uid()) and status in ('left', 'requested'))
+    or (status in ('approved', 'declined', 'removed') and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid()))));
+
+drop policy if exists live_bans_select on public.live_bans;
+create policy live_bans_select on public.live_bans for select to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_bans_insert on public.live_bans;
+create policy live_bans_insert on public.live_bans for insert to authenticated
+  with check (banned_by = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_bans_delete on public.live_bans;
+create policy live_bans_delete on public.live_bans for delete to authenticated
+  using (exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+
+revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
+grant select on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes to anon, authenticated;
+grant insert, update, delete on public.live_streams, public.live_polls to authenticated;
+grant insert, delete on public.live_messages to authenticated;
+grant insert, update on public.live_poll_votes to authenticated;
+grant select, insert, update on public.live_guests to authenticated;
+grant select, insert, delete on public.live_bans to authenticated;
+revoke all on function public.update_live_viewer_count(uuid, integer) from public, anon;
+revoke all on function public.increment_live_reactions(uuid, integer) from public, anon;
+grant execute on function public.update_live_viewer_count(uuid, integer), public.increment_live_reactions(uuid, integer) to authenticated;
+
 -- ───────────── Last check ─────────────
--- The live tables were made outside this file, and their rules may lean on the functions above. If anything
--- here would lock people out of Live, stop and undo the whole run.
+-- If anything here would lock people out of Live, stop and undo the whole run.
 do $$
 declare t text; r text;
 begin

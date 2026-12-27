@@ -1,1 +1,0 @@
-select schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check from pg_policies where schemaname in ('public', 'storage') or schemaname not in ('auth', 'cron', 'realtime') order by 1, 2, 3;

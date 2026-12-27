@@ -15,11 +15,3 @@ alter table storage.objects enable row level security;
 grant select, insert, update, delete on storage.objects to anon, authenticated;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 
--- The live tables as the app uses them. The real ones are not in this repository yet.
-create table public.live_streams (id uuid primary key default gen_random_uuid(), host_id uuid, status text default 'live');
-create table public.live_messages (id uuid primary key default gen_random_uuid(), stream_id uuid references public.live_streams, user_id uuid, body text);
-create table public.live_polls (id uuid primary key default gen_random_uuid(), stream_id uuid references public.live_streams, host_id uuid);
-create table public.live_poll_votes (poll_id uuid references public.live_polls, user_id uuid, option_index int);
-create table public.live_guests (id uuid primary key default gen_random_uuid(), stream_id uuid references public.live_streams, user_id uuid);
-create table public.live_bans (stream_id uuid references public.live_streams, user_id uuid, banned_by uuid);
-grant select on public.live_streams, public.live_messages to anon, authenticated;

@@ -569,7 +569,8 @@ private fun LiveRoomPage(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
-                            LiveReactionTrigger(onSpark = { spark() })
+                            // Sparks come from the people watching, so a host has nothing to tap here.
+                            if (!asHost) LiveReactionTrigger(onSpark = { spark() })
                         }
                         LiveCommandDock(
                             performing = onStage,

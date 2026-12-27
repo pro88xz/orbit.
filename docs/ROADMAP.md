@@ -51,7 +51,14 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 ## Stage 6: Live
 
-1. **Solid ground**: live tables in this repository, dead lives closed by the server, counts from zero, updates pushed instead of polled
+1. **Solid ground**. The first five are written and tested on `claude/live-rules`, and not live yet
+   - [x] Live tables and their rules are in this repository
+   - [x] Names, HOST badges and counts are written by the server, so nobody can speak as anyone else
+   - [x] Followers-only lives, blocks, bans and slow mode are enforced by the server
+   - [x] Counts start from zero, and hosts cannot spark themselves
+   - [x] Viewers are told when a live ends
+   - [ ] Dead lives closed by the server
+   - [ ] Updates pushed instead of polled
 2. **Safety**: report and block in the room, real removal, moderators, blocked words, timed mutes, comments off, adults-only
 3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
 4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
