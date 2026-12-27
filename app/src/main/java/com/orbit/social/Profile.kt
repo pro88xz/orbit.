@@ -220,13 +220,17 @@ internal fun ProfileScreen(state: OrbitState) {
     val signedInEarly = Auth.email(context) != null
     var likedRemote by remember { mutableStateOf<List<FeedPost>>(emptyList()) }
     var savedRemote by remember { mutableStateOf<List<FeedPost>>(emptyList()) }
+    /** Your videos could not be loaded, so an empty grid must not read as a brand-new account. */
+    var orbitFailed by remember { mutableStateOf(false) }
     LaunchedEffect(handle, signedInEarly, state.reloadTick, state.likedPosts.toList(), state.savedPosts.toList()) {
         if (!signedInEarly) {
             likedRemote = emptyList()
             savedRemote = emptyList()
             return@LaunchedEffect
         }
-        state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
+        val orbitResult = runCatching { SupabaseApi.fetchYourOrbit(context) }
+        orbitResult.getOrNull()?.let { state.yourOrbitPosts = it }
+        orbitFailed = orbitResult.isFailure
         state.yourOrbitReady = true
         likedRemote = runCatching { SupabaseApi.fetchLikedPosts(context) }.getOrDefault(likedRemote)
         savedRemote = runCatching { SupabaseApi.fetchSavedPosts(context) }.getOrDefault(savedRemote)
@@ -250,15 +254,17 @@ internal fun ProfileScreen(state: OrbitState) {
     fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     LaunchedEffect(handle, signedIn, state.reloadTick) {
         if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
-        val p = ProfileData.fetchMine(context) ?: ProfileData.fetch(handle, Session.ensure(context)?.token) ?: return@LaunchedEffect
+        // Never call Session.ensure here: it can refresh over the network, and this effect runs on the main thread.
+        val p = ProfileData.fetchMineOrPublic(context, handle) ?: return@LaunchedEffect
         fun text(k: String) = if (p.isNull(k)) "" else p.optString(k)
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
         link = text("link"); avatar = text("avatar_url"); cover = text("cover_url")
         if (avatar.isBlank()) ProfileData.adoptGooglePhoto(context)?.let { avatar = it }
         Avatars.set(handle, avatar)
-        pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
-        prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover).apply()
+        pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+        prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover)
+            .putString("profile_name", name).putString("profile_bio", bio).apply()
     }
     var column by remember { mutableStateOf("avatar") }
     var uploading by remember { mutableStateOf(false) }
@@ -423,6 +429,15 @@ internal fun ProfileScreen(state: OrbitState) {
         if (shown.isEmpty() && signedIn && !state.yourOrbitReady) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SkeletonGrid("Loading profile", ink = look.ink)
+            }
+        } else if (shown.isEmpty() && orbitFailed) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    title = "You're offline",
+                    body = "Your videos will show here when you're connected again.",
+                    action = "Try again",
+                    onAction = { state.reloadTick++ }
+                )
             }
         } else if (shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {

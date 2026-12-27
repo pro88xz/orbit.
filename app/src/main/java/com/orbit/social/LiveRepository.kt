@@ -46,13 +46,14 @@ internal object LiveRepository {
     private fun session(context: Context): Session.Info? =
         runCatching { Session.ensure(context) }.getOrNull()
 
-    suspend fun fetchLiveStreams(context: Context?): List<LiveStream> = withContext(Dispatchers.IO) {
+    /** Null when the list could not be read, so a weak signal does not look like nobody being live. */
+    suspend fun fetchLiveStreams(context: Context?): List<LiveStream>? = withContext(Dispatchers.IO) {
         val (code, text) = rest(
             "GET",
             "live_streams?status=eq.live&select=*&order=started_at.desc&limit=40",
             token = token(context)
         )
-        if (code !in 200..299) return@withContext emptyList()
+        if (code !in 200..299) return@withContext null
         parseRows(text, LiveLogic::parseStream).filter { it.live }
     }
 
@@ -68,6 +69,11 @@ internal object LiveRepository {
             val profile = runCatching { ProfileData.fetchMine(context) }.getOrNull()
             val handle = profile?.optString("username")?.takeIf { it.isNotBlank() } ?: deviceHandle(context)
             val avatar = profile?.optString("avatar_url").orEmpty().takeIf { it.isNotBlank() && it != "null" }
+            // One live per host. A crash can leave an old one behind that still says LIVE.
+            rest(
+                "PATCH", "live_streams?host_id=eq.${s.id}&status=eq.live",
+                JSONObject().put("status", "ended").put("ended_at", LiveLogic.utcNowIso()).toString(), s.token, "return=minimal"
+            )
             val room = "orbit-${UUID.randomUUID()}"
             val body = JSONObject()
                 .put("host_id", s.id)
@@ -101,6 +107,20 @@ internal object LiveRepository {
         parseFirst(text, LiveLogic::parseStream)
     }
 
+    /** True once the server has it down as ended, or no longer has it at all. */
+    suspend fun confirmEnded(context: Context, streamId: String): Boolean = withContext(Dispatchers.IO) {
+        val s = session(context) ?: return@withContext false
+        val body = JSONObject().put("status", "ended").put("ended_at", LiveLogic.utcNowIso()).toString()
+        ok(rest("PATCH", "live_streams?id=eq.${q(streamId)}&status=eq.live", body, s.token, "return=minimal"))
+    }
+
+    /** The username behind an account, so nobody can send a question under someone else's name. */
+    suspend fun handleOf(context: Context, userId: String): String? = withContext(Dispatchers.IO) {
+        val (code, text) = rest("GET", "orbit_profiles?id=eq.${q(userId)}&select=username", token = session(context)?.token)
+        if (code !in 200..299) return@withContext null
+        parseFirst(text) { it.optString("username") }?.takeIf { it.isNotBlank() && it != "null" }
+    }
+
     suspend fun pinMessage(context: Context, streamId: String, message: LiveMessage?): Boolean = withContext(Dispatchers.IO) {
         val s = session(context) ?: return@withContext false
         val body = JSONObject()
@@ -121,7 +141,7 @@ internal object LiveRepository {
     suspend fun fetchMessages(context: Context?, streamId: String): List<LiveMessage> = withContext(Dispatchers.IO) {
         val (code, text) = rest(
             "GET",
-            "live_messages?stream_id=eq.${q(streamId)}&select=*&order=created_at.asc&limit=200",
+            "live_messages?stream_id=eq.${q(streamId)}&select=*&order=created_at.desc&limit=100",
             token = token(context)
         )
         if (code !in 200..299) return@withContext emptyList()
@@ -215,14 +235,15 @@ internal object LiveRepository {
         )
     }
 
-    suspend fun fetchGuests(context: Context, streamId: String): List<LiveGuest> = withContext(Dispatchers.IO) {
-        val t = session(context)?.token ?: return@withContext emptyList()
+    /** Null when the list could not be read. An empty stage and a lost signal must not look the same. */
+    suspend fun fetchGuests(context: Context, streamId: String): List<LiveGuest>? = withContext(Dispatchers.IO) {
+        val t = session(context)?.token ?: return@withContext null
         val (code, text) = rest(
             "GET",
             "live_guests?stream_id=eq.${q(streamId)}&select=*&order=requested_at.asc",
             token = t
         )
-        if (code !in 200..299) return@withContext emptyList()
+        if (code !in 200..299) return@withContext null
         parseRows(text, LiveLogic::parseGuest)
     }
 
@@ -289,9 +310,8 @@ internal object LiveRepository {
             text.trim().toIntOrNull()
         }
 
-    suspend fun fetchToken(context: Context, streamId: String, role: LiveRole): LiveToken? =
+    suspend fun fetchToken(context: Context, streamId: String, role: LiveRole): LiveTokenReply =
         withContext(Dispatchers.IO) {
-            val s = session(context) ?: return@withContext null
             val body = JSONObject().put("stream_id", streamId).put("role", role.wire)
             val (code, text) = runCatching {
                 Session.authedCall(
@@ -299,18 +319,7 @@ internal object LiveRepository {
                     body.toString().toByteArray()
                 )
             }.getOrDefault(0 to "")
-            if (code == 404 || code == 0) {
-                return@withContext LiveToken(
-                    configured = false,
-                    url = null,
-                    token = null,
-                    roomName = "",
-                    role = role,
-                    missing = listOf("live-token")
-                )
-            }
-            if (code !in 200..299) return@withContext null
-            runCatching { LiveLogic.parseToken(text) }.getOrNull()
+            LiveLogic.tokenReply(code, text, role)
         }
 
     suspend fun myGuestRow(context: Context, streamId: String): LiveGuest? = withContext(Dispatchers.IO) {

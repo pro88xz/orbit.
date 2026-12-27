@@ -320,7 +320,8 @@ object SupabaseApi {
     suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
         val rpcResult = rpc(context, "your_orbit_posts", JSONObject().put("p_limit", 50))
         if (rpcResult.first in 200..299) return@withContext parsePosts(rpcResult.second)
-        val s = Session.ensure(context) ?: return@withContext emptyList()
+        // No usable session usually means offline with an expired token. Failing keeps the videos already on screen.
+        val s = Session.ensure(context) ?: error("Couldn't load Your Orbit.")
         val fallback = rest(
             "GET",
             "posts?author_id=eq.${s.id}&select=*&order=created_at.desc&limit=50",
@@ -379,8 +380,11 @@ object SupabaseApi {
         }
     }
 
+    /** Null when the list could not be read. An empty set means "follows nobody" and must never stand for a failure. */
     suspend fun remoteFollowing(context: Context): Set<String>? = withContext(Dispatchers.IO) {
-        fetchFollowing(context).map { it.username }.filter { it.isNotBlank() }.toSet()
+        val (code, text) = rpc(context, "following_list", JSONObject())
+        if (code !in 200..299) return@withContext null
+        runCatching { parsePeople(text).map { it.username }.filter { it.isNotBlank() }.toSet() }.getOrNull()
     }
 
     suspend fun setFollow(context: Context, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -460,8 +464,8 @@ object SupabaseApi {
     suspend fun profileStats(handle: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
         val (code, text) = rest("POST", "rpc/profile_stats", JSONObject().put("p_handle", handle).toString())
         if (code !in 200..299) return@withContext profileCounts(handle)?.let { Triple(it.first, it.second, 0) }
-        val o = JSONArray(text).getJSONObject(0)
-        Triple(o.getInt("followers"), o.getInt("likes"), o.optInt("views"))
+        val o = runCatching { JSONArray(text).optJSONObject(0) }.getOrNull() ?: return@withContext null
+        Triple(o.optInt("followers"), o.optInt("likes"), o.optInt("views"))
     }
 
     suspend fun fetchPublicProfile(context: Context?, handle: String): PublicProfile? = withContext(Dispatchers.IO) {

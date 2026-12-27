@@ -80,13 +80,24 @@ internal object Session {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            normalizeResponse(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
         } catch (e: java.io.IOException) {
+            0 to ""
+        } catch (e: RuntimeException) {
+            // NetworkOnMainThreadException and SecurityException are not IOExceptions. A request that
+            // cannot be made is a failed request, never a reason to close the app.
             0 to ""
         } finally {
             conn?.disconnect()
         }
     }
+
+    /**
+     * A mobile-data or Wi-Fi sign-in page answers 200 with HTML. Orbit's API only ever sends JSON, so
+     * that counts as offline. Otherwise the JSON parsers throw on it.
+     */
+    fun normalizeResponse(code: Int, text: String): Pair<Int, String> =
+        if (code in 200..299 && text.trimStart().startsWith("<")) 0 to "" else code to text
 
     fun current(c: Context): Info? {
         val token = access(c) ?: return null
@@ -116,9 +127,12 @@ internal object Session {
         if (code !in 200..299) {
             return existing?.takeIf { !needsRefresh(it.token, skewMs = 0L) }
         }
-        val json = JSONObject(text)
-        val token = json.getString("access_token")
-        val user = json.getJSONObject("user")
+        val json = runCatching { JSONObject(text) }.getOrNull()
+        val token = json?.optString("access_token").orEmpty()
+        val user = json?.optJSONObject("user")
+        if (json == null || token.isBlank() || user == null) {
+            return existing?.takeIf { !needsRefresh(it.token, skewMs = 0L) }
+        }
         val meta = user.optJSONObject("user_metadata")
         val photo = meta?.optString("avatar_url").orEmpty().ifBlank { meta?.optString("picture").orEmpty() }
         val expiresAt = json.optLong("expires_at").takeIf { it > 0L }

@@ -34,14 +34,19 @@ internal object ProfileData {
 
     suspend fun fetch(username: String, token: String? = null): JSONObject? = withContext(Dispatchers.IO) {
         val path = orbitProfileByUsernamePath(Uri.encode(username))
-        call("GET", path, token, null, null)?.let { JSONArray(it).optJSONObject(0) }
+        call("GET", path, token, null, null)?.let { text -> runCatching { JSONArray(text).optJSONObject(0) }.getOrNull() }
+    }
+
+    /** Your profile, by account first and by username second. Null offline. Safe to call from the main thread. */
+    suspend fun fetchMineOrPublic(c: Context, username: String): JSONObject? = withContext(Dispatchers.IO) {
+        fetchMine(c) ?: fetch(username, session(c)?.token)
     }
 
     suspend fun fetchMine(c: Context): JSONObject? = withContext(Dispatchers.IO) {
         val s = session(c) ?: return@withContext null
         val path = orbitProfileByIdPath(s.id)
         val (code, text) = authed(c, "GET", path, null, null)
-        text.takeIf { code in 200..299 }?.let { JSONArray(it).optJSONObject(0) }
+        text.takeIf { code in 200..299 }?.let { body -> runCatching { JSONArray(body).optJSONObject(0) }.getOrNull() }
     }
 
     private fun patch(c: Context, s: Session.Info, changes: JSONObject): Boolean {

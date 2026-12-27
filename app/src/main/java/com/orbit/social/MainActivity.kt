@@ -223,6 +223,8 @@ class OrbitState {
     var friendsPosts by mutableStateOf<List<FeedPost>>(emptyList())
     var friendsReady by mutableStateOf(false)
     val following = mutableStateListOf<String>()
+    /** True once [following] holds the server's list. Nothing may be unfollowed before that. */
+    var followingReady by mutableStateOf(false)
     var nearbyRegion by mutableStateOf<String?>(null)
     var nearbyControlsOpen by mutableStateOf(false)
     var followingListOpen by mutableStateOf(false)
@@ -398,8 +400,11 @@ private fun OrbitApp() {
             state.savedPosts.addAll(remote)
         }
         SupabaseApi.remoteFollowing(context)?.let { remote ->
+            // Anything followed while this was loading stays.
+            val early = state.following.toList()
             state.following.clear()
-            state.following.addAll(remote)
+            state.following.addAll((remote + early).distinct())
+            state.followingReady = true
         }
         SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
     }
@@ -432,8 +437,9 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.following.toSet() }.collectLatest { following ->
-            if (Auth.email(context) == null) return@collectLatest
+        snapshotFlow { state.following.toSet() to state.followingReady }.collectLatest { (following, ready) ->
+            // Until the server's list has loaded, "following" is empty, and syncing it would unfollow everyone.
+            if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteFollowing(context) ?: return@collectLatest
             for (h in following - remote) SupabaseApi.setFollow(context, h, true)
@@ -530,7 +536,11 @@ private fun OrbitApp() {
                                     if (on) { if (handle !in state.following) state.following.add(handle) }
                                     else state.following.remove(handle)
                                 },
-                                onOpenProfile = { handle -> state.openProfile(handle, deviceHandle(context)) },
+                                onOpenProfile = { handle ->
+                                    // The live covers the profile, so leave it first.
+                                    state.liveRoom = null
+                                    state.openProfile(handle, deviceHandle(context))
+                                },
                                 onClose = {
                                     state.liveRoom = null
                                     state.liveAsHost = false
@@ -1337,8 +1347,9 @@ private fun LivePresenceTicker(state: OrbitState) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         while (true) {
-            val live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrDefault(emptyList())
-            state.liveCatalog = live
+            runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()?.let { state.liveCatalog = it }
+            // Finishes ending a live that a crash or a lost signal left open.
+            if (state.liveRoom == null && !state.liveStudioOpen) runCatching { LiveHosting.endLeftover(context) }
             kotlinx.coroutines.delay(5000)
         }
     }

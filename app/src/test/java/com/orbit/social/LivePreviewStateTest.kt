@@ -91,7 +91,7 @@ class LivePreviewStateTest {
         )
         assertEquals(LivePreviewBannerKind.ConnectionError, kind)
         val message = LiveLogic.previewBannerMessage(kind, "websocket closed")
-        assertEquals("Couldn't connect to LiveKit — websocket closed", message)
+        assertEquals("Couldn't connect — websocket closed", message)
         assertFalse(message!!.contains("add LiveKit keys"))
     }
 
@@ -107,7 +107,7 @@ class LivePreviewStateTest {
         )
         assertEquals(LivePreviewBannerKind.ConnectionError, kind)
         val message = LiveLogic.previewBannerMessage(kind, "1080p camera left no local video track")
-        assertTrue(message!!.startsWith("Couldn't connect to LiveKit — "))
+        assertTrue(message!!.startsWith("Couldn't connect — "))
         assertFalse(message.contains("add LiveKit keys"))
     }
 

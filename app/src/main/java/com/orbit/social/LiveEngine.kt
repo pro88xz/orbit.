@@ -1,6 +1,40 @@
 package com.orbit.social
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.os.Build
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import io.livekit.android.RoomOptions
+import io.livekit.android.audio.ScreenAudioCapturer
+import io.livekit.android.events.DisconnectReason
+import io.livekit.android.room.participant.AudioPresets
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
+import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.track.DataPublishReliability
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalAudioTrackOptions
+import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import io.livekit.android.room.track.video.CameraCapturerUtils
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import livekit.org.webrtc.AudioTrackSink
+import livekit.org.webrtc.CameraXHelper
+import livekit.org.webrtc.CameraXProvider
+import livekit.org.webrtc.RendererCommon
+import livekit.org.webrtc.getCameraX
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.min
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -29,7 +63,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,13 +86,11 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
-import io.livekit.android.room.participant.ConnectionQuality
 import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.Track
-import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.VideoTrack
@@ -73,7 +104,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
@@ -87,81 +117,520 @@ internal data class LiveEngineState(
     val micOn: Boolean = true,
     val frontCamera: Boolean = true,
     val torch: Boolean = false,
-    val micLevel: Float = 0f,
+    /** False when the camera in use has no flash, or cannot be reached. The front camera lights the screen instead. */
+    val torchReady: Boolean = true,
+    val listening: Boolean = true,
+    /** A phone nearby is feeding this live back into itself. */
+    val howling: Boolean = false,
     val speakingIds: Set<String> = emptySet(),
     val remoteVideo: Map<String, VideoTrack> = emptyMap(),
+    val remoteScreens: Map<String, VideoTrack> = emptyMap(),
+    val present: Set<String> = emptySet(),
     val localVideo: VideoTrack? = null,
-    val participantCount: Int = 1,
+    val sharingScreen: Boolean = false,
     val keysConfigured: Boolean = false,
     val error: String? = null
 )
 
+/** A message from another phone in the live, and the account the server says sent it. */
+internal data class LiveIncoming(val from: String, val signal: LiveSignal)
+
 /**
- * LiveKit session plus a CameraX preview that never touches the Create recording pipeline.
- * When live-token is not configured the CameraX preview stays up so Studio and Room remain usable.
+ * One phone's part in a live: the connection, camera, microphone, screen and sound.
+ *
+ * Everything here runs on the main thread. [lock] keeps the steps that open, close or publish media from
+ * overlapping, and [generation] lets a newer request or a disconnect make an older one give up.
  */
-internal class LiveEngine(private val appContext: Context) {
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+internal class LiveEngine(context: Context) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lock = Mutex()
+    private var generation = 0
+
     private val _state = MutableStateFlow(LiveEngineState())
     val state: StateFlow<LiveEngineState> = _state
 
+    /** Mic loudness, 0..1. Kept out of [state] because it changes many times a second. */
+    private val _micLevel = MutableStateFlow(0f)
+    val micLevel: StateFlow<Float> = _micLevel
+
+    private val _incoming = MutableSharedFlow<LiveIncoming>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val incoming: SharedFlow<LiveIncoming> = _incoming
+
+    /** Fires when someone joins, so the host can send them what is on the live. */
+    private val _joined = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val joined: SharedFlow<Unit> = _joined
+
     var room: Room? = null
         private set
+    private var tokens: (suspend () -> LiveTokenReply)? = null
+    private var publishing = false
+    private var music = false
+    private var opening = false
+    private var droppedWhileOpening = false
     private var eventsJob: Job? = null
+    private var recoverJob: Job? = null
     private var meterJob: Job? = null
-    private var camera: Camera? = null
-    private var previewOwner: LifecycleOwner? = null
+    private var torchJob: Job? = null
+    private var previewCamera: Camera? = null
+    private var liveCamera: Camera? = null
+    private var cameraProvider: CameraXProvider? = null
+    private var screenAudio: ScreenAudioCapturer? = null
+    private val ears = mutableMapOf<String, Ear>()
+    private var micEar: Pair<LocalAudioTrack, AudioTrackSink>? = null
+    @Volatile private var micHowling = false
 
-    fun hasAvPermissions(): Boolean {
-        val cam = ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val mic = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        return cam && mic
+    /**
+     * The live camera must outlive the screen: a gaming host leaves Orbit to play. Tying it to the activity
+     * would freeze the picture every time they did.
+     */
+    private val cameraLife = object : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
     }
 
     fun applyHostMedia(cameraOn: Boolean, micOn: Boolean, frontCamera: Boolean, torch: Boolean) {
-        _state.value = _state.value.copy(
-            cameraOn = cameraOn,
-            micOn = micOn,
-            frontCamera = frontCamera,
-            torch = torch,
-            localPreview = true,
-            previewActive = cameraOn
-        )
+        _state.update {
+            it.copy(
+                cameraOn = cameraOn, micOn = micOn, frontCamera = frontCamera, torch = torch,
+                localPreview = true, previewActive = cameraOn
+            )
+        }
     }
 
-    fun bindPreviewCamera(camera: Camera?, front: Boolean) {
-        this.camera = camera
-        _state.value = _state.value.copy(frontCamera = front)
+    // Joining and leaving
+
+    /**
+     * Joins the live and stays joined, asking for a fresh pass each time the connection has to be rebuilt.
+     * Returns once connected, or once it is clear it will not work. The reason is then in [LiveEngineState.error].
+     */
+    suspend fun join(publish: Boolean, music: Boolean, tokens: suspend () -> LiveTokenReply) {
+        recoverJob?.cancel()
+        this.tokens = tokens
+        this.publishing = publish
+        this.music = music
+        run(++generation, recovering = false)
+    }
+
+    private suspend fun run(mine: Int, recovering: Boolean) {
+        var attempt = 0
+        while (mine == generation) {
+            val problem = lock.withLock {
+                if (mine != generation) return
+                open(mine, recovering || attempt > 0)
+            } ?: return
+            val wait = LiveLogic.reconnectDelayMs(attempt++)
+            if (wait == null) {
+                failed(problem)
+                return
+            }
+            delay(wait)
+        }
+    }
+
+    private fun failed(message: String) {
+        _state.update {
+            it.copy(link = LiveLinkState.Failed, localPreview = publishing, previewActive = publishing && it.cameraOn, error = message)
+        }
+        if (publishing) startMicMeter()
+    }
+
+    /** One attempt. Returns null when there is nothing more to try, or what went wrong when it is worth another go. */
+    private suspend fun open(mine: Int, recovering: Boolean): String? {
+        closeRoom()
+        // The meter and the live both need the microphone, and only one of them can have it.
+        stopMicMeter()
+        opening = true
+        droppedWhileOpening = false
+        _state.update {
+            it.copy(
+                link = if (recovering) LiveLinkState.Reconnecting else LiveLinkState.Connecting,
+                localPreview = LiveLogic.localPreviewWhileConnecting(),
+                previewActive = publishing && it.cameraOn,
+                error = null
+            )
+        }
+        var created: Room? = null
+        try {
+            val reply = tokens?.invoke() ?: return null
+            if (mine != generation) return null
+            val token = reply.token
+            if (token == null) {
+                if (reply.retry) return reply.error
+                failed(reply.error)
+                return null
+            }
+            if (LiveLogic.keysMissing(token)) {
+                _state.update {
+                    it.copy(
+                        link = LiveLinkState.LocalPreview, localPreview = true, previewActive = publishing && it.cameraOn,
+                        keysConfigured = false, error = null
+                    )
+                }
+                if (publishing) startMicMeter()
+                return null
+            }
+            _state.update { it.copy(keysConfigured = true) }
+            if (publishing) useCameraX() else LiveService.stop(appContext)
+            created = createRoom()
+            room = created
+            listen(created)
+            created.connect(LiveLogic.normalizeLiveKitUrl(token.url), token.token!!)
+            if (mine != generation) return null
+            var problem: String? = null
+            if (publishing) {
+                LiveService.start(appContext)
+                problem = publishMic(created)
+                if (mine != generation) return null
+                if (_state.value.cameraOn) problem = publishCamera(created) ?: problem
+                if (mine != generation) return null
+            }
+            if (droppedWhileOpening) return "The connection dropped"
+            refreshTracks(created)
+            val noPicture = publishing && _state.value.cameraOn && _state.value.localVideo == null
+            _state.update {
+                it.copy(link = LiveLinkState.Connected, localPreview = noPicture, previewActive = noPicture, error = problem)
+            }
+            return null
+        } catch (e: CancellationException) {
+            if (created != null && room === created) closeRoom()
+            throw e
+        } catch (t: Throwable) {
+            if (mine != generation) return null
+            closeRoom()
+            return t.message ?: "Couldn't reach the live"
+        } finally {
+            opening = false
+        }
+    }
+
+    /**
+     * People on stage use Android's call audio, which cancels the echo of their own speaker. Viewers only
+     * listen, so they get full-quality media audio.
+     *
+     * Automatic gain is off on purpose. It turns the mic up when the room is quiet, and that is what
+     * drives a faint echo from a nearby phone up into a howl.
+     */
+    private fun createRoom(): Room = LiveKit.create(
+        appContext,
+        options = RoomOptions(
+            audioTrackCaptureDefaults = LocalAudioTrackOptions(
+                noiseSuppression = !music,
+                echoCancellation = true,
+                autoGainControl = false,
+                highPassFilter = !music,
+                typingNoiseDetection = !music
+            ),
+            audioTrackPublishDefaults = AudioTrackPublishDefaults(
+                audioBitrate = if (music) AudioPresets.MUSIC_HIGH_QUALITY.maxBitrate else AudioPresets.MUSIC.maxBitrate,
+                dtx = !music
+            )
+        ),
+        overrides = LiveKitOverrides(
+            audioOptions = AudioOptions(
+                audioOutputType = if (publishing) AudioType.CallAudioType() else AudioType.MediaAudioType()
+            )
+        )
+    )
+
+    fun disconnect() {
+        generation++
+        recoverJob?.cancel()
+        recoverJob = null
+        tokens = null
+        closeRoom()
+        stopMicMeter()
+        LiveService.stop(appContext)
+        previewCamera = null
+        _state.value = LiveEngineState()
+    }
+
+    private fun closeRoom() {
+        val old = room
+        room = null
+        eventsJob?.cancel()
+        eventsJob = null
+        torchJob?.cancel()
+        torchJob = null
+        liveCamera = null
+        runCatching { screenAudio?.releaseAudioResources() }
+        screenAudio = null
+        micEar?.let { (track, sink) -> runCatching { track.removeSink(sink) } }
+        micEar = null
+        micHowling = false
+        ears.values.forEach { it.release() }
+        ears.clear()
+        if (old != null) {
+            runCatching { old.disconnect() }
+            runCatching { old.release() }
+        }
+        releaseCameraX()
+        _state.update {
+            it.copy(
+                localVideo = null, remoteVideo = emptyMap(), remoteScreens = emptyMap(), present = emptySet(),
+                speakingIds = emptySet(), sharingScreen = false, howling = false, quality = LiveQuality.Unknown
+            )
+        }
+    }
+
+    private fun onDropped(from: Room, reason: DisconnectReason) {
+        if (room !== from || reason == DisconnectReason.CLIENT_INITIATED) return
+        if (opening) { droppedWhileOpening = true; return }
+        val final = LiveLogic.finalDropMessage(reason.name)
+        if (final != null) {
+            generation++
+            closeRoom()
+            failed(final)
+            return
+        }
+        _state.update { it.copy(link = LiveLinkState.Reconnecting) }
+        val mine = ++generation
+        recoverJob?.cancel()
+        recoverJob = scope.launch { run(mine, recovering = true) }
+    }
+
+    // Camera and light
+
+    private fun useCameraX() {
+        if (cameraProvider != null) return
+        cameraLife.registry.currentState = Lifecycle.State.RESUMED
+        val provider = CameraXHelper.createCameraProvider(cameraLife)
+        if (!provider.isSupported(appContext)) return
+        CameraCapturerUtils.registerCameraProvider(provider)
+        cameraProvider = provider
+    }
+
+    private fun releaseCameraX() {
+        cameraProvider?.let { runCatching { CameraCapturerUtils.unregisterCameraProvider(it) } }
+        cameraProvider = null
+        if (cameraLife.registry.currentState != Lifecycle.State.INITIALIZED) {
+            cameraLife.registry.currentState = Lifecycle.State.CREATED
+        }
+    }
+
+    fun bindPreviewCamera(camera: Camera?) {
+        previewCamera = camera
         applyTorch()
     }
 
+    suspend fun setCamera(on: Boolean) {
+        _state.update {
+            it.copy(cameraOn = on, torch = it.torch && on, previewActive = on && it.localVideo == null, localPreview = on && it.localPreview)
+        }
+        applyTorch()
+        lock.withLock {
+            val r = room ?: return
+            // Taps can queue up here, so act on the latest wish and not on the tap that got us in.
+            val problem = if (_state.value.cameraOn) publishCamera(r) else {
+                quietly { r.localParticipant.setCameraEnabled(false) }
+                null
+            }
+            if (room !== r) return
+            refreshTracks(r)
+            val noPicture = _state.value.cameraOn && _state.value.localVideo == null
+            _state.update { it.copy(localPreview = noPicture, previewActive = noPicture, error = problem) }
+        }
+    }
+
+    suspend fun flipCamera() {
+        val next = !_state.value.frontCamera
+        _state.update { it.copy(frontCamera = next) }
+        lock.withLock {
+            val r = room ?: return
+            val wanted = if (_state.value.frontCamera) CameraPosition.FRONT else CameraPosition.BACK
+            val track = localCameraTrack(r) ?: return
+            if (track.options.position != wanted) quietly { track.switchCamera(position = wanted) }
+        }
+    }
+
+    fun setTorch(on: Boolean) {
+        _state.update { it.copy(torch = on) }
+        applyTorch()
+    }
+
+    /** The light belongs to whichever camera is open: the preview's before going live, the live one after. */
+    private fun applyTorch() {
+        val s = _state.value
+        val camera = liveCamera ?: previewCamera
+        val flash = camera != null && runCatching { camera.cameraInfo.hasFlashUnit() }.getOrDefault(false)
+        if (camera != null && flash) {
+            runCatching { camera.cameraControl.enableTorch(s.torch && s.cameraOn && !s.frontCamera) }
+        }
+        _state.update { it.copy(torchReady = it.frontCamera || camera == null || flash) }
+    }
+
+    /** CameraX hands over a new camera on every flip or restart, and each one starts with its light off. */
+    private fun followLiveCamera(track: LocalVideoTrack) {
+        torchJob?.cancel()
+        val cameras = track.capturer.getCameraX()
+        if (cameras == null) {
+            // No CameraX on this phone, so the light on the back camera is out of reach.
+            _state.update { it.copy(torchReady = it.frontCamera) }
+            return
+        }
+        torchJob = scope.launch {
+            cameras.collect { camera ->
+                liveCamera = camera
+                if (camera != null) applyTorch()
+            }
+        }
+    }
+
+    /** Null when the picture is out. 720p is the fallback for phones that cannot do 1080p. */
+    private suspend fun publishCamera(room: Room): String? {
+        _state.update { it.copy(previewActive = false) }
+        // CameraX takes the camera over from the preview by itself. Without it the preview has to let go first.
+        if (cameraProvider == null) delay(450)
+        var problem: String? = null
+        for (fullHd in listOf(true, false)) {
+            if (!fullHd) {
+                quietly { room.localParticipant.setCameraEnabled(false) }
+                delay(400)
+            }
+            problem = tryCamera(room, _state.value.frontCamera, fullHd)
+            val track = localCameraTrack(room)
+            if (problem == null && track != null) {
+                followLiveCamera(track)
+                return null
+            }
+        }
+        return problem ?: "The camera didn't start"
+    }
+
+    private suspend fun tryCamera(room: Room, front: Boolean, fullHd: Boolean): String? = try {
+        val position = if (front) CameraPosition.FRONT else CameraPosition.BACK
+        val me = room.localParticipant
+        me.videoTrackCaptureDefaults = LocalVideoTrackOptions(
+            position = position,
+            captureParams = if (fullHd) VideoPreset169.H1080.capture else VideoPreset169.H720.capture
+        )
+        me.videoTrackPublishDefaults = VideoTrackPublishDefaults(
+            videoEncoding = VideoEncoding(maxBitrate = if (fullHd) 3_000_000 else 1_800_000, maxFps = 30),
+            simulcast = fullHd,
+            videoCodec = "VP8",
+            simulcastLayers = if (fullHd) listOf(VideoPreset169.H720, VideoPreset169.H360) else null
+        )
+        val published = me.setCameraEnabled(true)
+        val track = localCameraTrack(room)
+        // Turning the camera back on reuses the old track, which may face the other way by now.
+        if (track != null && track.options.position != position) quietly { track.switchCamera(position = position) }
+        if (published && track != null) null else "The camera didn't start"
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        t.message ?: "The camera didn't start"
+    }
+
+    private fun localCameraTrack(room: Room): LocalVideoTrack? =
+        room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+
+    // Sound
+
+    suspend fun setMic(on: Boolean) {
+        _state.update { it.copy(micOn = on) }
+        lock.withLock { room?.let { publishMic(it) } }
+    }
+
+    private suspend fun publishMic(room: Room): String? {
+        repeat(2) {
+            var ok = false
+            quietly { ok = room.localParticipant.setMicrophoneEnabled(_state.value.micOn) }
+            if (ok) {
+                watchMic(room)
+                return null
+            }
+            delay(200)
+        }
+        return if (_state.value.micOn) "The microphone didn't start" else null
+    }
+
+    /** A viewer's own mute. It only affects this phone. */
+    fun setListening(on: Boolean) {
+        _state.update { it.copy(listening = on) }
+        ears.values.forEach { it.apply() }
+    }
+
+    private fun micTrack(room: Room): LocalAudioTrack? =
+        room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+
+    private fun watchMic(room: Room) {
+        val track = micTrack(room) ?: return
+        if (micEar?.first === track) return
+        micEar?.let { (old, sink) -> runCatching { old.removeSink(sink) } }
+        val guard = HowlGuard(if (music) HowlDetector.HOLD_MUSIC_MS else HowlDetector.HOLD_VOICE_MS)
+        val sink = PcmSink { samples, count, rate ->
+            // The host cannot silence someone else's speaker, but can be told that it is what they are hearing.
+            guard.process(samples, count, rate)
+            if (guard.tripped != micHowling) {
+                micHowling = guard.tripped
+                scope.launch(Dispatchers.Main) { refreshHowling() }
+            }
+            var peak = 0f
+            for (i in 0 until count) peak = max(peak, abs(samples[i]))
+            _micLevel.value = if (_state.value.micOn) peak.coerceIn(0f, 1f) else 0f
+        }
+        runCatching { track.addSink(sink) }
+        micEar = track to sink
+    }
+
+    /** Listens to one voice before it reaches the speaker, and turns it down if it starts to howl. */
+    private inner class Ear(val track: RemoteAudioTrack) {
+        private val guard = HowlGuard(if (music) HowlDetector.HOLD_MUSIC_MS else HowlDetector.HOLD_VOICE_MS)
+        @Volatile private var wanted = 1f
+        private var applied = 1f
+        private var heard = false
+        private val sink = PcmSink { samples, count, rate ->
+            val gain = guard.process(samples, count, rate)
+            val howling = guard.tripped
+            if (abs(gain - wanted) > 0.02f || (gain != wanted && (gain == 0f || gain == 1f)) || howling != heard) {
+                wanted = gain
+                heard = howling
+                // Volume is set through WebRTC's own threads, so never from the audio thread itself.
+                scope.launch(Dispatchers.Main) { apply(); refreshHowling() }
+            }
+        }
+
+        val howling: Boolean get() = guard.tripped
+
+        init {
+            runCatching { track.addSink(sink) }
+            apply()
+        }
+
+        fun apply() {
+            val volume = if (_state.value.listening) wanted else 0f
+            if (volume == applied) return
+            applied = volume
+            runCatching { track.setVolume(volume.toDouble()) }
+        }
+
+        fun release() { runCatching { track.removeSink(sink) } }
+    }
+
+    private fun refreshHowling() {
+        val now = micHowling || ears.values.any { it.howling }
+        if (now != _state.value.howling) _state.update { it.copy(howling = now) }
+    }
+
+    /** Mic level before going live. Never runs alongside the live's own microphone. */
     fun startMicMeter() {
-        if (meterJob?.isActive == true) return
+        if (meterJob?.isActive == true || room != null) return
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         meterJob = scope.launch(Dispatchers.IO) {
-            val granted = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return@launch
             val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) return@launch
             val recorder = runCatching {
-                AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    16_000,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    min * 2
-                )
+                AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2)
             }.getOrNull() ?: return@launch
             val buf = ShortArray(min)
             try {
                 recorder.startRecording()
                 while (isActive) {
                     val n = recorder.read(buf, 0, buf.size)
-                    if (n > 0) {
-                        var peak = 0
-                        for (i in 0 until n) peak = max(peak, abs(buf[i].toInt()))
-                        val level = (peak / 32768f).coerceIn(0f, 1f)
-                        _state.value = _state.value.copy(micLevel = level)
-                    }
+                    var peak = 0
+                    for (i in 0 until n) peak = max(peak, abs(buf[i].toInt()))
+                    _micLevel.value = (peak / 32768f).coerceIn(0f, 1f)
                     delay(50)
                 }
             } catch (e: CancellationException) {
@@ -177,325 +646,150 @@ internal class LiveEngine(private val appContext: Context) {
     fun stopMicMeter() {
         meterJob?.cancel()
         meterJob = null
-        _state.value = _state.value.copy(micLevel = 0f)
+        _micLevel.value = 0f
     }
 
-    suspend fun connect(token: LiveToken, publish: Boolean) {
-        if (LiveLogic.keysMissing(token)) {
-            _state.value = _state.value.copy(
-                link = LiveLinkState.LocalPreview,
-                localPreview = true,
-                previewActive = _state.value.cameraOn,
-                keysConfigured = false,
-                error = null
-            )
-            startMicMeter()
-            return
-        }
-        disconnectRoomOnly()
-        stopMicMeter()
-        // Keep CameraX preview up until LiveKit is connected and a local video track exists.
-        // localPreview stays false while Connecting so the keys-missing banner cannot flash.
-        _state.value = _state.value.copy(
-            link = LiveLinkState.Connecting,
-            localPreview = LiveLogic.localPreviewWhileConnecting(),
-            previewActive = _state.value.cameraOn,
-            keysConfigured = true,
-            error = null
-        )
-        try {
-            val created = LiveKit.create(
-                appContext,
-                overrides = LiveKitOverrides(
-                    audioOptions = AudioOptions(audioOutputType = AudioType.MediaAudioType())
+    // Screen sharing
+
+    /** [permission] is what Android returned when the host agreed to share. It works once. */
+    @SuppressLint("MissingPermission")
+    suspend fun startScreenShare(permission: Intent): Boolean = lock.withLock {
+        val r = room ?: return false
+        val ok = try {
+            r.localParticipant.setScreenShareEnabled(
+                true,
+                ScreenCaptureParams(
+                    mediaProjectionPermissionResultData = permission,
+                    notificationId = LiveService.SCREEN_NOTIFICATION_ID,
+                    notification = LiveService.notification(appContext, "Sharing your screen on Orbit"),
+                    onStop = { scope.launch { stopScreenShare() } }
                 )
             )
-            room = created
-            listen(created)
-            // LiveKit Android 2.23.1 Room.connect is a suspend function that owns its dispatcher.
-            created.connect(LiveLogic.normalizeLiveKitUrl(token.url), token.token!!)
-            var cameraError: String? = null
-            if (publish) {
-                runLive { created.localParticipant.setMicrophoneEnabled(_state.value.micOn) }
-                if (_state.value.cameraOn) {
-                    // Release CameraX before LiveKit opens Camera2 so the camera is claimed once.
-                    _state.value = _state.value.copy(previewActive = false)
-                    delay(450)
-                    cameraError = enableCamera(created, _state.value.frontCamera)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+        if (ok && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Mixes the game's sound in with the host's voice. Games may opt out, and then only the voice goes out.
+            runCatching {
+                val screen = r.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track
+                val audio = ScreenAudioCapturer.createFromScreenShareTrack(screen)
+                if (audio != null) {
+                    audio.gain = 0.6f
+                    micTrack(r)?.setAudioBufferCallback(audio)
+                    screenAudio = audio
                 }
             }
-            refreshTracks(created)
-            val localVideo = _state.value.localVideo
-            val keepPreview = publish && _state.value.cameraOn && localVideo == null
-            if (keepPreview && cameraError.isNullOrBlank()) {
-                cameraError = "Camera track did not publish"
-            }
-            _state.value = _state.value.copy(
-                link = LiveLinkState.Connected,
-                localPreview = keepPreview,
-                previewActive = keepPreview,
-                participantCount = 1 + created.remoteParticipants.size,
-                keysConfigured = true,
-                error = if (keepPreview) cameraError else null
-            )
-            if (keepPreview) startMicMeter()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            disconnectRoomOnly()
-            _state.value = _state.value.copy(
-                link = LiveLinkState.LocalPreview,
-                localPreview = true,
-                previewActive = _state.value.cameraOn,
-                keysConfigured = true,
-                error = t.message ?: "Couldn't reach LiveKit"
-            )
-            startMicMeter()
         }
+        refreshTracks(r)
+        ok
     }
 
-    suspend fun setMic(on: Boolean) {
-        _state.value = _state.value.copy(micOn = on)
-        runLive { room?.localParticipant?.setMicrophoneEnabled(on) }
+    suspend fun stopScreenShare() = lock.withLock {
+        val r = room ?: return@withLock
+        runCatching { micTrack(r)?.setAudioBufferCallback(null) }
+        runCatching { screenAudio?.releaseAudioResources() }
+        screenAudio = null
+        quietly { r.localParticipant.setScreenShareEnabled(false) }
+        refreshTracks(r)
     }
 
-    suspend fun setCamera(on: Boolean) {
-        _state.value = _state.value.copy(
-            cameraOn = on,
-            previewActive = on && (_state.value.localPreview || _state.value.localVideo == null),
-            localPreview = if (!on) false else _state.value.localPreview
-        )
-        val r = room ?: return
-        try {
-            var cameraError: String? = null
-            if (on) {
-                _state.value = _state.value.copy(previewActive = false)
-                delay(450)
-                cameraError = enableCamera(r, _state.value.frontCamera)
-            } else {
-                runLive { r.localParticipant.setCameraEnabled(false) }
-            }
-            refreshTracks(r)
-            if (on && _state.value.localVideo == null) {
-                _state.value = _state.value.copy(
-                    localPreview = true,
-                    previewActive = true,
-                    error = cameraError ?: "Camera track did not publish"
-                )
-            } else if (on) {
-                _state.value = _state.value.copy(localPreview = false, previewActive = false, error = null)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            _state.value = _state.value.copy(
-                localPreview = on,
-                previewActive = on,
-                cameraOn = on,
-                error = t.message ?: "Couldn't start the camera"
-            )
-        }
-    }
+    // Messages between phones
 
-    suspend fun flipCamera() {
-        val next = !_state.value.frontCamera
-        _state.value = _state.value.copy(frontCamera = next)
-        try {
-            val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-            if (track != null) {
-                track.switchCamera(position = if (next) CameraPosition.FRONT else CameraPosition.BACK)
-            }
-            applyTorch()
-            room?.let { refreshTracks(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-        }
-    }
-
-    fun setTorch(on: Boolean) {
-        _state.value = _state.value.copy(torch = on)
-        try {
-            applyTorch()
-            val track = room?.localParticipant?.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-            val hardware = on && !_state.value.frontCamera
-            track?.javaClass?.methods?.firstOrNull { it.name == "enableTorch" && it.parameterTypes.size == 1 }
-                ?.invoke(track, hardware)
-        } catch (_: Throwable) {
-        }
-    }
-
-    suspend fun publishReaction() {
-        val payload = JSONObject().put("t", "spark").put("n", 1).toString().toByteArray()
-        runCatching { room?.localParticipant?.publishData(payload) }
-    }
-
-    fun disconnect() {
-        try {
-            stopMicMeter()
-            disconnectRoomOnly()
-            camera = null
-            _state.value = LiveEngineState()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            room = null
-            camera = null
-            _state.value = LiveEngineState()
-        }
-    }
-
-    private fun disconnectRoomOnly() {
-        eventsJob?.cancel()
-        eventsJob = null
-        runCatching { room?.disconnect() }
-        runCatching { room?.release() }
-        room = null
-    }
-
-    private suspend fun enableCamera(room: Room, front: Boolean): String? {
-        val first = publishCamera(room, front, fullHd = true)
-        if (first == null && localCameraTrack(room) != null) return null
-        runLive { room.localParticipant.setCameraEnabled(false) }
-        delay(400)
-        val second = publishCamera(room, front, fullHd = false)
-        if (second == null && localCameraTrack(room) != null) return null
-        return second ?: first ?: "Camera failed to publish"
-    }
-
-    private suspend fun publishCamera(room: Room, front: Boolean, fullHd: Boolean): String? {
+    /** [to] is an account id, or null for everyone. [reliable] messages are resent if they get lost. */
+    suspend fun send(message: String, to: String? = null, reliable: Boolean = true): Boolean {
+        val r = room ?: return false
+        if (_state.value.link != LiveLinkState.Connected) return false
         return try {
-            val capture = if (fullHd) {
-                runCatching { VideoPreset169.H1080.capture }.getOrElse {
-                    VideoCaptureParameter(1920, 1080, 30)
-                }
-            } else {
-                runCatching { VideoPreset169.H720.capture }.getOrElse {
-                    VideoCaptureParameter(1280, 720, 30)
-                }
-            }
-            val options = LocalVideoTrackOptions(
-                position = if (front) CameraPosition.FRONT else CameraPosition.BACK,
-                captureParams = capture
-            )
-            room.localParticipant.videoTrackCaptureDefaults = options
-            room.localParticipant.videoTrackPublishDefaults = if (fullHd) {
-                VideoTrackPublishDefaults(
-                    videoEncoding = VideoEncoding(maxBitrate = 3_000_000, maxFps = 30),
-                    simulcast = true,
-                    videoCodec = "VP8",
-                    simulcastLayers = listOf(VideoPreset169.H720, VideoPreset169.H360)
-                )
-            } else {
-                VideoTrackPublishDefaults(
-                    videoEncoding = VideoEncoding(maxBitrate = 1_800_000, maxFps = 30),
-                    simulcast = false,
-                    videoCodec = "VP8"
-                )
-            }
-            val published = room.localParticipant.setCameraEnabled(true)
-            val track = localCameraTrack(room)
-            if (track != null && track.options.position != options.position) {
-                runCatching { track.switchCamera(position = options.position) }
-            }
-            when {
-                !published -> if (fullHd) "1080p camera publish returned false" else "720p camera publish returned false"
-                track == null -> if (fullHd) "1080p camera left no local video track" else "720p camera left no local video track"
-                else -> null
-            }
+            r.localParticipant.publishData(
+                message.toByteArray(),
+                if (reliable) DataPublishReliability.RELIABLE else DataPublishReliability.LOSSY,
+                LiveToolLogic.TOPIC,
+                to?.let { listOf(Participant.Identity(it)) }
+            ).isSuccess
         } catch (e: CancellationException) {
             throw e
-        } catch (t: Throwable) {
-            t.message ?: t.javaClass.simpleName
+        } catch (_: Throwable) {
+            false
         }
-    }
-
-    private fun localCameraTrack(room: Room): LocalVideoTrack? =
-        room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-
-    private fun applyTorch() {
-        val cam = camera ?: return
-        val enable = _state.value.torch && !_state.value.frontCamera && cam.cameraInfo.hasFlashUnit()
-        runCatching { cam.cameraControl.enableTorch(enable) }
     }
 
     private fun listen(room: Room) {
         eventsJob?.cancel()
         eventsJob = scope.launch {
-            try {
-                room.events.collect { event ->
-                    when (event) {
-                        is RoomEvent.Reconnecting -> _state.value = _state.value.copy(link = LiveLinkState.Reconnecting)
-                        is RoomEvent.Reconnected -> {
-                            _state.value = _state.value.copy(link = LiveLinkState.Connected)
-                            refreshTracks(room)
-                        }
-                        is RoomEvent.Disconnected -> _state.value = _state.value.copy(link = LiveLinkState.Failed)
-                        is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed,
-                        is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
-                        is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
-                        is RoomEvent.LocalTrackSubscribed,
-                        is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished,
-                        is RoomEvent.TrackPublicationFailed -> refreshTracks(room)
-                        is RoomEvent.ConnectionQualityChanged -> {
-                            if (event.participant == room.localParticipant) {
-                                _state.value = _state.value.copy(quality = mapQuality(event.quality))
-                            }
-                        }
-                        is RoomEvent.ActiveSpeakersChanged -> {
-                            _state.value = _state.value.copy(
-                                speakingIds = event.speakers.mapNotNull { it.identity?.value ?: it.sid.value }.toSet()
-                            )
-                        }
-                        else -> Unit
-                    }
+            room.events.collect { event ->
+                try {
+                    handle(room, event)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // One bad event must not stop the rest from being heard.
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
             }
+        }
+    }
+
+    private fun handle(room: Room, event: RoomEvent) {
+        when (event) {
+            is RoomEvent.Reconnecting -> _state.update { it.copy(link = LiveLinkState.Reconnecting) }
+            is RoomEvent.Reconnected -> {
+                if (!opening) _state.update { it.copy(link = LiveLinkState.Connected) }
+                refreshTracks(room)
+                _joined.tryEmit(Unit)
+            }
+            is RoomEvent.Disconnected -> onDropped(room, event.reason)
+            is RoomEvent.ParticipantConnected -> { refreshTracks(room); _joined.tryEmit(Unit) }
+            is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed,
+            is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
+            is RoomEvent.ParticipantDisconnected, is RoomEvent.LocalTrackSubscribed,
+            is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished,
+            is RoomEvent.TrackPublicationFailed -> refreshTracks(room)
+            is RoomEvent.DataReceived -> {
+                val from = event.participant?.identity?.value
+                if (event.topic == LiveToolLogic.TOPIC && from != null) {
+                    LiveToolLogic.decode(String(event.data), System.currentTimeMillis())?.let { _incoming.tryEmit(LiveIncoming(from, it)) }
+                }
+            }
+            is RoomEvent.ConnectionQualityChanged ->
+                if (event.participant == room.localParticipant) _state.update { it.copy(quality = LiveLogic.qualityFromLiveKit(event.quality.name)) }
+            is RoomEvent.ActiveSpeakersChanged -> _state.update { s ->
+                s.copy(speakingIds = event.speakers.mapNotNull { it.identity?.value }.toSet())
+            }
+            else -> Unit
         }
     }
 
     private fun refreshTracks(room: Room) {
-        try {
-            val publication = room.localParticipant.getTrackPublication(Track.Source.CAMERA)
-            val local = publication?.track as? VideoTrack
-            val remotes = mutableMapOf<String, VideoTrack>()
-            room.remoteParticipants.values.forEach { p ->
-                val track = p.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-                val key = p.identity?.value ?: p.sid.value
-                if (track != null) remotes[key] = track
-            }
-            val micPub = room.localParticipant.getTrackPublication(Track.Source.MICROPHONE)
-            val connecting = _state.value.link == LiveLinkState.Connecting
-            _state.value = _state.value.copy(
-                localVideo = local,
-                remoteVideo = remotes,
-                participantCount = 1 + room.remoteParticipants.size,
-                localPreview = when {
-                    connecting -> LiveLogic.localPreviewWhileConnecting()
-                    local != null -> false
-                    _state.value.cameraOn -> true
-                    else -> _state.value.localPreview
-                },
-                previewActive = if (connecting) _state.value.previewActive else _state.value.cameraOn && local == null,
-                micOn = if (micPub != null) micPub.muted != true else _state.value.micOn,
-                error = if (local != null) null else _state.value.error
-            )
-        } catch (_: Throwable) {
+        if (this.room !== room) return
+        val video = mutableMapOf<String, VideoTrack>()
+        val screens = mutableMapOf<String, VideoTrack>()
+        val voices = mutableMapOf<String, RemoteAudioTrack>()
+        room.remoteParticipants.values.forEach { p ->
+            val who = p.identity?.value ?: return@forEach
+            p.getTrackPublication(Track.Source.CAMERA)?.takeIf { !it.muted }?.let { pub -> (pub.track as? VideoTrack)?.let { video[who] = it } }
+            (p.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack)?.let { screens[who] = it }
+            p.audioTrackPublications.forEach { (pub, track) -> (track as? RemoteAudioTrack)?.let { voices[pub.sid] = it } }
         }
+        (ears.keys - voices.keys).forEach { ears.remove(it)?.release() }
+        voices.forEach { (sid, track) ->
+            if (ears[sid]?.track !== track) {
+                ears.remove(sid)?.release()
+                ears[sid] = Ear(track)
+            }
+        }
+        val mine = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.takeIf { !it.muted }?.track as? VideoTrack
+        val sharing = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track != null
+        _state.update {
+            it.copy(
+                localVideo = mine, remoteVideo = video, remoteScreens = screens, sharingScreen = sharing,
+                present = room.remoteParticipants.values.mapNotNull { p -> p.identity?.value }.toSet()
+            )
+        }
+        refreshHowling()
     }
 
-    private fun mapQuality(q: ConnectionQuality) = when (q) {
-        ConnectionQuality.EXCELLENT -> LiveQuality.Excellent
-        ConnectionQuality.GOOD -> LiveQuality.Good
-        ConnectionQuality.POOR -> LiveQuality.Poor
-        ConnectionQuality.LOST -> LiveQuality.Lost
-        else -> LiveQuality.Unknown
-    }
-
-    private suspend fun runLive(block: suspend () -> Unit) {
+    private suspend fun quietly(block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -505,11 +799,28 @@ internal class LiveEngine(private val appContext: Context) {
     }
 }
 
+/** Turns WebRTC's 16-bit sound into mono samples from -1 to 1. Called on an audio thread. */
+private class PcmSink(private val onSamples: (FloatArray, Int, Int) -> Unit) : AudioTrackSink {
+    private var mono = FloatArray(0)
+
+    override fun onData(data: ByteBuffer, bitsPerSample: Int, sampleRate: Int, channels: Int, frames: Int, captureTimeMs: Long) {
+        if (bitsPerSample != 16 || channels <= 0) return
+        val pcm = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).also { it.rewind() }.asShortBuffer()
+        val count = min(frames, pcm.remaining() / channels)
+        if (mono.size < count) mono = FloatArray(count)
+        for (i in 0 until count) {
+            var sum = 0
+            for (c in 0 until channels) sum += pcm.get(i * channels + c)
+            mono[i] = sum / (32768f * channels)
+        }
+        onSamples(mono, count, sampleRate)
+    }
+}
+
 @Composable
 internal fun LiveCameraPreview(
     engine: LiveEngine,
     front: Boolean,
-    torch: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -522,42 +833,28 @@ internal fun LiveCameraPreview(
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    var boundCamera by remember { mutableStateOf<Camera?>(null) }
     DisposableEffect(enabled, front, lifecycleOwner) {
         var disposed = false
         var provider: ProcessCameraProvider? = null
+        var mine: Preview? = null
+        // Lets go of this preview only. unbindAll() here would also switch off the live camera that just took over.
         fun unbindQuietly() {
-            boundCamera = null
-            engine.bindPreviewCamera(null, front)
-            runCatching { provider?.unbindAll() }
+            engine.bindPreviewCamera(null)
+            runCatching { mine?.let { provider?.unbind(it) } }
         }
-        if (!enabled) {
-            unbindQuietly()
-            return@DisposableEffect onDispose { unbindQuietly() }
-        }
+        if (!enabled) return@DisposableEffect onDispose { }
         val future = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val listener = Runnable {
-            if (disposed) return@Runnable
-            try {
+            if (disposed || !engine.state.value.previewActive) return@Runnable
+            runCatching {
                 val p = future.get()
-                if (disposed) {
-                    runCatching { p.unbindAll() }
-                    return@Runnable
-                }
-                provider = p
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 p.unbindAll()
-                val cam = p.bindToLifecycle(lifecycleOwner, selector, preview)
-                if (disposed) {
-                    runCatching { p.unbindAll() }
-                    return@Runnable
-                }
-                boundCamera = cam
-                engine.bindPreviewCamera(cam, front)
-                engine.setTorch(torch)
-            } catch (_: Throwable) {
+                provider = p
+                mine = preview
+                engine.bindPreviewCamera(p.bindToLifecycle(lifecycleOwner, selector, preview))
             }
         }
         future.addListener(listener, executor)
@@ -566,37 +863,23 @@ internal fun LiveCameraPreview(
             unbindQuietly()
         }
     }
-    LaunchedEffect(torch, boundCamera, front) {
-        val cam = boundCamera ?: return@LaunchedEffect
-        runCatching {
-            cam.cameraControl.enableTorch(torch && !front && cam.cameraInfo.hasFlashUnit())
-        }
-        engine.setTorch(torch)
-    }
     AndroidView(factory = { previewView }, modifier = modifier.fillMaxSize())
 }
 
-/** Soft Bone / warm-white screen fill so the front camera can light a face without an LED. */
+/** Soft Bone screen fill so the front camera can light a face without an LED. */
 @Composable
 internal fun LiveFrontFillLight(enabled: Boolean, modifier: Modifier = Modifier) {
     val view = LocalView.current
     DisposableEffect(enabled) {
         val window = (view.context as? Activity)?.window
-        val attrs = window?.attributes
-        val previous = attrs?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        if (enabled && window != null && attrs != null) {
-            attrs.screenBrightness = 1f
-            window.attributes = attrs
+        fun brightness(value: Float) {
+            window?.attributes = window?.attributes?.also { it.screenBrightness = value }
         }
-        onDispose {
-            if (window != null && attrs != null) {
-                attrs.screenBrightness = previous
-                window.attributes = attrs
-            }
-        }
+        if (enabled) brightness(1f)
+        onDispose { if (enabled) brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) }
     }
     if (!enabled) return
-    val glow = Color(0xFFFFF4E4)
+    val glow = OrbitBone
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(56.dp)
@@ -630,40 +913,46 @@ internal fun LiveKitVideo(
     engine: LiveEngine,
     track: VideoTrack?,
     mirror: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shows the whole picture with bars, for screens where the edges matter. */
+    fit: Boolean = false
 ) {
     val room = engine.room
     if (room == null || track == null) {
         Box(modifier.background(OrbitVoid))
         return
     }
-    AndroidView(
-        modifier = modifier.fillMaxSize(),
-        factory = { context ->
-            TextureViewRenderer(context).apply {
-                runCatching {
-                    room.initVideoRenderer(this)
-                    setMirror(mirror)
-                    track.addRenderer(this)
+    // A renderer belongs to one track. A new track, as after a reconnect, needs a new one or the picture freezes.
+    key(room, track) {
+        AndroidView(
+            modifier = modifier.fillMaxSize(),
+            factory = { context ->
+                TextureViewRenderer(context).apply {
+                    runCatching {
+                        room.initVideoRenderer(this)
+                        setScalingType(
+                            if (fit) RendererCommon.ScalingType.SCALE_ASPECT_FIT else RendererCommon.ScalingType.SCALE_ASPECT_FILL
+                        )
+                        track.addRenderer(this)
+                    }
                 }
+            },
+            update = { view -> runCatching { view.setMirror(mirror) } },
+            onRelease = { view ->
+                runCatching { track.removeRenderer(view) }
+                runCatching { view.release() }
             }
-        },
-        update = { view ->
-            runCatching { view.setMirror(mirror) }
-        },
-        onRelease = { view ->
-            runCatching { track.removeRenderer(view) }
-            runCatching { view.release() }
-        }
-    )
+        )
+    }
 }
 
 @Composable
 internal fun LiveAudioWaveform(
-    level: Float,
+    level: StateFlow<Float>,
     active: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val loud by level.collectAsState()
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(active) {
         while (active) {
@@ -671,7 +960,7 @@ internal fun LiveAudioWaveform(
             delay(16)
         }
     }
-    val energy = if (active) (0.18f + level * 0.82f) else 0.12f
+    val energy = if (active) (0.18f + loud * 0.82f) else 0.12f
     Canvas(modifier) {
         val mid = size.height / 2f
         val bars = 28
