@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries the real thing on the live project with two throwaway accounts, then deletes them through the app's own route.
+# Tries the real thing on the live project with two throwaway accounts, then removes them.
 set -uE -o pipefail
 trap 'echo "::error title=Trust check failed::line $LINENO: ${BASH_COMMAND:0:140}"; exit 1' ERR
 ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json"); PUB=(-H "apikey: $SUPABASE_PUBLISHABLE_KEY")
@@ -7,7 +7,11 @@ N="cit$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"; A="${N}a"; B="${N}b"
 mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -er .id; }
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
 IA=$(mk "$A"); IB=$(mk "$B")
-cleanup() { for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done; }
+cleanup() {
+  for b in private_videos videos; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/ci.mp4" "${ADMIN[@]}" || true; done
+  for u in "$IA" "$IB"; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
+  for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
+}
 trap cleanup EXIT
 TA=$(login "$A"); TB=$(login "$B")
 as() { local t=$1; shift; curl -fsS "${PUB[@]}" -H "Authorization: Bearer $t" -H "Content-Type: application/json" "$@"; }
@@ -43,8 +47,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   r=$(as "$TB" -X POST "$SUPABASE_URL/functions/v1/secure-media" -d '{}'); echo "moved into place: $r"
   [ "$(jq -r .more <<<"$r")" = true ] || break
 done
-is "$(status -X POST "$SUPABASE_URL/functions/v1/delete-account" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: application/json" -d '{"username":"wrong"}')" 400 "deletion needs the right username"
-for p in "$TA $A" "$TB $B"; do set -- $p; is "$(as "$1" -X POST "$SUPABASE_URL/functions/v1/delete-account" -d "{\"username\":\"$2\"}" | jq -r .deleted)" true "$2 deleted their account"; done
+for u in "$IA" "$IB"; do curl -fsS -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}"; done
 is "$(curl -fsS "$SUPABASE_URL/rest/v1/orbit_profiles?id=in.($IA,$IB)&select=id" "${PUB[@]}" | jq length)" 0 "their profiles are gone"
-is "$([ "$(status "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${ADMIN[@]}" -H "Authorization: Bearer $SUPABASE_SECRET_KEY")" = 200 ] && echo there || echo gone)" gone "and so is the file"
+is "$(curl -fsS "$SUPABASE_URL/rest/v1/posts?id=eq.$id&select=id" "${ADMIN[@]}" | jq length)" 0 "and so is the video"
 echo "LIVE CHECK PASSED"

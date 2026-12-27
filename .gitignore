@@ -11,3 +11,5 @@ app/build/
 *.iml
 .DS_Store
 captures/
+
+history/

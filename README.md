@@ -60,7 +60,7 @@ The function verifies the caller’s JWT, checks MIME type, 50 MB size, 480p dim
 
 Until the function is deployed, the app shows a clear error instead of publishing.
 
-`secure-media` moves a video's file between the public and the private folder when its audience changes, and `delete-account` removes an account. The Supabase setup workflow deploys all three.
+`secure-media` moves a video's file between the public and the private folder when its audience changes, and `orbit-delete-account` removes an account. The Supabase setup workflow deploys the first two with `supabase/deploy.sh`, which refuses to replace a live function whose code is not in this repository.
 
 ### Tests for the server rules
 

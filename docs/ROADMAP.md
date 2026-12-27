@@ -12,7 +12,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Reports reach a review screen, for a person, video, comment or message. Phone
 - [x] Decisions carry a rule and a reason, and can be appealed to a person. Phone
 - [x] Private accounts approve each follower. Phone
-- [x] Delete my account, for real. Phone
+- [ ] Delete my account, for real. Built; waiting to know what the live project's other `delete-account` belongs to
 - [x] Location is no longer readable on public posts
 - [x] Strangers can no longer write notifications (found while building this)
 - [x] Server rules are tested in an empty database before they reach the live one

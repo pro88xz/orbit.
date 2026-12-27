@@ -141,12 +141,13 @@ internal object TrustApi {
 
     suspend fun deleteAccount(c: Context, username: String): Problem = withContext(Dispatchers.IO) {
         val reply = Session.authedCall(
-            c, "POST", "functions/v1/delete-account", "application/json",
+            c, "POST", "functions/v1/orbit-delete-account", "application/json",
             JSONObject().put("username", username).toString().toByteArray()
         )
         when {
             reply.first in 200..299 -> null
             reply.first == 0 -> OFFLINE
+            reply.first == 404 -> "Deleting an account isn't switched on yet. Nothing was removed."
             else -> Session.errorMessage(reply.second, "Couldn't delete your account. Nothing was removed.")
         }
     }

@@ -1587,7 +1587,7 @@ begin
   return true;
 end $$;
 
--- Deleting an account. The delete-account Edge Function removes the files, calls this, then removes the login.
+-- Deleting an account. The orbit-delete-account Edge Function removes the files, calls this, then removes the login.
 
 create or replace function public.purge_account(p_user uuid)
 returns void language plpgsql security definer set search_path = public as $$

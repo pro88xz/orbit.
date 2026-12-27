@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
     const { error: login } = await admin.auth.admin.deleteUser(user.id);
     if (login) throw new Error(login.message);
   } catch (e) {
-    console.error("delete-account", user.id, e);
+    console.error("orbit-delete-account", user.id, e);
     return json(502, { error: "Couldn't finish deleting your account. Try again." });
   }
   return json(200, { deleted: true });
