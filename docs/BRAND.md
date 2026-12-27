@@ -128,6 +128,13 @@ Older screens that don't match yet. Fix them when you work on them, and don't co
 
 Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
 
+## The editor
+
+- Always Void. The video sits in the middle with 18 corners, tools along the bottom, one panel open at a time.
+- Looks are set in `Look`, as numbers that the preview and the finished video share. A look may change the mood. It may not lighten or darken people, and `EditTest` checks that on five skin tones.
+- Words on a video are Bone, Bone on a Void card, or Void on a Bone card. All three are drawn by `TextPainter`, never anywhere else, so what people see is what gets posted.
+- Next is a Bone button. Post, on the screen after it, is the Signal one.
+
 ## Nothing pretends
 
 - A button does its job or isn't there. No "coming soon".

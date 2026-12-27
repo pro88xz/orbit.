@@ -108,8 +108,7 @@ private val CfMuted = OrbitBone.copy(alpha = 0.60f)
 private val CfChip = OrbitVoid
 
 internal fun closeCreate(state: OrbitState) {
-    state.pickedVideo = null
-    state.openDraft = null
+    state.dropPicked()
     state.draftsOpen = false
     state.createOpen = false
 }
@@ -132,19 +131,28 @@ internal fun CreateFlow(state: OrbitState) {
     // Back steps out one level at a time; leaving the New video screen also cancels an upload.
     BackHandler {
         when {
-            picked != null -> { state.pickedVideo = null; state.openDraft = null }
+            picked != null && state.openDraft == null -> state.editing = true
+            picked != null -> state.dropPicked()
             state.draftsOpen -> state.draftsOpen = false
             else -> closeCreate(state)
         }
     }
     val videoContext = LocalContext.current
     LaunchedEffect(picked) { if (picked != null) rememberLastVideo(videoContext, picked) }
-    Box(Modifier.fillMaxSize().background(if (picked != null) OrbitTheme.colors.bg else OrbitVoid)) {
+    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
+            picked != null && state.editing -> EditorScreen(
+                picked, state.edit, onChange = { state.edit = it }, onNext = { state.editing = false },
+                onClose = {
+                    // A draft goes back to how it was saved. A new video goes back to the camera.
+                    val draft = state.openDraft
+                    if (draft == null) state.dropPicked() else { state.edit = draft.edit; state.editing = false }
+                }
+            )
             picked != null -> PostVideoScreen(state, picked)
             state.draftsOpen -> Box(Modifier.statusBarsPadding()) {
                 DraftsScreen(
-                    onOpen = { draft -> state.openDraft = draft; state.pickedVideo = Uri.fromFile(Drafts.file(videoContext, draft)) },
+                    onOpen = { draft -> state.openDraft(draft, Uri.fromFile(Drafts.file(videoContext, draft))) },
                     onClose = { state.draftsOpen = false }
                 )
             }
@@ -229,7 +237,7 @@ private fun CameraScreen(state: OrbitState) {
                 mute = CfMuted
             )
             val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                if (uri != null) state.pickedVideo = uri
+                if (uri != null) state.startEditing(uri)
             }
             Text(
                 "Import a video", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -249,7 +257,7 @@ private fun CameraCapture(state: OrbitState) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.pickedVideo = uri
+        if (uri != null) state.startEditing(uri)
     }
     var modeIndex by remember { mutableIntStateOf(1) }
     val mode = captureModes[modeIndex]
@@ -414,7 +422,7 @@ private fun CameraCapture(state: OrbitState) {
             else {
                 if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
                 setClips(emptyList())
-                state.pickedVideo = merged
+                state.startEditing(merged)
             }
         }
     }

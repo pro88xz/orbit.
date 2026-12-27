@@ -41,7 +41,12 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         // Temporary: phones are 64-bit ARM, and ML Kit's native OCR library is ~40 MB across four chip types.
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters += "arm64-v8a"
+            // For running the device tests on a computer: gradle connectedDebugAndroidTest -Porbit.emulator
+            if (project.hasProperty("orbit.emulator")) abiFilters += "x86_64"
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Orbit is in English. Its libraries bring their words in 80 more languages.
         resourceConfigurations += "en"
         buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
@@ -126,6 +131,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource:1.5.0")
     implementation("androidx.media3:media3-database:1.5.0")
     implementation("androidx.media3:media3-ui:1.5.0")
+    // The editor: colour, words and trimming, turned into one file on the phone.
+    implementation("androidx.media3:media3-transformer:1.5.0")
+    implementation("androidx.media3:media3-effect:1.5.0")
     // On-device text recognition, used to refuse videos that carry another app's watermark.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.credentials:credentials:1.3.0")
@@ -133,6 +141,8 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.json:json:20240303")
     // Live streaming. 2.23.1 is the last widely compatible line with Kotlin 2.0 / compileSdk 35.
     implementation("io.livekit:livekit-android:2.23.1")

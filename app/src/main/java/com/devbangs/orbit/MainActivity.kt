@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Comfort.load(this)
+        // Finished videos that were never posted, from a run that was cut short.
+        if (savedInstanceState == null) Thread { VideoMaker.clear(applicationContext) }.start()
         setContent {
             OrbitApp()
             Notice.Host()
@@ -219,6 +221,39 @@ class OrbitState {
     var draftsOpen by mutableStateOf(false)
     /** The draft on the "New video" screen, if that is where it came from. */
     internal var openDraft by mutableStateOf<Draft?>(null)
+    /** What was changed about the picked video, and whether the editor is showing or the screen that posts it. */
+    internal var edit by mutableStateOf(VideoEdit())
+    var editing by mutableStateOf(false)
+    /** Kept here so stepping back into the editor doesn't lose the caption. */
+    var postCaption by mutableStateOf("")
+    var postVisibility by mutableStateOf("public")
+
+    /** A new video from the camera or the gallery starts in the editor. */
+    fun startEditing(uri: android.net.Uri) {
+        edit = VideoEdit()
+        editing = true
+        pickedVideo = uri
+    }
+
+    /** A draft opens where it was saved, ready to post, with its changes in place. */
+    internal fun openDraft(draft: Draft, uri: android.net.Uri) {
+        openDraft = draft
+        edit = draft.edit
+        editing = false
+        postCaption = draft.caption
+        postVisibility = draft.visibility
+        pickedVideo = uri
+    }
+
+    /** Back to the camera or the list of drafts. */
+    fun dropPicked() {
+        pickedVideo = null
+        openDraft = null
+        edit = VideoEdit()
+        editing = false
+        postCaption = ""
+        postVisibility = "public"
+    }
     /** Handle of another person's public profile, or null when that screen is closed. */
     var publicProfileHandle by mutableStateOf<String?>(null)
     var profilePlayerPosts by mutableStateOf<List<FeedPost>>(emptyList())

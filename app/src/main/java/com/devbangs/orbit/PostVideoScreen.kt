@@ -3,9 +3,7 @@ package com.devbangs.orbit
 import androidx.core.content.FileProvider
 import java.io.File
 import android.content.Intent
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +34,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,17 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private data class PublishVideoInfo(val durationMs: Long, val sizeBytes: Long, val width: Int = 0, val height: Int = 0)
 
 private enum class PostSheet { Visibility, Share, Original }
 
@@ -80,11 +70,16 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val scope = rememberCoroutineScope()
     val c = OrbitTheme.colors
     val draft = remember { state.openDraft }
-    var caption by remember { mutableStateOf(draft?.caption.orEmpty()) }
+    var caption by state::postCaption
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var muted by remember { mutableStateOf(true) }
-    var visibility by remember { mutableStateOf(draft?.visibility ?: "public") }
+    var visibility by state::postVisibility
+    val edit = state.edit
+    // Made while the caption is being written, and thrown away if someone goes back to change something.
+    val made = remember(uri, edit) { MadeVideo(state.scope ?: scope, context.applicationContext, uri, edit) }
+    DisposableEffect(made) { onDispose { made.discard() } }
+    var waiting by remember { mutableStateOf(false) }
     var shareAfter by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<PostSheet?>(null) }
@@ -94,26 +89,9 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val keyboard = LocalSoftwareKeyboardController.current
 
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked != null && progress == null) state.pickedVideo = picked
+        if (picked != null && progress == null && !waiting) state.startEditing(picked)
     }
-    val info by produceState<PublishVideoInfo?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            val size = videoSize(context.contentResolver, uri)
-            val meta = runCatching {
-                val r = MediaMetadataRetriever()
-                try {
-                    r.setDataSource(context, uri)
-                    Triple(
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    )
-                } finally { r.release() }
-            }.getOrDefault(Triple(0L, 0, 0))
-            PublishVideoInfo(meta.first, size, meta.second, meta.third)
-        }
-    }
-    val tooBig = (info?.sizeBytes ?: -1L) > SupabaseApi.MAX_VIDEO_BYTES
+    val info by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
     val scan by produceState<WatermarkCheck.Result?>(null, uri) {
         value = try {
             WatermarkCheck.scan(context, uri)
@@ -134,27 +112,9 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     }
     val scanning = scan == null || quality == null
     val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
-    val canPost = !tooBig && scan is WatermarkCheck.Result.Clear && quality == ""
+    val canPost = scan is WatermarkCheck.Result.Clear && quality == ""
 
-    val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            playWhenReady = true
-            prepare()
-        }
-    }
-    DisposableEffect(player) {
-        val lifecycle = (context as? ComponentActivity)?.lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
-            else if (event == Lifecycle.Event.ON_START) player.play()
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); player.release() }
-    }
-    LaunchedEffect(muted, player) { player.volume = if (muted) 0f else 1f }
+    val player = rememberEditPlayer(uri, edit, silent = muted)
 
     fun insertToken(token: String) {
         if (uploading) return
@@ -167,7 +127,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         if (saving) return
         saving = true
         scope.launch {
-            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility)
+            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit)
             saving = false
             if (saved == null) {
                 Notice.show("Couldn't save this draft. Your phone may be out of space.")
@@ -179,46 +139,51 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     }
 
     fun shareLocal() {
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = videoMime(context.contentResolver, uri)
-            // Another app may not open Orbit's own files directly, so a draft goes out through a one-time pass.
-            putExtra(
-                Intent.EXTRA_STREAM,
-                if (uri.scheme == "file") FileProvider.getUriForFile(context, "${context.packageName}.files", File(uri.path.orEmpty())) else uri
-            )
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        scope.launch {
+            waiting = true
+            val ready = made.ready()
+            waiting = false
+            if (ready == null) {
+                Notice.show("Couldn't make this video on this phone")
+                return@launch
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = videoMime(context.contentResolver, ready)
+                // Another app may not open Orbit's own files directly, so they go out through a one-time pass.
+                putExtra(
+                    Intent.EXTRA_STREAM,
+                    if (ready.scheme == "file") FileProvider.getUriForFile(context, "${context.packageName}.files", File(ready.path.orEmpty())) else ready
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        context.startActivity(Intent.createChooser(send, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun publish() {
-        if (uploading || !canPost) return
+        if (uploading || waiting || !canPost) return
         if (Auth.email(context) == null) {
             error = "Sign in to share a video."
             return
         }
         error = null
-        progress = 0f
+        waiting = true
         scope.launch {
+            val ready = made.ready()
+            waiting = false
+            if (ready == null) {
+                error = "Couldn't make this video on this phone. Try again, or go back and change less."
+                return@launch
+            }
+            progress = 0f
             try {
                 val privacy = SupabaseApi.loadPrivacy(context)
                 val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
-                val meta = info ?: withContext(Dispatchers.IO) {
-                    val r = MediaMetadataRetriever()
-                    try {
-                        r.setDataSource(context, uri)
-                        PublishVideoInfo(
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
-                            -1L,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
-                            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                        )
-                    } finally { r.release() }
-                }
+                val meta = withContext(Dispatchers.IO) { videoFacts(context, ready) }
                 val post = SupabaseApi.publishVideo(
                     context = context,
                     resolver = context.contentResolver,
-                    uri = uri,
+                    uri = ready,
                     caption = caption.trim(),
                     width = meta.width,
                     height = meta.height,
@@ -277,8 +242,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         ) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(44.dp)) {
                 Icon(
-                    Ph.XBold, "Close", tint = c.ink,
-                    modifier = Modifier.align(Alignment.CenterStart).size(28.dp).noRippleClickable { state.pickedVideo = null; state.openDraft = null }
+                    Ph.ArrowLeftBold, "Back", tint = c.ink,
+                    modifier = Modifier.align(Alignment.CenterStart).size(28.dp).noRippleClickable { if (draft == null) state.editing = true else state.dropPicked() }
                 )
                 Text(
                     "New video", color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
@@ -293,7 +258,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                         Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(16.dp)).background(OrbitVoid)
                             .noRippleClickable { muted = !muted }
                     ) {
-                        VideoPlayer(player, Modifier.fillMaxSize())
+                        EditPreview(player, edit, info?.aspect ?: (9f / 16f), Modifier.align(Alignment.Center))
                         Box(
                             Modifier.align(Alignment.BottomStart).padding(8.dp).size(28.dp).clip(CircleShape)
                                 .background(OrbitVoid.copy(alpha = 0.55f)),
@@ -326,8 +291,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                             val meta = buildList {
-                                info?.durationMs?.takeIf { it > 0 }?.let { add(formatPublishDuration(it)) }
-                                info?.sizeBytes?.takeIf { it > 0 }?.let { add("%.1f MB".format(it / 1_048_576.0)) }
+                                info?.durationMs?.takeIf { it > 0 }?.let { add(formatPublishDuration(edit.keptMs(it))) }
+                                info?.takeIf { it.bytes > 0 && !MakeRules.mustMake(edit, it) }?.let { add("%.1f MB".format(it.bytes / 1_048_576.0)) }
                             }.joinToString(" · ")
                             if (meta.isNotBlank()) {
                                 Text(
@@ -342,15 +307,11 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-                        Row(
-                            Modifier.noRippleClickable(enabled = !uploading) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            PostAction(Ph.PencilSimpleLineBold, "Edit", !uploading && !waiting) { state.editing = true }
+                            PostAction(Ph.ArrowClockwiseBold, "Change", !uploading && !waiting) {
                                 pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Ph.ArrowClockwiseBold, "Change video", tint = c.ink, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Change video", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -410,13 +371,6 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 quality?.takeIf { it.isNotEmpty() }?.let {
                     Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
-                if (tooBig) {
-                    Text(
-                        "This video is ${(info?.sizeBytes ?: 0) / 1_048_576} MB. Orbit accepts videos up to 50 MB.",
-                        color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                }
                 error?.let {
                     Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
@@ -436,19 +390,20 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     Modifier.fillMaxWidth().height(52.dp)
                         .softDropShadow(OrbitVoid.copy(alpha = 0.24f), 26.dp, 14.dp, 5.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (canPost && !uploading) OrbitSignal else c.line)
-                        .noRippleClickable(enabled = canPost && !uploading) { publish() },
+                        .background(if (canPost && !uploading && !waiting) OrbitSignal else c.line)
+                        .noRippleClickable(enabled = canPost && !uploading && !waiting) { publish() },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         when {
+                            waiting -> made.progress?.let { "Making your video ${(it * 100).toInt()}%" } ?: "Getting it ready"
                             progress == null && scanning -> "Checking video…"
                             progress == null && !canPost -> "Can't share this video"
                             progress == null -> if (error != null) "Try again" else "Post"
                             progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
                             else -> "Going live…"
                         },
-                        color = if (canPost && !uploading) OrbitVoid else c.muted,
+                        color = if (canPost && !uploading && !waiting) OrbitVoid else c.muted,
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
@@ -457,7 +412,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     when { saving -> "Saving"; draft != null -> "Save changes to draft"; else -> "Save draft" },
                     color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
-                        .noRippleClickable(enabled = !uploading && !saving && !tooBig) { saveDraft() }
+                        .noRippleClickable(enabled = !uploading && !saving && !waiting) { saveDraft() }
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 )
             }
@@ -479,6 +434,16 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             ) { sheet = null }
             null -> Unit
         }
+    }
+}
+
+@Composable
+private fun PostAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = OrbitTheme.colors
+    Row(Modifier.heightIn(min = 44.dp).noRippleClickable(enabled = enabled, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.ink, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

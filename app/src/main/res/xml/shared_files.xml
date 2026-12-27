@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only drafts, and only the one being shared, for as long as the other app is open. -->
-<paths><files-path name="drafts" path="drafts/" /></paths>
+<!-- Drafts and finished videos, and only the one being shared, for as long as the other app is open. -->
+<paths>
+    <files-path name="drafts" path="drafts/" />
+    <cache-path name="made" path="made/" />
+</paths>
