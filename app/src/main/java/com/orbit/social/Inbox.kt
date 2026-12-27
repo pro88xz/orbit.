@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -125,6 +126,9 @@ internal fun InboxScreen(state: OrbitState) {
     val c = OrbitTheme.colors
     val sections = remember(notices, now / 60_000L) { InboxLogic.sections(notices, now) }
     val shown = remember(threads, query) { InboxLogic.search(threads, query) }
+    val friends = remember(state.friends, threads) {
+        InboxLogic.friendsFirst(state.friends.filter { !SafetyStore.isBlocked(context, it.username) }, threads)
+    }
 
     fun openTab(i: Int) {
         tab = i
@@ -158,19 +162,22 @@ internal fun InboxScreen(state: OrbitState) {
             failed && (if (tab == 0) threads.isEmpty() else notices.isEmpty()) -> CenteredState {
                 ErrorState("Inbox didn't load", "Check your connection and try again.") { scope.launch { loading = true; reload() } }
             }
-            tab == 0 && threads.isEmpty() -> EmptyState(
+            tab == 0 && threads.isEmpty() && friends.isEmpty() -> EmptyState(
                 "No messages yet",
                 "Find someone on Friends or Discover to start a conversation.",
                 action = "Find people",
                 onAction = { state.tab = 1 }
             )
             tab == 0 -> LazyColumn(Modifier.fillMaxSize(), state = dmScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
-                item(key = "search") { InboxSearch(query) { query = it } }
+                if (friends.isNotEmpty() && query.isBlank()) item(key = "friends") {
+                    InboxFriends(friends) { state.pendingChatHandle = it }
+                }
+                if (threads.isNotEmpty()) item(key = "search") { InboxSearch(query) { query = it } }
                 items(shown, key = { it.id }) { t ->
                     ThreadRow(t, now) { open = t; state.inboxChatOpen = true }
                 }
                 if (shown.isEmpty()) item(key = "none") {
-                    Text("No conversations match.", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
+                    Text(if (threads.isEmpty()) "Tap a friend to say hello." else "No conversations match.", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
                 }
             }
             notices.isEmpty() -> EmptyState("No notifications yet", "Likes, comments and new followers show up here.")
@@ -242,6 +249,29 @@ private fun RowDetail(text: String, time: String, strong: Boolean) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
         )
         if (time.isNotEmpty()) Text(" · $time", color = c.muted, fontSize = 14.sp, maxLines = 1, softWrap = false, style = OrbitType.tabular)
+    }
+}
+
+/** People who follow you back, one tap from a chat. */
+@Composable
+internal fun InboxFriends(friends: List<SocialPerson>, onOpen: (String) -> Unit) {
+    val c = OrbitTheme.colors
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = OrbitSpace.md, bottom = OrbitSpace.xxs),
+        contentPadding = PaddingValues(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
+    ) {
+        items(friends, key = { it.username }) { person ->
+            Column(
+                Modifier.width(64.dp).noRippleClickable(onClickLabel = "Message ${person.username}", role = Role.Button) { onOpen(person.username) },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                InboxAvatar(person.username, 64.dp)
+                Text(
+                    person.username, color = c.ink, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
     }
 }
 

@@ -239,7 +239,7 @@ internal fun CreateFlow(state: OrbitState) {
 internal fun deviceHandle(context: Context): String {
     val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
     return prefs.getString("handle", null)
-        ?: "creator${(1000..9999).random()}".also { prefs.edit().putString("handle", it).apply() }
+        ?: OrbitNames.random().also { prefs.edit().putString("handle", it).apply() }
 }
 
 private data class VideoInfo(val durationMs: Long, val sizeBytes: Long, val width: Int = 0, val height: Int = 0)

@@ -29,7 +29,7 @@ Orbit is a short-video app for Android, built to compete directly with TikTok.
 
 ## Usernames
 
-Every new account gets a unique temporary username from Postgres (`orbit_` plus a random suffix) unless the sign-up form already claimed a free name. Change it later from **Edit profile**. Availability is checked on the server, and a case-insensitive unique index stops two people sharing a name.
+Every new account gets a unique, pronounceable username from Postgres, such as `sunnyotter`, unless the sign-up form already claimed a free name. Change it later from **Edit profile**. Availability is checked on the server, and a case-insensitive unique index stops two people sharing a name.
 
 ## Setup
 

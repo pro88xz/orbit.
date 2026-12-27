@@ -517,7 +517,7 @@ internal fun ProfileScreen(state: OrbitState) {
             userHint = usernameFormatError(draftUser)
             if (userHint != null) return@LaunchedEffect
             kotlinx.coroutines.delay(350)
-            userHint = when (SupabaseApi.usernameAvailable(draftUser)) {
+            userHint = when (SupabaseApi.usernameAvailable(context, draftUser)) {
                 true -> "Available"
                 false -> "That username is taken."
                 null -> null

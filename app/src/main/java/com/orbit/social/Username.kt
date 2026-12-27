@@ -38,7 +38,7 @@ internal fun needsUsername(c: Context): Boolean {
 /** Saves the username to the account. Returns null on success, otherwise what to tell the person. */
 internal suspend fun claimUsername(c: Context, name: String): String? = withContext(Dispatchers.IO) {
     usernameFormatError(name)?.let { return@withContext it }
-    val available = SupabaseApi.usernameAvailable(name)
+    val available = SupabaseApi.usernameAvailable(c, name)
     if (available == false) return@withContext "That username is taken."
     val error = SupabaseApi.setUsername(c, name) ?: run {
         c.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit()
@@ -60,7 +60,7 @@ internal fun UsernameScreen(onDone: () -> Unit) {
         val p = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
         val handle = deviceHandle(context)
         val from = p.getString("auth_name", null)?.takeIf { it.isNotBlank() } ?: p.getString("auth_email", "").orEmpty().substringBefore('@')
-        mutableStateOf(if (handle.startsWith("creator") || handle.startsWith("orbit_")) cleanUsername(from.trim().replace(' ', '.')) else handle)
+        mutableStateOf(if (OrbitNames.isMachineMade(handle)) cleanUsername(from.trim().replace(' ', '.')) else handle)
     }
     var message by remember { mutableStateOf<String?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
@@ -69,7 +69,7 @@ internal fun UsernameScreen(onDone: () -> Unit) {
         hint = usernameFormatError(name)
         if (hint != null) return@LaunchedEffect
         delay(350)
-        hint = when (SupabaseApi.usernameAvailable(name)) {
+        hint = when (SupabaseApi.usernameAvailable(context, name)) {
             true -> "Available"
             false -> "That username is taken."
             null -> null

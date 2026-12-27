@@ -77,6 +77,13 @@ internal object InboxLogic {
         }
     }
 
+    /** Friends you talk to most recently come first, then everyone else in the order they arrived. */
+    fun friendsFirst(friends: List<SocialPerson>, threads: List<ConversationPreview>): List<SocialPerson> {
+        val order = threads.withIndex().associate { (i, t) -> t.otherHandle.lowercase() to i }
+        return friends.filter { it.username.isNotBlank() }.distinctBy { it.username.lowercase() }
+            .sortedBy { order[it.username.lowercase()] ?: Int.MAX_VALUE }
+    }
+
     fun search(threads: List<ConversationPreview>, query: String): List<ConversationPreview> {
         val q = query.trim().removePrefix("@")
         return if (q.isEmpty()) threads else threads.filter { it.otherHandle.contains(q, true) || it.preview.contains(q, true) }
