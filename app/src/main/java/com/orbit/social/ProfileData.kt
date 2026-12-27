@@ -110,7 +110,10 @@ internal object ProfileData {
         }
 }
 
-private val pictureCache = android.util.LruCache<String, Bitmap>(8)
+// By size, not count: a list of people has far more than eight photos, and they flickered while scrolling.
+private val pictureCache = object : android.util.LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 16).toInt()) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
 
 @Composable
 internal fun RemotePicture(url: String, modifier: Modifier = Modifier) {

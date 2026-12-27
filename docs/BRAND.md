@@ -104,6 +104,15 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - What the host puts on screen goes in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
 - Each live type lists its tools in `LiveToolLogic.toolsFor`.
 
+## Lists of people
+
+Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up under itself all the way down.
+
+- Photo, 12, then two lines: the name (16, Bold) over what happened and when (14, muted): "liked your video · 16:15". Long words shorten, the time never does.
+- Photos are 56 in Direct Messages and 44 in Notifications. Video thumbnails are 40 by 48 with 8 corners.
+- One thing at most on the right: a thumbnail, or an outlined button. Unread is an 8 dot in ink, never a word.
+- Day headings are 12, SemiBold, capitals, muted. No lines or cards between rows. Space does that.
+
 ## Words
 
 - Short and plain. Say what happened, then what to do: "Couldn't send. Try again."
