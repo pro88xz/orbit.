@@ -37,7 +37,7 @@ curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$
 open=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/open.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}")
 is "$(status "$(jq -er .post.video_url <<<"$open")")" 200 "posting a public video works, and anyone can play it"
 path="uploads/$IA/ci.mp4"
-curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
+curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" -H "Cache-Control: private, no-store" --data-binary @/tmp/v.mp4
 post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\"}")
 url=$(jq -er .post.video_url <<<"$post"); id=$(jq -er .post.id <<<"$post")
 is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "the author can play a friends video"
@@ -45,6 +45,7 @@ is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] &&
 is "$([ "$(status "$url")" = 200 ] && echo open || echo shut)" shut "the bare address does not open"
 rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":true}"; rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}"
 is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Range: bytes=0-99")" 206 "a friend can play it, in pieces"
+curl -s -o /dev/null -D - "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" | grep -i "^cache-control\|^cf-cache" || true
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
 is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] && echo open || echo shut)" shut "blocking shuts it again"
@@ -57,6 +58,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   r=$(as "$TB" -X POST "$SUPABASE_URL/functions/v1/secure-media" -d '{}'); echo "moved into place: $r"
   [ "$(jq -r .more <<<"$r")" = true ] || break
 done
+gone=$(jq -er .post.video_url <<<"$open"); here=$(as "$TA" "$SUPABASE_URL/rest/v1/posts?caption=eq.&author_id=eq.$IA&visibility=eq.public&select=video_url" | jq -er '.[0].video_url')
+is "$([[ "$here" == *"/authenticated/private_videos/"* ]] && echo locked || echo "$here")" locked "going private locks videos already posted"
+is "$(status "$here" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "and their author can still play them"
+is "$([ "$(status "$gone?now=$RANDOM")" = 200 ] && echo open || echo shut)" shut "while the old public address is dead"
 for u in "$IA" "$IB"; do curl -fsS -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}"; done
 is "$(curl -fsS "$SUPABASE_URL/rest/v1/orbit_profiles?id=in.($IA,$IB)&select=id" "${PUB[@]}" | jq length)" 0 "their profiles are gone"
 is "$(curl -fsS "$SUPABASE_URL/rest/v1/posts?id=eq.$id&select=id" "${ADMIN[@]}" | jq length)" 0 "and so is the video"

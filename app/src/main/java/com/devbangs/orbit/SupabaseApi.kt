@@ -223,7 +223,7 @@ object SupabaseApi {
                 conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
                 Session.bearer(token)?.let { conn.setRequestProperty("Authorization", it) }
                 conn.setRequestProperty("Content-Type", mime)
-                conn.setRequestProperty("Cache-Control", if (open) "public, max-age=31536000, immutable" else "private, max-age=3600")
+                conn.setRequestProperty("Cache-Control", if (open) "public, max-age=86400" else "private, no-store")
                 conn.setRequestProperty("x-upsert", "false")
                 if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
                 ready.inputStream().use { src ->

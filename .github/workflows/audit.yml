@@ -1,0 +1,32 @@
+name: Live project audit
+
+# Temporary and read-only. Lists what is on the live project, so anything not made in this repository can be reviewed.
+# The result is encrypted, because logs and files here are public. It holds structure and code, never people's data.
+on:
+  pull_request:
+    paths: [ '.github/workflows/audit.yml', '.github/audit/**' ]
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      REF: yfdofrwksaimftitgzkb
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read
+        run: |
+          mkdir -p /tmp/a && cd /tmp/a
+          api() { curl -sS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$REF/$1"; }
+          api functions > functions.json
+          for f in $(jq -r '.[].slug' functions.json); do
+            mkdir -p "src/$f/supabase"
+            (cd "src/$f" && npx --yes supabase functions download "$f" --project-ref "$REF" --use-api > log.txt 2>&1) || echo "could not read $f" >> problems.txt
+          done
+          for q in "$GITHUB_WORKSPACE"/.github/audit/*.sql; do
+            jq -Rs '{query: .}' "$q" | curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @- > "$(basename "$q" .sql).json"
+          done
+          tar czf /tmp/audit.tgz . && openssl smime -encrypt -aes256 -binary -outform DER -in /tmp/audit.tgz -out /tmp/audit.enc "$GITHUB_WORKSPACE/.github/audit/cert.pem"
+          ls -la /tmp/audit.enc
+      - uses: actions/upload-artifact@v4
+        with: { name: audit, path: /tmp/audit.enc, retention-days: 1 }

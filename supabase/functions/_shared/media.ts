@@ -18,13 +18,40 @@ export function splitKey(key: string): { bucket: string; path: string } | null {
   return bucket === PUBLIC_BUCKET || bucket === PRIVATE_BUCKET ? { bucket, path } : null;
 }
 
+// Written after "max-age=". A private file must be asked for every time, or a copy kept along the way would go on
+// opening for someone who has since been blocked. A public one is kept for a day, not for ever, because it can
+// become private later.
+const KEEP = { [PUBLIC_BUCKET]: "86400, public", [PRIVATE_BUCKET]: "0, private, no-store" };
+
 type Due = { id: string; media_key: string; make_private: boolean };
+
+/**
+ * Copies a file to the other folder, then removes the original. A plain move would keep the old rule about how
+ * long copies may live. If a run stops halfway the next one finds the file already there and carries on.
+ */
+async function carry(admin: SupabaseClient, from: { bucket: string; path: string }, to: string): Promise<boolean> {
+  const { data: file } = await admin.storage.from(from.bucket).download(from.path);
+  if (!file) {
+    const at = from.path.lastIndexOf("/");
+    const name = from.path.slice(at + 1);
+    const { data: there } = await admin.storage.from(to).list(from.path.slice(0, at), { search: name, limit: 5 });
+    return there?.some((f) => f.name === name) ?? false;
+  }
+  const { error: copyError } = await admin.storage.from(to).upload(from.path, await file.arrayBuffer(), {
+    contentType: file.type || "video/mp4",
+    cacheControl: KEEP[to],
+    upsert: true,
+  });
+  if (copyError) return false;
+  const { error: removeError } = await admin.storage.from(from.bucket).remove([from.path]);
+  return !removeError;
+}
 
 /**
  * Puts files where their video's audience says they belong: this person's first, then a few others left over
  * from earlier. Safe to call at any time and by anyone, because it only ever does what the database says is due.
  */
-export async function moveDue(admin: SupabaseClient, base: string, user: string | null, limit = 20) {
+export async function moveDue(admin: SupabaseClient, base: string, user: string | null, limit = 8) {
   const { data, error } = await admin.rpc("media_to_move", { p_user: user, p_limit: limit });
   if (error) throw new Error(error.message);
   let moved = 0;
@@ -33,16 +60,9 @@ export async function moveDue(admin: SupabaseClient, base: string, user: string 
     const from = splitKey(due.media_key);
     if (!from) continue;
     const bucket = due.make_private ? PRIVATE_BUCKET : PUBLIC_BUCKET;
-    const { error: moveError } = await admin.storage.from(from.bucket).move(from.path, from.path, { destinationBucket: bucket });
-    if (moveError) {
-      // A run that stopped halfway leaves the file moved and the address old. Then only the address is left to fix.
-      const folder = from.path.slice(0, from.path.lastIndexOf("/"));
-      const name = from.path.slice(from.path.lastIndexOf("/") + 1);
-      const { data: there } = await admin.storage.from(bucket).list(folder, { search: name, limit: 1 });
-      if (!there?.some((f) => f.name === name)) {
-        failed++;
-        continue;
-      }
+    if (!await carry(admin, from, bucket)) {
+      failed++;
+      continue;
     }
     const { error: urlError } = await admin.rpc("set_media_url", {
       p_post: due.id,
