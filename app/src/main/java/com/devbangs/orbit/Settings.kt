@@ -398,6 +398,7 @@ private fun SettingsDetail(
         "liked_visibility" -> "Liked videos"
         "notifications" -> "Notifications"
         "playback" -> "Playback"
+        "download_mark" -> "Videos you save"
         "display" -> "Display"
         "accessibility" -> "Accessibility"
         "location" -> "Location"
@@ -484,6 +485,11 @@ private fun SettingsDetail(
                     }
                     SettingsNote("With autoplay off, a video waits until you tap it.")
                 }
+                "download_mark" -> ToggleDetail(
+                    "Orbit mark on my videos",
+                    "Copies you save of your own videos carry the Orbit mark and your name. Turn this off to save them clean. Copies of other people's videos always carry the mark and their name, so they get the credit.",
+                    Comfort.MarkMyCopies.on
+                ) { Comfort.MarkMyCopies.set(context, it) }
                 "display" -> ChoiceDetail(
                     "Light, Dark, or follow the system.",
                     state.themeMode.name.lowercase(),
@@ -689,6 +695,7 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "liked_visibility" -> Ph.HeartBold
     "notifications" -> Ph.BellBold
     "playback" -> Ph.PlayCircleBold
+    "download_mark" -> Ph.DownloadSimpleBold
     "display" -> Ph.SunBold
     "accessibility" -> Ph.PersonSimpleBold
     "location" -> Ph.MapPinBold

@@ -148,6 +148,10 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
                 Icon(Ph.UploadSimpleBold, null, tint = OrbitBone, modifier = Modifier.size(20.dp))
                 Text("Import a video", color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
+            Text(
+                "Write a text post", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.writingPost = true }.padding(horizontal = 16.dp, vertical = 14.dp)
+            )
             val drafts = remember { Drafts.list(context).size }
             if (drafts > 0) Text(
                 if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,

@@ -67,3 +67,12 @@ internal fun OrbitWordmark(
     )
 }
 
+/** Keeps the screen on while [on], for work someone is watching and waiting for. */
+@Composable
+internal fun KeepAwake(on: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view, on) {
+        view.keepScreenOn = on
+        onDispose { view.keepScreenOn = false }
+    }
+}

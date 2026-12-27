@@ -92,12 +92,21 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Comfort.load(this)
-        // Finished videos that were never posted, from a run that was cut short.
-        if (savedInstanceState == null) Thread { VideoMaker.clear(applicationContext) }.start()
+        // Finished videos and added sounds left by a run that was cut short. Only once, as Orbit starts: later on, this
+        // screen can open again while one of them is in use.
+        if (!tidied) {
+            tidied = true
+            Thread { VideoMaker.clear(applicationContext); AddedSounds.clearUnused(applicationContext) }.start()
+        }
         setContent {
             OrbitApp()
+            SavedCopies.Host()
             Notice.Host()
         }
+    }
+
+    private companion object {
+        var tidied = false
     }
 }
 
@@ -228,8 +237,42 @@ class OrbitState {
     var postCaption by mutableStateOf("")
     var postVisibility by mutableStateOf("public")
 
+    /** The words behind the picked video, when it is a text post, and whether they are being written now. */
+    internal var words by mutableStateOf<TextPost?>(null)
+    var writingPost by mutableStateOf(false)
+    private var madeFromWords: java.io.File? = null
+
+    private fun forgetWords() {
+        madeFromWords?.delete()
+        madeFromWords = null
+        words = null
+        writingPost = false
+    }
+
+    /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
+    internal fun useWords(post: TextPost, video: java.io.File) {
+        val old = madeFromWords
+        edit = if (words == null) VideoEdit() else edit.copy(startMs = 0L, endMs = 0L)
+        words = post
+        madeFromWords = video
+        pickedVideo = android.net.Uri.fromFile(video)
+        editing = false
+        writingPost = false
+        old?.delete()
+    }
+
+    /** One step back from the screen that posts a video. */
+    fun backFromPost() {
+        when {
+            openDraft != null -> dropPicked()
+            words != null -> writingPost = true
+            else -> editing = true
+        }
+    }
+
     /** A new video from the camera or the gallery starts in the editor. */
     fun startEditing(uri: android.net.Uri) {
+        forgetWords()
         edit = VideoEdit()
         editing = true
         pickedVideo = uri
@@ -237,7 +280,9 @@ class OrbitState {
 
     /** A draft opens where it was saved, ready to post, with its changes in place. */
     internal fun openDraft(draft: Draft, uri: android.net.Uri) {
+        forgetWords()
         openDraft = draft
+        words = draft.words
         edit = draft.edit
         editing = false
         postCaption = draft.caption
@@ -247,6 +292,7 @@ class OrbitState {
 
     /** Back to the camera or the list of drafts. */
     fun dropPicked() {
+        forgetWords()
         pickedVideo = null
         openDraft = null
         edit = VideoEdit()
