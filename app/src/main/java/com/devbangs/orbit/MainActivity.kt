@@ -190,7 +190,11 @@ data class FeedPost(
     val likeCount: Int = 0,
     val viewCount: Int = 0,
     val width: Int = 0,
-    val height: Int = 0
+    val height: Int = 0,
+    /** public, friends, or orbit for only the author. */
+    val visibility: String = "public",
+    /** Taken down by a reviewer. Only its author still sees it. */
+    val removedByOrbit: Boolean = false
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -225,6 +229,18 @@ class OrbitState {
     val following = mutableStateListOf<String>()
     /** True once [following] holds the server's list. Nothing may be unfollowed before that. */
     var followingReady by mutableStateOf(false)
+    /** The same promise for the orbit, likes and saves: nothing is taken off the server before its list was read. */
+    var orbitReady by mutableStateOf(false)
+    var likesReady by mutableStateOf(false)
+    var savesReady by mutableStateOf(false)
+    /** Private accounts this person asked to follow, in lower case. */
+    var requested by mutableStateOf<Set<String>>(emptySet())
+    /** What is being reported. The sheet shows over whatever is open. */
+    internal var reporting by mutableStateOf<ReportTarget?>(null)
+    /** Outlives any one screen, for work that must finish after its screen has closed. */
+    var scope: kotlinx.coroutines.CoroutineScope? = null
+    /** Which Settings page to open on, set by a notification. */
+    var settingsPage by mutableStateOf<String?>(null)
     var nearbyRegion by mutableStateOf<String?>(null)
     var nearbyControlsOpen by mutableStateOf(false)
     var followingListOpen by mutableStateOf(false)
@@ -323,7 +339,8 @@ class OrbitState {
 
 @Composable
 private fun OrbitApp() {
-    val state = remember { OrbitState() }
+    val appScope = rememberCoroutineScope()
+    val state = remember { OrbitState().also { it.scope = appScope } }
     val context = LocalContext.current
     val heroVideo = rememberHeroVideo(state.posts)
     LaunchedEffect(state.reloadTick) {
@@ -383,6 +400,10 @@ private fun OrbitApp() {
             }
         }
         SupabaseApi.loadPrivacy(context)?.let { state.nearbyOptIn = it.nearbyOptIn }
+        if (Auth.email(context) != null) {
+            SafetySync.refresh(context)
+            TrustApi.outgoingRequests(context)?.let { state.requested = it.mapTo(HashSet()) { h -> h.lowercase() } }
+        }
         SupabaseApi.remoteOrbit(context)?.let { remote ->
             if (remote.isNotEmpty() || state.orbit.isEmpty()) {
                 state.orbit.clear()
@@ -390,14 +411,17 @@ private fun OrbitApp() {
             } else {
                 state.orbit.forEach { (h, ring) -> SupabaseApi.setOrbit(context, h, ring, true) }
             }
+            state.orbitReady = true
         }
         SupabaseApi.remoteLikes(context)?.let { remote ->
             state.likedPosts.clear()
             state.likedPosts.addAll(remote)
+            state.likesReady = true
         }
         SupabaseApi.remoteSaves(context)?.let { remote ->
             state.savedPosts.clear()
             state.savedPosts.addAll(remote)
+            state.savesReady = true
         }
         SupabaseApi.remoteFollowing(context)?.let { remote ->
             // Anything followed while this was loading stays.
@@ -409,9 +433,9 @@ private fun OrbitApp() {
         SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.orbit.toMap() }.collectLatest { orbit ->
+        snapshotFlow { state.orbit.toMap() to state.orbitReady }.collectLatest { (orbit, ready) ->
             prefs.edit().putStringSet("members", orbit.map { "${it.value}|${it.key}" }.toSet()).apply()
-            if (Auth.email(context) == null) return@collectLatest
+            if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteOrbit(context) ?: return@collectLatest
             for ((h, ring) in orbit) if (remote[h] != ring) SupabaseApi.setOrbit(context, h, ring, true)
@@ -419,8 +443,8 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.likedPosts.filter { it.startsWith("http") }.toSet() }.collectLatest { likes ->
-            if (Auth.email(context) == null) return@collectLatest
+        snapshotFlow { state.likedPosts.filter { it.startsWith("http") }.toSet() to state.likesReady }.collectLatest { (likes, ready) ->
+            if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteLikes(context) ?: return@collectLatest
             for (u in likes - remote) SupabaseApi.setLike(context, u, true)
@@ -428,8 +452,8 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.savedPosts.filter { it.startsWith("http") }.toSet() }.collectLatest { saves ->
-            if (Auth.email(context) == null) return@collectLatest
+        snapshotFlow { state.savedPosts.filter { it.startsWith("http") }.toSet() to state.savesReady }.collectLatest { (saves, ready) ->
+            if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteSaves(context) ?: return@collectLatest
             for (u in saves - remote) SupabaseApi.setSave(context, u, true)
@@ -444,6 +468,11 @@ private fun OrbitApp() {
             val remote = SupabaseApi.remoteFollowing(context) ?: return@collectLatest
             for (h in following - remote) SupabaseApi.setFollow(context, h, true)
             for (h in remote - following) SupabaseApi.setFollow(context, h, false)
+            // A private account answers later. Until then this person is asking, not following.
+            TrustApi.outgoingRequests(context)?.let { asked ->
+                state.requested = asked.mapTo(HashSet()) { it.lowercase() }
+                state.following.removeAll { it.lowercase() in state.requested }
+            }
             state.friends = runCatching { SupabaseApi.fetchMutualFriends(context) }.getOrDefault(state.friends)
             state.friendsPosts = runCatching { SupabaseApi.fetchFriendsFeed(context) }.getOrDefault(state.friendsPosts)
         }
@@ -451,6 +480,7 @@ private fun OrbitApp() {
     LaunchedEffect(Unit) {
         while (true) {
             if (Auth.email(context) != null) {
+                SafetySync.flush(context)
                 SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
             }
             kotlinx.coroutines.delay(8000)
@@ -493,6 +523,11 @@ private fun OrbitApp() {
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         onDispose {}
+    }
+    state.reporting?.let { target ->
+        OrbitTheme(themedDark) {
+            MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { ReportSheet(state, target) { state.reporting = null } }
+        }
     }
     OrbitTheme(screenDark) {
     MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) {
@@ -599,6 +634,10 @@ private fun OrbitApp() {
                         orbit = state.orbit,
                         creator = commenting.handle,
                         videoUrl = commenting.videoUrl,
+                        onReport = { comment ->
+                            if (Auth.email(context) == null) state.promptSignIn("Sign in to report")
+                            else state.reporting = ReportTarget("comment", comment.id, comment.handle)
+                        },
                         positionMs = { state.player?.currentPosition },
                         onSeek = { state.player?.seekTo(it) },
                         onDismiss = { state.commentsFor = null },
@@ -785,7 +824,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     LaunchedEffect(currentPage) { scrubbing = false }
     val haptic = LocalHapticFeedback.current
     menuFor?.let { post ->
-        PostMenu(context, post.videoUrl, post.handle, state, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+        PostMenu(context, post.videoUrl, post.id, post.handle, state, onHide = { pausedPage = -1; state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
     }
     VerticalPager(
         state = pagerState,
@@ -1044,8 +1083,12 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
         DockAction(Ph.ChatCircleBold, count, White) { state.commentsFor = post }
         DockAction(Ph.PaperPlaneTiltBold, "", White) {
+            if (MediaAccess.isPrivate(post.videoUrl)) {
+                Notice.show("This video isn't public, so a link wouldn't open")
+                return@DockAction
+            }
             val text = listOfNotNull(
-                post.description.takeIf { it.isNotBlank() }, post.videoUrl, "On Orbit, by ${post.handle}"
+                post.description.takeIf { it.isNotBlank() }, MediaAccess.shareable(post.videoUrl), "On Orbit, by ${post.handle}"
             ).joinToString("\n")
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"

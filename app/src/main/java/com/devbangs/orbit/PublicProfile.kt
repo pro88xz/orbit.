@@ -72,6 +72,9 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var views by remember(handle) { mutableIntStateOf(0) }
     var followingThem by remember(handle) { mutableStateOf(handle in state.following) }
     var theyFollowMe by remember(handle) { mutableStateOf(false) }
+    var asked by remember(handle, state.requested) { mutableStateOf(handle.lowercase() in state.requested) }
+    var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<SafetyAction?>(null) }
     var statsReady by remember(handle) { mutableStateOf(false) }
     var postsReady by remember(handle) { mutableStateOf(false) }
     val opener = LocalUriHandler.current
@@ -124,7 +127,26 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             state.promptSignIn("Sign in to follow people")
             return
         }
+        if (asked) {
+            asked = false
+            state.requested = state.requested - handle.lowercase()
+            state.scope?.launch { SupabaseApi.setFollow(context, handle, false) }
+            return
+        }
         val next = !followingThem
+        if (next && profile?.privateAccount == true) {
+            // They decide. Nothing changes here until they say yes.
+            asked = true
+            state.requested = state.requested + handle.lowercase()
+            state.scope?.launch {
+                if (!SupabaseApi.setFollow(context, handle, true)) {
+                    asked = false
+                    state.requested = state.requested - handle.lowercase()
+                    Notice.show("Couldn't send your request. Try again.")
+                }
+            }
+            return
+        }
         followingThem = next
         if (next) {
             if (handle !in state.following) state.following.add(handle)
@@ -152,6 +174,16 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                 state.tab = 2
             }
         }
+    }
+
+    confirm?.let { action ->
+        SafetyConfirmDialog(action, handle, false, onConfirm = {
+            confirm = null
+            SafetySync.setBlocked(context, state, handle, true)
+            state.posts = state.posts.filter { !it.handle.equals(handle, true) }
+            state.publicProfileHandle = null
+            Notice.show("Blocked @$handle")
+        }, onDismiss = { confirm = null })
     }
 
     Box(Modifier.fillMaxSize().background(look.canvas)) {
@@ -187,6 +219,22 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 HaloAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { state.publicProfileHandle = null }
                                 Spacer(Modifier.weight(1f))
                                 HaloAction(Ph.ExportBold, "Share profile") { share() }
+                                if (signedIn && !p.username.equals(me, true)) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box {
+                                        HaloAction(Ph.DotsThreeBold, "Report or block") { menu = true }
+                                        androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = OrbitTheme.colors.panel, border = androidx.compose.foundation.BorderStroke(1.dp, OrbitTheme.colors.line)) {
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = { Text("Report", color = OrbitTheme.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+                                                onClick = { menu = false; state.reporting = ReportTarget("person", p.username, p.username) }
+                                            )
+                                            androidx.compose.material3.DropdownMenuItem(
+                                                text = { Text("Block", color = OrbitTheme.colors.clay, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+                                                onClick = { menu = false; confirm = SafetyAction.Block }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 LiftedAvatar(p.username, p.avatarUrl) {}
@@ -224,11 +272,12 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 ) {
                                     FollowPill(
                                         label = when {
+                                            asked -> "Requested"
                                             friends -> "Friends"
                                             followingThem -> "Following"
                                             else -> "Follow"
                                         },
-                                        primary = !followingThem,
+                                        primary = !followingThem && !asked,
                                         checked = friends,
                                         modifier = Modifier.weight(1f)
                                     ) { toggleFollow() }
@@ -252,7 +301,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                             ) {
                                 Text("This account is private", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "Follow this account to see their videos.",
+                                    if (asked) "They'll decide whether to accept. Tap Requested to take it back." else "Ask to follow. They choose who sees their videos.",
                                     color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )

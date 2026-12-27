@@ -27,18 +27,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
-/** Local, reversible safety lists. Blocks and mutes stay on this phone until a server list exists. */
+/**
+ * What this phone hides. Blocks are a copy of the account's list on the server, kept here so feeds can check
+ * it instantly and offline. [SafetySync] keeps the two the same. Mutes only ever live on this phone.
+ */
 internal object SafetyStore {
     private fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
 
     fun blocked(c: Context): Set<String> = prefs(c).getStringSet("blocked", emptySet()).orEmpty()
     fun muted(c: Context): Set<String> = prefs(c).getStringSet("muted", emptySet()).orEmpty()
-    fun reports(c: Context): Set<String> = prefs(c).getStringSet("reports", emptySet()).orEmpty()
 
     fun isBlocked(c: Context, handle: String) = handle.lowercase() in blocked(c)
     fun isMuted(c: Context, handle: String) = handle.lowercase() in muted(c)
@@ -47,11 +49,8 @@ internal object SafetyStore {
     fun unblock(c: Context, handle: String) = put(c, "blocked", handle, false)
     fun mute(c: Context, handle: String) = put(c, "muted", handle, true)
     fun unmute(c: Context, handle: String) = put(c, "muted", handle, false)
-    fun report(c: Context, handle: String, reason: String) {
-        val next = reports(c).toMutableSet()
-        next.add("${handle.lowercase()}|$reason")
-        prefs(c).edit().putStringSet("reports", next).apply()
-    }
+    fun replaceBlocked(c: Context, handles: Collection<String>) =
+        prefs(c).edit().putStringSet("blocked", handles.mapTo(HashSet()) { it.lowercase() }).apply()
 
     fun hiddenFromFeed(c: Context, handle: String) = isBlocked(c, handle) || isMuted(c, handle)
 
@@ -59,6 +58,56 @@ internal object SafetyStore {
         val next = prefs(c).getStringSet(key, emptySet()).orEmpty().toMutableSet()
         if (on) next.add(handle.lowercase()) else next.remove(handle.lowercase())
         prefs(c).edit().putStringSet(key, next).apply()
+    }
+}
+
+/**
+ * Sends blocks to the account, so they hold on every phone and the server enforces them. A choice made with no
+ * signal is queued and sent later; it already applies on this phone.
+ */
+internal object SafetySync {
+    private const val QUEUE = "blocks_waiting"
+    private const val UPLOADED = "blocks_uploaded"
+    private fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+
+    /** The newest choice for each person: "+name" to block, "-name" to unblock. */
+    fun enqueue(queue: Set<String>, handle: String, on: Boolean): Set<String> {
+        val h = handle.lowercase()
+        return queue - "+$h" - "-$h" + if (on) "+$h" else "-$h"
+    }
+
+    fun setBlocked(c: Context, state: OrbitState, handle: String, on: Boolean) {
+        if (on) SafetyStore.block(c, handle) else SafetyStore.unblock(c, handle)
+        prefs(c).edit().putStringSet(QUEUE, enqueue(waiting(c), handle, on)).apply()
+        if (on) {
+            state.following.removeAll { it.equals(handle, true) }
+            state.orbit.keys.filter { it.equals(handle, true) }.forEach { state.orbit.remove(it) }
+            state.friends = state.friends.filter { !it.username.equals(handle, true) }
+            state.friendsPosts = state.friendsPosts.filter { !it.handle.equals(handle, true) }
+        }
+        state.scope?.launch { flush(c) }
+    }
+
+    private fun waiting(c: Context): Set<String> = prefs(c).getStringSet(QUEUE, emptySet()).orEmpty().toSet()
+
+    /** True when nothing is left to send. */
+    suspend fun flush(c: Context): Boolean {
+        if (Auth.email(c) == null) return false
+        for (item in waiting(c)) {
+            if (!TrustApi.setBlocked(c, item.drop(1), item.startsWith("+"))) return false
+            // Read again: the person may have changed their mind while this was being sent.
+            prefs(c).edit().putStringSet(QUEUE, waiting(c) - item).apply()
+        }
+        return waiting(c).isEmpty()
+    }
+
+    suspend fun refresh(c: Context) {
+        // Blocks made before Orbit kept them on the account. They go up once.
+        if (!prefs(c).getBoolean(UPLOADED, false)) {
+            val all = SafetyStore.blocked(c).fold(waiting(c)) { q, h -> enqueue(q, h, true) }
+            prefs(c).edit().putStringSet(QUEUE, all).putBoolean(UPLOADED, true).apply()
+        }
+        if (flush(c)) TrustApi.myBlocks(c)?.let { SafetyStore.replaceBlocked(c, it) }
     }
 }
 
@@ -77,11 +126,11 @@ internal fun SafetyConfirmDialog(
         SafetyAction.Mute -> if (alreadyOn) "Unmute @$handle?" else "Mute @$handle?"
     }
     val body = when (action) {
-        SafetyAction.Report -> "We'll hide this account on this phone and keep a report note. You can undo the hide from Settings."
+        SafetyAction.Report -> "A person at Orbit looks at every report."
         SafetyAction.Block -> if (alreadyOn) {
-            "They can appear in your feeds again. Blocking is reversible."
+            "They can see and follow you again. You won't be following each other until you both choose to."
         } else {
-            "Their videos leave your feeds and they can't start a new conversation from this phone. You can unblock them in Settings."
+            "You won't see each other's videos, comments or profile, and they can't message or follow you. This works on every phone, and they aren't told."
         }
         SafetyAction.Mute -> if (alreadyOn) {
             "Their videos can appear in your feeds again."
@@ -112,13 +161,13 @@ internal fun SafetyConfirmDialog(
 }
 
 @Composable
-internal fun BlockedAccountsScreen(onBack: () -> Unit) {
+internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val c = OrbitTheme.colors
     var tick by remember { mutableStateOf(0) }
     val blocked = remember(tick) { SafetyStore.blocked(context).sorted() }
     val muted = remember(tick) { SafetyStore.muted(context).sorted() }
-    val card = if (c.isDark) Color(0xFF161618) else Color(0xFFFAF8F4)
+    val card = c.ink.copy(alpha = 0.05f)
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Box(
@@ -131,7 +180,7 @@ internal fun BlockedAccountsScreen(onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
             Text(
-                "These lists stay on this phone. Unblocking or unmuting takes effect immediately.",
+                "Blocks follow your account to every phone. Mutes stay on this one.",
                 color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
             if (blocked.isEmpty() && muted.isEmpty()) {
@@ -143,7 +192,7 @@ internal fun BlockedAccountsScreen(onBack: () -> Unit) {
                 ) {
                     blocked.forEach { handle ->
                         SafetyRow(handle, "Blocked") {
-                            SafetyStore.unblock(context, handle)
+                            SafetySync.setBlocked(context, state, handle, false)
                             Notice.show("Unblocked @$handle")
                             tick++
                         }

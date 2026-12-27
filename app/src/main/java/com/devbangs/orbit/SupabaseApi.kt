@@ -131,7 +131,9 @@ object SupabaseApi {
         likeCount = o.optInt("like_count"),
         viewCount = o.optInt("view_count"),
         width = o.optInt("width"),
-        height = o.optInt("height")
+        height = o.optInt("height"),
+        visibility = o.optString("visibility").ifBlank { "public" },
+        removedByOrbit = o.optString("moderation_status") == "rejected"
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -207,8 +209,12 @@ object SupabaseApi {
         }
 
         val path = Session.videoStoragePath(session.id, "${UUID.randomUUID()}.$ext")
+        // Anything not for everyone goes straight to the private folder, so it is never public, not even for a second.
+        // When the account's own setting can't be read, private is the safe guess. The server moves it if that's wrong.
+        val open = visibility == "public" && loadPrivacy(context)?.privateAccount == false
+        val bucket = if (open) MediaAccess.PUBLIC_BUCKET else MediaAccess.PRIVATE_BUCKET
         fun uploadOnce(token: String): Pair<Int, String> {
-            val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/videos/$path").openConnection() as HttpURLConnection
+            val conn = URL("${BuildConfig.SUPABASE_URL}/storage/v1/object/$bucket/$path").openConnection() as HttpURLConnection
             return try {
                 conn.requestMethod = "POST"
                 conn.doOutput = true
@@ -217,7 +223,7 @@ object SupabaseApi {
                 conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
                 Session.bearer(token)?.let { conn.setRequestProperty("Authorization", it) }
                 conn.setRequestProperty("Content-Type", mime)
-                conn.setRequestProperty("Cache-Control", "public, max-age=31536000, immutable")
+                conn.setRequestProperty("Cache-Control", if (open) "public, max-age=31536000, immutable" else "private, max-age=3600")
                 conn.setRequestProperty("x-upsert", "false")
                 if (uploadSize > 0) conn.setFixedLengthStreamingMode(uploadSize) else conn.setChunkedStreamingMode(64 * 1024)
                 ready.inputStream().use { src ->
@@ -262,6 +268,7 @@ object SupabaseApi {
 
         val payload = JSONObject()
             .put("path", path)
+            .put("bucket", bucket)
             .put("caption", caption)
             .put("mime", mime)
             .put("size", size)

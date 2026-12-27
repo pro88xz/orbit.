@@ -69,13 +69,14 @@ internal fun SettingsScreen(state: OrbitState) {
     val prefs = remember { context.getSharedPreferences("orbit", Context.MODE_PRIVATE) }
     val email = Auth.email(context)
     val scope = rememberCoroutineScope()
-    var page by remember { mutableStateOf("main") }
+    var page by remember { mutableStateOf(state.settingsPage ?: "main") }
+    var reviewing by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { state.settingsPage = null }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var privacy by remember { mutableStateOf(PrivacySettings()) }
     var passwordOpen by remember { mutableStateOf(false) }
     var signOutAsk by remember { mutableStateOf(false) }
-    var deleteAsk by remember { mutableStateOf(false) }
     var activityOn by remember { mutableStateOf(prefs.getBoolean("activity_status", false)) }
     var pushOn by remember { mutableStateOf(prefs.getBoolean("setting_push", true)) }
     var commentAlerts by remember { mutableStateOf(prefs.getBoolean("setting_comment_alerts", true)) }
@@ -98,17 +99,20 @@ internal fun SettingsScreen(state: OrbitState) {
         }
     }
 
+    LaunchedEffect(email, page) { if (email != null && page == "main") reviewing = TrustApi.reviewerWaiting(context) }
+
     fun persist(next: PrivacySettings) {
+        val audienceChanged = next.privateAccount != privacy.privateAccount
         privacy = next
         state.nearbyOptIn = next.nearbyOptIn
         if (email == null) {
-            Toast.makeText(context, "Sign in to save privacy settings", Toast.LENGTH_SHORT).show()
+            Notice.show("Sign in to save privacy settings")
             return
         }
-        scope.launch {
-            if (!SupabaseApi.savePrivacy(context, next)) {
-                Toast.makeText(context, "Couldn't save privacy settings", Toast.LENGTH_SHORT).show()
-            }
+        (state.scope ?: scope).launch {
+            if (!SupabaseApi.savePrivacy(context, next)) Notice.show("Couldn't save that. Try again.")
+            // The videos already posted have to follow the new choice, not only the next ones.
+            else if (audienceChanged) settleAndReload(context, state)
         }
     }
 
@@ -130,7 +134,7 @@ internal fun SettingsScreen(state: OrbitState) {
                 } else passwordOpen = true
             }
             "sessions", "sign_in_methods" -> page = "account"
-            "delete" -> { page = "account"; deleteAsk = true }
+            "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else page = "delete"
             else -> page = entry.destination
         }
     }
@@ -140,6 +144,29 @@ internal fun SettingsScreen(state: OrbitState) {
             page != "main" -> page = "main"
             searchOpen -> { searchOpen = false; query = "" }
             else -> state.settingsOpen = false
+        }
+    }
+
+    fun watch(url: String) {
+        state.startKey = url
+        state.profilePlayerKey = url
+        state.settingsPage = page
+        state.profilePlayerPosts = listOf(FeedPost("", "", "", "", "0", "0", videoUrl = url))
+    }
+
+    when (page) {
+        "standing" -> { StandingScreen(onOpenVideo = ::watch, onBack = { page = "main" }); return }
+        "review" -> {
+            ReviewScreen(onOpenVideo = ::watch, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
+            return
+        }
+        "delete" -> {
+            DeleteAccountScreen(handle, onDeleted = {
+                Auth.forget(context)
+                Notice.show("Your account is deleted")
+                (context as ComponentActivity).recreate()
+            }, onBack = { page = "account" })
+            return
         }
     }
 
@@ -178,7 +205,7 @@ internal fun SettingsScreen(state: OrbitState) {
                     state.authOpen = true
                 } else passwordOpen = true
             },
-            onDelete = { deleteAsk = true },
+            onDelete = { page = "delete" },
             onClearCache = {
                 clearOrbitCache(context.cacheDir)
                 cacheTick++
@@ -194,6 +221,7 @@ internal fun SettingsScreen(state: OrbitState) {
             watermark = watermark,
             dataSaver = dataSaver,
             blockedCount = blockedCount,
+            reviewing = reviewing,
             cacheLabel = cacheLabel,
             query = query,
             searchOpen = searchOpen,
@@ -224,26 +252,6 @@ internal fun SettingsScreen(state: OrbitState) {
             dismissButton = { TextButton(onClick = { signOutAsk = false }) { Text("Cancel", color = c.muted) } }
         )
     }
-    if (deleteAsk) {
-        AlertDialog(
-            onDismissRequest = { deleteAsk = false },
-            containerColor = settingsCardColor(),
-            title = { Text("Delete this account?", color = c.ink, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Deleting removes your profile, videos and messages. This cannot be undone, and it is not the same as logging out. Orbit can't finish deletion from the app yet, so nothing has been removed.",
-                    color = c.muted
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteAsk = false
-                    Notice.show("Account deletion isn't available in the app yet. Nothing was removed.")
-                }) { Text("I understand", color = OrbitClay, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = { TextButton(onClick = { deleteAsk = false }) { Text("Cancel", color = c.muted) } }
-        )
-    }
 }
 
 @Composable
@@ -255,6 +263,7 @@ private fun SettingsHome(
     watermark: Boolean,
     dataSaver: Boolean,
     blockedCount: Int,
+    reviewing: Int?,
     cacheLabel: String,
     query: String,
     searchOpen: Boolean,
@@ -267,7 +276,7 @@ private fun SettingsHome(
     val scroll = rememberScrollState()
     val collapsed by remember { derivedStateOf { scroll.value > 36 } }
     val titleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "settingsTitle")
-    val hits = SettingsCatalog.search(query)
+    val hits = SettingsCatalog.search(query).filter { it.id != "review" || reviewing != null }
     val searchFocus = remember { FocusRequester() }
 
     LaunchedEffect(searchOpen) {
@@ -347,6 +356,8 @@ private fun SettingsHome(
                             when (entry.id) {
                                 "logout" -> email != null
                                 "signin" -> email == null
+                                "standing" -> email != null
+                                "review" -> reviewing != null
                                 else -> true
                             }
                         }
@@ -363,7 +374,8 @@ private fun SettingsHome(
                             SettingsNavRow(
                                 iconFor(entry.id),
                                 if (entry.id == "signin") "Log in" else entry.title,
-                                valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
+                                if (entry.id == "review") reviewing?.takeIf { it > 0 }?.toString().orEmpty()
+                                else valueFor(entry, state, privacy, activityOn, watermark, dataSaver, blockedCount, cacheLabel, email)
                             ) { onOpen(entry) }
                             if (index < rows.lastIndex) SettingsDivider()
                         }
@@ -417,7 +429,7 @@ private fun SettingsDetail(
     val context = LocalContext.current
     val c = OrbitTheme.colors
     if (page == "blocked") {
-        BlockedAccountsScreen(onBack)
+        BlockedAccountsScreen(state, onBack)
         return
     }
     val title = when (page) {
@@ -486,7 +498,7 @@ private fun SettingsDetail(
                 }
                 "private_account" -> ToggleDetail(
                     "Private account",
-                    "Only approved followers can see your videos. This does not hide your username.",
+                    "People ask before they can follow you, and only followers see your videos. Your name, photo and bio stay visible. Anyone already following you keeps access until you remove them.",
                     privacy.privateAccount
                 ) { onPrivacy(privacy.copy(privateAccount = it)) }
                 "activity_status" -> ToggleDetail(
@@ -697,6 +709,8 @@ private fun settingsCardColor(): Color =
 
 private fun iconFor(id: String): ImageVector = when (id) {
     "account", "signin" -> Ph.UserBold
+    "standing" -> Ph.ScalesBold
+    "review" -> Ph.FlagBold
     "edit_profile" -> Ph.PencilSimpleLineBold
     "share_profile" -> Ph.ShareNetworkBold
     "security" -> Ph.ShieldBold

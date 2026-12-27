@@ -262,7 +262,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 if (shareAfter) {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, post.videoUrl ?: uri.toString())
+                        putExtra(Intent.EXTRA_TEXT, MediaAccess.shareable(post.videoUrl) ?: "On Orbit, by ${post.handle}")
                     }
                     context.startActivity(Intent.createChooser(send, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }

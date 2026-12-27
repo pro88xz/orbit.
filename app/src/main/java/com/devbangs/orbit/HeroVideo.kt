@@ -7,8 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +17,7 @@ import kotlinx.coroutines.withContext
  * then by what people did with them, then by sharpness.
  */
 internal fun rankHeroVideos(posts: List<FeedPost>): List<FeedPost> {
-    val playable = posts.filter { !it.videoUrl.isNullOrBlank() && it.status == "published" }
+    val playable = posts.filter { !it.videoUrl.isNullOrBlank() && it.status == "published" && !MediaAccess.isPrivate(it.videoUrl) }
     val sharp = playable.filter { it.height >= it.width && it.width >= 720 }
     return sharp.ifEmpty { playable }.sortedWith(
         compareByDescending<FeedPost> { it.likeCount * 5L + it.viewCount }
@@ -32,9 +30,7 @@ internal fun rankHeroVideos(posts: List<FeedPost>): List<FeedPost> {
 internal fun heroSourceFactory(context: Context): CacheDataSource.Factory =
     CacheDataSource.Factory()
         .setCache(FeedCache.get(context))
-        .setUpstreamDataSourceFactory(
-            DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))
-        )
+        .setUpstreamDataSourceFactory(MediaAccess.source(context))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
 /** Saves the opening of the clip and its first frame for next time. */

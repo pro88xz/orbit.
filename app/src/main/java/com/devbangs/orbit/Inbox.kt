@@ -47,6 +47,8 @@ internal fun InboxScreen(state: OrbitState) {
     var notices by remember { mutableStateOf(InboxCache.notices.orEmpty()) }
     var threads by remember { mutableStateOf(InboxCache.threads.orEmpty()) }
     var videos by remember { mutableStateOf<Map<String, FeedPost>>(emptyMap()) }
+    var requests by remember { mutableStateOf<List<SocialPerson>>(emptyList()) }
+    var requestsOpen by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(InboxCache.notices == null && InboxCache.threads == null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var failed by remember { mutableStateOf(false) }
@@ -58,6 +60,7 @@ internal fun InboxScreen(state: OrbitState) {
         val nextNotices = SupabaseApi.fetchNotifications(context)
         val nextFollowers = SupabaseApi.fetchFollowers(context)
         val nextThreads = SupabaseApi.fetchConversations(context)
+        TrustApi.followRequests(context)?.let { requests = it }
         now = System.currentTimeMillis()
         failed = nextNotices == null && nextThreads == null
         // What can't be read right now stays as it was. A weak signal must not empty the inbox.
@@ -116,9 +119,24 @@ internal fun InboxScreen(state: OrbitState) {
 
     open?.let { thread ->
         ChatThread(
-            thread,
+            state, thread,
             onBack = { open = null; state.inboxChatOpen = false; scope.launch { reload() } },
             onOpenProfile = { state.openProfile(thread.otherHandle, deviceHandle(context)) }
+        )
+        return
+    }
+
+    if (requestsOpen) {
+        FollowRequestsScreen(
+            requests, onProfile = { state.openProfile(it, deviceHandle(context)) },
+            onAnswer = { person, yes ->
+                requests = requests.filter { it.id != person.id }
+                scope.launch {
+                    val problem = TrustApi.answerRequest(context, person.id, yes)
+                    if (problem != null) { Notice.show(problem); reload() }
+                }
+            },
+            onBack = { requestsOpen = false }
         )
         return
     }
@@ -180,8 +198,12 @@ internal fun InboxScreen(state: OrbitState) {
                     Text(if (threads.isEmpty()) "Tap a friend to say hello." else "No conversations match.", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
                 }
             }
-            notices.isEmpty() -> EmptyState("No notifications yet", "Likes, comments and new followers show up here.")
+            notices.isEmpty() && requests.isEmpty() -> EmptyState("No notifications yet", "Likes, comments and new followers show up here.")
             else -> LazyColumn(Modifier.fillMaxSize(), state = noticeScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
+                if (requests.isNotEmpty()) item(key = "requests") {
+                    Spacer(Modifier.height(OrbitSpace.sm))
+                    FollowRequestsRow(requests.size, requests.first().username) { requestsOpen = true }
+                }
                 sections.forEach { section ->
                     item(key = "day-${section.title}") {
                         Text(
@@ -194,8 +216,12 @@ internal fun InboxScreen(state: OrbitState) {
                         val following = state.following.any { it.equals(n.actorHandle, true) }
                         NoticeRow(
                             n, now, post?.videoUrl, following,
-                            onOpen = { if (post != null) openVideo(post) else state.openProfile(n.actorHandle, deviceHandle(context)) },
-                            onProfile = { state.openProfile(n.actorHandle, deviceHandle(context)) },
+                            onOpen = {
+                                if (n.kind == "penalty") { state.settingsPage = "standing"; state.settingsOpen = true }
+                                else if (n.kind == "report") Unit
+                                else if (post != null) openVideo(post) else state.openProfile(n.actorHandle, deviceHandle(context))
+                            },
+                            onProfile = { if (n.fromOrbit) return@NoticeRow state.openProfile(n.actorHandle, deviceHandle(context)) },
                             onFollow = { if (!following) state.following.add(n.actorHandle) }
                         )
                     }
@@ -328,10 +354,14 @@ internal fun NoticeRow(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
-        InboxAvatar(n.actorHandle, 44.dp, Modifier.noRippleClickable(onClickLabel = "Open profile", onClick = onProfile))
+        if (n.fromOrbit) Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
+            OrbitWordmark(Modifier.width(30.dp))
+        } else InboxAvatar(n.actorHandle, 44.dp, Modifier.noRippleClickable(onClickLabel = "Open profile", onClick = onProfile))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(n.actorHandle, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            RowDetail(InboxLogic.phrase(n), InboxLogic.noticeTime(n.createdAt, now), strong = false)
+            Text(if (n.fromOrbit) "Orbit" else n.actorHandle, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // News about your account is read in full, never cut short.
+            if (n.fromOrbit) Text(InboxLogic.phrase(n) + " · " + InboxLogic.noticeTime(n.createdAt, now), color = c.muted, fontSize = 14.sp)
+            else RowDetail(InboxLogic.phrase(n), InboxLogic.noticeTime(n.createdAt, now), strong = false)
         }
         if (n.unread) UnreadDot()
         when {
@@ -354,7 +384,7 @@ internal fun NoticeRow(
 }
 
 @Composable
-private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenProfile: () -> Unit) {
+private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: () -> Unit, onOpenProfile: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
@@ -429,7 +459,14 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
                     ).forEach { (action, label) ->
                         DropdownMenuItem(
                             text = { Text(label, color = if (action == SafetyAction.Block) c.clay else c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold) },
-                            onClick = { menu = false; safety = action }
+                            onClick = {
+                                menu = false
+                                // Their last message carries the evidence. With none, it is about the person.
+                                val last = messages.lastOrNull { !it.mine }
+                                if (action != SafetyAction.Report) safety = action
+                                else state.reporting = if (last != null) ReportTarget("message", last.id, thread.otherHandle)
+                                    else ReportTarget("person", thread.otherHandle, thread.otherHandle)
+                            }
                         )
                     }
                 }
@@ -499,12 +536,9 @@ private fun ChatThread(thread: ConversationPreview, onBack: () -> Unit, onOpenPr
         }
         SafetyConfirmDialog(action, thread.otherHandle, on, onConfirm = {
             when (action) {
-                SafetyAction.Report -> {
-                    SafetyStore.report(context, thread.otherHandle, "conversation")
-                    Notice.show("Report saved on this phone")
-                }
+                SafetyAction.Report -> Unit
                 SafetyAction.Block -> {
-                    if (on) SafetyStore.unblock(context, thread.otherHandle) else SafetyStore.block(context, thread.otherHandle)
+                    SafetySync.setBlocked(context, state, thread.otherHandle, !on)
                     Notice.show(if (on) "Unblocked @${thread.otherHandle}" else "Blocked @${thread.otherHandle}")
                     if (!on) onBack()
                 }

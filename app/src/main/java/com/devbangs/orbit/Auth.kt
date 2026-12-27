@@ -212,7 +212,17 @@ internal object Auth {
     }
 
     /** Forgets the account and everything tied to it on this phone. */
+    /** After deleting an account: nothing of it stays on this phone either. */
+    fun forget(c: Context) {
+        signOut(c)
+        prefs(c).edit().remove("liked").remove("saved").remove("video_drafts").apply()
+        listOf("orbit_inbox", "orbit_live").forEach { c.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
+        InboxCache.open(null)
+    }
+
     fun signOut(c: Context) {
+        // The next person to sign in here has their own list.
+        prefs(c).edit().remove("blocked").remove("muted").remove("blocks_waiting").apply()
         prefs(c).edit().apply {
             listOf("has_name", "auth_name", "auth_email", "auth_access", "auth_refresh", "auth_uid", "auth_photo", "auth_expires", "handle", "members", "profile_name", "profile_bio", "profile_link", "profile_avatar", "profile_cover", "stat_followers", "stat_likes", "stat_views")
                 .forEach { remove(it) }

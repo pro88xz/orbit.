@@ -21,8 +21,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -91,8 +89,7 @@ class FeedPlayerPool(context: Context) {
     /** Called on the main thread when the *visible* video fails after recovery. */
     var onError: (String) -> Unit = {}
 
-    private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-    private val upstream = DefaultDataSource.Factory(app, http)
+    private val upstream = MediaAccess.source(app)
 
     private val players: List<ExoPlayer> = List(SIZE) { slot ->
         ExoPlayer.Builder(app)

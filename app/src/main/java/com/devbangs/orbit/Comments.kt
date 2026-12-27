@@ -51,6 +51,7 @@ internal fun CommentsSheet(
     orbit: Map<String, Int>,
     creator: String,
     videoUrl: String?,
+    onReport: (OrbitComment) -> Unit,
     positionMs: () -> Long?,
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -147,6 +148,7 @@ internal fun CommentsSheet(
                                     }
                                 }
                             },
+                            onReport = { onReport(c) },
                             onDelete = {
                                 val snapshot = comments.filter { it.id == c.id || it.parentId == c.id }
                                 comments.removeAll { it.id == c.id || it.parentId == c.id }
@@ -254,7 +256,7 @@ internal fun CommentsSheet(
 @Composable
 private fun CommentRow(
     c: OrbitComment, ring: Int?, isCreator: Boolean, replies: Int, expanded: Boolean, mine: Boolean,
-    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit,
+    onToggle: () -> Unit, onReply: () -> Unit, onSeek: (Long) -> Unit, onLike: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit,
     onOpenProfile: () -> Unit = {}
 ) {
     Row(Modifier.fillMaxWidth().padding(start = if (c.parentId == null) 20.dp else 72.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
@@ -282,6 +284,7 @@ private fun CommentRow(
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 Text(age(c.createdAt), color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
                 Text("Reply", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.noRippleClickable(onClick = onReply).padding(vertical = 4.dp))
+                if (!mine && !c.id.startsWith("local-")) Text("Report", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.noRippleClickable(onClick = onReport).padding(vertical = 4.dp))
                 if (mine) Text("Delete", color = OrbitTheme.colors.muted, fontSize = 12.sp, modifier = Modifier.noRippleClickable(onClick = onDelete).padding(vertical = 4.dp))
             }
             if (replies > 0) {

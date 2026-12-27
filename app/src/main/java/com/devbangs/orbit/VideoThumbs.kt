@@ -10,8 +10,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import java.io.File
 import java.net.HttpURLConnection
@@ -48,7 +46,7 @@ internal object VideoThumbs {
 
     private fun extract(context: Context, url: String): Bitmap? {
         fromFeedCache(context, url)?.let { return it }
-        frameFromRetriever { it.setDataSource(url, hashMapOf()) }?.let { return it }
+        frameFromRetriever { it.setDataSource(url, HashMap(MediaAccess.headers(context, url))) }?.let { return it }
         val local = downloadTemp(context, url) ?: return null
         return try {
             frameFromRetriever { it.setDataSource(local.absolutePath) }
@@ -64,9 +62,7 @@ internal object VideoThumbs {
         val dest = File(context.cacheDir, "thumbs/${sha256(url)}.src")
         val factory = CacheDataSource.Factory()
             .setCache(cache)
-            .setUpstreamDataSourceFactory(
-                DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))
-            )
+            .setUpstreamDataSourceFactory(MediaAccess.source(context))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val source = factory.createDataSource()
         return try {
@@ -100,6 +96,7 @@ internal object VideoThumbs {
             connectTimeout = 12_000
             readTimeout = 20_000
             setRequestProperty("User-Agent", "Orbit")
+            MediaAccess.headers(context, url).forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
             if (conn.responseCode !in 200..299) {

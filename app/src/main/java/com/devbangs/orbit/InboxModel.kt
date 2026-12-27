@@ -6,6 +6,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+/** Written by Orbit itself: a decision about your account, or an answer to your report. */
+internal val OrbitNotice.fromOrbit: Boolean get() = kind == "penalty" || kind == "report"
+
 internal data class NoticeSection(val title: String, val notices: List<OrbitNotice>)
 
 internal object InboxLogic {
@@ -13,10 +16,10 @@ internal object InboxLogic {
     fun activity(notices: List<OrbitNotice>, followers: List<OrbitNotice>): List<OrbitNotice> {
         // If the server starts sending follows itself, its rows win over the ones built on the phone.
         val told = notices.filter { it.kind == "follow" }.mapTo(HashSet()) { it.actorHandle.lowercase() }
-        return (notices.filter { it.kind != "message" } + followers.filter { it.actorHandle.lowercase() !in told })
+        return (notices.filter { it.kind != "message" && it.kind != "follow_request" } + followers.filter { it.actorHandle.lowercase() !in told })
             .sortedByDescending { LiveLogic.parseTimeMs(it.createdAt) }
             // Liking, unliking and liking again is one like. Every comment is its own.
-            .distinctBy { if (it.kind == "comment") it.id else "${it.kind}|${it.actorHandle}|${it.postId ?: it.body}" }
+            .distinctBy { if (it.kind == "comment" || it.fromOrbit) it.id else "${it.kind}|${it.actorHandle}|${it.postId ?: it.body}" }
     }
 
     fun phrase(n: OrbitNotice): String = when (n.kind) {
@@ -25,6 +28,8 @@ internal object InboxLogic {
         "comment_like" -> "liked your comment"
         "save" -> "saved your video"
         "follow" -> "followed you"
+        "follow_accepted" -> "accepted your follow request"
+        "penalty", "report" -> n.body.trim()
         else -> n.body.trim().replaceFirstChar { it.lowercase() }
     }
 

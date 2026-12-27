@@ -1,0 +1,69 @@
+# Orbit roadmap
+
+Everything from "TikTok platform research: features, flaws and gaps" (27 December 2026), in the order it gives. The promise behind it: **you control your feed, and you always know why.**
+
+A line is ticked when it is built and its automatic tests pass. "Phone" means it still needs trying on real phones.
+
+## Stage 1: Trust
+
+- [x] Private videos really are private: own folder, opens only for people allowed to watch. Phone
+- [x] Nobody can list stored videos
+- [x] Blocks live on the account and the server enforces them. Phone
+- [x] Reports reach a review screen, for a person, video, comment or message. Phone
+- [x] Decisions carry a rule and a reason, and can be appealed to a person. Phone
+- [x] Private accounts approve each follower. Phone
+- [x] Delete my account, for real. Phone
+- [x] Location is no longer readable on public posts
+- [x] Strangers can no longer write notifications (found while building this)
+- [x] Server rules are tested in an empty database before they reach the live one
+
+## Stage 2: Grown-up basics
+
+- [ ] Age step at sign-up, with limits on Live, Nearby and messages for younger people
+- [ ] Proper terms, privacy and community rules
+- [ ] Limits on how fast an account can comment, message, follow and report
+- [ ] Originality checked on the server too, not only by the app
+
+## Stage 3: Nothing that pretends
+
+- [ ] Autoplay, captions, reduced motion, Data Saver, activity status and download mark do what they say, or go
+- [ ] Hide "coming soon" buttons until they work
+- [ ] Red counts can be switched off
+- [ ] Ask once, accept no: no repeated permission requests
+- [ ] Finish the brand: Material icons, small text and one-off colours
+
+## Stage 4: A feed that obeys
+
+- [ ] Topics and an AI-made mark on videos, when posting and later
+- [ ] Your Discover: Never, Less, Normal or More for each topic; AI off; new creators
+- [ ] A line under every video saying why you see it, with quick choices and Undo
+- [ ] Never show this creator, this topic or this video, and it lasts
+- [ ] Discover mixes topics, gives new creators a turn, and loads more as you scroll
+- [ ] How your video did, with a plain reason when it slowed down
+- [ ] Topics in search
+
+## Stage 5: Reach and comfort
+
+- [ ] Phone notifications for messages, replies and followed lives, each with a switch
+- [ ] Orbit links that open the video, or a simple page without the app
+- [ ] Drafts, zoom and captions
+- [ ] Lighter versions of videos for slow networks
+
+## Stage 6: Live
+
+1. **Solid ground**: live tables in this repository, dead lives closed by the server, counts from zero, updates pushed instead of polled
+2. **Safety**: report and block in the room, real removal, moderators, blocked words, timed mutes, comments off, adults-only
+3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
+4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
+5. **Bringing people in**: share link, follower alerts, scheduled lives, pictures in the list, friends-only chat, next live with its reason
+6. **Replays**: only when the host turns it on, chapters by question, catch up, send me the answer
+7. Later: live captions, once a speech service is chosen and priced
+
+**Left out on purpose:** paid rankings, guardian contests, masked comments.
+
+## Waiting on a decision
+
+- Who reviews reports each day
+- The most Orbit can spend on streaming each month
+- How long replays are kept (30 days suggested)
+- Whether the live tables can be copied into this public repository

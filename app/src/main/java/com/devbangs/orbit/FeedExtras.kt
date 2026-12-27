@@ -187,9 +187,11 @@ internal fun SeekBar(
     }
 }
 
-private fun saveVideo(context: Context, url: String) {
+private fun saveVideo(context: Context, url: String, headers: Map<String, String>) {
     val name = "orbit-${System.currentTimeMillis()}.mp4"
     val request = DownloadManager.Request(Uri.parse(url))
+    headers.forEach { (k, v) -> request.addRequestHeader(k, v) }
+    request
         .setTitle(name)
         .setMimeType("video/mp4")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -200,10 +202,9 @@ private fun saveVideo(context: Context, url: String) {
     Notice.show(if (ok) "Saving video…" else "Couldn't save this video")
 }
 
-/** Long-press menu. Report, block and mute confirm first and stay reversible on this phone. */
+/** Long-press menu. Blocking and muting ask first and can be undone in Settings. */
 @Composable
-internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
+internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
     var pending by remember { mutableStateOf<SafetyAction?>(null) }
     @Composable
     fun Item(label: String, action: () -> Unit) =
@@ -216,13 +217,9 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
         }
         SafetyConfirmDialog(action, handle, on, onConfirm = {
             when (action) {
-                SafetyAction.Report -> {
-                    SafetyStore.report(context, handle, "video")
-                    onHide()
-                    Notice.show("Report saved. This video is hidden on this phone.")
-                }
+                SafetyAction.Report -> Unit
                 SafetyAction.Block -> {
-                    if (on) SafetyStore.unblock(context, handle) else SafetyStore.block(context, handle)
+                    SafetySync.setBlocked(context, state, handle, !on)
                     if (!on) onHide()
                     Notice.show(if (on) "Unblocked @$handle" else "Blocked @$handle")
                 }
@@ -243,28 +240,38 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
         confirmButton = {},
         text = {
             Column {
-                if (videoUrl?.startsWith("http") == true) Item("Save video") { saveVideo(context, videoUrl) }
+                if (videoUrl?.startsWith("http") == true && (!MediaAccess.isPrivate(videoUrl) || handle == deviceHandle(context))) Item("Save video") {
+                    state.scope?.launch {
+                        val headers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaAccess.headers(context, videoUrl) }
+                        saveVideo(context, videoUrl, headers)
+                    }
+                }
                 val mine = handle == deviceHandle(context)
                 val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
                 if (mine && post?.id != null) {
-                    if (post.status == "removed") Item("Make public again") {
-                        scope.launch {
+                    if (post.removedByOrbit) Item("Why was this removed?") {
+                        state.settingsPage = "standing"
+                        state.settingsOpen = true
+                    } else if (post.status == "removed") Item("Make public again") {
+                        state.scope?.launch {
                             val updated = SupabaseApi.setPostStatus(context, post.id, "published")
                             if (updated == null) Notice.show("Couldn't restore that video")
                             else {
                                 state.yourOrbitPosts = state.yourOrbitPosts.map { if (it.id == post.id) updated else it }
                                 state.reload()
                                 Notice.show("Video is public again")
+                                settleAndReload(context, state)
                             }
                         }
                     } else Item("Remove from public") {
-                        scope.launch {
+                        state.scope?.launch {
                             val updated = SupabaseApi.setPostStatus(context, post.id, "removed")
                             if (updated == null) Notice.show("Couldn't remove that video")
                             else {
                                 state.yourOrbitPosts = state.yourOrbitPosts.map { if (it.id == post.id) updated else it }
                                 state.posts = state.posts.filter { it.id != post.id }
                                 Notice.show("Removed from Discover. It stays in Your Orbit.")
+                                settleAndReload(context, state)
                             }
                         }
                     }
@@ -278,11 +285,20 @@ internal fun PostMenu(context: Context, videoUrl: String?, handle: String, state
                 }
                 Item("Not interested") { onHide() }
                 if (!mine) {
-                    Item("Report") { pending = SafetyAction.Report }
+                    Item("Report") {
+                        if (Auth.email(context) == null) state.promptSignIn("Sign in to report")
+                        else state.reporting = if (postId != null) ReportTarget("video", postId, handle) else ReportTarget("person", handle, handle)
+                    }
                     Item(if (SafetyStore.isMuted(context, handle)) "Unmute" else "Mute") { pending = SafetyAction.Mute }
                     Item(if (SafetyStore.isBlocked(context, handle)) "Unblock" else "Block") { pending = SafetyAction.Block }
                 }
             }
         }
     )
+}
+
+/** Moves files to match who may see them now, then loads their new addresses. */
+internal suspend fun settleAndReload(context: Context, state: OrbitState) {
+    TrustApi.settleMedia(context)
+    state.reload()
 }
