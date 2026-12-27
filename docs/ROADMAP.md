@@ -44,9 +44,11 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 Everything taken out in Stage 3 comes back here, one at a time, each when it works. They share one editor between recording and posting, so a video is only processed once. It runs on the phone and costs nothing to run.
 
 **1. The editor**
-- [ ] The editor itself: see changes live, then make one finished video. Everything below plugs into it
-- [ ] Looks: a small set of colour looks with a strength slider, and Original always one tap away
-- [ ] Text on video: Orbit's type and colours, kept clear of the name and buttons
+- [x] The editor itself: see changes live, then make one finished video. Everything below plugs into it. Phone
+- [x] Trim, and sound on or off. Phone
+- [x] Videos over 50 MB are made to fit instead of refused. Phone
+- [x] Looks: eight colour looks with a strength slider, and hold to see the original. Phone
+- [x] Text on video: Orbit's type and colours, with a guide that shows where the name and buttons sit. Phone
 - [ ] Cover: choose the frame people see first. Needs a small database change
 - [ ] Download mark: the wordmark on saved copies, with its switch back in Settings
 

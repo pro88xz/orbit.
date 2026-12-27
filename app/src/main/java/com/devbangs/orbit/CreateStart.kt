@@ -109,7 +109,7 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
     val context = LocalContext.current
     val own = remember { ownVideo(context) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.pickedVideo = uri
+        if (uri != null) state.startEditing(uri)
     }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {

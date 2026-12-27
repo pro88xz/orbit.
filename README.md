@@ -102,6 +102,14 @@ Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase 
 
 GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on pushes to `main` and on pull requests. It runs on 64-bit ARM phones, Android 7.0 or later. Each build also saves `orbit-r8-mapping` for 90 days, which turns a release crash report back into readable names.
 
+## Testing the editor on Android
+
+`app/src/androidTest` makes real videos and measures their colours, words, length and sound. With a phone or an emulator connected:
+
+```bash
+gradle :app:connectedDebugAndroidTest -Porbit.emulator
+```
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.
