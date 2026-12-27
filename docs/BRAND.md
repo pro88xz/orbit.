@@ -80,7 +80,7 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 ## Signature pieces
 
 - **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
-- **App icon**: the wordmark on Void, at 75% of the part a phone shows. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use one drawing, made by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching.
+- **App icon**: the wordmark on Void, 80% as wide and 37% as tall as the part a phone shows. Don't shrink it. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use one drawing, made by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
 - **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.
 - **Home filters**: Your Orbit, Nearby, Discover. Also frozen.

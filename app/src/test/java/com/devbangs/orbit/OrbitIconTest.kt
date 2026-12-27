@@ -97,6 +97,17 @@ class OrbitIconTest {
     }
 
     @Test
+    fun theWordmarkKeepsItsSizeInTheLauncherAndThePlayStore() {
+        val locked = listOf(0.0988, 0.9018, 0.3143, 0.6858)
+        edges(picture("brand/play-store-icon-512.png")).zip(locked).forEach { (here, there) -> assertEquals(there, here, 1.01 / 512) }
+        val placed = placement(drawable("ic_launcher_foreground")).associate { it.substringAfter(':').substringBefore('=') to it.split('"')[1].toDouble() }
+        assertEquals(1.0, placed.getValue("scaleX"), 0.0)
+        assertEquals(1.0, placed.getValue("scaleY"), 0.0)
+        assertEquals(0.0, placed.getValue("translateX"), 0.05)
+        assertEquals(0.0, placed.getValue("translateY"), 0.05)
+    }
+
+    @Test
     fun olderPhonesShowTheSameIconAsThePlayStore() {
         val store = edges(picture("brand/play-store-icon-512.png"))
         for ((density, px) in mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96, "xxhdpi" to 144, "xxxhdpi" to 192)) {
