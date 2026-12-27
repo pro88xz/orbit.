@@ -42,6 +42,8 @@ android {
         versionName = "0.1.0"
         // Temporary: phones are 64-bit ARM, and ML Kit's native OCR library is ~40 MB across four chip types.
         ndk { abiFilters += "arm64-v8a" }
+        // Orbit is in English. Its libraries bring their words in 80 more languages.
+        resourceConfigurations += "en"
         buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
         // The "Web application" OAuth client ID from Google Cloud. A public identifier, not a secret.
@@ -74,6 +76,9 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+
+    // People download Orbit as a file, often on mobile data. Packing the native libraries takes 13 MB off it.
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     buildFeatures {
         compose = true

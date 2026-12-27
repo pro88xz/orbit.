@@ -100,18 +100,35 @@ alter table public.user_privacy_settings add constraint privacy_message_ck
 alter table public.user_privacy_settings add constraint privacy_comment_ck
   check (who_can_comment in ('everyone', 'friends', 'none'));
 
+-- A name people can say out loud: "sunnyotter", then "sunnyotter42" once the plain ones are going.
+-- Same words as OrbitNames.kt in the app.
 create or replace function public.generate_unique_username()
-returns text language plpgsql security definer set search_path = public as $$
-declare candidate text; n int := 0;
+returns text language plpgsql volatile security definer set search_path = public as $$
+declare
+  first_words constant text[] := array[
+    'amber', 'aqua', 'bold', 'breezy', 'bright', 'calm', 'cobalt', 'coral', 'cosmic', 'crisp', 'dusky',
+    'early', 'easy', 'ember', 'gentle', 'golden', 'happy', 'hazel', 'indigo', 'ivory', 'jolly', 'kind',
+    'lemon', 'lucky', 'lunar', 'mellow', 'merry', 'mint', 'misty', 'neon', 'noble', 'ocean', 'olive',
+    'opal', 'polar', 'quick', 'quiet', 'rapid', 'royal', 'ruby', 'sandy', 'silver', 'solar', 'sunny',
+    'swift', 'velvet', 'vivid', 'warm', 'wild', 'windy'
+  ];
+  last_words constant text[] := array[
+    'badger', 'bay', 'breeze', 'brook', 'canyon', 'cedar', 'cloud', 'comet', 'cove', 'crane', 'delta',
+    'dune', 'echo', 'falcon', 'fern', 'finch', 'forest', 'fox', 'gale', 'harbor', 'hawk', 'heron',
+    'island', 'koala', 'lagoon', 'lark', 'lotus', 'lynx', 'maple', 'meadow', 'meteor', 'moon', 'nova',
+    'otter', 'panda', 'pebble', 'pine', 'planet', 'puffin', 'raven', 'reef', 'river', 'robin', 'sky',
+    'sparrow', 'star', 'stone', 'summit', 'tiger', 'wave', 'willow', 'wren'
+  ];
+  candidate text; n int := 0;
 begin
   loop
     n := n + 1;
-    candidate := 'orbit_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 10);
-    exit when not exists (select 1 from public.orbit_profiles where lower(username) = candidate);
-    if n > 24 then
-      candidate := 'orbit_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 16);
-      exit;
+    candidate := first_words[1 + floor(random() * array_length(first_words, 1))::int]
+              || last_words[1 + floor(random() * array_length(last_words, 1))::int];
+    if n > 24 then candidate := candidate || (1000 + floor(random() * 9000)::int)::text;
+    elsif n > 6 then candidate := candidate || (10 + floor(random() * 90)::int)::text;
     end if;
+    exit when n > 60 or not exists (select 1 from public.orbit_profiles where lower(username) = candidate);
   end loop;
   return candidate;
 end $$;

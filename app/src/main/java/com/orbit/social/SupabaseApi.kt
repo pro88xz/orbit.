@@ -533,8 +533,9 @@ object SupabaseApi {
         parsePosts(text).filter { it.status == "published" && it.videoUrl != null }
     }
 
-    suspend fun usernameAvailable(name: String): Boolean? = withContext(Dispatchers.IO) {
-        val (code, text) = rest("POST", "rpc/username_available", JSONObject().put("p_username", name).toString())
+    /** Asked as the signed-in person, or their own current name comes back as taken. */
+    suspend fun usernameAvailable(context: Context, name: String): Boolean? = withContext(Dispatchers.IO) {
+        val (code, text) = rest("POST", "rpc/username_available", JSONObject().put("p_username", name).toString(), token(context))
         if (code !in 200..299) return@withContext null
         text.trim().equals("true", true)
     }
