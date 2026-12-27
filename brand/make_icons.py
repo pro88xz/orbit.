@@ -25,12 +25,11 @@ LETTERS = [
 DOT = "M69.901 40.63A4.154 4.154 0 1 1 69.901 48.938A4.154 4.154 0 1 1 69.901 40.63Z"
 X, Y, W, H = 24.542, 40.030, 58.971, 27.940  # the box around the wordmark
 
-# An adaptive icon is 108 wide and the phone shows the middle 72. The word takes 75% of what shows.
-VISIBLE = 72
-SCALE = VISIBLE * 0.75 / W
-LIFT = 1.2  # the dot makes the word top-heavy, so it sits a little high to look centred
+# An adaptive icon is 108 wide and the phone shows the middle 72. The word keeps its original size:
+# 80% of the width that shows, 37% of the height, centred. Don't shrink it.
+SCALE = 1
 TX = 54 - (X + W / 2) * SCALE
-TY = 54 - (Y + H / 2) * SCALE - LIFT
+TY = 54 - (Y + H / 2) * SCALE
 
 
 def vector(note, letter, icon):
@@ -80,7 +79,7 @@ def png(source, px, path):
 
 def main():
     draw = RES / "drawable"
-    (draw / "ic_launcher_foreground.xml").write_text(vector("The app icon: the Orbit wordmark at 75% of the part a phone shows.", BONE, True))
+    (draw / "ic_launcher_foreground.xml").write_text(vector("The app icon: the Orbit wordmark, 80% as wide as the part a phone shows.", BONE, True))
     (draw / "ic_splash_icon.xml").write_text(vector("The launch screen mark. Same size and place as the app icon, so opening the app doesn't jump.", BONE, True))
     (draw / "ic_orbit_wordmark.xml").write_text(vector("The Orbit wordmark for dark surfaces.", BONE, False))
     (draw / "ic_orbit_wordmark_ink.xml").write_text(vector("The Orbit wordmark for light surfaces.", VOID, False))
