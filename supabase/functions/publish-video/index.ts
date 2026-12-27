@@ -2,6 +2,7 @@
 // the videos table has no client INSERT policy, and publish_video is service-role only.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { mediaUrl, moveDue, PRIVATE_BUCKET, PUBLIC_BUCKET } from "../_shared/media.ts";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 const MIN_SIDE = 470;
@@ -17,6 +18,8 @@ const ALLOWED_MIME = new Set([
 
 type Body = {
   path?: string;
+  /** Which folder the app uploaded to. Older apps don't say, and always use the public one. */
+  bucket?: string;
   caption?: string;
   mime?: string;
   size?: number;
@@ -139,7 +142,8 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(url, service);
-  const { data: file, error: downloadError } = await admin.storage.from("videos").download(path);
+  const bucket = body.bucket === PRIVATE_BUCKET ? PRIVATE_BUCKET : PUBLIC_BUCKET;
+  const { data: file, error: downloadError } = await admin.storage.from(bucket).download(path);
   if (downloadError || !file) return json(404, { error: "The uploaded video was not found. Try sharing again." });
 
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -166,11 +170,10 @@ Deno.serve(async (req) => {
     return json(422, { error: "Video length is outside Orbit limits." });
   }
 
-  const publicUrl = `${url}/storage/v1/object/public/videos/${path}`;
   const { data: post, error: publishError } = await admin.rpc("publish_video", {
     p_author: user.id,
     p_caption: caption,
-    p_video_url: publicUrl,
+    p_video_url: mediaUrl(url, bucket, path),
     p_mime: mime,
     p_size: bytes.byteLength,
     p_width: width,
@@ -184,6 +187,15 @@ Deno.serve(async (req) => {
   });
   if (publishError) {
     return json(400, { error: publishError.message || "Could not publish that video." });
+  }
+  // An older app, or a private account, may have put a private video in the public folder. Move it now.
+  try {
+    if ((await moveDue(admin, url, user.id, 5)).moved > 0) {
+      const { data: settled } = await admin.from("posts").select("*").eq("id", post.id).maybeSingle();
+      if (settled) return json(200, { post: settled });
+    }
+  } catch (e) {
+    console.error("publish-video move", e);
   }
   return json(200, { post });
 });

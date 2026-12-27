@@ -23,6 +23,10 @@ Orbit is a short-video app for Android, built to compete directly with TikTok.
 - Light, Dark and System themes (the video feed stays black)
 - Live with guests on stage, chat, polls and tools for each type of live: screen share and scoreboard for Gaming, questions for Q&A, song requests for Music, and more
 
+## Plan
+
+**[docs/ROADMAP.md](docs/ROADMAP.md)** is what is built, what is next, and why.
+
 ## Look and feel
 
 **[docs/BRAND.md](docs/BRAND.md)** is the brand guide: colours, type, spacing, icons, motion and wording. Read it before changing anything on screen.
@@ -56,9 +60,19 @@ The function verifies the caller’s JWT, checks MIME type, 50 MB size, 480p dim
 
 Until the function is deployed, the app shows a clear error instead of publishing.
 
+`secure-media` moves a video's file between the public and the private folder when its audience changes, and `orbit-delete-account` removes an account. The Supabase setup workflow deploys them with `supabase/deploy.sh`, which refuses to replace a live function whose code is not in this repository.
+
+### Tests for the server rules
+
+`supabase/tests/run.sh` builds an empty Postgres and tries what people must not be able to do. The Supabase setup workflow runs it first, and only touches the live project if it passes.
+
+### Reviewers
+
+Reports are reviewed in the app, under Settings, by people on the reviewers list. To add someone: **Actions → Orbit reviewers → Run workflow**, then type their username.
+
 ### Google sign-in
 
-1. In Google Cloud, create an **Android** OAuth client (package `com.orbit.social` and your signing key’s SHA-1) and a **Web application** client.
+1. In Google Cloud, create an **Android** OAuth client (package `com.devbangs.orbit` and your signing key’s SHA-1) and a **Web application** client. Orbit's release key has SHA-1 `7F:86:95:AB:AC:91:EC:AB:7E:52:E7:9B:C3:65:CE:BF:1B:9E:D5:47`.
 2. In Supabase, open **Authentication → Providers → Google** and add the Web client ID and secret.
 3. Put the Web client ID in `GOOGLE_CLIENT_ID` in `app/build.gradle.kts`. Never commit the secret.
 
@@ -86,7 +100,7 @@ Also keep `SUPABASE_ACCESS_TOKEN` and `SUPABASE_SECRET_KEY` set so the Supabase 
 
 ## Build
 
-GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on pushes to `main` and on pull requests. It runs on 64-bit ARM phones, Android 7.0 or later.
+GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on pushes to `main` and on pull requests. It runs on 64-bit ARM phones, Android 7.0 or later. Each build also saves `orbit-r8-mapping` for 90 days, which turns a release crash report back into readable names.
 
 ## Go-live checklist
 

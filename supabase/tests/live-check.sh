@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Tries the real thing on the live project with two throwaway accounts, then removes them.
+set -uE -o pipefail
+trap 'echo "::error title=Trust check failed::line $LINENO: ${BASH_COMMAND:0:140}"; exit 1' ERR
+ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json"); PUB=(-H "apikey: $SUPABASE_PUBLISHABLE_KEY")
+N="cit$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"; A="${N}a"; B="${N}b"
+mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -er .id; }
+login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
+IA=$(mk "$A"); IB=$(mk "$B")
+cleanup() {
+  for b in private_videos videos; do for f in ci open; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
+  for u in "$IA" "$IB"; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
+  for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
+}
+trap cleanup EXIT
+TA=$(login "$A"); TB=$(login "$B")
+# Says what the server answered when it refuses, instead of only that it did.
+as() {
+  local t=$1 out code; shift
+  out=$(curl -sS -w '\n%{http_code}' "${PUB[@]}" -H "Authorization: Bearer $t" -H "Content-Type: application/json" "$@"); code=${out##*$'\n'}; out=${out%$'\n'*}
+  if [ "$code" -ge 400 ]; then echo "::error title=Refused ($code)::${out:0:300}" >&2; return 1; fi
+  printf '%s\n' "$out"
+}
+rpc() { as "$1" -X POST "$SUPABASE_URL/rest/v1/rpc/$2" -d "$3"; }
+status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+is() { if [ "$1" = "$2" ]; then echo "ok  $3"; else echo "::error title=Trust check failed::$3 (got $1, wanted $2)"; exit 1; fi; }
+
+c=$(status -X POST "$SUPABASE_URL/rest/v1/rpc/push_notification" "${PUB[@]}" -H "Content-Type: application/json" -d '{"p_recipient":null,"p_actor":null,"p_kind":"like","p_body":""}')
+is "$([ "$c" -ge 400 ] && echo no)" no "a stranger cannot write notifications"
+n=$(curl -s -X POST "$SUPABASE_URL/storage/v1/object/list/videos" "${PUB[@]}" -H "Content-Type: application/json" -d '{"prefix":"uploads","limit":5}' | jq 'if type=="array" then length else 0 end')
+is "$n" 0 "a stranger cannot list video files"
+is "$(status "$SUPABASE_URL/rest/v1/live_streams?select=id&limit=1" "${PUB[@]}")" 200 "Live can still be read"
+
+ffmpeg -v error -y -f lavfi -i testsrc=size=720x1280:rate=24:duration=1 -pix_fmt yuv420p /tmp/v.mp4
+# First the way every app version already posts: a public video, with no word about folders.
+curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/open.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
+open=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/open.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}")
+is "$(status "$(jq -er .post.video_url <<<"$open")")" 200 "posting a public video works, and anyone can play it"
+path="uploads/$IA/ci.mp4"
+curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" -H "Cache-Control: private, no-store" --data-binary @/tmp/v.mp4
+post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\"}")
+url=$(jq -er .post.video_url <<<"$post"); id=$(jq -er .post.id <<<"$post")
+is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "the author can play a friends video"
+is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] && echo open || echo shut)" shut "a stranger cannot"
+is "$([ "$(status "$url")" = 200 ] && echo open || echo shut)" shut "the bare address does not open"
+rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":true}"; rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}"
+is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Range: bytes=0-99")" 206 "a friend can play it, in pieces"
+curl -s -o /dev/null -D - "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" | grep -i "^cache-control\|^cf-cache" || true
+rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
+rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
+# The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file
+# says about being kept. A sign-in lasts an hour. So this asks with a fresh one, which is what decides everything after.
+sleep 2; TB=$(login "$B")
+is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] && echo open || echo shut)" shut "blocking shuts it again"
+rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":false}"
+as "$TA" -X PATCH "$SUPABASE_URL/rest/v1/user_privacy_settings?user_id=eq.$IA" -d '{"private_account":true}'
+rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}"
+is "$(rpc "$TB" follow_state "{\"p_other\":\"$IA\"}" | jq -r .)" requested "a private account has to say yes"
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  r=$(as "$TB" -X POST "$SUPABASE_URL/functions/v1/secure-media" -d '{}'); echo "moved into place: $r"
+  [ "$(jq -r .more <<<"$r")" = true ] || break
+done
+gone=$(jq -er .post.video_url <<<"$open"); here=$(as "$TA" "$SUPABASE_URL/rest/v1/posts?caption=eq.&author_id=eq.$IA&visibility=eq.public&select=video_url" | jq -er '.[0].video_url')
+is "$([[ "$here" == *"/authenticated/private_videos/"* ]] && echo locked || echo "$here")" locked "going private locks videos already posted"
+is "$(status "$here" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "and their author can still play them"
+is "$([ "$(status "$gone?now=$RANDOM")" = 200 ] && echo open || echo shut)" shut "while the old public address is dead"
+is "$(status -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: application/json" -d '{"username":"wrong"}')" 400 "deleting an account needs its username"
+for pair in "$TA $A" "$TB $B"; do set -- $pair; is "$(as "$1" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$2\"}" | jq -r .deleted)" true "an account deletes itself"; done
+is "$([ "$(status -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$A@example.com\",\"password\":\"$PW\"}")" = 200 ] && echo in || echo gone)" gone "and its login is gone"
+is "$(curl -fsS "$SUPABASE_URL/rest/v1/orbit_profiles?id=in.($IA,$IB)&select=id" "${PUB[@]}" | jq length)" 0 "their profiles are gone"
+is "$(curl -fsS "$SUPABASE_URL/rest/v1/posts?id=eq.$id&select=id" "${ADMIN[@]}" | jq length)" 0 "and so is the video"
+echo "LIVE CHECK PASSED"

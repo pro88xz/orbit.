@@ -100,6 +100,110 @@ alter table public.user_privacy_settings add constraint privacy_message_ck
 alter table public.user_privacy_settings add constraint privacy_comment_ck
   check (who_can_comment in ('everyone', 'friends', 'none'));
 
+-- ───────────── Trust: blocks, follow requests, reports, decisions ─────────────
+
+-- One list for every device. Neither side can see, follow, message or comment on the other.
+create table if not exists public.blocks (
+  blocker_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  blocked_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+create index if not exists blocks_blocked_idx on public.blocks (blocked_id);
+
+-- Someone asking to follow a private account. A row here gives no access to anything.
+create table if not exists public.follow_requests (
+  requester_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  target_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  primary key (requester_id, target_id),
+  check (requester_id <> target_id)
+);
+create index if not exists follow_requests_target_idx on public.follow_requests (target_id, created_at desc);
+
+-- People who review reports. Added by the owner with the "Orbit reviewers" workflow, never from the app.
+create table if not exists public.staff (
+  user_id  uuid primary key references public.orbit_profiles(id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+
+-- Reports keep a copy of the words, so deleting the original doesn't hide what happened.
+create table if not exists public.reports (
+  id           uuid primary key default gen_random_uuid(),
+  reporter_id  uuid references public.orbit_profiles(id) on delete set null,
+  subject_id   uuid references public.orbit_profiles(id) on delete cascade,
+  target_kind  text not null check (target_kind in ('person', 'video', 'comment', 'message')),
+  target_id    uuid not null,
+  reason       text not null check (reason in ('sexual', 'minor_safety', 'harassment', 'violence', 'self_harm', 'scam', 'not_original', 'unlabelled_ai', 'other')),
+  details      text not null default '' check (char_length(details) <= 500),
+  snapshot     text not null default '',
+  status       text not null default 'open' check (status in ('open', 'actioned', 'dismissed')),
+  created_at   timestamptz not null default now(),
+  decided_at   timestamptz
+);
+create index if not exists reports_open_idx on public.reports (created_at) where status = 'open';
+create index if not exists reports_target_idx on public.reports (target_kind, target_id);
+create unique index if not exists reports_once_idx on public.reports (reporter_id, target_kind, target_id) where status = 'open';
+
+-- Every decision: what it was about, which rule, who made it, and the appeal.
+create table if not exists public.moderation_actions (
+  id             uuid primary key default gen_random_uuid(),
+  subject_id     uuid references public.orbit_profiles(id) on delete cascade,
+  target_kind    text not null,
+  target_id      uuid not null,
+  action         text not null check (action in ('remove', 'warn', 'suspend')),
+  rule           text not null,
+  note           text not null default '' check (char_length(note) <= 500),
+  snapshot       text not null default '',
+  until_at       timestamptz,
+  staff_id       uuid references public.orbit_profiles(id) on delete set null,
+  created_at     timestamptz not null default now(),
+  appeal         text check (appeal is null or char_length(appeal) between 1 and 1000),
+  appealed_at    timestamptz,
+  appeal_status  text check (appeal_status in ('open', 'upheld', 'overturned')),
+  appeal_note    text not null default '',
+  appeal_by      uuid references public.orbit_profiles(id) on delete set null,
+  appeal_done_at timestamptz
+);
+create index if not exists moderation_subject_idx on public.moderation_actions (subject_id, created_at desc);
+create index if not exists moderation_appeals_idx on public.moderation_actions (appealed_at) where appeal_status = 'open';
+
+create or replace function public.blocked_between(p_a uuid, p_b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_a is not null and p_b is not null and exists (
+    select 1 from public.blocks
+     where (blocker_id = p_a and blocked_id = p_b) or (blocker_id = p_b and blocked_id = p_a)
+  );
+$$;
+
+-- Asked by the row rules below, so it only ever answers about the person asking.
+create or replace function public.blocked_with_me(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.blocked_between(auth.uid(), p_user);
+$$;
+
+create or replace function public.is_staff()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.staff where user_id = auth.uid());
+$$;
+
+create or replace function public.suspended_until(p_user uuid)
+returns timestamptz language sql stable security definer set search_path = public as $$
+  select max(until_at) from public.moderation_actions
+   where subject_id = p_user and action = 'suspend' and until_at > now()
+     and appeal_status is distinct from 'overturned';
+$$;
+
+create or replace function public.assert_not_suspended(p_user uuid)
+returns void language plpgsql stable security definer set search_path = public as $$
+declare t timestamptz := public.suspended_until(p_user);
+begin
+  if t is not null then
+    raise exception 'Your account is paused until %. See Account standing in Settings.', to_char(t at time zone 'UTC', 'DD Mon YYYY');
+  end if;
+end $$;
+
 -- A name people can say out loud: "sunnyotter", then "sunnyotter42" once the plain ones are going.
 -- Same words as OrbitNames.kt in the app.
 create or replace function public.generate_unique_username()
@@ -224,6 +328,23 @@ create index if not exists posts_status_idx on public.posts (status, created_at 
 create index if not exists posts_public_feed_idx on public.posts (created_at desc)
   where status = 'published' and moderation_status = 'published';
 
+-- Where the file is kept, worked out from its address: "videos/uploads/…" or "private_videos/uploads/…".
+alter table public.posts add column if not exists media_key text
+  generated always as (substring(video_url from '/storage/v1/object/(?:public|authenticated)/(.+)$')) stored;
+create index if not exists posts_media_key_idx on public.posts (media_key);
+
+-- Where a video was posted from. Kept apart from posts because everyone can read posts. Only Nearby uses it.
+create table if not exists public.post_places (
+  post_id uuid primary key references public.posts(id) on delete cascade,
+  geohash text not null check (geohash ~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,5}$'),
+  region  text
+);
+create index if not exists post_places_geohash_idx on public.post_places (geohash text_pattern_ops);
+insert into public.post_places (post_id, geohash, region)
+  select id, left(geohash, 5), region from public.posts where geohash is not null
+  on conflict (post_id) do nothing;
+update public.posts set geohash = null, region = null where geohash is not null or region is not null;
+
 -- Public alias so "videos" is a real readable name for the same rows.
 create or replace view public.videos with (security_invoker = true) as
   select * from public.posts;
@@ -318,6 +439,7 @@ declare priv public.user_privacy_settings;
 begin
   if p_author is null then return true; end if;
   if auth.uid() is not null and auth.uid() = p_author then return true; end if;
+  if public.blocked_with_me(p_author) then return false; end if;
   priv := public.privacy_of(p_author);
   if not priv.private_account then return true; end if;
   return public.is_following(auth.uid(), p_author);
@@ -385,6 +507,30 @@ begin
   return public.is_mutual_friend(p_recipient, auth.uid());
 end $$;
 
+-- True when a file must not sit in the public folder: anything not published to everyone.
+create or replace function public.media_is_private(p public.posts)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(p.visibility, 'public') <> 'public' or p.status <> 'published' or p.moderation_status <> 'published'
+      or coalesce((public.privacy_of(p.author_id)).private_account, false);
+$$;
+
+-- Who may open a file in the private folder. Asked by the storage rules for every request.
+create or replace function public.can_open_media(p_name text)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare pid uuid;
+begin
+  if auth.uid() is null then return false; end if;
+  if split_part(p_name, '/', 1) = 'uploads' and split_part(p_name, '/', 2) = auth.uid()::text then return true; end if;
+  select id into pid from public.posts where media_key = 'private_videos/' || p_name limit 1;
+  if pid is null then return false; end if;
+  if public.can_view_post(pid) then return true; end if;
+  -- A reviewer may open a video someone has reported, or whose removal is being appealed, and no other.
+  return public.is_staff() and (
+    exists (select 1 from public.reports where target_kind = 'video' and target_id = pid)
+    or exists (select 1 from public.moderation_actions where target_kind = 'video' and target_id = pid)
+  );
+end $$;
+
 -- ───────────── Comments ─────────────
 
 create table if not exists public.comments (
@@ -397,6 +543,8 @@ create table if not exists public.comments (
   like_count  int not null default 0,
   created_at  timestamptz not null default now()
 );
+-- Hidden by a reviewer. Kept, so an appeal can bring it back.
+alter table public.comments add column if not exists hidden boolean not null default false;
 alter table public.comments drop constraint if exists comments_body_ck;
 alter table public.comments add constraint comments_body_ck check (char_length(body) between 1 and 300);
 alter table public.comments drop constraint if exists comments_moment_ck;
@@ -439,6 +587,11 @@ create table if not exists public.video_views (
   viewed_at   timestamptz not null default now(),
   check (viewer_id is not null or (session_key is not null and char_length(session_key) between 8 and 80))
 );
+-- A view must belong to an account or a session. Blanking the account broke that rule, so nobody who had watched
+-- a video could be deleted. Their views go with them instead.
+alter table public.video_views drop constraint if exists video_views_viewer_id_fkey;
+alter table public.video_views add constraint video_views_viewer_id_fkey
+  foreign key (viewer_id) references public.orbit_profiles(id) on delete cascade;
 create index if not exists video_views_user_idx on public.video_views (post_id, viewer_id, viewed_at desc);
 create index if not exists video_views_session_idx on public.video_views (post_id, session_key, viewed_at desc);
 
@@ -496,7 +649,8 @@ create table if not exists public.notifications (
 );
 alter table public.notifications drop constraint if exists notifications_kind_ck;
 alter table public.notifications add constraint notifications_kind_ck
-  check (kind in ('like', 'comment', 'comment_like', 'orbit', 'follow', 'message', 'save'));
+  check (kind in ('like', 'comment', 'comment_like', 'orbit', 'follow', 'message', 'save',
+                  'follow_request', 'follow_accepted', 'penalty', 'report'));
 create index if not exists notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
 create index if not exists notifications_unread_idx on public.notifications (recipient_id) where read_at is null;
 
@@ -506,6 +660,7 @@ create or replace function public.push_notification(
 ) returns void language plpgsql security definer set search_path = public as $$
 begin
   if p_recipient is null or p_actor is null or p_recipient = p_actor then return; end if;
+  if public.blocked_between(p_recipient, p_actor) then return; end if;
   insert into public.notifications (recipient_id, actor_id, kind, body, post_id, comment_id, conversation_id)
   values (p_recipient, p_actor, p_kind, left(coalesce(p_body, ''), 180), p_post, p_comment, p_conversation);
 end $$;
@@ -656,6 +811,14 @@ begin
   if char_length(p_followed) not between 1 and 40 then return; end if;
   other := public.id_of_handle(p_followed);
   if p_on then
+    perform public.assert_not_suspended(me);
+    if public.blocked_between(me, other) then return; end if;
+    -- A private account decides who follows it. Until then this is only a question.
+    if other is not null and (public.privacy_of(other)).private_account and not public.is_following(me, other) then
+      insert into public.follow_requests (requester_id, target_id) values (me, other) on conflict do nothing;
+      if found then perform public.push_notification(other, me, 'follow_request', 'asked to follow you'); end if;
+      return;
+    end if;
     insert into public.follows (follower_handle, followed_handle, follower_id, followed_id)
     values (my_handle, p_followed, me, other)
     on conflict (follower_handle, followed_handle) do update
@@ -665,6 +828,8 @@ begin
      where follower_id = me and (followed_id = other or lower(followed_handle) = lower(p_followed));
     delete from public.orbit_rings
      where owner_id = me and lower(member_handle) = lower(p_followed);
+    delete from public.follow_requests where requester_id = me and target_id = other;
+    delete from public.notifications where recipient_id = other and actor_id = me and kind = 'follow_request';
   end if;
 end $$;
 
@@ -720,6 +885,7 @@ begin
   if p_member is null or char_length(p_member) not between 1 and 40 then return; end if;
   if public.handle_of(me) is not null and lower(p_member) = lower(public.handle_of(me)) then return; end if;
   other := public.id_of_handle(p_member);
+  if p_on and public.blocked_between(me, other) then return; end if;
   if p_on then
     if p_ring is null or p_ring not in (0, 1) then p_ring := 1; end if;
     insert into public.orbit_rings (owner_id, member_handle, member_id, ring)
@@ -794,9 +960,12 @@ begin
   if me is null then raise exception 'Sign in to comment'; end if;
   select id into pid from public.posts where video_url = p_video_url;
   if pid is null or not public.can_comment_on(pid) then raise exception 'You cannot comment on this video'; end if;
+  perform public.assert_not_suspended(me);
   if p_parent is not null then
     select * into parent from public.comments where id = p_parent;
-    if parent.id is null or parent.post_id <> pid then raise exception 'That reply is not on this video'; end if;
+    if parent.id is null or parent.post_id <> pid or parent.hidden or public.blocked_between(me, parent.author_id) then
+      raise exception 'That reply is not on this video';
+    end if;
     if parent.parent_id is not null then p_parent := parent.parent_id; end if;
   end if;
   insert into public.comments (post_id, author_id, parent_id, body, moment_ms)
@@ -848,10 +1017,10 @@ begin
   end if;
   return query
     select p.* from public.posts p
+      join public.post_places pl on pl.post_id = p.id
      where p.status = 'published'
        and p.moderation_status = 'published'
-       and p.geohash is not null
-       and p.geohash like prefix || '%'
+       and pl.geohash like prefix || '%'
        and coalesce(p.visibility, 'public') = 'public'
        and public.can_view_author(p.author_id)
      order by p.created_at desc
@@ -960,6 +1129,8 @@ declare me uuid := auth.uid(); cid uuid;
 begin
   if me is null then raise exception 'Sign in to send messages'; end if;
   if p_other is null or p_other = me then raise exception 'Pick someone else to message'; end if;
+  perform public.assert_not_suspended(me);
+  if public.blocked_between(me, p_other) then raise exception 'This person is not accepting messages from you'; end if;
   -- Reuse an existing 1:1 thread even if privacy later tightens.
   select c.id into cid
     from public.conversations c
@@ -982,6 +1153,8 @@ begin
   if not public.is_participant(p_conversation, me) then raise exception 'You are not in this conversation'; end if;
   select user_id into other from public.conversation_participants
    where conversation_id = p_conversation and user_id <> me limit 1;
+  perform public.assert_not_suspended(me);
+  if public.blocked_between(me, other) then raise exception 'This person is not accepting messages from you'; end if;
   if other is not null and not public.can_message_user(other)
      and not exists (select 1 from public.messages where conversation_id = p_conversation) then
     raise exception 'This person is not accepting messages from you';
@@ -1059,7 +1232,8 @@ returns table (
 declare pid uuid; priv public.user_privacy_settings;
 begin
   select p.id into pid from public.orbit_profiles p where lower(p.username) = lower(p_handle) limit 1;
-  if pid is null then return; end if;
+  -- This runs with the server's own rights, so it has to ask about blocks itself.
+  if pid is null or public.blocked_with_me(pid) then return; end if;
   priv := public.privacy_of(pid);
   return query
     select p.id, p.username, p.display_name, p.bio, p.link, p.avatar_url, p.pinned,
@@ -1092,7 +1266,10 @@ begin
   if p_author is null then raise exception 'Missing author'; end if;
   select username into handle from public.orbit_profiles where id = p_author;
   if handle is null then raise exception 'Account is not ready'; end if;
-  if p_video_url is null or position('/storage/v1/object/public/videos/uploads/' || p_author::text || '/' in p_video_url) = 0 then
+  perform public.assert_not_suspended(p_author);
+  if p_video_url is null or (
+       position('/storage/v1/object/public/videos/uploads/' || p_author::text || '/' in p_video_url) = 0
+       and position('/storage/v1/object/authenticated/private_videos/uploads/' || p_author::text || '/' in p_video_url) = 0) then
     raise exception 'Video must be uploaded to your own folder';
   end if;
   if p_caption is null then p_caption := ''; end if;
@@ -1119,13 +1296,338 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    geohash, region, moderation_status, status, visibility, watermark_attested, quality_attested, published_via
+    moderation_status, status, visibility, watermark_attested, quality_attested, published_via
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
-    geo, case when geo is null then null else left(p_region, 80) end,
     'published', 'published', vis, true, true, 'edge'
   ) returning * into row;
+  if geo is not null then
+    insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
+  end if;
   return row;
+end $$;
+
+-- ───────────── Trust RPCs ─────────────
+
+create or replace function public.hides_likes(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select (public.privacy_of(p_user)).hide_liked;
+$$;
+
+-- A notification from Orbit itself, with nobody behind it.
+create or replace function public.notify_system(p_recipient uuid, p_kind text, p_body text, p_post uuid default null)
+returns void language sql security definer set search_path = public as $$
+  insert into public.notifications (recipient_id, actor_id, kind, body, post_id)
+  select p_recipient, null, p_kind, left(p_body, 180), p_post where p_recipient is not null;
+$$;
+
+create or replace function public.block_user(p_handle text, p_on boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); other uuid := public.id_of_handle(p_handle);
+begin
+  if me is null then raise exception 'Sign in to block someone'; end if;
+  if other is null or other = me then return; end if;
+  if not p_on then
+    delete from public.blocks where blocker_id = me and blocked_id = other;
+    return;
+  end if;
+  insert into public.blocks (blocker_id, blocked_id) values (me, other) on conflict do nothing;
+  -- Everything that tied the two together goes, in both directions. Unblocking does not bring it back.
+  delete from public.follows where (follower_id = me and followed_id = other) or (follower_id = other and followed_id = me);
+  delete from public.orbit_rings where (owner_id = me and member_id = other) or (owner_id = other and member_id = me);
+  delete from public.follow_requests where (requester_id = me and target_id = other) or (requester_id = other and target_id = me);
+  delete from public.notifications where (recipient_id = me and actor_id = other) or (recipient_id = other and actor_id = me);
+end $$;
+
+create or replace function public.my_blocks()
+returns table (username text, created_at timestamptz) language sql stable security definer set search_path = public as $$
+  select p.username, b.created_at from public.blocks b join public.orbit_profiles p on p.id = b.blocked_id
+   where b.blocker_id = auth.uid() order by b.created_at desc;
+$$;
+
+-- Follower approval
+
+-- 'following', 'requested' or 'none'.
+create or replace function public.follow_state(p_other uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select case
+    when public.is_following(auth.uid(), p_other) then 'following'
+    when exists (select 1 from public.follow_requests where requester_id = auth.uid() and target_id = p_other) then 'requested'
+    else 'none' end;
+$$;
+
+create or replace function public.my_follow_requests()
+returns table (username text) language sql stable security definer set search_path = public as $$
+  select p.username from public.follow_requests r join public.orbit_profiles p on p.id = r.target_id where r.requester_id = auth.uid();
+$$;
+
+create or replace function public.follow_requests_inbox()
+returns table (id uuid, username text, display_name text, avatar_url text)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.username, p.display_name, p.avatar_url
+    from public.follow_requests r join public.orbit_profiles p on p.id = r.requester_id
+   where r.target_id = auth.uid() order by r.created_at desc limit 200;
+$$;
+
+create or replace function public.answer_follow_request(p_requester uuid, p_accept boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in'; end if;
+  delete from public.follow_requests where requester_id = p_requester and target_id = me;
+  if not found then return; end if;
+  delete from public.notifications where recipient_id = me and actor_id = p_requester and kind = 'follow_request';
+  -- A refusal is quiet: the other person is not told.
+  if not p_accept then return; end if;
+  insert into public.follows (follower_handle, followed_handle, follower_id, followed_id)
+  values (public.handle_of(p_requester), public.handle_of(me), p_requester, me)
+  on conflict (follower_handle, followed_handle) do update set follower_id = excluded.follower_id, followed_id = excluded.followed_id;
+  perform public.push_notification(p_requester, me, 'follow_accepted', 'accepted your follow request');
+end $$;
+
+create or replace function public.remove_follower(p_follower uuid)
+returns void language sql security definer set search_path = public as $$
+  delete from public.follows where follower_id = p_follower and followed_id = auth.uid();
+$$;
+
+-- Going public answers everyone who was waiting.
+create or replace function public.accept_waiting_followers()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.private_account and not new.private_account then
+    insert into public.follows (follower_handle, followed_handle, follower_id, followed_id)
+    select public.handle_of(r.requester_id), public.handle_of(new.user_id), r.requester_id, new.user_id
+      from public.follow_requests r where r.target_id = new.user_id
+    on conflict (follower_handle, followed_handle) do nothing;
+    delete from public.follow_requests where target_id = new.user_id;
+    delete from public.notifications where recipient_id = new.user_id and kind = 'follow_request';
+  end if;
+  return new;
+end $$;
+drop trigger if exists privacy_opens_account on public.user_privacy_settings;
+create trigger privacy_opens_account after update on public.user_privacy_settings
+  for each row execute function public.accept_waiting_followers();
+
+-- Reports
+
+-- p_target is a username for a person, otherwise the id of the video, comment or message.
+create or replace function public.submit_report(p_kind text, p_target text, p_reason text, p_details text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); tid uuid; subject uuid; copy text;
+begin
+  if me is null then raise exception 'Sign in to report'; end if;
+  if (select count(*) from public.reports where reporter_id = me and created_at > now() - interval '1 day') >= 30 then
+    raise exception 'You have sent a lot of reports today. Try again tomorrow.';
+  end if;
+  if p_kind = 'person' then
+    tid := public.id_of_handle(p_target); subject := tid;
+    select '@' || username || coalesce(' · ' || bio, '') into copy from public.orbit_profiles where id = tid;
+  elsif p_target !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    raise exception 'That can no longer be reported';
+  elsif p_kind = 'video' then
+    select id, author_id, caption into tid, subject, copy from public.posts where id = p_target::uuid and public.can_view_post(id);
+  elsif p_kind = 'comment' then
+    select id, author_id, body into tid, subject, copy from public.comments where id = p_target::uuid and public.can_view_post(post_id);
+  elsif p_kind = 'message' then
+    select id, sender_id, body into tid, subject, copy from public.messages
+     where id = p_target::uuid and public.is_participant(conversation_id, me);
+  end if;
+  if tid is null then raise exception 'That can no longer be reported'; end if;
+  if subject = me then raise exception 'You cannot report yourself'; end if;
+  insert into public.reports (reporter_id, subject_id, target_kind, target_id, reason, details, snapshot)
+  values (me, subject, p_kind, tid, p_reason, left(trim(coalesce(p_details, '')), 500), left(coalesce(copy, ''), 500))
+  on conflict (reporter_id, target_kind, target_id) where status = 'open'
+    do update set reason = excluded.reason, details = excluded.details;
+end $$;
+
+-- What happened to my account, which rule, and my appeal. Never says who reported or who decided.
+create or replace function public.my_standing()
+returns table (id uuid, target_kind text, action text, rule text, note text, snapshot text, video_url text,
+               until_at timestamptz, created_at timestamptz, appeal text, appeal_status text, appeal_note text)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.target_kind, m.action, m.rule, m.note, m.snapshot, p.video_url,
+         m.until_at, m.created_at, m.appeal, m.appeal_status, m.appeal_note
+    from public.moderation_actions m left join public.posts p on m.target_kind = 'video' and p.id = m.target_id
+   where m.subject_id = auth.uid() order by m.created_at desc limit 100;
+$$;
+
+create or replace function public.appeal_decision(p_action uuid, p_text text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in'; end if;
+  update public.moderation_actions
+     set appeal = left(trim(p_text), 1000), appealed_at = now(), appeal_status = 'open'
+   where id = p_action and subject_id = auth.uid() and appeal_status is null and char_length(trim(p_text)) > 0;
+  if not found then raise exception 'This decision has already been appealed'; end if;
+end $$;
+
+create or replace function public.am_i_staff()
+returns table (staff boolean, waiting int) language sql stable security definer set search_path = public as $$
+  select public.is_staff(), case when public.is_staff() then
+    (select count(distinct (target_kind, target_id))::int from public.reports where status = 'open')
+    + (select count(*)::int from public.moderation_actions where appeal_status = 'open') else 0 end;
+$$;
+
+-- One row per thing reported, however many people reported it. Danger to children and life comes first.
+create or replace function public.review_queue(p_limit int default 50)
+returns table (target_kind text, target_id uuid, subject text, snapshot text, video_url text, reasons text[], details text[],
+               reports int, first_at timestamptz, past_actions int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  return query
+    select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(p.video_url),
+           array_agg(distinct r.reason), array_remove(array_agg(distinct nullif(r.details, '')), null),
+           count(*)::int, min(r.created_at),
+           (select count(*)::int from public.moderation_actions m where m.subject_id = r.subject_id and m.appeal_status is distinct from 'overturned')
+      from public.reports r
+      left join public.orbit_profiles u on u.id = r.subject_id
+      left join public.posts p on r.target_kind = 'video' and p.id = r.target_id
+     where r.status = 'open'
+     group by r.target_kind, r.target_id, r.subject_id
+     order by bool_or(r.reason in ('minor_safety', 'self_harm')) desc, count(*) desc, min(r.created_at)
+     limit greatest(1, least(coalesce(p_limit, 50), 100));
+end $$;
+
+-- p_action: dismiss, remove, warn or suspend. Suspend needs p_days.
+create or replace function public.review_decide(p_kind text, p_target uuid, p_action text, p_rule text default 'other', p_note text default '', p_days int default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); r public.reports; pid uuid; said text;
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  select * into r from public.reports where target_kind = p_kind and target_id = p_target and status = 'open' order by created_at limit 1 for update;
+  if r.id is null then raise exception 'Someone already decided this'; end if;
+  if r.subject_id = me then raise exception 'You cannot decide a report about yourself'; end if;
+  if p_action not in ('dismiss', 'remove', 'warn', 'suspend') then raise exception 'Unknown decision'; end if;
+  if p_action = 'remove' and p_kind not in ('video', 'comment') then raise exception 'Only a video or a comment can be removed'; end if;
+  if p_action = 'suspend' and coalesce(p_days, 0) not between 1 and 365 then raise exception 'Choose how long'; end if;
+
+  if p_action = 'remove' and p_kind = 'video' then
+    update public.posts set moderation_status = 'rejected' where id = p_target;
+  elsif p_action = 'remove' then
+    update public.comments set hidden = true where id = p_target and not hidden returning post_id into pid;
+    if pid is not null then update public.posts set comment_count = greatest(comment_count - 1, 0) where id = pid; end if;
+  end if;
+  if p_action <> 'dismiss' then
+    insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, note, snapshot, until_at, staff_id)
+    values (r.subject_id, p_kind, p_target, p_action, p_rule, left(coalesce(p_note, ''), 500), r.snapshot,
+            case when p_action = 'suspend' then now() + make_interval(days => p_days) end, me);
+    said := case p_action when 'remove' then 'Your ' || p_kind || ' was removed. See why, and appeal, in Account standing.'
+                          when 'warn' then 'You have a warning. See why, and appeal, in Account standing.'
+                          else 'Your account is paused. See why, and appeal, in Account standing.' end;
+    perform public.notify_system(r.subject_id, 'penalty', said);
+  end if;
+  insert into public.notifications (recipient_id, kind, body)
+  select distinct reporter_id, 'report', case when p_action = 'dismiss' then 'We looked at your report and it does not break Orbit''s rules.'
+                                              else 'Thank you. We acted on your report.' end
+    from public.reports where target_kind = p_kind and target_id = p_target and status = 'open' and reporter_id is not null;
+  update public.reports set status = case when p_action = 'dismiss' then 'dismissed' else 'actioned' end, decided_at = now()
+   where target_kind = p_kind and target_id = p_target and status = 'open';
+end $$;
+
+create or replace function public.review_appeals(p_limit int default 50)
+returns table (id uuid, subject text, target_kind text, action text, rule text, note text, snapshot text, video_url text,
+               until_at timestamptz, appeal text, appealed_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  return query
+    select m.id, u.username, m.target_kind, m.action, m.rule, m.note, m.snapshot, p.video_url, m.until_at, m.appeal, m.appealed_at
+      from public.moderation_actions m
+      left join public.orbit_profiles u on u.id = m.subject_id
+      left join public.posts p on m.target_kind = 'video' and p.id = m.target_id
+     where m.appeal_status = 'open' order by m.appealed_at limit greatest(1, least(coalesce(p_limit, 50), 100));
+end $$;
+
+create or replace function public.undo_action(p_action uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare m public.moderation_actions; pid uuid;
+begin
+  select * into m from public.moderation_actions where id = p_action;
+  if m.action <> 'remove' then return; end if;
+  if m.target_kind = 'video' then
+    -- The setup script files rejected videos under "removed", so both have to be put back.
+    update public.posts set moderation_status = 'published', status = case when status = 'removed' then 'published' else status end where id = m.target_id;
+  else
+    update public.comments set hidden = false where id = m.target_id and hidden returning post_id into pid;
+    if pid is not null then update public.posts set comment_count = comment_count + 1 where id = pid; end if;
+  end if;
+end $$;
+
+create or replace function public.review_answer_appeal(p_action uuid, p_overturn boolean, p_note text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare who uuid;
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  update public.moderation_actions
+     set appeal_status = case when p_overturn then 'overturned' else 'upheld' end,
+         appeal_note = left(coalesce(p_note, ''), 500), appeal_by = auth.uid(), appeal_done_at = now()
+   where id = p_action and appeal_status = 'open' and subject_id <> auth.uid()
+   returning subject_id into who;
+  if who is null then raise exception 'Someone already answered this'; end if;
+  if p_overturn then perform public.undo_action(p_action); end if;
+  perform public.notify_system(who, 'penalty', case when p_overturn then 'We got it wrong. Your appeal was accepted and the decision is undone.'
+                                                    else 'We looked at your appeal again and kept the decision. See why in Account standing.' end);
+end $$;
+
+-- Private files. The secure-media Edge Function moves them; these say what to move and record where it went.
+
+create or replace function public.media_to_move(p_user uuid, p_limit int default 20)
+returns table (id uuid, media_key text, make_private boolean) language sql stable security definer set search_path = public as $$
+  select p.id, p.media_key, public.media_is_private(p)
+    from public.posts p
+   where p.media_key ~ '^(videos|private_videos)/uploads/'
+     and public.media_is_private(p) <> (p.media_key like 'private_videos/%')
+   order by (p.author_id = p_user) desc nulls last, public.media_is_private(p) desc, p.created_at desc
+   limit greatest(1, least(coalesce(p_limit, 20), 50));
+$$;
+
+create or replace function public.set_media_url(p_post uuid, p_old_key text, p_url text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare old_url text; who uuid;
+begin
+  select video_url, author_id into old_url, who from public.posts where id = p_post and media_key = p_old_key for update;
+  if old_url is null then return false; end if;
+  update public.posts set video_url = p_url where id = p_post;
+  update public.orbit_profiles set pinned = array_replace(pinned, old_url, p_url) where id = who and old_url = any(pinned);
+  return true;
+end $$;
+
+-- Deleting an account. The orbit-delete-account Edge Function removes the files, calls this, then removes the login.
+
+create or replace function public.purge_account(p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare h text := public.handle_of(p_user); t record;
+begin
+  if p_user is null then return; end if;
+  -- Counts on other people's videos should not remember someone who is gone.
+  update public.posts p set like_count = greatest(like_count - 1, 0) from public.post_likes l where l.post_id = p.id and l.user_id = p_user and p.author_id is distinct from p_user;
+  update public.posts p set save_count = greatest(save_count - 1, 0) from public.post_saves v where v.post_id = p.id and v.user_id = p_user and p.author_id is distinct from p_user;
+  update public.comments c set like_count = greatest(like_count - 1, 0) from public.comment_likes l where l.comment_id = c.id and l.user_id = p_user and c.author_id <> p_user;
+  delete from public.video_views where viewer_id = p_user;
+  delete from public.posts where author_id = p_user;
+  delete from public.follows where follower_id = p_user or followed_id = p_user or lower(follower_handle) = lower(h) or lower(followed_handle) = lower(h);
+  delete from public.orbit_rings where owner_id = p_user or member_id = p_user or lower(member_handle) = lower(h);
+  delete from public.notifications where recipient_id = p_user or actor_id = p_user;
+  -- A conversation needs two people.
+  delete from public.conversations where id in (select conversation_id from public.conversation_participants where user_id = p_user);
+  -- These come later in this file, so on a first run they may not be there yet.
+  if to_regclass('public.live_streams') is not null then
+    if to_regclass('public.live_poll_votes') is not null and to_regclass('public.live_polls') is not null then
+      execute 'delete from public.live_poll_votes where poll_id in (select id from public.live_polls where host_id = $1)' using p_user;
+    end if;
+    for t in select v.tab from (values ('live_messages'), ('live_guests'), ('live_bans'), ('live_polls')) v(tab) where to_regclass('public.' || v.tab) is not null loop
+      execute format('delete from public.%I where stream_id in (select id from public.live_streams where host_id = $1)', t.tab) using p_user;
+    end loop;
+  end if;
+  for t in select * from (values ('live_poll_votes', 'user_id'), ('live_messages', 'user_id'), ('live_guests', 'user_id'),
+                                 ('live_bans', 'user_id'), ('live_bans', 'banned_by'), ('live_polls', 'host_id'), ('live_streams', 'host_id')) v(tab, col)
+  loop
+    if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = t.tab and column_name = t.col) then
+      execute format('delete from public.%I where %I = $1', t.tab, t.col) using p_user;
+    end if;
+  end loop;
+  delete from public.orbit_profiles where id = p_user;
 end $$;
 
 -- ───────────── Row Level Security ─────────────
@@ -1144,12 +1646,20 @@ alter table public.conversations enable row level security;
 alter table public.conversation_participants enable row level security;
 alter table public.messages enable row level security;
 alter table public.notifications enable row level security;
+-- No policies on these: the app reaches them only through the functions above.
+alter table public.blocks enable row level security;
+alter table public.follow_requests enable row level security;
+alter table public.staff enable row level security;
+alter table public.reports enable row level security;
+alter table public.moderation_actions enable row level security;
+alter table public.post_places enable row level security;
 
--- Profiles: public read of non-private accounts (and of people you follow). No direct writes.
+-- Profiles: names, photos and bios are public, as Settings says. A private account hides its videos.
+-- People who blocked each other don't see each other at all.
 drop policy if exists "profiles are public" on public.orbit_profiles;
 drop policy if exists "profiles visible" on public.orbit_profiles;
 create policy "profiles visible" on public.orbit_profiles for select
-  using (public.can_view_author(id) or auth.uid() = id);
+  using (auth.uid() = id or not public.blocked_with_me(id));
 drop policy if exists "own profile update" on public.orbit_profiles;
 -- Username and nearby fields change only through RPCs. Profile details stay owner-only.
 create policy "own profile update" on public.orbit_profiles for update
@@ -1193,7 +1703,7 @@ create policy "likes visible" on public.post_likes for select
   using (
     user_id is null
     or user_id = auth.uid()
-    or not (public.privacy_of(user_id)).hide_liked
+    or not public.hides_likes(user_id)
   );
 
 drop policy if exists "own saves" on public.post_saves;
@@ -1201,7 +1711,7 @@ create policy "own saves" on public.post_saves for select using (auth.uid() = us
 
 drop policy if exists "comments visible" on public.comments;
 create policy "comments visible" on public.comments for select
-  using (public.can_view_post(post_id));
+  using (public.can_view_post(post_id) and not public.blocked_with_me(author_id) and (not hidden or author_id = auth.uid()));
 
 drop policy if exists "comment likes visible" on public.comment_likes;
 create policy "comment likes visible" on public.comment_likes for select
@@ -1246,6 +1756,12 @@ revoke all on public.conversations from anon, authenticated, public;
 revoke all on public.conversation_participants from anon, authenticated, public;
 revoke all on public.messages from anon, authenticated, public;
 revoke all on public.notifications from anon, authenticated, public;
+revoke all on public.blocks from anon, authenticated, public;
+revoke all on public.follow_requests from anon, authenticated, public;
+revoke all on public.staff from anon, authenticated, public;
+revoke all on public.reports from anon, authenticated, public;
+revoke all on public.moderation_actions from anon, authenticated, public;
+revoke all on public.post_places from anon, authenticated, public;
 
 grant select (id, username, display_name, bio, link, avatar_url, cover_url, pinned, username_claimed, created_at)
   on public.orbit_profiles to anon, authenticated;
@@ -1254,6 +1770,8 @@ grant update (display_name, bio, link, avatar_url, cover_url, pinned)
 
 grant select, insert, update on public.user_privacy_settings to authenticated;
 
+-- The Edge Functions read these two. New tables on this project start closed to the server's own account as well.
+grant select on public.posts, public.orbit_profiles to service_role;
 grant select on public.posts to anon, authenticated;
 grant select on public.videos to anon, authenticated;
 grant select on public.follows to anon, authenticated;
@@ -1326,6 +1844,33 @@ revoke all on function public.public_profile(text) from public;
 grant execute on function public.public_profile(text) to anon, authenticated;
 grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) to service_role;
 
+-- Postgres lets everyone call a new function unless told otherwise. These work inside the server only.
+-- push_notification used to be open, so anyone could write a notification to anyone.
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'push_notification(uuid,uuid,text,text,uuid,uuid,uuid)', 'privacy_of(uuid)', 'orbit_ring_of(uuid,uuid)',
+    'blocked_between(uuid,uuid)', 'suspended_until(uuid)', 'assert_not_suspended(uuid)', 'media_is_private(public.posts)',
+    'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
+    'purge_account(uuid)', 'generate_unique_username()'
+  ] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)'] loop
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+  foreach f in array array[
+    'block_user(text,boolean)', 'my_blocks()', 'follow_state(uuid)', 'my_follow_requests()', 'follow_requests_inbox()',
+    'answer_follow_request(uuid,boolean)', 'remove_follower(uuid)', 'submit_report(text,text,text,text)',
+    'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
+    'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)'
+  ] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+
 -- ───────────── Storage ─────────────
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -1337,6 +1882,11 @@ update storage.buckets
        allowed_mime_types = array['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska']
  where id = 'videos';
 
+-- Friends and only-you videos, private accounts and removed videos. Nothing here opens without signing in.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('private_videos', 'private_videos', false, 52428800, array['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('profiles', 'profiles', true, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
@@ -1345,14 +1895,14 @@ drop policy if exists "anyone can upload videos" on storage.objects;
 drop policy if exists "own video insert" on storage.objects;
 create policy "own video insert" on storage.objects for insert to authenticated
   with check (
-    bucket_id = 'videos'
+    bucket_id in ('videos', 'private_videos')
     and (storage.foldername(name))[1] = 'uploads'
     and (storage.foldername(name))[2] = auth.uid()::text
   );
 drop policy if exists "own video select" on storage.objects;
 create policy "own video select" on storage.objects for select to authenticated
   using (
-    bucket_id = 'videos'
+    bucket_id in ('videos', 'private_videos')
     and (storage.foldername(name))[1] = 'uploads'
     and (storage.foldername(name))[2] = auth.uid()::text
   );
@@ -1371,10 +1921,334 @@ drop policy if exists "own folder delete" on storage.objects;
 create policy "own folder delete" on storage.objects for delete to authenticated
   using (bucket_id = 'profiles' and (storage.foldername(name))[1] = auth.uid()::text);
 
--- Public buckets are readable by URL; keep an explicit select for the videos bucket.
+drop policy if exists "open private video" on storage.objects;
+create policy "open private video" on storage.objects for select to authenticated
+  using (bucket_id = 'private_videos' and public.can_open_media(name));
+
+-- A public folder is readable by address without any rule here. The old rules also let anyone list every
+-- file in it, which is how a private video could be found.
 drop policy if exists "public videos read" on storage.objects;
-create policy "public videos read" on storage.objects for select
-  using (bucket_id = 'videos');
 drop policy if exists "public profiles read" on storage.objects;
-create policy "public profiles read" on storage.objects for select
-  using (bucket_id = 'profiles');
+
+-- ───────────── Live ─────────────
+
+create table if not exists public.live_streams (
+  id uuid not null default gen_random_uuid(),
+  host_id uuid not null,
+  host_handle text not null,
+  host_avatar_url text,
+  room_name text not null,
+  title text not null default ''::text,
+  topic text not null default 'General'::text,
+  visibility text not null default 'public'::text,
+  status text not null default 'live'::text,
+  allow_guests boolean not null default true,
+  slow_mode_seconds integer not null default 0,
+  pinned_message_id uuid,
+  pinned_message_text text,
+  viewer_count integer not null default 0,
+  peak_viewers integer not null default 0,
+  total_reactions integer not null default 0,
+  started_at timestamp with time zone not null default now(),
+  ended_at timestamp with time zone,
+  constraint live_streams_host_id_fkey FOREIGN KEY (host_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_streams_pkey PRIMARY KEY (id),
+  constraint live_streams_room_name_key UNIQUE (room_name),
+  constraint live_streams_slow_mode_seconds_check CHECK (((slow_mode_seconds >= 0) AND (slow_mode_seconds <= 60))),
+  constraint live_streams_status_check CHECK ((status = ANY (ARRAY['live'::text, 'ended'::text]))),
+  constraint live_streams_visibility_check CHECK ((visibility = ANY (ARRAY['public'::text, 'followers'::text])))
+);
+create index if not exists live_streams_live_started_idx ON public.live_streams (status, started_at DESC) WHERE (status = 'live'::text);
+create index if not exists live_streams_host_id_idx ON public.live_streams (host_id);
+
+create table if not exists public.live_messages (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  user_id uuid not null,
+  author_handle text not null,
+  author_role text not null default 'viewer'::text,
+  body text not null,
+  created_at timestamp with time zone not null default now(),
+  constraint live_messages_author_role_check CHECK ((author_role = ANY (ARRAY['host'::text, 'cohost'::text, 'mod'::text, 'viewer'::text]))),
+  constraint live_messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 300))),
+  constraint live_messages_pkey PRIMARY KEY (id),
+  constraint live_messages_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_messages_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_messages_stream_created_idx ON public.live_messages (stream_id, created_at DESC);
+create index if not exists live_messages_user_id_idx ON public.live_messages (user_id);
+
+create table if not exists public.live_polls (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  host_id uuid not null,
+  question text not null,
+  options jsonb not null,
+  is_active boolean not null default true,
+  created_at timestamp with time zone not null default now(),
+  closed_at timestamp with time zone,
+  constraint live_polls_host_id_fkey FOREIGN KEY (host_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_polls_options_check CHECK (((jsonb_typeof(options) = 'array'::text) AND ((jsonb_array_length(options) >= 2) AND (jsonb_array_length(options) <= 4)))),
+  constraint live_polls_pkey PRIMARY KEY (id),
+  constraint live_polls_question_check CHECK (((char_length(question) >= 1) AND (char_length(question) <= 140))),
+  constraint live_polls_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE
+);
+create index if not exists live_polls_stream_created_idx ON public.live_polls (stream_id, created_at DESC);
+create index if not exists live_polls_host_id_idx ON public.live_polls (host_id);
+
+create table if not exists public.live_poll_votes (
+  poll_id uuid not null,
+  user_id uuid not null,
+  option_index smallint not null,
+  created_at timestamp with time zone not null default now(),
+  constraint live_poll_votes_option_index_check CHECK (((option_index >= 0) AND (option_index <= 3))),
+  constraint live_poll_votes_pkey PRIMARY KEY (poll_id, user_id),
+  constraint live_poll_votes_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.live_polls(id) ON DELETE CASCADE,
+  constraint live_poll_votes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_poll_votes_user_id_idx ON public.live_poll_votes (user_id);
+
+create table if not exists public.live_guests (
+  id uuid not null default gen_random_uuid(),
+  stream_id uuid not null,
+  user_id uuid not null,
+  user_handle text not null,
+  user_avatar_url text,
+  status text not null default 'requested'::text,
+  requested_at timestamp with time zone not null default now(),
+  updated_at timestamp with time zone not null default now(),
+  constraint live_guests_pkey PRIMARY KEY (id),
+  constraint live_guests_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'declined'::text, 'left'::text, 'removed'::text]))),
+  constraint live_guests_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_guests_stream_id_user_id_key UNIQUE (stream_id, user_id),
+  constraint live_guests_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_guests_stream_status_idx ON public.live_guests (stream_id, status);
+create index if not exists live_guests_user_id_idx ON public.live_guests (user_id);
+
+create table if not exists public.live_bans (
+  stream_id uuid not null,
+  user_id uuid not null,
+  banned_by uuid not null,
+  reason text,
+  created_at timestamp with time zone not null default now(),
+  constraint live_bans_banned_by_fkey FOREIGN KEY (banned_by) REFERENCES auth.users(id) ON DELETE CASCADE,
+  constraint live_bans_pkey PRIMARY KEY (stream_id, user_id),
+  constraint live_bans_stream_id_fkey FOREIGN KEY (stream_id) REFERENCES public.live_streams(id) ON DELETE CASCADE,
+  constraint live_bans_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+create index if not exists live_bans_user_id_idx ON public.live_bans (user_id);
+create index if not exists live_bans_banned_by_idx ON public.live_bans (banned_by);
+
+-- Who may see a live: not blocked, allowed by a private host, and a follower when it is for followers.
+create or replace function public.can_view_live(p_host uuid, p_visibility text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() = p_host or (public.can_view_author(p_host) and (p_visibility = 'public' or public.is_following(auth.uid(), p_host)));
+$$;
+
+-- Names, badges and counts are written by the server. The app used to send them, so anyone could speak as anyone.
+create or replace function public.stamp_live_stream()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.live_may_act(new.host_id);
+    new.host_handle := coalesce(public.handle_of(new.host_id), 'orbit');
+    select avatar_url into new.host_avatar_url from public.orbit_profiles where id = new.host_id;
+    new.status := 'live'; new.started_at := now(); new.ended_at := null;
+    new.viewer_count := 0; new.peak_viewers := 0; new.total_reactions := 0;
+  elsif current_user = 'authenticated' then
+    -- A host may change the title, pin a message or end it. The rest only moves through the functions below.
+    new.host_id := old.host_id; new.host_handle := old.host_handle; new.host_avatar_url := old.host_avatar_url;
+    new.room_name := old.room_name; new.started_at := old.started_at;
+    new.viewer_count := old.viewer_count; new.peak_viewers := old.peak_viewers; new.total_reactions := old.total_reactions;
+    if old.status = 'ended' then new.status := 'ended'; end if;
+    if new.status = 'ended' then new.ended_at := coalesce(old.ended_at, now()); end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.live_may_act(p_user uuid)
+returns void language sql stable security definer set search_path = public as $$
+  select public.assert_not_suspended(p_user);
+$$;
+
+create or replace function public.stamp_live_message()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare s public.live_streams; last timestamptz;
+begin
+  select * into s from public.live_streams where id = new.stream_id;
+  if s.id is null or s.status <> 'live' then raise exception 'This live has ended'; end if;
+  perform public.assert_not_suspended(new.user_id);
+  if not public.can_view_live(s.host_id, s.visibility) then raise exception 'You cannot join this live'; end if;
+  new.author_handle := coalesce(public.handle_of(new.user_id), 'orbit');
+  new.author_role := case when new.user_id = s.host_id then 'host'
+    when exists (select 1 from public.live_guests where stream_id = s.id and user_id = new.user_id and status = 'approved') then 'cohost'
+    else 'viewer' end;
+  new.created_at := now();
+  if s.slow_mode_seconds > 0 and new.author_role = 'viewer' then
+    select max(created_at) into last from public.live_messages where stream_id = s.id and user_id = new.user_id;
+    if last > now() - make_interval(secs => s.slow_mode_seconds) then raise exception 'Slow mode is on. Wait a moment.'; end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.stamp_live_guest()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare s public.live_streams;
+begin
+  if tg_op = 'UPDATE' then new.user_id := old.user_id; new.stream_id := old.stream_id; end if;
+  new.user_handle := coalesce(public.handle_of(new.user_id), 'orbit');
+  select avatar_url into new.user_avatar_url from public.orbit_profiles where id = new.user_id;
+  new.updated_at := now();
+  if new.status = 'requested' and (tg_op = 'INSERT' or old.status is distinct from 'requested') then
+    select * into s from public.live_streams where id = new.stream_id;
+    perform public.assert_not_suspended(new.user_id);
+    if s.status <> 'live' or not s.allow_guests or not public.can_view_live(s.host_id, s.visibility)
+       or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
+      raise exception 'You cannot join this stage';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.check_live_vote()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare p public.live_polls; s public.live_streams;
+begin
+  select * into p from public.live_polls where id = new.poll_id;
+  select * into s from public.live_streams where id = p.stream_id;
+  if not coalesce(p.is_active, false) or new.option_index >= jsonb_array_length(p.options) then raise exception 'This poll is closed'; end if;
+  if not public.can_view_live(s.host_id, s.visibility) or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
+    raise exception 'You cannot vote here';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists live_streams_stamp on public.live_streams;
+create trigger live_streams_stamp before insert or update on public.live_streams for each row execute function public.stamp_live_stream();
+drop trigger if exists live_messages_stamp on public.live_messages;
+create trigger live_messages_stamp before insert on public.live_messages for each row execute function public.stamp_live_message();
+drop trigger if exists live_guests_stamp on public.live_guests;
+create trigger live_guests_stamp before insert or update on public.live_guests for each row execute function public.stamp_live_guest();
+drop trigger if exists live_votes_check on public.live_poll_votes;
+create trigger live_votes_check before insert or update on public.live_poll_votes for each row execute function public.check_live_vote();
+
+create or replace function public.update_live_viewer_count(p_stream_id uuid, p_count integer)
+returns integer language plpgsql security definer set search_path = public as $$
+declare n int := greatest(coalesce(p_count, 0), 0); got int;
+begin
+  update public.live_streams set viewer_count = n, peak_viewers = greatest(peak_viewers, n)
+   where id = p_stream_id and host_id = auth.uid() and status = 'live' returning viewer_count into got;
+  if got is null then raise exception 'Only the host can do this'; end if;
+  return got;
+end $$;
+
+-- Sparks come from the people watching. A host cannot add to their own.
+create or replace function public.increment_live_reactions(p_stream_id uuid, p_delta integer default 1)
+returns integer language plpgsql security definer set search_path = public as $$
+declare got int;
+begin
+  if auth.uid() is null then raise exception 'Sign in'; end if;
+  update public.live_streams set total_reactions = total_reactions + least(greatest(coalesce(p_delta, 1), 1), 20)
+   where id = p_stream_id and status = 'live' and host_id <> auth.uid() and public.can_view_live(host_id, visibility)
+  returning total_reactions into got;
+  return got;
+end $$;
+
+alter table public.live_streams enable row level security;
+alter table public.live_messages enable row level security;
+alter table public.live_polls enable row level security;
+alter table public.live_poll_votes enable row level security;
+alter table public.live_guests enable row level security;
+alter table public.live_bans enable row level security;
+
+drop policy if exists live_streams_select on public.live_streams;
+-- An ended live stays readable for a day, so the people in it can be told that it ended.
+create policy live_streams_select on public.live_streams for select to anon, authenticated
+  using (host_id = (select auth.uid()) or ((status = 'live' or ended_at > now() - interval '1 day') and public.can_view_live(host_id, visibility)));
+drop policy if exists live_streams_insert on public.live_streams;
+create policy live_streams_insert on public.live_streams for insert to authenticated with check (host_id = (select auth.uid()));
+drop policy if exists live_streams_update on public.live_streams;
+create policy live_streams_update on public.live_streams for update to authenticated using (host_id = (select auth.uid())) with check (host_id = (select auth.uid()));
+drop policy if exists live_streams_delete on public.live_streams;
+create policy live_streams_delete on public.live_streams for delete to authenticated using (host_id = (select auth.uid()));
+
+-- Chat, polls and votes are open to whoever may see the live they belong to.
+drop policy if exists live_messages_select on public.live_messages;
+create policy live_messages_select on public.live_messages for select to anon, authenticated
+  using (not public.blocked_with_me(user_id) and exists (select 1 from public.live_streams s where s.id = stream_id));
+drop policy if exists live_messages_insert on public.live_messages;
+create policy live_messages_insert on public.live_messages for insert to authenticated
+  with check (user_id = (select auth.uid()) and not exists (select 1 from public.live_bans b where b.stream_id = live_messages.stream_id and b.user_id = (select auth.uid())));
+drop policy if exists live_messages_delete on public.live_messages;
+create policy live_messages_delete on public.live_messages for delete to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+
+drop policy if exists live_polls_select on public.live_polls;
+create policy live_polls_select on public.live_polls for select to anon, authenticated using (exists (select 1 from public.live_streams s where s.id = stream_id));
+drop policy if exists live_polls_insert on public.live_polls;
+create policy live_polls_insert on public.live_polls for insert to authenticated
+  with check (host_id = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_polls_update on public.live_polls;
+create policy live_polls_update on public.live_polls for update to authenticated
+  using (host_id = (select auth.uid())) with check (host_id = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_polls_delete on public.live_polls;
+create policy live_polls_delete on public.live_polls for delete to authenticated using (host_id = (select auth.uid()));
+
+drop policy if exists live_poll_votes_select on public.live_poll_votes;
+create policy live_poll_votes_select on public.live_poll_votes for select to anon, authenticated using (exists (select 1 from public.live_polls p where p.id = poll_id));
+drop policy if exists live_poll_votes_insert on public.live_poll_votes;
+create policy live_poll_votes_insert on public.live_poll_votes for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists live_poll_votes_update on public.live_poll_votes;
+create policy live_poll_votes_update on public.live_poll_votes for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists live_guests_select on public.live_guests;
+create policy live_guests_select on public.live_guests for select to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and (status = 'approved' or s.host_id = (select auth.uid()))));
+drop policy if exists live_guests_insert on public.live_guests;
+create policy live_guests_insert on public.live_guests for insert to authenticated with check (user_id = (select auth.uid()) and status = 'requested');
+drop policy if exists live_guests_update on public.live_guests;
+create policy live_guests_update on public.live_guests for update to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())))
+  with check ((user_id = (select auth.uid()) and status in ('left', 'requested'))
+    or (status in ('approved', 'declined', 'removed') and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid()))));
+
+drop policy if exists live_bans_select on public.live_bans;
+create policy live_bans_select on public.live_bans for select to authenticated
+  using (user_id = (select auth.uid()) or exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_bans_insert on public.live_bans;
+create policy live_bans_insert on public.live_bans for insert to authenticated
+  with check (banned_by = (select auth.uid()) and exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+drop policy if exists live_bans_delete on public.live_bans;
+create policy live_bans_delete on public.live_bans for delete to authenticated
+  using (exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
+
+revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
+grant select on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes to anon, authenticated;
+grant insert, update, delete on public.live_streams, public.live_polls to authenticated;
+grant insert, delete on public.live_messages to authenticated;
+grant insert, update on public.live_poll_votes to authenticated;
+grant select, insert, update on public.live_guests to authenticated;
+grant select, insert, delete on public.live_bans to authenticated;
+revoke all on function public.update_live_viewer_count(uuid, integer) from public, anon;
+revoke all on function public.increment_live_reactions(uuid, integer) from public, anon;
+grant execute on function public.update_live_viewer_count(uuid, integer), public.increment_live_reactions(uuid, integer) to authenticated;
+
+-- ───────────── Last check ─────────────
+-- If anything here would lock people out of Live, stop and undo the whole run.
+do $$
+declare t text; r text;
+begin
+  foreach t in array array['live_streams', 'live_messages', 'live_polls', 'live_poll_votes', 'live_guests', 'live_bans'] loop
+    if to_regclass('public.' || t) is null then continue; end if;
+    foreach r in array array['anon', 'authenticated'] loop
+      begin
+        perform set_config('role', r, true);
+        execute format('select 1 from public.%I limit 1', t);
+      exception when insufficient_privilege then
+        if sqlerrm like '%function%' then raise exception 'Live would break: % on %', sqlerrm, t; end if;
+      end;
+      perform set_config('role', 'none', true);
+    end loop;
+  end loop;
+end $$;

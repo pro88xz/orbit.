@@ -1,0 +1,208 @@
+-- What people must and must not be able to do. Run after stub.sql and schema.sql. Any failure stops the run.
+\set ON_ERROR_STOP on
+create schema t; grant usage on schema t to public;
+
+-- Act as someone. Null is signed out.
+create function t.be(p text) returns void language plpgsql as $$
+begin
+  perform set_config('role', 'none', false);
+  perform set_config('request.jwt.claim.sub', coalesce((select id::text from auth.users where email = p), ''), false);
+  if p is distinct from 'server' then perform set_config('role', case when p is null then 'anon' else 'authenticated' end, false); end if;
+end $$;
+create function t.ok(p boolean, p_what text) returns void language plpgsql as $$
+begin if p is distinct from true then raise exception 'FAILED: %', p_what; end if; raise notice 'ok  %', p_what; end $$;
+create function t.refused(p_sql text, p_what text) returns void language plpgsql as $$
+begin
+  begin execute p_sql; exception when others then raise notice 'ok  % (%)', p_what, left(sqlerrm, 60); return; end;
+  raise exception 'FAILED: % was allowed', p_what;
+end $$;
+create function t.id(p text) returns uuid language sql security definer as $$ select id from auth.users where email = p $$;
+create function t.post(p_who text, p_name text, p_vis text default 'public', p_geo text default null) returns uuid language plpgsql security definer as $$
+declare r public.posts; pub boolean := p_vis = 'public';
+begin
+  r := public.publish_video(t.id(p_who), p_name, 'https://x.supabase.co/storage/v1/object/' || case when pub then 'public/videos' else 'authenticated/private_videos' end
+       || '/uploads/' || t.id(p_who) || '/' || p_name || '.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_geo, 'Freetown', p_vis);
+  insert into storage.objects (bucket_id, name) values (case when pub then 'videos' else 'private_videos' end, 'uploads/' || t.id(p_who) || '/' || p_name || '.mp4');
+  return r.id;
+end $$;
+create function t.count(p_sql text) returns bigint language plpgsql as $$ declare n bigint; begin execute 'select count(*) from (' || p_sql || ') q' into n; return n; end $$;
+create function t.raw(p_sql text) returns bigint language plpgsql security definer as $$ declare n bigint; begin execute 'select count(*) from (' || p_sql || ') q' into n; return n; end $$;
+grant execute on all functions in schema t to public;
+
+insert into auth.users (email, raw_user_meta_data)
+  select u, jsonb_build_object('username', u) from unnest(array['ama', 'ben', 'cal', 'dee', 'rev', 'zed']) u;
+insert into auth.users (email) values ('plain');
+insert into public.staff values (t.id('rev'));
+
+select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
+select t.ok((select username from public.orbit_profiles where id = t.id('plain')) ~ '^[a-z]{6,}', 'a new account gets a name people can say');
+
+\echo '— internal functions'
+select t.be(null);
+select t.refused($$select public.push_notification('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'like', 'fake')$$, 'signed out: writing a fake notification');
+select t.be('ben');
+select t.refused($$select public.push_notification(t.id('ama'), t.id('cal'), 'like', 'fake')$$, 'signed in: writing a fake notification');
+select t.refused($$select public.privacy_of(t.id('ama'))$$, 'reading someone else''s privacy settings');
+select t.refused($$select public.purge_account(t.id('ama'))$$, 'deleting someone else''s account');
+select t.refused($$select public.set_media_url(gen_random_uuid(), 'a', 'b')$$, 'repointing a video file');
+select t.refused($$select * from public.review_queue()$$, 'reading reports without being a reviewer');
+select t.refused($$insert into public.staff values (t.id('ben'))$$, 'making yourself a reviewer');
+select t.refused($$select * from public.reports$$, 'reading the reports table');
+select t.refused($$select * from public.blocks$$, 'reading who blocked whom');
+
+\echo '— private videos'
+select t.be('server');
+select t.post('ama', 'pub', 'public', 'ebz9k') as pub, t.post('ama', 'fri', 'friends') as fri, t.post('ama', 'own', 'orbit') as own \gset
+select t.be(null);
+select t.ok(t.count('select 1 from storage.objects') = 0, 'signed out: no video files can be listed');
+select t.be('ben');
+select t.ok(t.count('select 1 from storage.objects') = 0, 'a stranger cannot list or open private files');
+select t.ok(t.count('select 1 from public.posts') = 1, 'a stranger sees only the public video');
+select public.set_follow('ama', true);
+select t.be('ama'); select public.set_follow('ben', true);
+select t.ok(t.count('select 1 from storage.objects') = 3, 'the author can open all their files');
+select t.be('ben');
+select t.ok(t.count($$select 1 from storage.objects where name like '%fri.mp4'$$) = 1, 'a friend can open a friends video');
+select t.ok(t.count($$select 1 from storage.objects where name like '%own.mp4'$$) = 0, 'a friend cannot open an only-you video');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('private_videos', 'uploads/' || t.id('ama') || '/x.mp4')$$, 'uploading into someone else''s folder');
+
+\echo '— location'
+select t.ok(t.count('select 1 from public.posts where geohash is not null or region is not null') = 0, 'no location on public posts');
+select t.refused('select * from public.post_places', 'reading where videos were posted');
+select t.be('server'); update public.user_privacy_settings set nearby_opt_in = true where user_id in (t.id('ama'), t.id('ben'));
+select t.post('ama', 'near', 'public', 'ebz9kq') as near \gset
+select t.be('ben');
+select t.ok(t.count($$select 1 from public.nearby_posts('ebz9')$$) = 1, 'Nearby still finds it');
+
+\echo '— private accounts'
+select t.be('dee'); update public.user_privacy_settings set private_account = true where user_id = t.id('dee');
+select t.be('server'); select t.post('dee', 'deepub') as deepub \gset
+select t.ok((select make_private from public.media_to_move(t.id('dee')) where id = :'deepub'), 'a private account''s file is due to leave the public folder');
+select t.be('cal');
+select public.set_follow('dee', true); select public.set_follow('dee', true);
+select t.ok(public.follow_state(t.id('dee')) = 'requested', 'following a private account only asks');
+select t.ok(t.count($$select 1 from public.posts where author_handle = 'dee'$$) = 0, 'asking gives no access');
+select t.ok(t.count($$select 1 from public.orbit_profiles where username = 'dee'$$) = 1, 'a private account can still be found by name');
+select t.refused($$select public.answer_follow_request(t.id('cal'), true); select 1/(case when public.follow_state(t.id('dee')) = 'following' then 1 else 0 end)$$, 'accepting your own request');
+select t.be('dee');
+select t.ok(t.count('select 1 from public.follow_requests_inbox()') = 1, 'the owner sees one request');
+select t.ok(t.count($$select 1 from public.notifications where kind = 'follow_request'$$) = 1, 'and is told once');
+select public.answer_follow_request(t.id('cal'), true);
+select t.be('cal');
+select t.ok(public.follow_state(t.id('dee')) = 'following', 'accepting lets them in');
+select t.ok(t.count($$select 1 from public.posts where author_handle = 'dee'$$) = 1, 'a follower sees the videos');
+select t.be('ben'); select public.set_follow('dee', true);
+select t.be('dee'); select public.answer_follow_request(t.id('ben'), false); select public.remove_follower(t.id('cal'));
+select t.be('ben'); select t.ok(public.follow_state(t.id('dee')) = 'none', 'refusing leaves them out');
+select t.be('cal'); select t.ok(t.count($$select 1 from public.posts where author_handle = 'dee'$$) = 0, 'a removed follower is shut out');
+select public.set_follow('dee', true);
+select t.be('dee'); update public.user_privacy_settings set private_account = false where user_id = t.id('dee');
+select t.be('cal'); select t.ok(public.follow_state(t.id('dee')) = 'following', 'going public lets waiting people in');
+
+\echo '— blocking'
+select t.be('zed'); select public.set_follow('ama', true);
+select (public.post_comment((select video_url from public.posts where caption = 'pub'), 'first')).id as zc \gset
+select public.open_conversation(t.id('ama')) as conv \gset
+select public.send_message(:'conv', 'hello');
+select t.be('ama'); select public.block_user('ZED', true);
+select t.ok(t.count('select 1 from public.my_blocks()') = 1, 'the block is on the server');
+select t.ok(t.raw($$select 1 from public.follows where follower_id = t.id('zed')$$) = 0, 'the follow is gone');
+select t.ok(t.count(format('select 1 from public.comments where id = %L', :'zc')) = 0, 'their comment disappears for the blocker');
+select t.be('zed');
+select t.ok(t.count($$select 1 from public.posts where author_handle = 'ama'$$) = 0, 'blocked: cannot see the videos');
+select t.ok(t.count($$select 1 from public.orbit_profiles where username = 'ama'$$) = 0, 'blocked: cannot find the profile');
+select t.ok(t.count($$select 1 from public.public_profile('ama')$$) = 0, 'blocked: cannot open the profile page either');
+select t.refused(format('select public.send_message(%L, %L)', :'conv', 'again'), 'blocked: messaging in an old chat');
+select t.refused($$select public.open_conversation(t.id('ama'))$$, 'blocked: opening a chat');
+select t.refused(format('select public.post_comment(%L, %L)', (select 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('ama') || '/pub.mp4'), 'again'), 'blocked: commenting');
+select public.set_follow('ama', true); select public.set_orbit('ama', 1, true);
+select t.ok(t.raw($$select 1 from public.follows where follower_id = t.id('zed') union all select 1 from public.orbit_rings where owner_id = t.id('zed')$$) = 0, 'blocked: cannot follow or add to orbit');
+select t.be('ben');
+select t.ok(t.count(format('select 1 from public.comments where id = %L', :'zc')) = 1, 'everyone else still sees the comment');
+select t.be('ama'); select public.block_user('zed', false);
+select t.be('zed'); select t.ok(t.count($$select 1 from public.posts where author_handle = 'ama'$$) > 0, 'unblocking opens it again');
+
+\echo '— reports, decisions and appeals'
+select t.be(null); select t.refused(format('select public.submit_report(%L, %L, %L)', 'video', :'pub', 'scam'), 'reporting while signed out');
+select t.be('ben');
+select public.submit_report('video', :'pub', 'scam', 'It asks for money'); select public.submit_report('video', :'pub', 'violence');
+select t.refused(format('select public.submit_report(%L, %L, %L)', 'video', :'own', 'scam'), 'reporting a video you cannot see');
+select t.refused($$select public.submit_report('person', 'ben', 'scam')$$, 'reporting yourself');
+select t.refused(format('select public.review_decide(%L, %L, %L)', 'video', :'pub', 'remove'), 'deciding without being a reviewer');
+select t.be('cal'); select public.submit_report('video', :'pub', 'minor_safety'); select public.submit_report('person', 'zed', 'harassment');
+select public.submit_report('comment', :'zc', 'harassment');
+select t.be('rev');
+select t.ok((select staff and waiting = 3 from public.am_i_staff()), 'a reviewer sees three things waiting');
+select t.ok((select target_id = :'pub' and reports = 2 from public.review_queue() limit 1), 'the same video is one row, and child safety comes first');
+select t.ok(t.count($$select 1 from storage.objects where bucket_id = 'private_videos'$$) = 0, 'a reviewer cannot open private videos nobody reported');
+select public.review_decide('video', :'pub', 'remove', 'scam', 'Asks viewers for money');
+select t.refused(format('select public.review_decide(%L, %L, %L)', 'video', :'pub', 'dismiss'), 'deciding the same thing twice');
+select public.review_decide('comment', :'zc', 'remove', 'harassment'); select public.review_decide('person', t.id('zed'), 'suspend', 'harassment', '', 7);
+select t.be('ben');
+select t.ok(t.count($$select 1 from public.posts where caption = 'pub'$$) = 0, 'a removed video is gone for others');
+select t.ok(t.count($$select 1 from public.notifications where kind = 'report'$$) = 1, 'the person who reported hears back');
+select t.be('ama');
+select t.ok((select rule = 'scam' and note <> '' from public.my_standing() limit 1), 'the author is told the rule and why');
+select public.set_post_status(:'pub', 'published');
+select t.be('ben'); select t.ok(t.count($$select 1 from public.posts where caption = 'pub'$$) = 0, 'the author cannot put a removed video back themselves');
+select t.be('ama'); select public.appeal_decision((select id from public.my_standing() limit 1), 'That was a charity');
+select t.refused($$select public.appeal_decision((select id from public.my_standing() limit 1), 'again')$$, 'appealing twice');
+select t.be('zed');
+select t.refused(format('select public.appeal_decision((select id from public.moderation_actions limit 1), %L)', 'x'), 'reading decisions directly');
+select t.refused($$select public.post_comment((select video_url from public.posts where caption = 'near'), 'hi')$$, 'suspended: commenting');
+select t.refused($$select public.set_follow('cal', true)$$, 'suspended: following');
+select t.refused($$select public.open_conversation(t.id('cal'))$$, 'suspended: messaging');
+select t.be('rev'); select public.review_answer_appeal((select id from public.review_appeals() limit 1), true, 'You were right');
+select t.be('ben'); select t.ok(t.count($$select 1 from public.posts where caption = 'pub'$$) = 1, 'a won appeal brings the video back');
+select t.be('zed'); select public.appeal_decision((select id from public.my_standing() where action = 'suspend'), 'Sorry');
+select t.be('rev'); select public.review_answer_appeal((select id from public.review_appeals() limit 1), true);
+select t.be('zed'); select public.set_follow('cal', true); select t.ok(public.follow_state(t.id('cal')) = 'following', 'a won appeal ends a suspension');
+
+\echo '— live'
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name, viewer_count, total_reactions) values (t.id('dee'), 'ama', 'r-dee', 900, 900) returning id as dl \gset
+select t.ok((select host_handle = 'dee' and viewer_count = 0 and total_reactions = 0 from public.live_streams where id = :'dl'), 'a live carries its host''s real name and starts from zero');
+update public.live_streams set viewer_count = 900, host_handle = 'ama', title = 'New title' where id = :'dl';
+select t.ok((select viewer_count = 0 and host_handle = 'dee' and title = 'New title' from public.live_streams where id = :'dl'), 'a host can change the title but not the numbers or the name');
+select public.increment_live_reactions(:'dl', 5); select public.update_live_viewer_count(:'dl', 2);
+select t.ok((select total_reactions = 0 and viewer_count = 2 from public.live_streams where id = :'dl'), 'a host cannot spark their own live');
+select t.be('ben');
+insert into public.live_messages (stream_id, user_id, author_handle, author_role, body) values (:'dl', t.id('ben'), 'dee', 'host', 'send me money');
+select t.ok((select author_handle = 'ben' and author_role = 'viewer' from public.live_messages where stream_id = :'dl'), 'nobody can speak as the host');
+select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'dee', 'dee', 'x'), 'writing from someone else''s account');
+select t.refused(format('insert into public.live_streams (host_id, host_handle, room_name) values (t.id(%L), %L, %L)', 'dee', 'dee', 'fake'), 'starting a live as someone else');
+select t.refused(format('insert into public.live_guests (stream_id, user_id, user_handle, status) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'dee', 'approved'), 'walking on stage without being let in');
+select t.be('dee'); update public.live_streams set slow_mode_seconds = 30 where id = :'dl';
+select t.be('ben'); select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'ben', 'again'), 'talking through slow mode');
+select t.be('dee'); insert into public.live_bans (stream_id, user_id, banned_by) values (:'dl', t.id('ben'), t.id('dee')); update public.live_streams set slow_mode_seconds = 0 where id = :'dl';
+select t.be('ben'); select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'ben', 'ben', 'hi'), 'talking after being removed');
+select t.be('dee'); select public.block_user('zed', true);
+select t.be('zed'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L union all select 1 from public.live_messages where stream_id = %L', :'dl', :'dl')) = 0, 'someone blocked cannot see the live or its chat');
+select t.be('dee'); select public.block_user('zed', false); update public.live_streams set visibility = 'followers' where id = :'dl';
+select t.be('ben'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'dl')) = 0, 'a live for followers is hidden from others');
+select t.be('cal'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'dl')) = 1, 'and open to a follower');
+select t.be('dee'); update public.live_streams set status = 'ended' where id = :'dl';
+select t.be('cal'); select t.ok((select status = 'ended' from public.live_streams where id = :'dl'), 'viewers are told when a live ends');
+select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'cal', 'cal', 'hi'), 'talking after it ended');
+select t.be('dee'); update public.live_streams set status = 'live' where id = :'dl'; select t.ok((select status = 'ended' from public.live_streams where id = :'dl'), 'an ended live stays ended');
+
+\echo '— moving files and deleting an account'
+select t.be('server');
+update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
+update public.posts set status = 'removed' where id = :'pub';
+select t.ok((select make_private from public.media_to_move(t.id('ama')) where id = :'pub'), 'taking a video down makes its file due to move');
+select public.set_media_url(:'pub', (select media_key from public.posts where id = :'pub'), 'https://x.supabase.co/storage/v1/object/authenticated/private_videos/uploads/a/pub.mp4');
+select t.ok((select media_key = 'private_videos/uploads/a/pub.mp4' from public.posts where id = :'pub'), 'the new place is recorded');
+select t.ok((select pinned[1] like '%private_videos%' from public.orbit_profiles where id = t.id('ama')), 'a pinned video stays pinned');
+select t.be('ama'); insert into public.live_streams (host_id, room_name, viewer_count) values (t.id('ama'), 'r-ama', 1) returning id as ls \gset
+insert into public.live_polls (stream_id, host_id, question, options) values (:'ls', t.id('ama'), 'Q', '["a","b"]') returning id as lp \gset
+select t.be('ben'); insert into public.live_messages (stream_id, user_id, body) values (:'ls', t.id('ben'), 'hi'); insert into public.live_poll_votes values (:'lp', t.id('ben'), 0);
+select t.be('server');
+select public.purge_account(t.id('ama')); delete from auth.users where email = 'ama';
+select t.ok(not exists (select 1 from public.posts where author_handle = 'ama') and not exists (select 1 from public.follows where 'ama' in (follower_handle, followed_handle))
+        and not exists (select 1 from public.conversations where id = :'conv') and not exists (select 1 from public.live_streams where host_handle = 'ama')
+        and not exists (select 1 from public.orbit_profiles where username = 'ama'), 'deleting an account leaves nothing behind');
+select t.ok((select count(*) = 6 from public.orbit_profiles), 'and touches nobody else');
+select t.be('cal'); select public.record_video_view((select video_url from public.posts where author_handle = 'dee' limit 1));
+select t.be('server'); delete from auth.users where email = 'cal';
+select t.ok(not exists (select 1 from public.orbit_profiles where username = 'cal'), 'someone who has watched videos can still be deleted');
+\echo 'ALL TRUST TESTS PASSED'

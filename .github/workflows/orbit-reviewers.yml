@@ -1,0 +1,36 @@
+name: Orbit reviewers
+
+# Choose who can review reports. Only people with write access to this repository can run it.
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: Their Orbit username, without the @
+        required: true
+      change:
+        description: What to do
+        type: choice
+        options: [ add, remove ]
+        default: add
+
+jobs:
+  change:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Change the list
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          NAME: ${{ inputs.username }}
+          CHANGE: ${{ inputs.change }}
+        run: |
+          NAME=$(printf %s "$NAME" | tr 'A-Z' 'a-z' | sed 's/^@//')
+          [[ "$NAME" =~ ^[a-z0-9][a-z0-9._]{1,38}[a-z0-9]$ ]] || { echo "::error::That isn't an Orbit username."; exit 1; }
+          if [ "$CHANGE" = add ]; then
+            SQL="insert into public.staff (user_id) select id from public.orbit_profiles where lower(username) = '$NAME' on conflict (user_id) do update set user_id = excluded.user_id returning user_id;"
+          else
+            SQL="delete from public.staff where user_id = (select id from public.orbit_profiles where lower(username) = '$NAME') returning user_id;"
+          fi
+          code=$(jq -n --arg q "$SQL" '{query:$q}' | curl -s -o /tmp/o.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/yfdofrwksaimftitgzkb/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @-)
+          [ "$code" -lt 300 ] || { echo "::error::The database refused ($code)."; exit 1; }
+          [ "$(jq length /tmp/o.json)" -gt 0 ] || { echo "::error::Nobody on that list matches @$NAME. Check the spelling in the app."; exit 1; }
+          echo "::notice title=Done::@$NAME: $CHANGE"
