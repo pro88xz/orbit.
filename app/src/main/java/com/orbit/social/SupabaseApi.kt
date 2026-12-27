@@ -669,11 +669,56 @@ object SupabaseApi {
         ok(rpc(context, "set_nearby_location", body))
     }
 
+    /**
+     * New activity, then conversations with something unread. A message also leaves a notification behind, so
+     * those are skipped or one message would count twice and stay counted after it was read.
+     */
     suspend fun unreadCounts(context: Context): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rpc(context, "unread_counts", JSONObject())
         if (code !in 200..299) return@withContext null
-        val o = JSONArray(text).optJSONObject(0) ?: return@withContext 0 to 0
-        o.optInt("notifications") to o.optInt("messages")
+        val o = rows(text)?.firstOrNull() ?: return@withContext null
+        val activity = rest("GET", "notifications?recipient_id=eq.${s.id}&read_at=is.null&kind=neq.message&select=id&limit=20", token = s.token)
+        val fresh = if (ok(activity)) rows(activity.second)?.size else null
+        val followers = fetchFollowers(context).orEmpty().count { it.unread }
+        (fresh ?: o.optInt("notifications")) + followers to o.optInt("messages")
+    }
+
+    /** Null when the answer isn't a list, such as an error message. */
+    private fun rows(text: String): List<JSONObject>? =
+        runCatching { JSONArray(text).let { a -> List(a.length()) { a.getJSONObject(it) } } }.getOrNull()
+
+    /**
+     * New followers, shaped like notifications. The server doesn't send one for a follow, but it does say who
+     * follows you and since when. What has been seen is remembered on this phone.
+     */
+    suspend fun fetchFollowers(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
+        val s = Session.ensure(context) ?: return@withContext null
+        val (code, text) = rest("GET", "follows?followed_id=eq.${s.id}&select=follower_handle,created_at&order=created_at.desc&limit=50", token = s.token)
+        if (code !in 200..299) return@withContext null
+        val seen = followersSeen(context, s.id)
+        rows(text)?.map { o ->
+            val handle = o.optString("follower_handle")
+            val at = o.optString("created_at")
+            OrbitNotice("follow-$handle", "follow", "", handle, null, null, at, LiveLogic.parseTimeMs(at) > seen)
+        }
+    }
+
+    private fun followersSeen(c: Context, userId: String): Long {
+        val prefs = c.getSharedPreferences("orbit_inbox", Context.MODE_PRIVATE)
+        val key = "followers_seen_$userId"
+        // The first time, everyone who already follows is old news.
+        if (!prefs.contains(key)) prefs.edit().putLong(key, System.currentTimeMillis()).apply()
+        return prefs.getLong(key, 0L)
+    }
+
+    /** Videos behind a set of notifications, by id. The ones that can't be read are left out. */
+    suspend fun fetchPostsById(context: Context, ids: Collection<String>): Map<String, FeedPost> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val token = Session.ensure(context)?.token
+        val (code, text) = rest("GET", "posts?id=in.(${ids.joinToString(",") { q(it) }})&select=*", token = token)
+        if (code !in 200..299) return@withContext emptyMap()
+        rows(text).orEmpty().mapNotNull { o -> runCatching { o.getString("id") to parsePost(o) }.getOrNull() }.toMap()
     }
 
     suspend fun fetchNotifications(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
@@ -697,9 +742,7 @@ object SupabaseApi {
     }
 
     private fun parseNotices(text: String, handles: Map<String, String>): List<OrbitNotice> {
-        val arr = JSONArray(text)
-        return List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
+        return rows(text).orEmpty().map { o ->
             val actor = o.optJSONObject("actor")?.optString("username")
                 ?: handles[o.optString("actor_id")].orEmpty()
             OrbitNotice(
@@ -716,7 +759,11 @@ object SupabaseApi {
     }
 
     suspend fun markNotificationsRead(context: Context): Boolean = withContext(Dispatchers.IO) {
-        ok(rpc(context, "mark_notifications_read", JSONObject().put("p_ids", JSONObject.NULL)))
+        val done = ok(rpc(context, "mark_notifications_read", JSONObject().put("p_ids", JSONObject.NULL)))
+        if (done) Session.userId(context)?.let { id ->
+            context.getSharedPreferences("orbit_inbox", Context.MODE_PRIVATE).edit().putLong("followers_seen_$id", System.currentTimeMillis()).apply()
+        }
+        done
     }
 
     suspend fun fetchConversations(context: Context): List<ConversationPreview>? = withContext(Dispatchers.IO) {
@@ -727,32 +774,31 @@ object SupabaseApi {
             token = s.token
         )
         if (!ok(mine)) return@withContext null
-        val rows = JSONArray(mine.second)
-        val out = mutableListOf<ConversationPreview>()
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            val cid = row.getString("conversation_id")
+        val own = rows(mine.second) ?: return@withContext null
+        if (own.isEmpty()) return@withContext emptyList()
+        // One request for everyone's names. One per conversation made a full inbox slow, and a dropped one crashed it.
+        val ids = own.joinToString(",") { it.optString("conversation_id") }
+        val others = rest(
+            "GET",
+            "conversation_participants?conversation_id=in.($ids)&user_id=neq.${s.id}&select=conversation_id,user_id,orbit_profiles(username)",
+            token = s.token
+        )
+        if (!ok(others)) return@withContext null
+        val people = (rows(others.second) ?: return@withContext null).associateBy { it.optString("conversation_id") }
+        own.map { row ->
+            val cid = row.optString("conversation_id")
             val conv = row.optJSONObject("conversations")
-            val others = rest(
-                "GET",
-                "conversation_participants?conversation_id=eq.$cid&user_id=neq.${s.id}&select=user_id,orbit_profiles(username)",
-                token = s.token
-            )
-            val other = JSONArray(others.second).optJSONObject(0)
-            val otherId = other?.optString("user_id").orEmpty()
-            val handle = other?.optJSONObject("orbit_profiles")?.optString("username").orEmpty().ifBlank { "orbit" }
-            val lastAt = conv?.optString("last_message_at").orEmpty()
-            val readAt = row.optString("last_read_at")
-            out += ConversationPreview(
+            val other = people[cid]
+            val lastAt = conv?.optString("last_message_at").orEmpty().takeIf { it != "null" }.orEmpty()
+            ConversationPreview(
                 id = cid,
-                otherId = otherId,
-                otherHandle = handle,
+                otherId = other?.optString("user_id").orEmpty(),
+                otherHandle = other?.optJSONObject("orbit_profiles")?.optString("username").orEmpty().ifBlank { "orbit" },
                 preview = conv?.optString("last_preview").orEmpty(),
                 lastAt = lastAt,
-                unread = lastAt.isNotBlank() && lastAt > readAt
+                unread = lastAt.isNotBlank() && LiveLogic.parseTimeMs(lastAt) > LiveLogic.parseTimeMs(row.optString("last_read_at"))
             )
-        }
-        out.sortedByDescending { it.lastAt }
+        }.sortedByDescending { LiveLogic.parseTimeMs(it.lastAt) }
     }
 
     suspend fun openConversation(context: Context, otherId: String): String? = withContext(Dispatchers.IO) {
@@ -765,13 +811,12 @@ object SupabaseApi {
         val s = Session.ensure(context) ?: return@withContext null
         val (code, text) = rest(
             "GET",
-            "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.asc&limit=200",
+            "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.desc&limit=200",
             token = s.token
         )
         if (code !in 200..299) return@withContext null
-        val arr = JSONArray(text)
-        List(arr.length()) { i ->
-            val o = arr.getJSONObject(i)
+        // The newest 200, oldest first. Asking for the oldest left long chats stuck in the past.
+        rows(text)?.asReversed()?.map { o ->
             ChatMessage(
                 id = o.getString("id"),
                 senderId = o.getString("sender_id"),

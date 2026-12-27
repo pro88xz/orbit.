@@ -828,7 +828,7 @@ private val thumbCache = object : android.util.LruCache<String, Bitmap>((Runtime
 private val thumbGate = Semaphore(3)
 
 @Composable
-private fun VideoThumb(url: String, modifier: Modifier = Modifier) {
+internal fun VideoThumb(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val frame by produceState<Bitmap?>(thumbCache.get(url), url) {
         if (value == null) {
