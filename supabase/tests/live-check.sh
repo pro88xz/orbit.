@@ -65,7 +65,9 @@ gone=$(jq -er .post.video_url <<<"$open"); here=$(as "$TA" "$SUPABASE_URL/rest/v
 is "$([[ "$here" == *"/authenticated/private_videos/"* ]] && echo locked || echo "$here")" locked "going private locks videos already posted"
 is "$(status "$here" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "and their author can still play them"
 is "$([ "$(status "$gone?now=$RANDOM")" = 200 ] && echo open || echo shut)" shut "while the old public address is dead"
-for u in "$IA" "$IB"; do curl -fsS -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}"; done
+is "$(status -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: application/json" -d '{"username":"wrong"}')" 400 "deleting an account needs its username"
+for pair in "$TA $A" "$TB $B"; do set -- $pair; is "$(as "$1" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$2\"}" | jq -r .deleted)" true "an account deletes itself"; done
+is "$([ "$(status -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$A@example.com\",\"password\":\"$PW\"}")" = 200 ] && echo in || echo gone)" gone "and its login is gone"
 is "$(curl -fsS "$SUPABASE_URL/rest/v1/orbit_profiles?id=in.($IA,$IB)&select=id" "${PUB[@]}" | jq length)" 0 "their profiles are gone"
 is "$(curl -fsS "$SUPABASE_URL/rest/v1/posts?id=eq.$id&select=id" "${ADMIN[@]}" | jq length)" 0 "and so is the video"
 echo "LIVE CHECK PASSED"

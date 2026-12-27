@@ -12,7 +12,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Reports reach a review screen, for a person, video, comment or message. Phone
 - [x] Decisions carry a rule and a reason, and can be appealed to a person. Phone
 - [x] Private accounts approve each follower. Phone
-- [ ] Delete my account, for real. Built; waiting to know what the live project's other `delete-account` belongs to
+- [x] Delete my account, for real. Phone
 - [x] Location is no longer readable on public posts
 - [x] Strangers can no longer write notifications (found while building this)
 - [x] Server rules are tested in an empty database before they reach the live one
@@ -64,11 +64,10 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 ## Decided
 
 - `orbit.me` is the first reviewer
-- Orbit's server may run `check_request`, which it needs for posting videos
+- OneDevs, the prototype that shared this database, is removed. Its logins stay, because Orbit uses the same ones
 - Streaming stays on LiveKit's free plan. That is about 50 GB of video a month, 100 people connected at once and 60 minutes of recording, so replays wait until there is a budget
 
 ## Waiting on a decision
 
-- What `check_request` and `delete-account` on the live project belong to. Neither is in this repository
 - How long replays are kept (30 days suggested)
 - Whether the live tables can be copied into this public repository

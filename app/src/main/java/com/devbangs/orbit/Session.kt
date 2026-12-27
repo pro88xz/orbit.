@@ -53,9 +53,6 @@ internal object Session {
     /** Object path inside the videos bucket: uploads/<uid>/<file> */
     fun videoStoragePath(uid: String, fileName: String) = "uploads/$uid/$fileName"
 
-    /** Object path inside the icons bucket: <uid>/<file> */
-    fun iconStoragePath(uid: String, fileName: String) = "$uid/$fileName"
-
     fun call(
         method: String,
         path: String,

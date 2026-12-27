@@ -23,7 +23,3 @@ create table public.live_poll_votes (poll_id uuid references public.live_polls, 
 create table public.live_guests (id uuid primary key default gen_random_uuid(), stream_id uuid references public.live_streams, user_id uuid);
 create table public.live_bans (stream_id uuid references public.live_streams, user_id uuid, banned_by uuid);
 grant select on public.live_streams, public.live_messages to anon, authenticated;
-
--- The live project has this too, made elsewhere and closed to the server's own account.
-create function public.check_request() returns void language sql as $$ select $$;
-revoke all on function public.check_request() from public; grant execute on function public.check_request() to anon, authenticated;

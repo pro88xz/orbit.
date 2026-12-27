@@ -61,6 +61,5 @@ class SessionAuthTest {
         assertEquals("profiles/$uid/avatar.jpg", Session.profileStoragePath(uid, "avatar"))
         assertEquals("profiles/$uid/cover.jpg", Session.profileStoragePath(uid, "cover"))
         assertEquals("uploads/$uid/clip.mp4", Session.videoStoragePath(uid, "clip.mp4"))
-        assertEquals("$uid/icon.png", Session.iconStoragePath(uid, "icon.png"))
     }
 }

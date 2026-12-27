@@ -34,7 +34,7 @@ insert into auth.users (email, raw_user_meta_data)
 insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
 
-select t.ok(has_function_privilege('service_role', 'public.check_request()', 'execute'), 'the server may run the check that comes before every request');
+select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
 select t.ok((select username from public.orbit_profiles where id = t.id('plain')) ~ '^[a-z]{6,}', 'a new account gets a name people can say');
 
 \echo '— internal functions'
