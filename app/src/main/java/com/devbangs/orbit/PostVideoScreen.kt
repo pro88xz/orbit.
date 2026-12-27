@@ -95,6 +95,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val info by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
     // Orbit made a text post itself, so there is nobody else's mark to look for and nothing to be blurry.
     val fromWords = state.words != null
+    val soundless = fromWords && edit.track == null
     val scan by produceState<WatermarkCheck.Result?>(null, uri) {
         value = if (fromWords) WatermarkCheck.Result.Clear else try {
             WatermarkCheck.scan(context, uri)
@@ -259,10 +260,10 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
                         Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(16.dp)).background(OrbitVoid)
-                            .noRippleClickable { muted = !muted }
+                            .noRippleClickable(enabled = !soundless) { muted = !muted }
                     ) {
                         EditPreview(player, edit, info?.aspect ?: (9f / 16f), Modifier.align(Alignment.Center))
-                        Box(
+                        if (!soundless) Box(
                             Modifier.align(Alignment.BottomStart).padding(8.dp).size(28.dp).clip(CircleShape)
                                 .background(OrbitVoid.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center
@@ -305,7 +306,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                                 )
                             }
                             Text(
-                                "Tap the video to turn sound on or off.",
+                                if (soundless) "Tap Edit to add a sound or a look." else "Tap the video to turn sound on or off.",
                                 color = c.muted, fontSize = 13.sp, maxLines = 2,
                                 modifier = Modifier.padding(top = 6.dp)
                             )

@@ -136,7 +136,9 @@ internal object TextPainter {
 /** Turns a video and its changes into one finished file, on this phone. */
 @OptIn(UnstableApi::class)
 internal object VideoMaker {
-    fun folder(context: Context) = File(context.cacheDir, "made").apply { mkdirs() }
+    private fun folder(context: Context) = File(context.cacheDir, "made").apply { mkdirs() }
+
+    suspend fun newFile(context: Context, ending: String): File = withContext(Dispatchers.IO) { File(folder(context), "${UUID.randomUUID()}.$ending") }
 
     /** Left over from a run that was cut short. */
     fun clear(context: Context) { folder(context).listFiles()?.forEach { it.delete() } }
@@ -145,8 +147,8 @@ internal object VideoMaker {
     suspend fun make(context: Context, source: Uri, edit: VideoEdit, mark: String? = null, onProgress: (Float) -> Unit): File {
         val facts = withContext(Dispatchers.IO) { videoFacts(context, source) }
         require(facts.width > 0 && facts.durationMs > 0) { "This video can't be read." }
-        val track = edit.track?.takeIf { it.volume > 0f }?.let { it to AddedSounds.file(context, it) }
-        require(track == null || track.second.isFile) { "The added sound is gone." }
+        val track = edit.track?.takeIf { it.volume > 0f }?.let { it to withContext(Dispatchers.IO) { AddedSounds.file(context, it) } }
+        require(track == null || withContext(Dispatchers.IO) { track.second.isFile }) { "The added sound is gone." }
         return twice(onProgress) { most, hdrMode ->
             val plan = MakeRules.plan(facts, edit.keptMs(facts.durationMs), most)
             val badge = mark?.let { withContext(Dispatchers.Default) { OrbitMark.picture(context, it, plan.width, plan.height) } }
@@ -157,7 +159,7 @@ internal object VideoMaker {
     /** Turns one picture into a video of [seconds], for words posted on their own. */
     suspend fun still(context: Context, seconds: Int, draw: (Canvas, Float, Float) -> Unit, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
         val plan = if (most >= 1080) MakePlan(1080, 1920, 2_500_000) else MakePlan(720, 1280, 1_500_000)
-        val picture = File(folder(context), "${UUID.randomUUID()}.png")
+        val picture = newFile(context, "png")
         try {
             withContext(Dispatchers.IO) {
                 val b = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
@@ -184,7 +186,7 @@ internal object VideoMaker {
     }
 
     private suspend fun export(context: Context, plan: MakePlan, composition: Composition, onProgress: (Float) -> Unit): File {
-        val out = File(folder(context), "${UUID.randomUUID()}.mp4")
+        val out = newFile(context, "mp4")
         var done = false
         try {
             withContext(Dispatchers.Main) {

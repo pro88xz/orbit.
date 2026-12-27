@@ -49,7 +49,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -138,7 +137,7 @@ internal object SavedCopies {
     /** Reads it the way the feed does, so a video that was just watched mostly comes off the phone. */
     @OptIn(UnstableApi::class)
     private suspend fun fetch(context: Context, url: String, onProgress: (Float) -> Unit): File {
-        val target = File(VideoMaker.folder(context), "${UUID.randomUUID()}.mp4")
+        val target = VideoMaker.newFile(context, "mp4")
         val source = heroSourceFactory(context).createDataSource()
         var done = false
         try {

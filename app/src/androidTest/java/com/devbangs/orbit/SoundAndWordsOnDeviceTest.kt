@@ -162,6 +162,8 @@ class SoundAndWordsOnDeviceTest {
         val state = OrbitState()
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         tools.runOnMainSync {
+            // Anything that reads or writes files while the screen waits for it is written to the log.
+            android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build())
             state.createOpen = true
             state.words = TextPost("Today I sold my first ten bags. Thank you.", TextCard.Light)
             state.writingPost = true

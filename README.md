@@ -110,6 +110,12 @@ GitHub Actions (**Build Orbit Android APK**) builds a signed release APK on push
 gradle :app:connectedDebugAndroidTest -Porbit.emulator
 ```
 
+On a slimmed-down test image (`aosp_atd`), switch drawing on first, or every screen stays black:
+
+```bash
+adb root && adb shell setprop debug.hwui.drawing_enabled 1
+```
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.
