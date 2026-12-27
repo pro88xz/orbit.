@@ -587,6 +587,11 @@ create table if not exists public.video_views (
   viewed_at   timestamptz not null default now(),
   check (viewer_id is not null or (session_key is not null and char_length(session_key) between 8 and 80))
 );
+-- A view must belong to an account or a session. Blanking the account broke that rule, so nobody who had watched
+-- a video could be deleted. Their views go with them instead.
+alter table public.video_views drop constraint if exists video_views_viewer_id_fkey;
+alter table public.video_views add constraint video_views_viewer_id_fkey
+  foreign key (viewer_id) references public.orbit_profiles(id) on delete cascade;
 create index if not exists video_views_user_idx on public.video_views (post_id, viewer_id, viewed_at desc);
 create index if not exists video_views_session_idx on public.video_views (post_id, session_key, viewed_at desc);
 

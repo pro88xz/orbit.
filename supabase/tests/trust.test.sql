@@ -173,4 +173,7 @@ select t.ok(not exists (select 1 from public.posts where author_handle = 'ama') 
         and not exists (select 1 from public.conversations where id = :'conv') and not exists (select 1 from public.live_streams where host_id is not null)
         and not exists (select 1 from public.orbit_profiles where username = 'ama'), 'deleting an account leaves nothing behind');
 select t.ok((select count(*) = 6 from public.orbit_profiles), 'and touches nobody else');
+select t.be('cal'); select public.record_video_view((select video_url from public.posts where author_handle = 'dee' limit 1));
+select t.be('server'); delete from auth.users where email = 'cal';
+select t.ok(not exists (select 1 from public.orbit_profiles where username = 'cal'), 'someone who has watched videos can still be deleted');
 \echo 'ALL TRUST TESTS PASSED'
