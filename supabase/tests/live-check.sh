@@ -8,13 +8,19 @@ mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
 IA=$(mk "$A"); IB=$(mk "$B")
 cleanup() {
-  for b in private_videos videos; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/ci.mp4" "${ADMIN[@]}" || true; done
+  for b in private_videos videos; do for f in ci open; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
   for u in "$IA" "$IB"; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
   for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
 }
 trap cleanup EXIT
 TA=$(login "$A"); TB=$(login "$B")
-as() { local t=$1; shift; curl -fsS "${PUB[@]}" -H "Authorization: Bearer $t" -H "Content-Type: application/json" "$@"; }
+# Says what the server answered when it refuses, instead of only that it did.
+as() {
+  local t=$1 out code; shift
+  out=$(curl -sS -w '\n%{http_code}' "${PUB[@]}" -H "Authorization: Bearer $t" -H "Content-Type: application/json" "$@"); code=${out##*$'\n'}; out=${out%$'\n'*}
+  if [ "$code" -ge 400 ]; then echo "::error title=Refused ($code)::${out:0:300}" >&2; return 1; fi
+  printf '%s\n' "$out"
+}
 rpc() { as "$1" -X POST "$SUPABASE_URL/rest/v1/rpc/$2" -d "$3"; }
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 is() { if [ "$1" = "$2" ]; then echo "ok  $3"; else echo "::error title=Trust check failed::$3 (got $1, wanted $2)"; exit 1; fi; }
@@ -26,6 +32,10 @@ is "$n" 0 "a stranger cannot list video files"
 is "$(status "$SUPABASE_URL/rest/v1/live_streams?select=id&limit=1" "${PUB[@]}")" 200 "Live can still be read"
 
 ffmpeg -v error -y -f lavfi -i testsrc=size=720x1280:rate=24:duration=1 -pix_fmt yuv420p /tmp/v.mp4
+# First the way every app version already posts: a public video, with no word about folders.
+curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/open.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
+open=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/open.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}")
+is "$(status "$(jq -er .post.video_url <<<"$open")")" 200 "posting a public video works, and anyone can play it"
 path="uploads/$IA/ci.mp4"
 curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
 post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\"}")
