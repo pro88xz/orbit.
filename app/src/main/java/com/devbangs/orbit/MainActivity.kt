@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Comfort.load(this)
+        Alerts.load(this)
+        if (savedInstanceState == null) follow(intent)
         // Finished videos and added sounds left by a run that was cut short. Only once, as Orbit starts: later on, this
         // screen can open again while one of them is in use.
         if (!tidied) {
@@ -106,8 +108,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Remembers where a tapped alert leads, once. Rebuilding this screen later must not go there again. */
+    private fun follow(from: android.content.Intent?) {
+        Alerts.tapped = Alerts.from(from) ?: return
+        intent = android.content.Intent(this, MainActivity::class.java)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Alerts.inFront = true
+    }
+
+    override fun onStop() {
+        Alerts.inFront = false
+        super.onStop()
+    }
+
     private companion object {
         var tidied = false
+    }
+}
+
+/** Goes where a tapped alert leads. */
+private suspend fun followAlert(context: android.content.Context, state: OrbitState, alert: Alert) {
+    // It was meant for an account that has since logged out here.
+    if (alert.to != Session.userId(context)) return
+    if (state.busy) { Notice.show(if (alert.kind == AlertKind.Live) "${alert.actor} is live" else "It's waiting in your Inbox"); return }
+    when (alert.kind) {
+        AlertKind.Message -> { state.clearTheWay(); state.tab = 2; state.pendingChatHandle = alert.actor }
+        AlertKind.Comment -> {
+            val post = SupabaseApi.fetchPostsById(context, listOf(alert.post!!))[alert.post]
+            state.clearTheWay()
+            if (post == null) { state.tab = 2; return }
+            state.startKey = post.key
+            state.profilePlayerKey = post.key
+            state.profilePlayerPosts = listOf(post)
+            state.commentsFor = post
+        }
+        AlertKind.Live -> {
+            val stream = LiveRepository.fetchStream(context, alert.stream!!)
+            state.clearTheWay()
+            if (stream?.live == true) {
+                state.liveCatalog = (listOf(stream) + state.liveCatalog).distinctBy { it.id }
+                state.liveAsHost = false
+                state.liveRoom = stream
+            } else {
+                state.liveDiscoveryOpen = true
+                Notice.show("That live has ended")
+            }
+        }
     }
 }
 
@@ -248,25 +302,44 @@ class OrbitState {
     /** Writing captions for the picked video, or for one that is already posted. */
     var captionsOpen by mutableStateOf(false)
     var captioning by mutableStateOf<FeedPost?>(null)
-    private var madeFromWords: java.io.File? = null
+    /** The clips behind the picked video, when it was put together from several, and whether that screen is open. */
+    internal var layout by mutableStateOf<ClipLayout?>(null)
+    var layoutOpen by mutableStateOf(false)
+    /** The picked video, when Orbit made it here from words or clips. */
+    private var ownFile: java.io.File? = null
 
-    private fun forgetWords() {
-        madeFromWords?.delete()
-        madeFromWords = null
+    private fun forgetOwn() {
+        ownFile?.delete()
+        ownFile = null
         words = null
         writingPost = false
+        layout = null
+        layoutOpen = false
         captionsOpen = false
     }
 
     /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
     internal fun useWords(post: TextPost, video: java.io.File) {
-        val old = madeFromWords
+        val old = ownFile
         edit = if (words == null) VideoEdit() else edit.copy(startMs = 0L, endMs = 0L)
         words = post
-        madeFromWords = video
+        ownFile = video
         pickedVideo = android.net.Uri.fromFile(video)
         editing = false
         writingPost = false
+        old?.delete()
+    }
+
+    /** Clips that became one video open in the editor, like any other video. */
+    internal fun useLayout(from: ClipLayout, video: java.io.File) {
+        val old = ownFile
+        // Words and looks added earlier stay. Times that belonged to the last version don't.
+        edit = if (layout == null) VideoEdit() else edit.copy(startMs = 0L, endMs = 0L, coverMs = null, captions = emptyList(), texts = edit.texts.filter { !it.timed })
+        layout = from
+        ownFile = video
+        pickedVideo = android.net.Uri.fromFile(video)
+        editing = true
+        layoutOpen = false
         old?.delete()
     }
 
@@ -281,7 +354,7 @@ class OrbitState {
 
     /** A new video from the camera or the gallery starts in the editor. */
     fun startEditing(uri: android.net.Uri) {
-        forgetWords()
+        forgetOwn()
         edit = VideoEdit()
         editing = true
         pickedVideo = uri
@@ -289,7 +362,7 @@ class OrbitState {
 
     /** A draft opens where it was saved, ready to post, with its changes in place. */
     internal fun openDraft(draft: Draft, uri: android.net.Uri) {
-        forgetWords()
+        forgetOwn()
         openDraft = draft
         words = draft.words
         edit = draft.edit
@@ -301,7 +374,7 @@ class OrbitState {
 
     /** Back to the camera or the list of drafts. */
     fun dropPicked() {
-        forgetWords()
+        forgetOwn()
         pickedVideo = null
         openDraft = null
         edit = VideoEdit()
@@ -329,6 +402,18 @@ class OrbitState {
         yourOrbitPosts = yourOrbitPosts.map(transform)
         friendsPosts = friendsPosts.map(transform)
         nearbyPosts = nearbyPosts.map(transform)
+    }
+
+    /** Hosting a live, or making something. An alert never pulls anyone out of these. */
+    val busy: Boolean get() = (liveRoom != null && liveAsHost) || liveStudioOpen || editingProfile || captioning != null ||
+        (createOpen && (pickedVideo != null || writingPost || layoutOpen))
+
+    /** Closes whatever covers the tabs. */
+    fun clearTheWay() {
+        searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
+        publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null
+        liveRoom = null
+        dropPicked(); draftsOpen = false; createOpen = false
     }
 
     /** Puts the server's new version of a post everywhere this one is shown. */
@@ -511,6 +596,12 @@ private fun OrbitApp() {
             }
             kotlinx.coroutines.delay(8000)
         }
+    }
+    LaunchedEffect(Unit) { Alerts.keepFresh(context) }
+    LaunchedEffect(Alerts.tapped) {
+        val alert = Alerts.tapped ?: return@LaunchedEffect
+        followAlert(context, state, alert)
+        Alerts.tapped = null
     }
     LivePresenceTicker(state)
     var showLaunch by rememberSaveable { mutableStateOf(true) }

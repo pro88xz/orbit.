@@ -28,6 +28,8 @@ const db = new pg.Client(DB);
 await db.connect();
 db.on("notification", (n) => {
   const { url, body } = JSON.parse(n.payload);
+  // The schema also holds addresses on the real project. Nothing from here may ever reach those.
+  if (new URL(url).port !== PORT) return;
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 });
 await db.query("listen net");

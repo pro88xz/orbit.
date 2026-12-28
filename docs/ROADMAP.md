@@ -61,10 +61,10 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 **3. On top of the editor**
 - [x] Templates: six of our own mixes of look, words and timing, and every text can now come and go at its own time. Phone
-- [ ] Layout: two or three clips on one screen
+- [x] Layout: two or three clips on one screen, framed by dragging, with a choice of whose sound is heard. Phone
 
 **4. Needs something first**
-- [ ] Phone alerts for messages, replies and followed lives, each with a switch. Needs a free Firebase project from the owner
+- [x] Phone alerts for messages, comments and replies, and lives by people you follow, each with a switch. Google delivers them and never sees what anyone wrote. Needs the secret `FIREBASE_SERVICE_ACCOUNT` in this repository. Phone
 - [ ] Activity status: Public, Friends or No one, starting at No one. Needs a database change
 - [ ] Automatic captions. Needs a speech service, chosen and priced, that is good at the languages people here speak
 

@@ -12,7 +12,7 @@ cp "$here"/*.mjs "$here/package.json" "$bin/"; (cd "$bin" && [ -d node_modules/p
 
 db="orbit_live_$$"; log="$bin/logs"; rm -rf "$log"; mkdir -p "$log"; pids=()
 export JWT_SECRET=orbit-test-secret-that-is-long-enough-000 LIVEKIT_API_KEY=orbitkey LIVEKIT_API_SECRET=orbit-streaming-secret-long-enough-000
-host="${LIVE_HOST:-127.0.0.1}"; gate=http://$host:8900; declare -A port=([live-push]=8911 [live-hook]=8912 [live-token]=8913)
+host="${LIVE_HOST:-127.0.0.1}"; gate=http://$host:8900; listen=127.0.0.1; [ "$host" = "$listen" ] || listen="$listen, $host"; declare -A port=([live-push]=8911 [live-hook]=8912 [live-token]=8913)
 cleanup() { code=$?; kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; dropdb --if-exists --force "$db"; [ $code = 0 ] || tail -n 12 "$log"/*.log | grep -v Download; }
 trap cleanup EXIT
 start() { local name=$1; shift; "$@" >"$log/$name.log" 2>&1 & pids+=($!); }
@@ -26,7 +26,7 @@ url="postgres://${PGUSER:-postgres}:${PGPASSWORD:-}@${PGHOST:-localhost}:${PGPOR
 
 cat >"$log/livekit.yaml" <<Y
 port: 7880
-bind_addresses: ["127.0.0.1", "$host"]
+bind_addresses: [$listen]
 rtc: { tcp_port: 7881, port_range_start: 52000, port_range_end: 52200, use_external_ip: false, node_ip: $host }
 keys: { $LIVEKIT_API_KEY: $LIVEKIT_API_SECRET }
 webhook: { api_key: $LIVEKIT_API_KEY, urls: ["$gate/functions/v1/live-hook"] }

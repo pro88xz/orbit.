@@ -30,6 +30,8 @@ jobs:
         with: { fetch-depth: 0 }
       - name: What people can and cannot do
         run: ./supabase/tests/run.sh
+      - name: Alerts, against a stand-in for Google
+        run: npx --yes deno@2 test -A supabase/tests/fcm.test.ts
       - name: Upgrade from the schema on main, with data in it
         run: |
           git show origin/main:supabase/schema.sql > /tmp/old.sql
@@ -150,7 +152,7 @@ jobs:
       - name: Deploy Edge Functions
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: ./supabase/deploy.sh publish-video secure-media orbit-delete-account live-push live-hook
+        run: ./supabase/deploy.sh publish-video secure-media orbit-delete-account send-alerts live-push live-hook
 
       # The first version of this one was put on the live project by hand. If it isn't one this repository knows, it is left
       # alone and everything else still counts, so say so instead of failing.
@@ -163,9 +165,24 @@ jobs:
       - if: steps.pass.outcome == 'failure'
         run: echo "::warning title=Room pass not replaced::live-token on the live project is still the old one, so a pass lasts six hours instead of ten minutes."
 
+      # The key that may send alerts. It goes from GitHub's secrets straight to the server's and is never printed.
+      - name: Hand the alert key to the server
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ALERT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$ALERT_KEY" ]; then echo "::warning title=Phone alerts are not on yet::The secret FIREBASE_SERVICE_ACCOUNT is not saved in this repository. Everything else works."; exit 0; fi
+          want=$(sed -n 's/.*name="project_id"[^>]*>\([^<]*\)<.*/\1/p' app/src/main/res/values/firebase.xml)
+          jq -e --arg p "$want" '.type == "service_account" and .project_id == $p and (.private_key | startswith("-----BEGIN PRIVATE KEY-----")) and (.client_email | length > 5)' <<<"$ALERT_KEY" >/dev/null 2>&1 \
+            || { echo "::error title=Wrong alert key::FIREBASE_SERVICE_ACCOUNT is not the private key file of the Firebase project $want. Download it again and paste all of it."; exit 1; }
+          code=$(jq -n '[{name: "FIREBASE_SERVICE_ACCOUNT", value: env.ALERT_KEY}]' | curl -s -o /dev/null -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$SUPABASE_REF/secrets" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @-)
+          echo "saved: HTTP $code"; [ "$code" = 201 ] || [ "$code" = 200 ]
+
       - name: Private videos, blocking, approval, reports and deletion on the live project
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          HAS_ALERT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
         run: ./supabase/tests/live-check.sh
 
       - name: Verify profile photos, covers and details (own account only)

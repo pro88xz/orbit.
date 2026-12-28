@@ -86,6 +86,10 @@ create table if not exists public.user_privacy_settings (
   nearby_opt_in    boolean not null default false,
   updated_at       timestamptz not null default now()
 );
+-- Which alerts reach this person's phones. They only matter once a phone has asked for alerts.
+alter table public.user_privacy_settings add column if not exists alert_messages boolean not null default true;
+alter table public.user_privacy_settings add column if not exists alert_comments boolean not null default true;
+alter table public.user_privacy_settings add column if not exists alert_lives    boolean not null default true;
 -- Audience is Everyone / Friends / No one. Older orbit and inner_circle rows migrate to friends.
 alter table public.user_privacy_settings drop constraint if exists privacy_message_ck;
 alter table public.user_privacy_settings drop constraint if exists privacy_comment_ck;
@@ -296,6 +300,9 @@ begin
     r.who_can_comment := 'everyone';
     r.hide_liked := false;
     r.nearby_opt_in := false;
+    r.alert_messages := true;
+    r.alert_comments := true;
+    r.alert_lives := true;
     r.updated_at := now();
   end if;
   return r;
@@ -779,6 +786,110 @@ begin
 end $$;
 drop trigger if exists messages_notify on public.messages;
 create trigger messages_notify after insert on public.messages for each row execute function public.notify_message();
+
+-- ───────────── Phone alerts ─────────────
+-- An alert says that something happened and who did it, never what they wrote. The words stay here, and the phone
+-- fetches them itself with its owner's own sign-in.
+
+-- Phones that asked for alerts, by the address Google gave each one. Nobody can read this, not even the phone's owner.
+create table if not exists public.phone_devices (
+  token   text primary key check (char_length(token) between 20 and 4096),
+  user_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  seen_at timestamptz not null default now()
+);
+create index if not exists phone_devices_user_idx on public.phone_devices (user_id, seen_at desc);
+
+-- Alerts on their way out. A row lives for a moment: send-alerts takes it, and taking it removes it.
+create table if not exists public.alerts_due (
+  id              bigint generated always as identity primary key,
+  recipient_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  actor_id        uuid references public.orbit_profiles(id) on delete cascade,
+  kind            text not null check (kind in ('message', 'comment', 'live')),
+  notification_id uuid references public.notifications(id) on delete cascade,
+  conversation_id uuid,
+  post_id         uuid,
+  stream_id       uuid,
+  created_at      timestamptz not null default now()
+);
+
+-- A phone belongs to whoever signed in on it last. Ten phones each is plenty, and the oldest makes room.
+create or replace function public.register_phone(p_token text)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to get alerts'; end if;
+  if p_token is null or char_length(p_token) not between 20 and 4096 or p_token ~ '\s' then raise exception 'This phone could not be added'; end if;
+  insert into public.phone_devices (token, user_id) values (p_token, me)
+    on conflict (token) do update set user_id = excluded.user_id, seen_at = now();
+  delete from public.phone_devices where user_id = me and token not in (
+    select token from public.phone_devices where user_id = me order by seen_at desc limit 10);
+end $$;
+
+create or replace function public.forget_phone(p_token text)
+returns void language sql security definer set search_path = public as $$
+  delete from public.phone_devices where token = p_token and user_id = auth.uid();
+$$;
+
+-- Whether someone wants to hear about this on a phone they have.
+create or replace function public.wants_alert(p_user uuid, p_kind text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.phone_devices where user_id = p_user)
+     and coalesce((select case p_kind when 'message' then alert_messages when 'comment' then alert_comments when 'live' then alert_lives end
+                     from public.user_privacy_settings where user_id = p_user), true);
+$$;
+
+-- Follows the notification that was already decided on, so blocks and private accounts count here too.
+create or replace function public.queue_alert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind in ('message', 'comment') and public.wants_alert(new.recipient_id, new.kind) then
+    insert into public.alerts_due (recipient_id, actor_id, kind, notification_id, conversation_id, post_id)
+    values (new.recipient_id, new.actor_id, new.kind, new.id, new.conversation_id, new.post_id);
+  end if;
+  return new;
+end $$;
+drop trigger if exists notifications_alert on public.notifications;
+create trigger notifications_alert after insert on public.notifications for each row execute function public.queue_alert();
+
+-- Tells send-alerts that something is waiting. The call carries nothing and needs no key: all it can do is make the
+-- waiting alerts leave now. Nothing here may ever stop the message or comment that caused it.
+create or replace function public.nudge_alerts()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from fresh) and to_regnamespace('net') is not null then
+    execute $q$ select net.http_post(url := 'https://yfdofrwksaimftitgzkb.supabase.co/functions/v1/send-alerts', body := '{}'::jsonb) $q$;
+  end if;
+  return null;
+exception when others then
+  raise warning 'alerts were not nudged: %', sqlerrm;
+  return null;
+end $$;
+drop trigger if exists alerts_due_nudge on public.alerts_due;
+create trigger alerts_due_nudge after insert on public.alerts_due
+  referencing new table as fresh for each statement execute function public.nudge_alerts();
+
+-- Hands out what is waiting, once for each phone. One that is an hour old is no longer news.
+create or replace function public.take_alerts(p_limit int default 200)
+returns table (token text, recipient uuid, kind text, actor text, notification uuid, conversation uuid, post uuid, stream uuid)
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.alerts_due where created_at < now() - interval '1 hour';
+  return query
+    with taken as (
+      delete from public.alerts_due d where d.id in (
+        select a.id from public.alerts_due a order by a.id limit greatest(1, least(coalesce(p_limit, 200), 500)) for update skip locked)
+      returning d.*
+    )
+    select p.token, t.recipient_id, t.kind, public.handle_of(t.actor_id), t.notification_id, t.conversation_id, t.post_id, t.stream_id
+      from taken t join public.phone_devices p on p.user_id = t.recipient_id
+     order by t.id;
+end $$;
+
+-- Google says this phone is gone: Orbit was removed, or its address changed.
+create or replace function public.drop_phone(p_token text)
+returns void language sql security definer set search_path = public as $$
+  delete from public.phone_devices where token = p_token;
+$$;
 
 -- ───────────── Auth trigger: unique temporary username ─────────────
 
@@ -1759,6 +1870,9 @@ alter table public.conversations enable row level security;
 alter table public.conversation_participants enable row level security;
 alter table public.messages enable row level security;
 alter table public.notifications enable row level security;
+-- No rules on purpose: only the functions above touch these two.
+alter table public.phone_devices enable row level security;
+alter table public.alerts_due enable row level security;
 -- No policies on these: the app reaches them only through the functions above.
 alter table public.blocks enable row level security;
 alter table public.follow_requests enable row level security;
@@ -1857,6 +1971,7 @@ create policy "own notifications update" on public.notifications for update
 
 revoke all on public.orbit_profiles from anon, authenticated, public;
 revoke all on public.user_privacy_settings from anon, authenticated, public;
+revoke all on public.phone_devices, public.alerts_due from anon, authenticated, public;
 revoke all on public.posts from anon, authenticated, public;
 revoke all on public.videos from anon, authenticated, public;
 revoke all on public.follows from anon, authenticated, public;
@@ -1886,7 +2001,7 @@ grant update (display_name, bio, link, avatar_url, cover_url, pinned)
 grant select, insert, update on public.user_privacy_settings to authenticated;
 
 -- The Edge Functions read these two. New tables on this project start closed to the server's own account as well.
-grant select on public.posts, public.orbit_profiles to service_role;
+grant select on public.posts, public.orbit_profiles, public.phone_devices, public.alerts_due to service_role;
 grant select on public.posts to anon, authenticated;
 grant select on public.videos to anon, authenticated;
 grant select on public.follows to anon, authenticated;
@@ -1971,18 +2086,18 @@ begin
     'push_notification(uuid,uuid,text,text,uuid,uuid,uuid)', 'privacy_of(uuid)', 'orbit_ring_of(uuid,uuid)',
     'blocked_between(uuid,uuid)', 'suspended_until(uuid)', 'assert_not_suspended(uuid)', 'assert_pace(uuid,text)', 'media_is_private(public.posts)',
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
-    'purge_account(uuid)', 'generate_unique_username()'
+    'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)'] loop
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array[
     'block_user(text,boolean)', 'my_blocks()', 'follow_state(uuid)', 'my_follow_requests()', 'follow_requests_inbox()',
     'answer_follow_request(uuid,boolean)', 'remove_follower(uuid)', 'submit_report(text,text,text,text)',
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
-    'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)'
+    'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -2310,6 +2425,23 @@ drop trigger if exists live_guests_stamp on public.live_guests;
 create trigger live_guests_stamp before insert or update on public.live_guests for each row execute function public.stamp_live_guest();
 drop trigger if exists live_votes_check on public.live_poll_votes;
 create trigger live_votes_check before insert or update on public.live_poll_votes for each row execute function public.check_live_vote();
+
+-- Followers with a phone hear that someone went live. Coming back within half an hour is the same live to them.
+create or replace function public.queue_live_alerts()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.live_streams where host_id = new.host_id and id <> new.id and started_at > now() - interval '30 minutes') then return new; end if;
+  insert into public.alerts_due (recipient_id, actor_id, kind, stream_id)
+  select f.follower_id, new.host_id, 'live', new.id from public.follows f
+   where f.followed_id = new.host_id and f.follower_id is not null
+     and public.wants_alert(f.follower_id, 'live') and not public.blocked_between(f.follower_id, new.host_id);
+  return new;
+exception when others then
+  raise warning 'live alerts were not queued: %', sqlerrm;
+  return new;
+end $$;
+drop trigger if exists live_streams_alert on public.live_streams;
+create trigger live_streams_alert after insert on public.live_streams for each row execute function public.queue_live_alerts();
 
 create or replace function public.update_live_viewer_count(p_stream_id uuid, p_count integer)
 returns integer language plpgsql security definer set search_path = public as $$
@@ -2692,9 +2824,8 @@ begin
   end loop;
 end $$;
 
--- pg_net carries the wake-up, pg_cron looks for dead lives every minute. Without them Live still works: phones ask more
+-- pg_net, switched on further down, carries the wake-up. pg_cron looks for dead lives every minute. Without them Live still works: phones ask more
 -- often, and a dead live leaves the list by itself and closes when the next person looks at it.
-do $$ begin create extension if not exists pg_net with schema extensions; exception when others then raise notice 'pg_net is not available: %', sqlerrm; end $$;
 do $$ begin
   create extension if not exists pg_cron;
   perform cron.schedule('orbit-live-sweep', '* * * * *', 'select public.live_sweep()');
@@ -2806,3 +2937,10 @@ begin
     end loop;
   end loop;
 end $$;
+
+-- Lets the database tell send-alerts that something is waiting. Not every Postgres has it, and Orbit works without.
+do $$ begin
+  create extension if not exists pg_net;
+exception when others then raise notice 'pg_net is not available here: %', sqlerrm;
+end $$;
+revoke all on function public.queue_live_alerts() from public, anon, authenticated;

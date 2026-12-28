@@ -23,12 +23,16 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Crop
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.TextureOverlay
+import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -186,6 +190,40 @@ internal object VideoMaker {
         } finally {
             picture.delete()
         }
+    }
+
+    /** Puts two or three clips on one screen, all playing from their start, for as long as the shortest one lasts. */
+    suspend fun together(context: Context, layout: ClipLayout, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
+        require(layout.full && layout.lengthMs > 0) { "Every place needs a clip." }
+        val length = layout.lengthMs
+        val plan = MakeRules.plan(VideoFacts(1080, 1920, length, -1), length, most)
+        // Whole, even pixels: some phones can't write odd ones.
+        fun even(v: Float, all: Int) = (v * all / 2).roundToInt() * 2
+        val places = layout.split.cells.map { it.inset }
+        val sequences = places.zip(layout.clips.filterNotNull()).map { (cell, one) ->
+            val w = even(cell.w, plan.width); val h = even(cell.h, plan.height)
+            val part = ClipLayout.frame(one.facts.aspect, w.toFloat() / h, one.panX, one.panY)
+            val item = MediaItem.Builder().setUri(Uri.parse(one.uri)).setClippingConfiguration(clip(0L, length)).build()
+            EditedMediaItemSequence.Builder(
+                EditedMediaItem.Builder(item).setRemoveAudio(!one.sound).setEffects(
+                    Effects(
+                        listOf(loudness(1f)),
+                        listOf(
+                            Crop(part.left * 2 - 1, part.right * 2 - 1, 1 - part.bottom * 2, 1 - part.top * 2),
+                            Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_STRETCH_TO_FIT)
+                        )
+                    )
+                ).build()
+            ).build()
+        }
+        val settings = object : VideoCompositorSettings {
+            override fun getOutputSize(inputSizes: List<Size>) = Size(plan.width, plan.height)
+            override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+                val cell = places[inputId]
+                return OverlaySettings.Builder().setBackgroundFrameAnchor((cell.x + cell.w / 2) * 2 - 1, 1 - (cell.y + cell.h / 2) * 2).build()
+            }
+        }
+        export(context, plan, Composition.Builder(sequences).setVideoCompositorSettings(settings).setHdrMode(hdrMode).build(), onProgress)
     }
 
     /** Some phones refuse full size. A slightly smaller video is better than none. */

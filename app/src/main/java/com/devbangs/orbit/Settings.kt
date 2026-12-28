@@ -472,11 +472,14 @@ private fun SettingsDetail(
                         listOf("everyone" to "Everyone", "only_you" to "Only you")
                     ) { who -> onPrivacy { it.copy(hideLiked = who == "only_you") } }
                 }
-                "notifications" -> ToggleDetail(
-                    "Unread counts",
-                    "The number on Inbox. Turn it off and Orbit stops counting at you. Everything still waits for you inside. Orbit doesn't send alerts to your phone yet.",
-                    Comfort.UnreadCounts.on
-                ) { Comfort.UnreadCounts.set(context, it) }
+                "notifications" -> {
+                    NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p -> PhoneAlerts(p, onPrivacy) }
+                    ToggleDetail(
+                        "Unread counts",
+                        "The number on Inbox. Turn it off and Orbit stops counting at you. Everything still waits for you inside.",
+                        Comfort.UnreadCounts.on
+                    ) { Comfort.UnreadCounts.set(context, it) }
+                }
                 "playback" -> {
                     SettingsGroupCard {
                         SettingsToggleRow("Autoplay", Comfort.Autoplay.on) { Comfort.Autoplay.set(context, it) }
@@ -552,6 +555,40 @@ private fun NeedsPrivacy(
         failed -> OfflineState(onRetry)
         else -> SkeletonList("Loading your settings", rows = 1)
     }
+}
+
+/** This phone's own switch, then which alerts the account wants. The second part is the same on every phone. */
+@Composable
+internal fun PhoneAlerts(p: PrivacySettings, onPrivacy: ((PrivacySettings) -> PrivacySettings) -> Unit) {
+    val context = LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    // Android's own switch can change while Orbit is in the background.
+    var allowed by remember { mutableStateOf(Alerts.allowed(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { allowed = Alerts.allowed(context); onPauseOrDispose { } }
+    val turnOn = rememberTurnOnAlerts { busy = it }
+    val on = Alerts.on && allowed
+    SettingsGroupCard {
+        SettingsToggleRow(if (busy) "Turning on" else "Alerts on this phone", on || busy) {
+            when {
+                busy -> Unit
+                it && Alerts.on && !allowed -> Alerts.systemSettings(context)
+                it -> turnOn()
+                else -> Alerts.turnOff(context)
+            }
+        }
+        if (on) {
+            SettingsDivider()
+            SettingsToggleRow("Messages", p.alertMessages) { v -> onPrivacy { it.copy(alertMessages = v) } }
+            SettingsDivider()
+            SettingsToggleRow("Comments and replies", p.alertComments) { v -> onPrivacy { it.copy(alertComments = v) } }
+            SettingsDivider()
+            SettingsToggleRow("Lives by people you follow", p.alertLives) { v -> onPrivacy { it.copy(alertLives = v) } }
+        }
+    }
+    SettingsNote(
+        if (Alerts.on && !allowed) "Orbit is blocked in your phone's own notification settings. Turn it on there first."
+        else "Google delivers alerts to your phone. It is told that something happened and who did it, never what they wrote."
+    )
 }
 
 @Composable

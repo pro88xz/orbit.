@@ -44,6 +44,147 @@ insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
 
 select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
+\echo '— phone alerts'
+create temp table seen (token text, recipient uuid, kind text, actor text, notification uuid, conversation uuid, post uuid, stream uuid);
+grant all on seen to public;
+create function t.phone(p text) returns text language sql immutable as $$ select 'phone-of-' || p || '-0123456789abcdef' $$;
+create function t.take() returns bigint language plpgsql security definer as $$ declare n bigint; begin delete from seen; insert into seen select * from public.take_alerts(); get diagnostics n = row_count; return n; end $$;
+grant execute on all functions in schema t to public;
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['kai', 'lea', 'moe']) u;
+delete from public.alerts_due;
+
+select t.be(null);
+select t.refused(format('select public.register_phone(%L)', t.phone('kai')), 'adding a phone while signed out');
+select t.be('kai');
+select t.refused('select public.register_phone(''short'')', 'a phone address that is none');
+select t.refused('select public.register_phone(''phone with spaces in its address'')', 'one with spaces');
+select t.refused('select * from public.phone_devices', 'reading phone addresses, even your own');
+select t.refused('select * from public.alerts_due', 'reading what is waiting');
+select t.refused('select * from public.take_alerts()', 'taking alerts meant for others');
+select t.refused('select public.drop_phone(''x'')', 'removing phones by address');
+select t.refused('select public.wants_alert(auth.uid(), ''message'')', 'asking who wants alerts');
+select t.refused('insert into public.alerts_due (recipient_id, kind) values (auth.uid(), ''message'')', 'writing an alert to anyone');
+
+-- Nothing waits for someone without a phone, and the message arrives all the same.
+select t.be('lea');
+select public.send_message(public.open_conversation(t.id('kai')), 'before any phone');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'no phone, no alert');
+select t.be('kai');
+select public.register_phone(t.phone('kai'));
+select t.be('lea');
+select public.send_message(public.open_conversation(t.id('kai')), 'see you at seven');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 1 and (select kind = 'message' and actor = 'lea' and token = t.phone('kai') and recipient = t.id('kai') and conversation is not null and notification is not null from seen), 'a message reaches the phone');
+select t.ok(not exists (select 1 from seen where seen::text like '%seven%'), 'and carries none of its words');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'an alert goes out once');
+
+-- Comments and replies.
+select t.post('kai', 'alerted') as alerted \gset
+select t.be('lea');
+select public.post_comment((select video_url from public.posts where id = :'alerted'), 'nice one');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 1 and (select kind = 'comment' and post = :'alerted' from seen), 'a comment reaches the maker');
+select t.be('kai');
+select public.post_comment((select video_url from public.posts where id = :'alerted'), 'thanks', (select id from public.comments where body = 'nice one'));
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'lea has no phone here, and kai is not told about kai');
+select t.be('lea');
+select public.set_like((select video_url from public.posts where id = :'alerted'), true);
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'a like stays in the inbox and rings no phone');
+
+-- The switches.
+select t.be('kai');
+update public.user_privacy_settings set alert_messages = false where user_id = auth.uid();
+select t.be('lea');
+select public.send_message(public.open_conversation(t.id('kai')), 'quiet now');
+select public.post_comment((select video_url from public.posts where id = :'alerted'), 'still here');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 1 and (select kind = 'comment' from seen), 'messages can be off while comments are on');
+select t.ok(exists (select 1 from public.notifications where recipient_id = t.id('kai') and body = 'quiet now'), 'and the message still waits in the inbox');
+
+-- Lives.
+select t.be('kai'); select public.set_follow('lea', true);
+select t.be('moe'); select public.register_phone(t.phone('moe'));
+select t.be('lea'); insert into public.live_streams (host_id, host_handle, room_name) values (auth.uid(), 'x', 'room-alert-1');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 1 and (select kind = 'live' and actor = 'lea' and token = t.phone('kai') and stream is not null from seen), 'followers hear about a live, and nobody else');
+select t.be('lea');
+update public.live_streams set status = 'ended' where room_name = 'room-alert-1';
+insert into public.live_streams (host_id, host_handle, room_name) values (auth.uid(), 'x', 'room-alert-2');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'coming back minutes later does not ring again');
+update public.live_streams set started_at = now() - interval '2 hours' where room_name like 'room-alert-%';
+select t.be('kai'); update public.user_privacy_settings set alert_lives = false where user_id = auth.uid();
+select t.be('lea'); insert into public.live_streams (host_id, host_handle, room_name) values (auth.uid(), 'x', 'room-alert-3');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'lives can be switched off');
+
+-- A phone changes hands.
+select t.be('moe'); select public.forget_phone(t.phone('kai'));
+select t.be('server');
+select t.ok(t.raw(format('select 1 from public.phone_devices where token = %L', t.phone('kai'))) = 1, 'nobody can sign another person''s phone out');
+select t.be('moe'); select public.register_phone(t.phone('kai'));
+select t.be('server');
+select t.ok((select user_id = t.id('moe') from public.phone_devices where token = t.phone('kai')), 'a phone belongs to whoever signed in on it last');
+select t.be('lea'); select public.post_comment((select video_url from public.posts where id = :'alerted'), 'hello?');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'and the person before gets nothing on it');
+select t.be('moe');
+select public.register_phone(t.phone('moe') || n) from generate_series(1, 14) n;
+select t.be('server');
+select t.ok(t.raw(format('select 1 from public.phone_devices where user_id = %L', t.id('moe'))) = 10, 'ten phones each at most');
+
+-- Old news is dropped, blocks count, and an account that goes takes its phones along.
+select t.be('lea'); select public.send_message(public.open_conversation(t.id('moe')), 'late');
+select t.be('server');
+update public.alerts_due set created_at = now() - interval '2 hours';
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'an alert from two hours ago stays home');
+select t.be('moe'); select public.block_user('lea', true);
+select t.be('lea');
+select t.refused(format('select public.send_message(public.open_conversation(%L), ''let me in'')', t.id('moe')), 'a blocked person writing');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 0, 'and so no alert either');
+select public.purge_account(t.id('moe'));
+select t.ok(t.raw('select 1 from public.phone_devices') = 0, 'a deleted account leaves no phone behind');
+select t.ok(not has_function_privilege('authenticated', 'public.take_alerts(int)', 'execute') and has_function_privilege('service_role', 'public.take_alerts(int)', 'execute')
+        and has_function_privilege('service_role', 'public.drop_phone(text)', 'execute'), 'only the server function hands alerts out');
+-- A real pg_net that breaks must not take the message down with it.
+create schema net;
+create function net.http_post(url text, body jsonb default '{}') returns bigint language plpgsql as $$ begin raise exception 'the network is down'; end $$;
+select t.be('kai'); select public.register_phone(t.phone('kai')); update public.user_privacy_settings set alert_messages = true where user_id = auth.uid();
+select t.be('lea');
+select t.ok((public.send_message(public.open_conversation(t.id('kai')), 'through the storm')).id is not null, 'a message is sent even when alerts are broken');
+select t.be('server');
+select t.take() \gset x_
+select t.ok((select count(*) from seen) = 1, 'and its alert waits for the next nudge');
+drop schema net cascade;
+create schema net; create table net.asked (url text);
+create function net.http_post(url text, body jsonb default '{}') returns bigint language sql as $$ insert into net.asked values (url) returning 1::bigint $$;
+select t.be('lea'); select public.send_message(public.open_conversation(t.id('kai')), 'and again');
+select t.be('server');
+select t.ok((select count(*) = 1 and bool_and(url like '%/functions/v1/send-alerts') from net.asked), 'one message nudges the server once');
+drop schema net cascade;
+select t.take() \gset x_
+delete from public.live_streams where room_name like 'room-alert-%';
+select public.purge_account(t.id('kai')), public.purge_account(t.id('lea'));
+delete from auth.users where email in ('kai', 'lea', 'moe');
+
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
   = '[{"s":0,"e":900,"t":"We open at seven"},{"s":900,"e":5000,"t":"Come hungry"}]', 'captions are tidied and end with the video');
