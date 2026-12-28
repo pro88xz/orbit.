@@ -11,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -21,25 +24,31 @@ import org.json.JSONObject
 
 /** The signed-in person's profile on the server: details, photo, cover and pinned videos. */
 internal object ProfileData {
-    private fun call(method: String, path: String, token: String?, type: String?, body: ByteArray?, headers: Map<String, String> = emptyMap()): String? {
-        val (code, text) = Session.call(method, path, token, type, body, headers)
-        return text.takeIf { code in 200..299 }
-    }
-
     private fun authed(c: Context, method: String, path: String, type: String?, body: ByteArray?, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
         Session.authedCall(c, method, path, type, body, headers)
 
     /** Access tokens last an hour, so each change starts by renewing the sign-in when needed. */
     private fun session(c: Context): Session.Info? = Session.ensure(c)
 
-    suspend fun fetch(username: String, token: String? = null): JSONObject? = withContext(Dispatchers.IO) {
+    /** Anybody's public details. With [c] the answer is kept, and is what you get when the server can't be reached. */
+    suspend fun fetch(username: String, token: String? = null, c: Context? = null): JSONObject? = withContext(Dispatchers.IO) {
         val path = orbitProfileByUsernamePath(Uri.encode(username))
-        call("GET", path, token, null, null)?.let { text -> runCatching { JSONArray(text).optJSONObject(0) }.getOrNull() }
+        val (code, text) = if (Net.offline) 0 to "" else Session.call("GET", path, token, null, null)
+        val body = when {
+            code in 200..299 -> text.also { if (c != null) Kept.keepAnswer(c, Session.userId(c), path, it) }
+            code == 0 -> c?.let { Kept.answer(it, Session.userId(it), path) }
+            else -> null
+        }
+        body?.let { runCatching { JSONArray(it).optJSONObject(0) }.getOrNull() }
     }
+
+    /** What was kept of them, without asking anyone. */
+    fun kept(c: Context, username: String): JSONObject? =
+        Kept.answer(c, Session.userId(c), orbitProfileByUsernamePath(Uri.encode(username)))?.let { runCatching { JSONArray(it).optJSONObject(0) }.getOrNull() }
 
     /** Your profile, by account first and by username second. Null offline. Safe to call from the main thread. */
     suspend fun fetchMineOrPublic(c: Context, username: String): JSONObject? = withContext(Dispatchers.IO) {
-        fetchMine(c) ?: fetch(username, session(c)?.token)
+        fetchMine(c) ?: fetch(username, session(c)?.token, c)
     }
 
     suspend fun fetchMine(c: Context): JSONObject? = withContext(Dispatchers.IO) {
@@ -115,14 +124,17 @@ private val pictureCache = object : android.util.LruCache<String, Bitmap>((Runti
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
+/** A photo or cover from the network, read no larger than [widest] and kept on the phone. */
 @Composable
-internal fun RemotePicture(url: String, modifier: Modifier = Modifier) {
-    val picture by produceState<Bitmap?>(pictureCache.get(url), url) {
-        value = pictureCache.get(url) ?: withContext(Dispatchers.IO) {
-            runCatching { URL(url).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
-        }?.also { pictureCache.put(url, it) }
+internal fun RemotePicture(url: String, modifier: Modifier = Modifier, widest: Dp = OrbitPhoto.profile) {
+    val app = LocalContext.current.applicationContext
+    val pixels = with(LocalDensity.current) { widest.roundToPx() }
+    val key = "$url@${Kept.sample(2048, pixels)}"
+    // Asked again when the connection returns, so a photo that couldn't load doesn't stay a letter.
+    val picture by produceState(pictureCache.get(key), key, Net.returns) {
+        if (value == null) value = withContext(Dispatchers.IO) { Kept.fetchPicture(app, url, pixels) }?.also { pictureCache.put(key, it) }
     }
-    picture?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop) }
+    picture?.let { Image(remember(it) { it.asImageBitmap() }, null, modifier, contentScale = ContentScale.Crop) }
 }
 
 /** Other people's photos, looked up by username and remembered for five minutes. */
@@ -137,17 +149,21 @@ internal object Avatars {
         checked[handle] = System.currentTimeMillis()
     }
 
-    suspend fun refresh(handle: String) {
-        if (System.currentTimeMillis() - (checked[handle] ?: 0L) < 300_000) return
-        val p = ProfileData.fetch(handle) ?: return
-        set(handle, if (p.isNull("avatar_url")) "" else p.optString("avatar_url"))
+    suspend fun refresh(c: Context, handle: String) {
+        if (handle.isBlank() || System.currentTimeMillis() - (checked[handle] ?: 0L) < 300_000) return
+        fun address(p: JSONObject) = if (p.isNull("avatar_url")) "" else p.optString("avatar_url")
+        // The photo from last time shows at once. The server is asked after.
+        if (handle !in urls) withContext(Dispatchers.IO) { ProfileData.kept(c, handle) }?.let { urls[handle] = address(it) }
+        if (Net.offline) return
+        set(handle, address(ProfileData.fetch(handle, c = c) ?: return))
     }
 }
 
 /** Draws a person's photo over whatever is behind it (their initial), if they have one. */
 @Composable
 internal fun AvatarPhoto(handle: String, modifier: Modifier = Modifier) {
-    LaunchedEffect(handle) { Avatars.refresh(handle) }
+    val app = LocalContext.current.applicationContext
+    LaunchedEffect(handle, Net.returns) { Avatars.refresh(app, handle) }
     val url = Avatars.url(handle)
     if (url.isNotBlank()) RemotePicture(url, modifier)
 }

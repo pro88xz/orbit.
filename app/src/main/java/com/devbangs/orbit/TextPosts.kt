@@ -169,7 +169,7 @@ internal fun TextPostScreen(state: OrbitState) {
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
         title = { Text("Leave without posting?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },
-        text = { Text("What you wrote here goes.", color = OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.body) },
+        text = { Text("What you wrote here goes.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.body) },
         confirmButton = { TextButton(onClick = { leaving = false; state.dropPicked() }) { Text("Leave", color = OrbitClay, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep writing", color = OrbitBone, fontWeight = FontWeight.Bold) } }
     )
@@ -188,12 +188,12 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
             }
             Spacer(Modifier.weight(1f))
             Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = 0.16f))
+                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.line))
                     .noRippleClickable(enabled = ready, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    making?.let { "Making it ${(it * 100).toInt()}%" } ?: "Next", color = if (ready) OrbitVoid else OrbitBone.copy(alpha = 0.6f),
+                    making?.let { "Making it ${(it * 100).toInt()}%" } ?: "Next", color = if (ready) OrbitVoid else OrbitBone.copy(alpha = OrbitAlpha.muted),
                     fontSize = OrbitType.body, fontWeight = FontWeight.Bold, style = OrbitType.tabular
                 )
             }
@@ -203,7 +203,7 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
         val shape = RoundedCornerShape(OrbitRadius.sheet)
         Box(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs).clip(shape)
-                .background(if (light) OrbitBone else OrbitVoid).border(1.dp, OrbitBone.copy(alpha = 0.14f), shape)
+                .background(if (light) OrbitBone else OrbitVoid).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), shape)
                 .noRippleClickable { focus.requestFocus() },
             contentAlignment = Alignment.CenterStart
         ) {
@@ -219,7 +219,7 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
                 }, cursorBrush = SolidColor(ink),
                 textStyle = TextStyle(color = ink, fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Bold),
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(OrbitSpace.xl).focusRequester(focus),
-                decorationBox = { field -> Box { if (post.text.isEmpty()) Text("Say something", color = ink.copy(alpha = 0.6f), fontSize = size, fontWeight = FontWeight.Bold); field() } }
+                decorationBox = { field -> Box { if (post.text.isEmpty()) Text("Say something", color = ink.copy(alpha = OrbitAlpha.muted), fontSize = size, fontWeight = FontWeight.Bold); field() } }
             )
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -227,13 +227,13 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
                 val on = card == post.card
                 Text(
                     label, color = if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.12f))
+                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill))
                         .noRippleClickable(enabled = making == null && PostPainter.fits(post.copy(card = card)), role = Role.RadioButton) { onPost(post.copy(card = card)) }
                         .padding(horizontal = OrbitSpace.md, vertical = 13.dp)
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text("${post.text.length}/${TextPost.MAX_LENGTH}", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label, style = OrbitType.tabular)
+            Text("${post.text.length}/${TextPost.MAX_LENGTH}", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.label, style = OrbitType.tabular)
         }
     }
 }

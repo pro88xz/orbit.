@@ -1,0 +1,126 @@
+package com.devbangs.orbit
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+/**
+ * Draws Orbit's real screens at the sizes people own, from a cheap small phone to a desktop window. Each picture goes
+ * to app/build/screens to be looked at, and each screen has to keep the rules that can be measured.
+ */
+@RunWith(RobolectricTestRunner::class)
+class ScreenSizesTest {
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private val app: Context get() = ApplicationProvider.getApplicationContext()
+    private val sizes = listOf(
+        "small" to "w320dp-h568dp-port-hdpi", "phone" to "w393dp-h852dp-port-xhdpi", "sideways" to "w852dp-h393dp-land-xhdpi",
+        "folded" to "w673dp-h841dp-port-hdpi", "tablet" to "w1280dp-h800dp-land-mdpi"
+    )
+
+    private fun state(tab: Int) = OrbitState().apply {
+        posts = Sample.posts; yourOrbitPosts = Sample.posts; friends = Sample.people; friendsPosts = Sample.posts
+        yourOrbitReady = true; friendsReady = true; loadState = 2; this.tab = tab; unread = 3
+    }
+
+    private fun signIn() {
+        app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit()
+            .putString("auth_email", "a@b.c").putString("auth_uid", "me").putString("auth_access", "x").putString("handle", "ama.k").putBoolean("has_name", true).putBoolean("onboarded", true)
+            .putString("profile_name", "Ama Koroma").putString("profile_bio", "Short films from Freetown. New one every Friday.").putString("profile_link", "https://ama.example")
+            .putString("profile_cover", "https://example.test/cover.jpg").putInt("stat_followers", 12400).putInt("stat_likes", 88200).commit()
+        Sample.pictures(app)
+        Sample.lastTime(app)
+        // Nothing here may reach the real server. It also proves that every screen comes up with no connection at all.
+        Net.pretend(false)
+    }
+
+    private fun draw(name: String, dark: Boolean = true, only: List<String> = sizes.map { it.first }, screen: @Composable () -> Unit) {
+        signIn()
+        var first = true
+        for ((size, words) in sizes.filter { it.first in only }) {
+            RuntimeEnvironment.setQualifiers("+$words")
+            rule.activityRule.scenario.recreate()
+            rule.activityRule.scenario.onActivity { a ->
+                a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply {
+                    setContent {
+                        CompositionLocalProvider(LocalOrbitWindow provides rememberOrbitWindow(), LocalCommentStage provides remember { CommentStage() }) {
+                            Themed(dark) { Box(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) { screen() } }
+                        }
+                    }
+                })
+            }
+            first = false
+            rule.mainClock.autoAdvance = false
+            fun step() { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(40) }
+            repeat(8) { step() }
+            // A page that is still loading has nothing on it to measure.
+            fun loading() = rule.onAllNodes(SemanticsMatcher("loading") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it in setOf("Loading profile", "Loading inbox", "Loading comments") } == true }).fetchSemanticsNodes().isNotEmpty()
+            var waited = 0
+            while (loading() && waited++ < 100) step()
+            if (loading()) report += "$name at $size never finished loading"
+            repeat(4) { step() }
+            val picture = rule.onRoot().captureToImage().asAndroidBitmap()
+            val dir = File("build/screens").apply { mkdirs() }
+            File(dir, "$name-$size-${if (dark) "dark" else "light"}.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            rules("$name at $size")
+        }
+    }
+
+    /** Everything that takes a tap is at least 44 by 44 and says what it is. */
+    private fun rules(where: String) {
+        val density = app.resources.displayMetrics.density
+        val taps = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes()
+        val silent = taps.filter { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() && n.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() && n.config.getOrNull(SemanticsProperties.EditableText) == null && n.config[SemanticsActions.OnClick].label.isNullOrBlank() }
+        report += taps.filter { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 }.mapNotNull { n ->
+            val w = n.size.width / density; val h = n.size.height / density
+            if (w < 43.5f || h < 43.5f) "$where: ${n.config.getOrNull(SemanticsProperties.Text) ?: n.config.getOrNull(SemanticsProperties.ContentDescription) ?: n.config[SemanticsActions.OnClick].label} is ${w.toInt()} by ${h.toInt()}" else null
+        } + silent.map { "$where: something at ${it.boundsInRoot} says nothing" }
+    }
+
+    private val report = ArrayList<String>()
+
+    @Test fun home() { draw("home") { val s = remember { state(0) }; OrbitShell(s, true, true) { HomeScreen(s) } }; settle() }
+    @Test fun profile() { draw("profile") { val s = remember { state(3) }; OrbitShell(s, true, true) { ProfileScreen(s) } }; draw("profile", dark = false, only = listOf("phone")) { val s = remember { state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
+    @Test fun someoneElse() {
+        for (dark in listOf(true, false)) draw("other", dark, if (dark) sizes.map { it.first } else listOf("phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, dark) { PublicProfileScreen(s, "kofi.films") } }
+        settle()
+    }
+    @Test fun newAccount() { draw("new", dark = false, only = listOf("phone")) { val s = remember { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().remove("profile_cover").remove("profile_bio").remove("profile_link").commit(); state(3).apply { yourOrbitPosts = emptyList(); posts = emptyList(); friendsPosts = emptyList() } }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
+    @Test fun chat() { draw("chat", only = listOf("phone", "tablet")) { val s = remember { state(2).apply { pendingChatHandle = "kofi.films" } }; OrbitShell(s, true, true) { InboxScreen(s) } }; settle() }
+    @Test fun inbox() { draw("inbox") { val s = remember { state(2) }; OrbitShell(s, true, true) { InboxScreen(s) } }; draw("inbox", dark = false, only = listOf("phone")) { val s = remember { state(2) }; OrbitShell(s, true, false) { InboxScreen(s) } }; settle() }
+    @Test fun comments() {
+        val all = mutableStateListOf<OrbitComment>().apply { addAll(Sample.comments()) }
+        draw("comments") { val s = remember { state(0).apply { comments[posts[0].key] = all; commentsFor = posts[0] } }; OrbitShell(s, true, true) { HomeScreen(s) } }
+        draw("comments", dark = false, only = listOf("phone")) { val s = remember { state(0).apply { comments[posts[0].key] = all; commentsFor = posts[0] } }; OrbitShell(s, true, false) { HomeScreen(s) } }
+        settle()
+    }
+    @Test fun parts() { for (dark in listOf(true, false)) draw("parts", dark, listOf("phone")) { BlueprintSheet() }; settle() }
+    @Test fun machine() { for (dark in listOf(true, false)) draw("machine", dark, listOf("phone")) { MachineSheet() } }
+
+    private fun settle() = assertTrue(report.distinct().joinToString("\n"), report.isEmpty())
+}

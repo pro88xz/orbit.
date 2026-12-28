@@ -23,8 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,15 +32,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val FriendsInk = OrbitVoid
-private val FriendsMuted = OrbitBone.copy(alpha = 0.60f)
+private val FriendsMuted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 
 /** Mutual follows only: A follows B and B follows A. Distinct from one-way Following and Discover. */
 @Composable
@@ -53,6 +54,7 @@ internal fun FriendsScreen(state: OrbitState) {
         state.friendsPosts = runCatching { SupabaseApi.fetchFriendsFeed(context) }.getOrDefault(state.friendsPosts)
         state.friendsReady = true
     }
+    val stage = LocalCommentStage.current
     Box(Modifier.fillMaxSize().background(FriendsInk)) {
         when {
             !state.friendsReady -> FeedLoadingState()
@@ -62,12 +64,12 @@ internal fun FriendsScreen(state: OrbitState) {
                     FriendsNoVideos(state)
                 } else {
                     FeedPager(state, state.friendsPosts, Modifier.fillMaxSize())
-                    if (state.commentsFor == null) Box(
-                        Modifier.fillMaxWidth().height(180.dp)
-                            .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .8f), Color.Transparent)))
+                    Box(
+                        Modifier.fillMaxWidth().height(180.dp).graphicsLayer { alpha = stage.chrome }
+                            .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = OrbitAlpha.cover), Color.Transparent)))
                     )
                 }
-                if (state.commentsFor == null) FriendsHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+                FriendsHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding().graphicsLayer { alpha = stage.chrome })
             }
         }
     }
@@ -77,49 +79,25 @@ internal fun FriendsScreen(state: OrbitState) {
 private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp)) {
-            Text("Friends", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center), maxLines = 1, softWrap = false)
-            Icon(
-                Ph.MagnifyingGlassBold, "Search", tint = OrbitBone,
-                modifier = Modifier.align(Alignment.CenterEnd).size(26.dp).clickable(
-                    interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
-                    indication = null
-                ) { state.searchOpen = true }
-            )
+        Row(Modifier.fillMaxWidth().height(OrbitFrame.topBar).padding(start = OrbitSpace.gutter, end = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text("Friends", color = OrbitBone, style = OrbitText.section.copy(shadow = OverVideoShadow), modifier = Modifier.weight(1f))
+            OrbitIconButton(Ph.MagnifyingGlassBold, "Search", tint = OrbitBone) { state.searchOpen = true }
         }
+        // Tap somebody for their profile. The chat is one tap further, on it.
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = OrbitSpace.gutter - OrbitSpace.xxs),
+            horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
         ) {
             state.friends.forEach { person ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(72.dp).noRippleClickable { state.openProfile(person.username, deviceHandle(context)) }
+                    modifier = Modifier.width(OrbitPhoto.large + OrbitSpace.xs).noRippleClickable(onClickLabel = "Open ${person.username}") { state.openProfile(person.username, deviceHandle(context)) }
                 ) {
-                    Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(OrbitVoid)
-                            .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(person.username.take(1).uppercase(), color = OrbitBone, fontWeight = FontWeight.Bold)
-                        AvatarPhoto(person.username, Modifier.fillMaxSize().clip(CircleShape))
-                    }
+                    OrbitAvatar(person.username, OrbitPhoto.large)
                     Text(
-                        person.username, color = OrbitBone, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp)
+                        person.username, color = OrbitBone, style = OrbitText.meta.copy(shadow = OverVideoShadow), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = OrbitSpace.xxs)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp)) {
-                        Text(
-                            "Message", color = OrbitBone.copy(alpha = .85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                            modifier = Modifier.clickable(
-                                interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                state.pendingChatHandle = person.username
-                                state.tab = 2
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -134,53 +112,43 @@ private fun FriendsEmpty(state: OrbitState) {
         .distinctBy { it.handle }
         .take(6)
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
-        Text("Friends", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
-            Box(Modifier.size(width = 24.dp, height = 2.dp).background(OrbitSignal))
-            Text("Find your friends", color = OrbitBone, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
-            Text("Follow each other to become friends.", color = FriendsMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(OrbitSignal)
-                    .noRippleClickable { state.tab = 0; state.feed = 2 },
-                contentAlignment = Alignment.Center
-            ) { Text("Find people", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-            Box(
-                Modifier.padding(top = 12.dp).fillMaxWidth().height(52.dp)
-                    .border(1.dp, OrbitBone.copy(alpha = .4f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .noRippleClickable { state.searchOpen = true },
-                contentAlignment = Alignment.Center
-            ) { Text("Search creators", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        OrbitTopBar("Friends", onBack = null)
+        Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.lg), horizontalAlignment = Alignment.CenterHorizontally) {
+            OrbitEmblem(Ph.UsersBold)
+            Text("Find your friends", color = OrbitBone, style = OrbitText.title, modifier = Modifier.padding(top = OrbitSpace.lg))
+            Text("Follow each other to become friends.", color = FriendsMuted, style = OrbitText.body, modifier = Modifier.padding(top = OrbitSpace.xxs, bottom = OrbitSpace.lg))
+            OrbitButton("Find people", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.tab = 0; state.feed = 2 }
+            Spacer(Modifier.height(OrbitSpace.xs))
+            OrbitButton("Search creators", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large) { state.searchOpen = true }
         }
         if (suggestions.isNotEmpty()) {
-            Text("Suggested from Discover", color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            Text("Suggested from Discover", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             suggestions.forEach { post ->
-                Row(
-                    Modifier.fillMaxWidth().noRippleClickable { state.openProfile(post.handle, deviceHandle(context)) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid)
-                            .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(post.handle.take(1).uppercase(), color = OrbitBone, fontWeight = FontWeight.Bold)
-                        AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
+                PersonRow(post.handle, "From Discover", onOpen = { state.openProfile(post.handle, deviceHandle(context)) }) {
+                    OrbitButton("Follow", role = ButtonRole.Solid, size = ButtonSize.Small) {
+                        if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
+                        else if (post.handle !in state.following) state.following.add(post.handle)
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(post.handle, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("From Discover", color = FriendsMuted, fontSize = 13.sp)
-                    }
-                    Text(
-                        "Follow", color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.noRippleClickable {
-                            if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
-                            else if (post.handle !in state.following) state.following.add(post.handle)
-                        }.padding(8.dp)
-                    )
                 }
             }
         }
+    }
+}
+
+/** One person in a list: photo, name over a line about them, and at most one button. */
+@Composable
+internal fun PersonRow(handle: String, about: String, onOpen: () -> Unit, action: @Composable () -> Unit = {}) {
+    val c = OrbitTheme.colors
+    Row(
+        Modifier.fillMaxWidth().noRippleClickable(onClick = onOpen).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
+    ) {
+        OrbitAvatar(handle, OrbitPhoto.row)
+        Column(Modifier.weight(1f)) {
+            Text(handle, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (about.isNotBlank()) Text(about, color = c.muted, style = OrbitText.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        action()
     }
 }
 
@@ -193,10 +161,10 @@ private fun FriendsNoVideos(state: OrbitState) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text("No videos from Friends yet", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("No videos from Friends yet", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
             Text(
                 "When a Friend publishes, their videos gather here. This feed never copies Discover.",
-                color = FriendsMuted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                color = FriendsMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp)
             )
         }
@@ -224,55 +192,18 @@ internal fun FollowingListScreen(state: OrbitState) {
     }
     val people = androidx.compose.runtime.remember(state.following.toList()) { state.following.toList() }
     Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("←", color = OrbitTheme.colors.ink, fontSize = 26.sp, modifier = Modifier.noRippleClickable { state.followingListOpen = false }.padding(end = 12.dp))
-            Text("Following", color = OrbitTheme.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        }
-        Text(
-            "Following is one-way. Friends are people who follow you back.",
-            color = OrbitTheme.colors.muted, fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-        )
-        if (people.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Not following anyone yet", color = OrbitTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Follow creators from Discover or Nearby. They do not need to follow you back.", color = OrbitTheme.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        OrbitTopBar("Following", onBack = { state.followingListOpen = false })
+        if (people.isEmpty()) CenteredState { EmptyState("Not following anyone yet", "Follow creators from Discover or Nearby. They don't need to follow you back.", icon = Ph.UserPlusBold) }
+        else LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Text(
+                    "Friends are people who follow you back.", color = OrbitTheme.colors.muted, style = OrbitText.body,
+                    modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)
+                )
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(people, key = { it }) { handle ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .noRippleClickable { state.openProfile(handle, deviceHandle(context)) }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(OrbitTheme.colors.bg)
-                                .border(1.dp, OrbitTheme.colors.line, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(handle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
-                            AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(handle, color = OrbitTheme.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Following", color = OrbitTheme.colors.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                        }
-                        Text(
-                            "Unfollow",
-                            color = OrbitTheme.colors.accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.noRippleClickable { state.following.remove(handle) }.padding(8.dp)
-                        )
-                    }
+            items(people, key = { it }) { handle ->
+                PersonRow(handle, "", onOpen = { state.openProfile(handle, deviceHandle(context)) }) {
+                    OrbitButton("Following", role = ButtonRole.Outline, size = ButtonSize.Small, modifier = Modifier.semantics { contentDescription = "Unfollow $handle" }) { state.following.remove(handle) }
                 }
             }
         }

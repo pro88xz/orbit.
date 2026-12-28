@@ -42,7 +42,18 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Offline is no longer shown as "account removed", "nothing nearby" or "no videos"
 - [x] One icon set, the six colours, nothing smaller than 11
 - [ ] Ask once, accept no, for location and the camera too
-- [ ] Corners: 12 and 18 only
+- [x] Corners: 12 and 18 only, outside the camera and editor
+
+## Stage 3C: Built like Orbit
+
+- [x] A blueprint for every size, button and movement, and tests that hold screens to it
+- [x] The feed never shows another video's picture, on slow or fast swipes. Phone
+- [x] Every screen opens without a connection, and kept videos play. Phone
+- [x] Profiles made of what a person has posted: print, orbit and cover. Phone
+- [x] Comments and the video move together. Phone
+- [x] Screens come and go, and the back gesture carries them. Phone
+- [x] Android 17, tablets, foldables, keyboards and more than one window. Needs a real foldable and tablet
+- [ ] The camera on a half folded phone, and a choice of microphone and outside camera
 
 ## Stage 3B: Create studio
 

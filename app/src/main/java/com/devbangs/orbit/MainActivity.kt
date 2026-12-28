@@ -1,7 +1,11 @@
 package com.devbangs.orbit
 
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import android.os.Bundle
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
@@ -28,8 +32,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
@@ -61,10 +64,14 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
@@ -73,7 +80,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val Ink = OrbitVoid
-private val Muted = OrbitBone.copy(alpha = 0.60f)
+private val Muted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val White = OrbitBone
 private val Accent = OrbitAccent
 private val OnAccent = OrbitOnAccent
@@ -93,6 +100,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Comfort.load(this)
+        Net.watch(this)
         Alerts.load(this)
         Ages.load(this)
         if (savedInstanceState == null) follow(intent)
@@ -103,10 +111,23 @@ class MainActivity : ComponentActivity() {
             Thread { VideoMaker.clear(applicationContext); AddedSounds.clearUnused(applicationContext) }.start()
         }
         setContent {
-            OrbitApp()
-            SavedCopies.Host()
-            Notice.Host()
+            CompositionLocalProvider(LocalOrbitWindow provides rememberOrbitWindow(), LocalCommentStage provides remember { CommentStage() }) {
+                OrbitApp()
+                SavedCopies.Host()
+                Notice.Host()
+            }
         }
+    }
+
+    /** This window's own state. A second window of Orbit has another. */
+    internal var state: OrbitState? = null
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean =
+        state?.let { OrbitKeys.press(this, it, keyCode, event) } == true || super.onKeyDown(keyCode, event)
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data += OrbitKeys.help()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -196,7 +217,9 @@ data class FeedPost(
     /** Marked by its maker as made with AI. */
     val aiMade: Boolean = false,
     /** Why Discover picked it. See [Why]. */
-    val reason: String? = null
+    val reason: String? = null,
+    /** When it was posted, as the server writes it. */
+    val createdAt: String = ""
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -270,7 +293,7 @@ class OrbitState {
     /** The full-screen profile editor hides the bottom bar. */
     var editingProfile by mutableStateOf(false)
     /** True while the profile cover sits under the status bar, so its icons stay light. */
-    var coverUnderStatus by mutableStateOf(true)
+    var coverUnderStatus by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var createOpen by mutableStateOf(false)
     var liveDiscoveryOpen by mutableStateOf(false)
@@ -283,6 +306,10 @@ class OrbitState {
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
     var commentsFor by mutableStateOf<FeedPost?>(null)
+    /** The feed on screen, for a keyboard and the small window. Null when nothing is playing. */
+    internal var controls by mutableStateOf<FeedControls?>(null)
+    /** Orbit is the small window that floats over other apps. Only the video shows. */
+    var floating by mutableStateOf(false)
     /** The player on screen, for moment comments. */
     var player: androidx.media3.exoplayer.ExoPlayer? = null
     val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
@@ -466,13 +493,32 @@ class OrbitState {
 @Composable
 private fun OrbitApp() {
     val appScope = rememberCoroutineScope()
-    val state = remember { OrbitState().also { it.scope = appScope } }
     val context = LocalContext.current
+    // Where you were survives Android closing Orbit to make room for something else.
+    var place by rememberSaveable { mutableIntStateOf(0) }
+    val state = remember { OrbitState().also { it.scope = appScope; it.tab = place; (context as? MainActivity)?.state = it } }
+    LaunchedEffect(Unit) { snapshotFlow { state.tab }.collect { place = it } }
+    Windows.Floating(state)
     val heroVideo = rememberHeroVideo(state.posts)
-    LaunchedEffect(state.reloadTick) {
+    // Asked again when the connection returns, so nobody has to find a button to press.
+    LaunchedEffect(state.reloadTick, Net.returns) {
         state.loadState = LOAD_LOADING
+        // Last time's feed first. It shows at once, and it is all there is without a connection.
+        if (state.posts.isEmpty()) {
+            Discover.open(context)
+            val kept = SupabaseApi.keptPosts(context).filter(Discover.choices::allows)
+            if (kept.isNotEmpty()) {
+                state.posts = if (Net.offline) withContext(Dispatchers.IO) { FeedOrder.playableFirst(kept) { FeedCache.holdsAll(context, it) } } else kept
+                state.loadState = LOAD_READY
+            }
+        }
         try {
-            state.posts = Discover.first(context, state)
+            val fresh = Discover.first(context, state)
+            state.posts = FeedOrder.merge(state.posts, fresh, state.discover.at)
+            state.loadState = LOAD_READY
+            // Discover sends some videos and not all of them, so a watched one that is missing may still be there. Ask.
+            val unsure = state.posts.mapNotNull { it.id } - fresh.mapNotNull { it.id }.toSet()
+            SupabaseApi.stillThere(context, unsure)?.let { there -> state.posts = state.posts.filter { it.id !in unsure || it.id in there || it.key == state.discover.at } }
             state.loadState = LOAD_READY
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -516,8 +562,8 @@ private fun OrbitApp() {
         snapshotFlow { state.savedPosts.toSet() }.collect { prefs.edit().putStringSet("saved", it).apply() }
     }
     // Orbit, likes and saves live on the server when signed in. Local copies stay for instant UI.
-    LaunchedEffect(Unit) {
-        if (Auth.email(context) == null) return@LaunchedEffect
+    LaunchedEffect(Net.returns) {
+        if (Auth.email(context) == null || (state.orbitReady && state.likesReady && state.savesReady && state.followingReady)) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Auth.ensureSession(context) }
         ProfileData.fetchMine(context)?.let { p ->
             val username = p.optString("username")
@@ -530,7 +576,7 @@ private fun OrbitApp() {
             SafetySync.refresh(context)
             TrustApi.outgoingRequests(context)?.let { state.requested = it.mapTo(HashSet()) { h -> h.lowercase() } }
         }
-        SupabaseApi.remoteOrbit(context)?.let { remote ->
+        if (!state.orbitReady) SupabaseApi.remoteOrbit(context)?.let { remote ->
             if (remote.isNotEmpty() || state.orbit.isEmpty()) {
                 state.orbit.clear()
                 state.orbit.putAll(remote)
@@ -539,17 +585,23 @@ private fun OrbitApp() {
             }
             state.orbitReady = true
         }
-        SupabaseApi.remoteLikes(context)?.let { remote ->
+        if (!state.likesReady) SupabaseApi.remoteLikes(context)?.let { remote ->
+            // Whatever was tapped without a connection is still here, and goes to the server next.
+            val wanted = Pending.merge(state.likedPosts.toSet(), prefs.getStringSet("liked_known", null), remote)
+            prefs.edit().putStringSet("liked_known", remote).apply()
             state.likedPosts.clear()
-            state.likedPosts.addAll(remote)
+            state.likedPosts.addAll(wanted)
             state.likesReady = true
         }
-        SupabaseApi.remoteSaves(context)?.let { remote ->
+        if (!state.savesReady) SupabaseApi.remoteSaves(context)?.let { remote ->
+            // Whatever was tapped without a connection is still here, and goes to the server next.
+            val wanted = Pending.merge(state.savedPosts.toSet(), prefs.getStringSet("saved_known", null), remote)
+            prefs.edit().putStringSet("saved_known", remote).apply()
             state.savedPosts.clear()
-            state.savedPosts.addAll(remote)
+            state.savedPosts.addAll(wanted)
             state.savesReady = true
         }
-        SupabaseApi.remoteFollowing(context)?.let { remote ->
+        if (!state.followingReady) SupabaseApi.remoteFollowing(context)?.let { remote ->
             // Anything followed while this was loading stays.
             val early = state.following.toList()
             state.following.clear()
@@ -559,7 +611,7 @@ private fun OrbitApp() {
         SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.orbit.toMap() to state.orbitReady }.collectLatest { (orbit, ready) ->
+        snapshotFlow { state.orbit.toMap() to (state.orbitReady && !Net.offline) }.collectLatest { (orbit, ready) ->
             prefs.edit().putStringSet("members", orbit.map { "${it.value}|${it.key}" }.toSet()).apply()
             if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
@@ -569,25 +621,27 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.likedPosts.filter { it.startsWith("http") }.toSet() to state.likesReady }.collectLatest { (likes, ready) ->
+        snapshotFlow { state.likedPosts.filter { it.startsWith("http") }.toSet() to (state.likesReady && !Net.offline) }.collectLatest { (likes, ready) ->
             if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteLikes(context) ?: return@collectLatest
             for (u in likes - remote) SupabaseApi.setLike(context, u, true)
             for (u in remote - likes) SupabaseApi.setLike(context, u, false)
+            SupabaseApi.remoteLikes(context)?.let { prefs.edit().putStringSet("liked_known", it).apply() }
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.savedPosts.filter { it.startsWith("http") }.toSet() to state.savesReady }.collectLatest { (saves, ready) ->
+        snapshotFlow { state.savedPosts.filter { it.startsWith("http") }.toSet() to (state.savesReady && !Net.offline) }.collectLatest { (saves, ready) ->
             if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteSaves(context) ?: return@collectLatest
             for (u in saves - remote) SupabaseApi.setSave(context, u, true)
             for (u in remote - saves) SupabaseApi.setSave(context, u, false)
+            SupabaseApi.remoteSaves(context)?.let { prefs.edit().putStringSet("saved_known", it).apply() }
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.following.toSet() to state.followingReady }.collectLatest { (following, ready) ->
+        snapshotFlow { state.following.toSet() to (state.followingReady && !Net.offline) }.collectLatest { (following, ready) ->
             // Until the server's list has loaded, "following" is empty, and syncing it would unfollow everyone.
             if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
@@ -607,14 +661,17 @@ private fun OrbitApp() {
             state.friendsPosts = runCatching { SupabaseApi.fetchFriendsFeed(context) }.getOrDefault(state.friendsPosts)
         }
     }
+    // Only while Orbit is on screen, and less often on a bad connection. Asking all day cost data and battery.
     LaunchedEffect(Unit) {
-        while (true) {
-            if (Auth.email(context) != null) {
-                SafetySync.flush(context)
-                Discover.sync(context)
-                SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
+        (context as ComponentActivity).repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (Auth.email(context) != null && !Net.offline) {
+                    SafetySync.flush(context)
+                    Discover.sync(context)
+                    SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
+                }
+                kotlinx.coroutines.delay(Net.pause(8000))
             }
-            kotlinx.coroutines.delay(8000)
         }
     }
     LaunchedEffect(Unit) { Alerts.keepFresh(context) }
@@ -636,28 +693,13 @@ private fun OrbitApp() {
         showLaunch = false
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
-    val viewingPublic = state.publicProfileHandle != null || state.profilePlayerPosts.isNotEmpty()
-    // Live, and writing captions for a posted video, cover the whole screen.
-    val liveOpen = state.liveDiscoveryOpen || state.liveStudioOpen || state.liveRoom != null || state.captioning != null
-    // Home / Friends stay edge-to-edge even when a sheet hides the bottom bar.
-    val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic && !liveOpen
-    val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
-    val barVisible = feedChrome && !nearbySheetOpen && !state.inboxChatOpen
     // Inbox and your profile need an account.
     val signedIn = Auth.email(context) != null
-    // Friends is only a full-bleed feed once there is an account; signed out it follows the theme.
-    val immersive = feedChrome && (state.tab == 0 || (state.tab == 1 && signedIn))
-    val onProfile = barVisible && state.tab >= 3 && signedIn
-    val onYou = signedIn && state.tab >= 3 && !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.followingListOpen
-    // The feed, create studio, and profile video player stay dark over full-bleed video.
-    // You, public profiles, and Edit profile follow Light / Dark / System.
     val themedDark = resolveDark(state.themeMode)
-    val createCamera = state.createOpen && state.pickedVideo == null
-    val alwaysDark = immersive || createCamera || state.profilePlayerPosts.isNotEmpty() || liveOpen
-    val screenDark = themedDark || alwaysDark
-    val statusDark = screenDark || showLaunch || !onboarded || state.authOpen
-    val navDark = if (state.commentsFor != null || state.authOpen) themedDark else statusDark
-    val topDark = statusDark
+    val frame = state.frameOf(state.openRoutes().first(), signedIn, themedDark)
+    val onCover = state.coverUnderStatus && state.openRoutes().first().let { (it is Route.Tab && it.index == 3 && signedIn && !state.editingProfile) || it is Route.Profile }
+    val topDark = frame.dark || showLaunch || !onboarded || state.authOpen || onCover
+    val navDark = if (state.authOpen || (state.commentsFor != null && !orbitWindow.sidePanel)) themedDark else topDark
     val activity = context as ComponentActivity
     DisposableEffect(topDark, navDark) {
         activity.enableEdgeToEdge(
@@ -668,13 +710,8 @@ private fun OrbitApp() {
         )
         onDispose {}
     }
-    state.reporting?.let { target ->
-        OrbitTheme(themedDark) {
-            MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { ReportSheet(state, target) { state.reporting = null } }
-        }
-    }
-    OrbitTheme(screenDark) {
-    MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) {
+    state.reporting?.let { target -> Themed(themedDark) { ReportSheet(state, target) { state.reporting = null } } }
+    Themed(frame.dark || showLaunch || !onboarded) {
         Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg, tonalElevation = 0.dp, shadowElevation = 0.dp) {
             if (showLaunch) {
                 LaunchScreen()
@@ -698,129 +735,20 @@ private fun OrbitApp() {
                 }
             }
             if (onboarded && needsUsername(activity)) {
-                UsernameScreen { activity.recreate() }
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) { UsernameScreen { activity.recreate() } }
                 return@Surface
             }
             if (!onboarded) {
-                AuthScreen(heroVideo) { signedIn ->
-                    prefs.edit().putBoolean("onboarded", true).apply()
-                    onboarded = true
-                    if (signedIn) activity.recreate()
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    AuthScreen(heroVideo) { signedIn ->
+                        prefs.edit().putBoolean("onboarded", true).apply()
+                        onboarded = true
+                        if (signedIn) activity.recreate()
+                    }
                 }
                 return@Surface
             }
-            Column(
-                Modifier.fillMaxSize().then(if (immersive || createCamera || onYou || viewingPublic || liveOpen || (state.createOpen && state.pickedVideo != null)) Modifier else Modifier.statusBarsPadding())
-                    .then(if (state.commentsFor != null) Modifier.imePadding() else Modifier)
-            ) {
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().then(
-                        // Comments own the bottom inset; the sibling sheet pads the nav bar and the
-                        // root column pads the IME. Applying those here as well doubles the gap.
-                        if (barVisible || state.editingProfile || (state.createOpen && state.pickedVideo != null) || state.commentsFor != null || liveOpen) Modifier
-                        else Modifier.navigationBarsPadding().imePadding()
-                    )
-                ) {
-                    when {
-                        state.captioning != null -> OrbitTheme(true) { PostedCaptionsScreen(state, state.captioning!!) }
-                        state.liveRoom != null -> OrbitTheme(true) {
-                            LiveRoomScreen(
-                                start = state.liveRoom!!,
-                                catalog = state.liveCatalog,
-                                asHost = state.liveAsHost,
-                                following = state.following.toSet(),
-                                onFollow = { handle, on ->
-                                    if (on) { if (handle !in state.following) state.following.add(handle) }
-                                    else state.following.remove(handle)
-                                },
-                                onOpenProfile = { handle ->
-                                    // The live covers the profile, so leave it first.
-                                    state.liveRoom = null
-                                    state.openProfile(handle, deviceHandle(context))
-                                },
-                                onClose = {
-                                    state.liveRoom = null
-                                    state.liveAsHost = false
-                                    // A reviewer goes back to the report they came from.
-                                    state.liveDiscoveryOpen = !state.settingsOpen
-                                },
-                                onNeedSignIn = { state.promptSignIn("Sign in to join live") },
-                                onReport = { state.reporting = it },
-                                onBlock = { handle ->
-                                    SafetySync.setBlocked(context, state, handle, true)
-                                    state.posts = state.posts.filter { !it.handle.equals(handle, true) }
-                                    state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
-                                    Notice.show("Blocked @$handle")
-                                },
-                                hostDraft = state.liveHostDraft
-                            )
-                        }
-                        state.liveStudioOpen -> OrbitTheme(true) {
-                            LiveStudioScreen(
-                                onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
-                                onWatchLive = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
-                                onLive = { stream, draft ->
-                                    state.liveStudioOpen = false
-                                    state.liveAsHost = true
-                                    state.liveHostDraft = draft
-                                    state.liveRoom = stream
-                                    state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
-                                }
-                            )
-                        }
-                        state.liveDiscoveryOpen -> OrbitTheme(true) {
-                            LiveDiscoverySheet(
-                                streams = state.liveCatalog,
-                                signedIn = signedIn,
-                                mayHost = !Ages.limited,
-                                onClose = { state.liveDiscoveryOpen = false },
-                                onGoLive = { state.liveDiscoveryOpen = false; state.liveStudioOpen = true },
-                                onOpen = { stream ->
-                                    state.liveCatalog = (listOf(stream) + state.liveCatalog).distinctBy { it.id }
-                                    state.liveAsHost = stream.hostId == Session.userId(context)
-                                    state.liveRoom = stream
-                                    state.liveDiscoveryOpen = false
-                                },
-                                onNeedSignIn = { state.promptSignIn("Sign in to go live") }
-                            )
-                        }
-                        state.profilePlayerPosts.isNotEmpty() -> OrbitTheme(true) { ProfilePlayerScreen(state) }
-                        state.publicProfileHandle != null -> PublicProfileScreen(state, state.publicProfileHandle!!)
-                        state.searchOpen -> SearchScreen(state)
-                        state.settingsOpen -> SettingsScreen(state)
-                        state.createOpen -> CreateFlow(state)
-                        state.followingListOpen -> FollowingListScreen(state)
-                        else -> when (state.tab) {
-                            0 -> HomeScreen(state)
-                            1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Connect with friends to view their posts", Ph.UsersBold) { state.authOpen = true }
-                            2 -> if (signedIn) InboxScreen(state) else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
-                            else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
-                        }
-                    }
-                }
-                val commenting = state.commentsFor
-                if (commenting != null) {
-                    OrbitTheme(themedDark) { CommentsSheet(
-                        comments = state.comments.getOrPut(commenting.key) { mutableStateListOf() },
-                        orbit = state.orbit,
-                        creator = commenting.handle,
-                        videoUrl = commenting.videoUrl,
-                        onReport = { comment ->
-                            if (Auth.email(context) == null) state.promptSignIn("Sign in to report")
-                            else state.reporting = ReportTarget("comment", comment.id, comment.handle)
-                        },
-                        positionMs = { state.player?.currentPosition },
-                        onSeek = { state.player?.seekTo(it) },
-                        onDismiss = { state.commentsFor = null },
-                        onCount = { state.commentCounts[commenting.key] = it },
-                        onOpenProfile = { handle -> state.openProfile(handle, deviceHandle(context)) },
-                        // Takes more of the space while the keyboard is up.
-                        modifier = Modifier.weight(
-                            if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0) 4f else 1.15f
-                        )
-                    ) }
-                } else if (barVisible) BottomBar(state)
-            }
+            OrbitShell(state, signedIn, themedDark) { route -> OrbitScreen(state, route, signedIn) }
             DiscoverSheets(state)
             if (state.authOpen) LoginSheet(onClose = { state.authOpen = false }) {
                 state.authOpen = false
@@ -828,40 +756,108 @@ private fun OrbitApp() {
             }
         }
     }
-    }
     // Over everything, because people read these before they have an account too.
     Legal.open?.let { doc -> OrbitTheme(if (signedIn && !Ages.asking) themedDark else true) { LegalScreen(doc) { Legal.open = null } } }
 }
 
-// Design tokens: shape and type used across every screen.
-private val ButtonShape = RoundedCornerShape(12.dp)
-private val NavIconSize = 26.dp
-
+/** The screen behind each route. */
 @Composable
-private fun accentButtonColors() = ButtonDefaults.buttonColors(containerColor = OrbitTheme.colors.accent, contentColor = OrbitTheme.colors.onAccent)
+private fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
+    val context = LocalContext.current
+    when (route) {
+        is Route.Captioning -> PostedCaptionsScreen(state, route.post)
+        is Route.LiveRoom -> LiveRoomScreen(
+            start = route.stream,
+            catalog = state.liveCatalog,
+            asHost = state.liveAsHost,
+            following = state.following.toSet(),
+            onFollow = { handle, on ->
+                if (on) { if (handle !in state.following) state.following.add(handle) }
+                else state.following.remove(handle)
+            },
+            onOpenProfile = { handle ->
+                // The live covers the profile, so leave it first.
+                state.liveRoom = null
+                state.openProfile(handle, deviceHandle(context))
+            },
+            onClose = {
+                state.liveRoom = null
+                state.liveAsHost = false
+                // A reviewer goes back to the report they came from.
+                state.liveDiscoveryOpen = !state.settingsOpen
+            },
+            onNeedSignIn = { state.promptSignIn("Sign in to join live") },
+            onReport = { state.reporting = it },
+            onBlock = { handle ->
+                SafetySync.setBlocked(context, state, handle, true)
+                state.posts = state.posts.filter { !it.handle.equals(handle, true) }
+                state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
+                Notice.show("Blocked @$handle")
+            },
+            hostDraft = state.liveHostDraft
+        )
+        Route.LiveStudio -> LiveStudioScreen(
+            onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
+            onWatchLive = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
+            onLive = { stream, draft ->
+                state.liveStudioOpen = false
+                state.liveAsHost = true
+                state.liveHostDraft = draft
+                state.liveRoom = stream
+                state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
+            }
+        )
+        Route.LiveHub -> LiveDiscoverySheet(
+            streams = state.liveCatalog,
+            signedIn = signedIn,
+            mayHost = !Ages.limited,
+            onClose = { state.liveDiscoveryOpen = false },
+            onGoLive = { state.liveDiscoveryOpen = false; state.liveStudioOpen = true },
+            onOpen = { stream ->
+                state.liveCatalog = (listOf(stream) + state.liveCatalog).distinctBy { it.id }
+                state.liveAsHost = stream.hostId == Session.userId(context)
+                state.liveRoom = stream
+                state.liveDiscoveryOpen = false
+            },
+            onNeedSignIn = { state.promptSignIn("Sign in to go live") }
+        )
+        is Route.Player -> ProfilePlayerScreen(state, route.posts)
+        is Route.Profile -> PublicProfileScreen(state, route.handle)
+        Route.Search -> SearchScreen(state)
+        Route.Settings -> SettingsScreen(state)
+        Route.Create -> CreateFlow(state)
+        Route.Following -> FollowingListScreen(state)
+        is Route.Tab -> when (route.index) {
+            0 -> HomeScreen(state)
+            1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Connect with friends to view their posts", Ph.UsersBold) { state.authOpen = true }
+            2 -> if (signedIn) InboxScreen(state) else SignedOutScreen("Inbox", "Log in to see your messages and activity.", Ph.EnvelopeSimpleBold) { state.authOpen = true }
+            else -> if (signedIn) ProfileScreen(state) else SignedOutScreen("Profile", "Log in to see your profile and videos.", Ph.UserBold) { state.authOpen = true }
+        }
+    }
+}
 
 // ───────────────────────────── Feed ─────────────────────────────
 
 private const val FEED_ORBIT = 0
 private const val FEED_NEARBY = 1
 private const val FEED_DISCOVER = 2
-private val feedFilters = listOf("Your Orbit", "Nearby", "Discover")
 
 @Composable
-private fun HomeScreen(state: OrbitState) {
+internal fun HomeScreen(state: OrbitState) {
     val context = LocalContext.current
     val signedIn = Auth.email(context) != null
     val shown = when (state.feed) {
         FEED_ORBIT -> state.yourOrbitPosts
         FEED_NEARBY -> state.nearbyPosts
         else -> state.posts.filter { it.status == "published" }
-    }.filter { !SafetyStore.hiddenFromFeed(context, it.handle) }
+    }.filter { !SafetyStore.hiddenFromFeed(context, it.handle) }.distinctBy { it.key }
     LaunchedEffect(state.feed, state.reloadTick, signedIn) {
         if (state.feed == FEED_ORBIT && signedIn) {
             state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
             state.yourOrbitReady = true
         }
     }
+    val stage = LocalCommentStage.current
     Box(Modifier.fillMaxSize().background(Ink)) {
         when {
             state.feed == FEED_ORBIT && !signedIn -> YourOrbitSignedOut(
@@ -890,14 +886,14 @@ private fun HomeScreen(state: OrbitState) {
             )
             shown.isEmpty() -> FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
             else -> {
-                key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
-                if (state.commentsFor == null) Box(
-                    Modifier.fillMaxWidth().height(180.dp)
-                        .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .8f), OrbitVoid.copy(alpha = .55f), Color.Transparent)))
+                key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize(), discover = state.feed == FEED_DISCOVER) }
+                Box(
+                    Modifier.fillMaxWidth().height(180.dp).graphicsLayer { alpha = stage.chrome }
+                        .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = OrbitAlpha.cover), OrbitVoid.copy(alpha = OrbitAlpha.control), Color.Transparent)))
                 )
             }
         }
-        if (state.commentsFor == null) {
+        if (!state.floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = stage.chrome }) {
             HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
             if (state.feed == FEED_ORBIT && signedIn) {
                 YourOrbitPrivacyChip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
@@ -915,45 +911,45 @@ private fun HomeScreen(state: OrbitState) {
     }
 }
 
-/**
- * Posts are rounded, full-width cards you swipe up through. The card on screen plays; its actions
- * (Add to orbit, like, comment, save) sit in a horizontal row on the card itself.
- */
+/** What the pages of the feed share. Each page reads only the part it needs, so a swipe never redraws the whole feed. */
+@androidx.compose.runtime.Stable
+private class FeedPlayback(val pool: FeedPlayerPool) {
+    /** Applies to one page only, so every other page starts the way Settings says. */
+    var touch by mutableStateOf(FeedTouch())
+    /** The video that would not play, and nothing else. */
+    var failed by mutableStateOf<String?>(null)
+    var scrubbing by mutableStateOf(false)
+}
+
+/** One video fills the page. Swipe up for the next. Its actions sit in a column on the right. */
 @Composable
-internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
+internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier, discover: Boolean = false) {
     val context = LocalContext.current
-    val pagerState = rememberPagerState(posts.indexOfFirst { it.key == state.startKey }.coerceAtLeast(0)) { posts.size }
-    // The feed keeps its place. A video asked for by name still wins.
+    val shown by rememberUpdatedState(posts)
+    val pagerState = rememberPagerState(posts.indexOfFirst { it.key == state.startKey }.coerceAtLeast(0)) { shown.size }
+    // The feed keeps its place. A video asked for by name still wins, also when the list changes in the same moment.
     LaunchedEffect(state.startKey, posts) {
         val key = state.startKey ?: return@LaunchedEffect
-        val page = posts.indexOfFirst { it.key == key }
-        if (page >= 0 && page != pagerState.currentPage) pagerState.scrollToPage(page)
+        val at = posts.indexOfFirst { it.key == key }
+        if (at >= 0) pagerState.requestScrollToPage(at)
         state.startKey = null
     }
-    val currentPage = pagerState.currentPage.coerceIn(0, posts.lastIndex)
-    LaunchedEffect(posts.getOrNull(currentPage)?.key) { if (state.inDiscover && state.startKey == null) state.discover.at = posts.getOrNull(currentPage)?.key }
+    // Discover goes on from the video on screen, and a choice never moves anyone to another one.
+    if (discover) LaunchedEffect(pagerState) {
+        snapshotFlow { if (state.startKey != null) null else shown.getOrNull(pagerState.currentPage.coerceAtMost(shown.lastIndex))?.key }
+            .collect { if (it != null) state.discover.at = it }
+    }
     val pool = rememberFeedPlayerPool()
+    val playback = remember(pool) { FeedPlayback(pool) }
     val sessionKey = remember {
         context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE).getString("view_session", null)
             ?: java.util.UUID.randomUUID().toString().also {
                 context.getSharedPreferences("orbit", android.content.Context.MODE_PRIVATE).edit().putString("view_session", it).apply()
             }
     }
-    // Applies to one page only, so every other page starts the way Settings says.
-    var touch by remember { mutableStateOf(FeedTouch()) }
-    val paused = touch.isPaused(currentPage, Comfort.Autoplay.on)
-    // A video that is standing still has not been watched.
-    LaunchedEffect(posts.getOrNull(currentPage)?.videoUrl, currentPage, paused) {
-        if (paused) return@LaunchedEffect
-        val url = posts.getOrNull(currentPage)?.videoUrl ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(1200)
-        val counted = SupabaseApi.recordView(context, url, sessionKey) ?: return@LaunchedEffect
-        state.setViews(url, counted)
-    }
     var foreground by remember { mutableStateOf(true) }
-    var playbackError by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        pool.onError = { playbackError = true }
+    DisposableEffect(pool) {
+        pool.onError = { playback.failed = it }
         val lifecycle = (context as? ComponentActivity)?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -965,140 +961,226 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
-    // Plays the current page and warms only the next clip after the first frame.
-    LaunchedEffect(posts, currentPage, foreground, paused) {
-        playbackError = false
-        pool.sync({ posts.getOrNull(it)?.videoUrl }, currentPage, feedShouldPlay(foreground, paused))
-        state.player = if (posts.getOrNull(currentPage)?.videoUrl != null) pool.playerFor(currentPage) else null
+    // Everything that follows the finger is watched here and not read while composing. Reading the page number up
+    // there rebuilt every page half way through each swipe, which is when it has to be smooth.
+    LaunchedEffect(pool) {
+        snapshotFlow {
+            val page = pagerState.currentPage.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
+            val from = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            val seen = kotlin.math.floor(from + 0.001f).toInt()..kotlin.math.ceil(from - 0.001f).toInt()
+            FeedMoment(shown.map { it.videoUrl }, page, minOf(seen.first, page)..maxOf(seen.last, page), feedShouldPlay(foreground, playback.touch.isPaused(page, Comfort.Autoplay.on)))
+        }.distinctUntilChanged().collect { now ->
+            pool.show(now.urls, now.page, now.visible, now.play)
+            state.player = pool.playerFor(now.urls.getOrNull(now.page))
+        }
+    }
+    LaunchedEffect(pool) {
+        snapshotFlow { shown.getOrNull(pagerState.settledPage)?.videoUrl }.distinctUntilChanged().collect {
+            playback.failed = null
+            playback.scrubbing = false
+        }
+    }
+    LaunchedEffect(Net.returns) { playback.failed = null }
+    // Pictures for the next few pages, from what is already on the phone, so swiping faster than they load is never black.
+    LaunchedEffect(pool) {
+        snapshotFlow { shown.drop(pagerState.currentPage + 1).take(3) }.distinctUntilChanged().collectLatest { next ->
+            withContext(Dispatchers.IO) { next.forEach { p -> kotlinx.coroutines.yield(); p.videoUrl?.let { Stills.load(context.applicationContext, it, p.coverMs) } } }
+        }
+    }
+    val turnPages = rememberCoroutineScope()
+    DisposableEffect(pool) {
+        val mine = object : FeedControls {
+            val page get() = pagerState.currentPage
+            override val playing get() = !playback.touch.isPaused(page, Comfort.Autoplay.on)
+            override fun move(by: Int) { turnPages.launch { pagerState.animateScrollToPage((page + by).coerceIn(0, (shown.size - 1).coerceAtLeast(0))) } }
+            override fun toggle() { playback.touch = playback.touch.tap(page, Comfort.Autoplay.on) }
+            override fun seek(byMs: Long) { state.player?.let { p -> p.seekTo((p.currentPosition + byMs).coerceIn(0L, p.duration.coerceAtLeast(0L))) } }
+            override fun like() {
+                val post = shown.getOrNull(page) ?: return
+                if (Auth.email(context) == null) return state.promptSignIn("Sign in to like videos")
+                if (post.key in state.likedPosts) { state.likedPosts.remove(post.key); state.bumpLikes(post.key, -1) } else { state.likedPosts.add(post.key); state.bumpLikes(post.key, 1) }
+            }
+            override fun comments() { state.commentsFor = shown.getOrNull(page) }
+        }
+        state.controls = mine
+        onDispose { if (state.controls === mine) state.controls = null }
+    }
+    // A video that is standing still has not been watched.
+    LaunchedEffect(pool) {
+        snapshotFlow {
+            val page = pagerState.settledPage
+            shown.getOrNull(page)?.videoUrl.takeIf { foreground && !playback.touch.isPaused(page, Comfort.Autoplay.on) }
+        }.distinctUntilChanged().collectLatest { url ->
+            if (url == null) return@collectLatest
+            kotlinx.coroutines.delay(1200)
+            SupabaseApi.recordView(context, url, sessionKey)?.let { state.setViews(url, it) }
+        }
     }
     var menuFor by remember { mutableStateOf<FeedPost?>(null) }
-    var scrubbing by remember { mutableStateOf(false) }
-    val chromeAlpha by animateFloatAsState(if (scrubbing) 0f else 1f, tween(OrbitMotion.COMPONENT_MS), label = "feedChrome")
-    LaunchedEffect(currentPage) { scrubbing = false }
-    val haptic = LocalHapticFeedback.current
     menuFor?.let { post ->
-        PostMenu(context, post.videoUrl, post.id, post.handle, state, captioned = post.captions.isNotEmpty(), onHide = { touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+        PostMenu(context, post.videoUrl, post.id, post.handle, state, captioned = post.captions.isNotEmpty(), onHide = { playback.touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
     }
+    // Measured once for the feed and handed to each page. A page that measures itself is built in the middle of a swipe.
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val room = androidx.compose.ui.unit.DpSize(maxWidth, maxHeight)
     VerticalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         pageSpacing = 0.dp,
         userScrollEnabled = state.commentsFor == null,
-        beyondViewportPageCount = 1
+        beyondViewportPageCount = 1,
+        // The same video keeps its page when the list around it changes, so new posts never move what is playing.
+        key = { posts.getOrNull(it)?.key ?: it }
     ) { page ->
-        val p = posts[page]
-        val inWindow = page == currentPage || page == currentPage + 1
-        val hearts = remember(p.key) { mutableStateListOf<HeartBurst>() }
-        Box(
-            // Full width, with all four corners rounded so the video meets the Void dock on a curve.
-            Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(28.dp))
-                .background(Ink)
-                .pointerInput(p.key, page == currentPage) {
-                    detectTapGestures(
-                        // Tap = play/pause, double-tap = like (never unlike), hold = options.
-                        onTap = {
-                            if (page == currentPage && p.videoUrl != null) touch = touch.tap(page, Comfort.Autoplay.on)
-                        },
-                        onDoubleTap = { offset ->
-                            if (Auth.email(context) == null) {
-                                state.promptSignIn("Sign in to like videos")
-                                return@detectTapGestures
-                            }
-                            if (p.key !in state.likedPosts) {
-                                state.likedPosts.add(p.key)
-                                state.bumpLikes(p.key, 1)
-                            }
-                            hearts.add(
-                                HeartBurst(
-                                    id = System.nanoTime(),
-                                    x = offset.x,
-                                    y = offset.y,
-                                    rotation = Random.nextFloat() * 36f - 18f
-                                )
-                            )
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onLongPress = { menuFor = p }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            if (p.videoUrl != null) {
-                VideoPlayer(
-                    player = if (inWindow) pool.playerFor(page) else null,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (paused && page == currentPage) {
-                    Box(
-                        Modifier.size(76.dp).graphicsLayer { alpha = chromeAlpha }
-                            .clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Ph.PlayFill, "Play", tint = White, modifier = Modifier.size(34.dp))
-                    }
-                }
-            } else {
-                Box(Modifier.fillMaxSize().background(Ink))
-            }
-            if (state.commentsFor == null) {
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(160.dp)
-                    .graphicsLayer { alpha = chromeAlpha }
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = .75f))))
-            )
-            Column(
-                Modifier.align(Alignment.BottomStart)
-                    .graphicsLayer { alpha = chromeAlpha }
-                    .padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)
-            ) {
-                // Above the name, so a long description pushes them up and never covers them.
-                if (page == currentPage && Comfort.Captions.on) CaptionOverlay(pool.playerFor(page), p.captions, Modifier.padding(bottom = 10.dp))
-                if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            p.handle, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).noRippleClickable {
-                                state.openProfile(p.handle, deviceHandle(context))
-                            }
-                        )
-                        if (p.viewCount > 0 || (p.views.isNotBlank() && p.views != "0")) {
-                            Spacer(Modifier.width(8.dp))
-                            val viewsLabel = if (p.viewCount > 0) SupabaseApi.compact(p.viewCount) else p.views
-                            Text(
-                                if (viewsLabel == "1") "1 view" else "$viewsLabel views",
-                                color = White.copy(alpha = .8f), fontSize = 12.sp
-                            )
+        posts.getOrNull(page)?.let { p ->
+            // On screen and at rest. The seek bar and captions wait for that, so nothing is built during a swipe.
+            val settled by remember(page) { derivedStateOf { pagerState.settledPage == page } }
+            val current by remember(page) { derivedStateOf { pagerState.currentPage == page } }
+            FeedPage(state, p, page, playback, settled && current, room, discover, onMenu = { menuFor = p })
+        }
+    }
+    }
+}
+
+private data class FeedMoment(val urls: List<String?>, val page: Int, val visible: IntRange, val play: Boolean)
+
+@Composable
+private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPlayback, current: Boolean, room: androidx.compose.ui.unit.DpSize, discover: Boolean, onMenu: () -> Unit) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val pool = playback.pool
+    val hearts = remember(p.key) { mutableStateListOf<HeartBurst>() }
+    val paused = playback.touch.isPaused(page, Comfort.Autoplay.on)
+    val failed = p.videoUrl != null && playback.failed == p.videoUrl
+    val zoom = remember(p.key) { Animatable(1f) }
+    val zooming = rememberCoroutineScope()
+    val chromeAlpha by animateFloatAsState(if (state.floating || zoom.value > 1.02f || (playback.scrubbing && current)) 0f else 1f, tween(OrbitMotion.COMPONENT_MS), label = "feedChrome")
+    Box(
+        // Full width, with all four corners rounded so the video meets the Void dock on a curve.
+        Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(OrbitRadius.sheet))
+            .background(Ink)
+            .pointerInput(p.key, page) {
+                detectTapGestures(
+                    // Tap = play/pause, double-tap = like (never unlike), hold = options.
+                    onTap = { if (p.videoUrl != null) playback.touch = playback.touch.tap(page, Comfort.Autoplay.on) },
+                    onDoubleTap = { offset ->
+                        if (Auth.email(context) == null) {
+                            state.promptSignIn("Sign in to like videos")
+                            return@detectTapGestures
                         }
+                        if (p.key !in state.likedPosts) {
+                            state.likedPosts.add(p.key)
+                            state.bumpLikes(p.key, 1)
+                        }
+                        hearts.add(HeartBurst(id = System.nanoTime(), x = offset.x, y = offset.y, rotation = Random.nextFloat() * 36f - 18f))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onLongPress = { onMenu() }
+                )
+            }
+            .rightClick(onMenu)
+            // Two fingers, or Ctrl and the wheel, to look closer. Letting go of the fingers puts it back.
+            .pointerInput(p.key) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var pinched = false
+                    do {
+                        val e = awaitPointerEvent()
+                        if (e.changes.count { it.pressed } >= 2) {
+                            pinched = true
+                            val by = e.calculateZoom()
+                            zooming.launch { zoom.snapTo((zoom.value * by).coerceIn(1f, 4f)) }
+                            e.changes.forEach { it.consume() }
+                        }
+                    } while (e.changes.any { it.pressed })
+                    if (pinched) zooming.launch { zoom.animateTo(1f, OrbitMotion.route()) }
+                }
+            }
+            .pointerInput(p.key) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll || !e.keyboardModifiers.isCtrlPressed) continue
+                        val by = if (e.changes.first().scrollDelta.y < 0) 1.15f else 1f / 1.15f
+                        zooming.launch { zoom.snapTo((zoom.value * by).coerceIn(1f, 4f)) }
+                        e.changes.forEach { it.consume() }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val stage = LocalCommentStage.current
+        val clock = WindowInsets.statusBars.getTop(androidx.compose.ui.platform.LocalDensity.current).toFloat()
+        val screen = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
+        // On a wide screen an upright video keeps its shape in the middle, with the actions beside it instead of on it.
+        // A wide video takes the width. Stretching either one to fill would cut most of the picture away.
+        val upright = p.width <= 0 || p.height <= 0 || fillsPage(p.width, p.height)
+        val framed = room.width > room.height * 0.75f
+        val frameWidth = when {
+            !framed -> room.width
+            upright -> minOf(room.height * OrbitFrame.upright, room.width - OrbitFrame.feedActions * 2)
+            else -> room.width - OrbitFrame.feedActions
+        }
+        val beside = framed
+        // Half folded on a table: the video stands on the upper half and everything you touch lies on the lower one.
+        val lap = orbitWindow.posture == Posture.Tabletop && orbitWindow.hinge > 0.dp
+        Box(
+            (if (lap) Modifier.align(Alignment.TopCenter).fillMaxWidth().height(orbitWindow.hinge) else Modifier.width(frameWidth).fillMaxHeight()).graphicsLayer {
+                scaleX = zoom.value; scaleY = zoom.value
+                if (stage.open <= 0f || lap) return@graphicsLayer
+                val (scale, x, y) = stage.place(size.width, size.height, screen, clock)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                scaleX = scale; scaleY = scale; translationX = x; translationY = y
+                clip = true; shape = RoundedCornerShape(OrbitRadius.sheet)
+            },
+            contentAlignment = Alignment.Center
+        ) { if (p.videoUrl != null) FeedPicture(p, pool.slotFor(p.videoUrl), waiting = current && !paused && !failed) }
+        if (p.videoUrl != null && paused && current) {
+            Box(
+                Modifier.size(76.dp).graphicsLayer { alpha = chromeAlpha * stage.chrome }
+                    .clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Ph.PlayFill, "Play", tint = White, modifier = Modifier.size(34.dp))
+            }
+        }
+        // Always here, only see-through while comments are open. Taking it away and building it again was part of the jump.
+        Box(Modifier.width(frameWidth).fillMaxHeight().graphicsLayer { alpha = chromeAlpha * stage.chrome }) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = OrbitAlpha.panel))))
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
+                // Above the name, so a long description pushes them up and never covers them.
+                if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
+                if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
+                Row(
+                    Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openProfile(p.handle, deviceHandle(context)) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
+                ) {
+                    Text(p.handle, color = White, style = OrbitText.name.copy(shadow = OverVideoShadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (p.viewCount > 0 || (p.views.isNotBlank() && p.views != "0")) {
+                        val viewsLabel = if (p.viewCount > 0) SupabaseApi.compact(p.viewCount) else p.views
+                        Text(if (viewsLabel == "1") "1 view" else "$viewsLabel views", color = White.copy(alpha = OrbitAlpha.soft), style = OrbitText.meta.merge(OrbitType.tabular), maxLines = 1, softWrap = false)
+                    }
+                }
                 if (p.description.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
                     var expanded by remember(p.key) { mutableStateOf(false) }
                     var long by remember(p.key) { mutableStateOf(false) }
-                    Text(
-                        p.description, color = White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 19.sp,
-                        maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
-                    )
-                    if (long) Text(
-                        if (expanded) "less" else "more", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.noRippleClickable { expanded = !expanded }.padding(vertical = 2.dp)
-                    )
+                    // The whole of it opens and closes, not only the small word at the end.
+                    Column(if (long) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
+                        Text(
+                            p.description, color = White, style = OrbitText.body.copy(shadow = OverVideoShadow),
+                            maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
+                        )
+                        if (long) Text(if (expanded) "less" else "more", color = White, style = OrbitText.label)
+                    }
                 }
-                if (state.inDiscover) WhyLine(p, Modifier.padding(top = OrbitSpace.xs)) { state.discover.whyFor = p }
+                if (discover) WhyLine(p, Modifier.padding(top = OrbitSpace.xxs)) { state.discover.whyFor = p }
             }
-            ActionRow(
-                state, p,
-                Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = chromeAlpha }
-                    .padding(end = 14.dp, bottom = 24.dp)
-            )
+            if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
             if (p.status != "published") {
                 Text(
                     when (p.status) {
@@ -1108,47 +1190,29 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                         else -> p.status.replaceFirstChar { it.uppercase() }
                     },
                     color = White,
-                    fontSize = 12.sp,
+                    fontSize = OrbitType.meta,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 108.dp)
-                        .clip(RoundedCornerShape(12.dp)).background(OrbitVoid.copy(alpha = .55f))
+                        .clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
-            if (p.videoUrl != null && page == currentPage) {
+            if (current) pool.playerFor(p.videoUrl)?.let { player ->
                 SeekBar(
-                    pool.playerFor(page),
+                    player,
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 6.dp),
-                    paused = paused && page == currentPage,
-                    onDragging = { scrubbing = it }
+                    paused = paused,
+                    onDragging = { playback.scrubbing = it }
                 )
             }
-            if (playbackError && page == currentPage) {
-                Column(
-                    Modifier.align(Alignment.Center)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(OrbitVoid.copy(alpha = .72f))
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("Couldn't load video", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Retry",
-                        color = OrbitVoid,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(OrbitBone)
-                            .noRippleClickable {
-                                val url = p.videoUrl ?: return@noRippleClickable
-                                playbackError = false
-                                pool.retry(url)
-                            }
-                            .padding(horizontal = 18.dp, vertical = 8.dp)
-                    )
-                }
+        }
+        if (beside) ActionRow(state, p, Modifier.align(Alignment.BottomCenter).offset(x = (frameWidth + OrbitFrame.feedActions) / 2).padding(bottom = OrbitSpace.md).graphicsLayer { alpha = chromeAlpha * stage.chrome; translationX = if (stage.beside) -stage.space / 2f * stage.open else 0f })
+            if (failed && current) FeedTrouble(offline = Net.offline) {
+                val url = p.videoUrl ?: return@FeedTrouble
+                playback.failed = null
+                pool.retry(url)
             }
             Box(Modifier.fillMaxSize()) {
                 hearts.forEach { burst ->
@@ -1157,65 +1221,104 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     }
                 }
             }
+    }
+}
+
+/** The video with its own still picture in front until it has drawn. Never black, and never the last video's frame. */
+@Composable
+private fun FeedPicture(p: FeedPost, slot: FeedPlayerPool.Slot?, waiting: Boolean) {
+    var drawn by remember(p.key) { mutableStateOf(false) }
+    // The opening arrives a moment after the player takes the video on, and the picture can be made from it.
+    var look by remember(p.key) { mutableIntStateOf(0) }
+    val still = rememberStill(p.videoUrl, p.coverMs, look)
+    LaunchedEffect(p.key, still == null, drawn) {
+        while (still == null && !drawn && look < 20) { kotlinx.coroutines.delay(600); look++ }
+    }
+    var slow by remember(p.key) { mutableStateOf(false) }
+    LaunchedEffect(p.key, drawn, waiting) {
+        slow = false
+        if (!drawn && waiting) { kotlinx.coroutines.delay(700); slow = true }
+    }
+    val cover by animateFloatAsState(if (drawn) 0f else 1f, tween(if (drawn) OrbitMotion.MICRO_MS else 0), label = "still")
+    VideoPlayer(slot, Modifier.fillMaxSize()) { drawn = it }
+    if (!drawn || cover > 0.01f) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Ink), contentAlignment = Alignment.Center) {
+            still?.let {
+                val picture = remember(it) { it.asImageBitmap() }
+                androidx.compose.foundation.Image(
+                    picture, null, Modifier.fillMaxSize(),
+                    contentScale = if (fillsPage(it.width, it.height)) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit
+                )
             }
+        }
+    }
+    if (slow) OrbitBrokenRing(diameter = 40.dp, color = OrbitBone)
+}
+
+/** Why a video isn't playing. Without a connection the way out is another video, not a button that can't work. */
+@Composable
+private fun FeedTrouble(offline: Boolean, onRetry: () -> Unit) {
+    Column(
+        Modifier.padding(horizontal = OrbitSpace.xxl).clip(RoundedCornerShape(OrbitRadius.sheet))
+            .background(OrbitVoid.copy(alpha = OrbitAlpha.panel))
+            .padding(horizontal = OrbitSpace.lg, vertical = OrbitSpace.md),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(if (offline) "You're offline" else "Couldn't load video", color = White, fontSize = OrbitType.name, fontWeight = FontWeight.Bold)
+        if (offline) Text(
+            "This one isn't on your phone yet. It starts by itself when you're connected again.",
+            color = White.copy(alpha = OrbitAlpha.soft), fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)
+        ) else {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Try again",
+                color = OrbitVoid,
+                fontSize = OrbitType.body,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone)
+                    .noRippleClickable(onClick = onRetry)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+            )
         }
     }
 }
 
-/** Everything you can do to a post, in a column down the right edge. */
+/** Everything you can do to a post, in a column down the right edge. Each step is the same size, so the thumb learns where they are. */
 @Composable
 private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val liked = post.key in state.likedPosts
     val saved = post.key in state.savedPosts
-    Column(
-        modifier,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(modifier.width(OrbitFrame.feedAction), horizontalAlignment = Alignment.CenterHorizontally) {
         val mine = post.handle == deviceHandle(context)
         val following = post.handle in state.following
-        // One-way Follow. Friendship is mutual and lives on the Friends tab.
-        Box(
-            Modifier.size(width = 46.dp, height = 55.dp).noRippleClickable(
-                onClickLabel = "Open ${post.handle}"
-            ) {
-                state.openProfile(post.handle, deviceHandle(context))
-            }
-        ) {
-            Box(
-                Modifier.size(46.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = .45f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    post.handle.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
-                    color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold
-                )
-                AvatarPhoto(post.handle, Modifier.fillMaxSize().clip(CircleShape))
-            }
+        // One-way Follow. Friendship is mutual and lives on the Friends tab. The small mark is 24, and what takes the
+        // tap for it is 44 and starts just under the middle of the photo.
+        Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
+            OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter)) { state.openProfile(post.handle, deviceHandle(context)) }
             if (!mine) Box(
-                Modifier.align(Alignment.BottomCenter).size(20.dp).clip(CircleShape).background(Accent)
-                    .noRippleClickable(
-                        onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
-                    ) {
-                        if (Auth.email(context) == null) {
-                            state.promptSignIn("Sign in to follow people")
-                            return@noRippleClickable
-                        }
-                        val next = !following
-                        if (next) state.following.add(post.handle) else state.following.remove(post.handle)
-                        Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
-                    },
-                contentAlignment = Alignment.Center
+                Modifier.align(Alignment.BottomCenter).size(44.dp).noRippleClickable(
+                    onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
+                ) {
+                    if (Auth.email(context) == null) {
+                        state.promptSignIn("Sign in to follow people")
+                        return@noRippleClickable
+                    }
+                    val next = !following
+                    if (next) state.following.add(post.handle) else state.following.remove(post.handle)
+                    Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
+                },
+                contentAlignment = Alignment.TopCenter
             ) {
-                Icon(if (following) Ph.CheckBold else Ph.PlusBold, null, tint = OnAccent, modifier = Modifier.size(12.dp))
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (following) OrbitVoid else OrbitBone).border(2.dp, OrbitVoid, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(if (following) Ph.CheckBold else Ph.PlusBold, null, tint = if (following) OrbitBone else OrbitVoid, modifier = Modifier.size(12.dp))
+                }
             }
         }
         DockAction(
             icon = Ph.HeartBold,
-            label = if (post.likeCount > 0 || post.likes != "0") {
-                if (post.likeCount > 0) SupabaseApi.compact(post.likeCount) else post.likes
-            } else post.likes,
+            label = if (post.likeCount > 0) SupabaseApi.compact(post.likeCount) else post.likes,
+            says = if (liked) "Unlike" else "Like",
             tint = White,
             active = liked,
             fillIcon = Ph.HeartFill,
@@ -1234,8 +1337,8 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             }
         }
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
-        DockAction(Ph.ChatCircleBold, count, White) { state.commentsFor = post }
-        DockAction(Ph.PaperPlaneTiltBold, "", White) {
+        DockAction(Ph.ChatCircleBold, count, "Comments", White) { state.commentsFor = post }
+        DockAction(Ph.PaperPlaneTiltBold, "Share", "Share", White) {
             if (MediaAccess.isPrivate(post.videoUrl)) {
                 Notice.show("This video isn't public, so a link wouldn't open")
                 return@DockAction
@@ -1253,7 +1356,8 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         }
         DockAction(
             icon = Ph.BookmarkSimpleBold,
-            label = "",
+            label = "Save",
+            says = if (saved) "Remove from saved" else "Save",
             tint = White,
             active = saved,
             fillIcon = Ph.BookmarkSimpleFill,
@@ -1270,13 +1374,14 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
 }
 
 /**
- * One action in the right-hand column. Like and save fill solid when they are on, with a short
- * spring bounce. The outline stays crisp white when they are off.
+ * One action in the right-hand column. Like and save fill solid when they are on, with a short bounce. The outline
+ * stays crisp when they are off.
  */
 @Composable
 private fun DockAction(
     icon: ImageVector,
     label: String,
+    says: String,
     tint: Color,
     active: Boolean = false,
     fillIcon: ImageVector? = null,
@@ -1285,47 +1390,26 @@ private fun DockAction(
 ) {
     val haptic = LocalHapticFeedback.current
     val bounce = remember { Animatable(1f) }
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "dockPress")
     var seen by remember { mutableStateOf(false) }
     LaunchedEffect(active) {
         if (!seen) { seen = true; return@LaunchedEffect }
         bounce.snapTo(1f)
-        bounce.animateTo(1.06f, tween(OrbitMotion.MICRO_MS))
+        bounce.animateTo(1.12f, tween(OrbitMotion.MICRO_MS))
         bounce.animateTo(1f, tween(OrbitMotion.MICRO_MS))
     }
-    val shown = if (active && fillIcon != null) fillIcon else icon
-    val shownTint = if (active && fillIcon != null) activeTint else tint
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(
-            interactionSource = interaction,
-            indication = null
-        ) {
+        Modifier.size(OrbitFrame.feedAction).noRippleClickable(onClickLabel = says, role = androidx.compose.ui.semantics.Role.Button) {
             if (fillIcon != null && !active) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             onClick()
-        }
+        }.semantics { contentDescription = says },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            Modifier.size(34.dp).graphicsLayer {
-                val s = bounce.value * pressScale
-                scaleX = s
-                scaleY = s
-            },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                shown,
-                label.ifBlank { if (icon == Ph.PaperPlaneTiltBold) "Share" else "Save" },
-                tint = shownTint,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-        if (label.isNotBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(label, color = White, fontSize = 13.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, style = OrbitType.tabular)
-        }
+        Icon(
+            if (active && fillIcon != null) fillIcon else icon, null, tint = if (active && fillIcon != null) activeTint else tint,
+            modifier = Modifier.size(OrbitIcon.feed).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(shadow = OverVideoShadow), maxLines = 1, softWrap = false)
     }
 }
 
@@ -1388,7 +1472,7 @@ private fun BoxScope.DoubleTapHeart(burst: HeartBurst, onDone: () -> Unit) {
                     val a = Math.toRadians((-90.0 + i * (360.0 / 7.0)))
                     val r = size.minDimension * (.18f + .40f * t)
                     drawCircle(
-                        color = OrbitBone.copy(alpha = .85f * (1f - t)),
+                        color = OrbitBone.copy(alpha = OrbitAlpha.soft * (1f - t)),
                         radius = 3.2.dp.toPx() * (1f - .4f * t),
                         center = Offset(
                             center.x + (r * cos(a)).toFloat(),
@@ -1402,52 +1486,21 @@ private fun BoxScope.DoubleTapHeart(burst: HeartBurst, onDone: () -> Unit) {
     }
 }
 
-/** "Add to orbit" until the creator is in a ring; then it shows which ring and reopens the picker. */
-@Composable
-private fun OrbitChip(ring: Int?, onClick: () -> Unit) {
-    val inOrbit = ring != null
-    Row(
-        Modifier.clip(RoundedCornerShape(20.dp))
-            .border(1.dp, OrbitTheme.colors.accent.copy(alpha = .8f), RoundedCornerShape(20.dp))
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            if (inOrbit) Ph.PlanetFill else Ph.PlanetBold,
-            null,
-            tint = OrbitTheme.colors.accent,
-            modifier = Modifier.size(14.dp)
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            when (ring) {
-                RING_INNER -> "Close"
-                RING_OUTER -> "In orbit"
-                else -> "Add to orbit"
-            },
-            color = OrbitTheme.colors.accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
 @Composable
 private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
     Row(
         modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(OrbitVoid.copy(alpha = .45f))
+            .clip(RoundedCornerShape(OrbitRadius.pill))
+            .background(OrbitVoid.copy(alpha = OrbitAlpha.control))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Ph.LockBold, null, tint = White.copy(alpha = .9f), modifier = Modifier.size(13.dp))
+        Icon(Ph.LockBold, null, tint = White.copy(alpha = OrbitAlpha.soft), modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             "Your Orbit · Only you can see this collection",
-            color = White.copy(alpha = .9f),
-            fontSize = 12.sp,
+            color = White.copy(alpha = OrbitAlpha.soft),
+            fontSize = OrbitType.meta,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false
@@ -1464,13 +1517,13 @@ private fun YourOrbitSignedOut(onSignIn: () -> Unit, modifier: Modifier = Modifi
     ) {
         Icon(Ph.LockBold, null, tint = Accent, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
-        Text("Sign in to view Your Orbit", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Sign in to view Your Orbit", color = White, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
         Text(
             "Your Orbit is your private collection of videos you published. Only you can see it.",
-            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            color = Muted, fontSize = OrbitType.body, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
         )
-        Button(onClick = onSignIn, colors = accentButtonColors(), shape = ButtonShape) { Text("Log in") }
+        OrbitButton("Log in", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = onSignIn)
     }
 }
 
@@ -1483,39 +1536,39 @@ private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
     ) {
         Icon(Ph.PlanetBold, null, tint = Accent, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
-        Text("Nothing published yet", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Nothing published yet", color = White, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
         Text(
             "Videos you publish appear here privately, and go live in Discover for everyone else.",
-            color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            color = Muted, fontSize = OrbitType.body, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp)
         )
         Spacer(Modifier.height(22.dp))
-        Button(onClick = { state.createOpen = true }, colors = accentButtonColors(), shape = ButtonShape) { Text("Create a video") }
+        OrbitButton("Create a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.createOpen = true }
     }
 }
 
+/**
+ * The wordmark, the three feeds and search. Everything sits on one centre line in a 56 bar, and all of it fits from 320
+ * wide without scrolling. Where the wordmark is already in the side navigation the feeds stand in the middle.
+ */
 @Composable
 private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Inner row so the wordmark and tabs stay centred in the header.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            OrbitWordmark(height = 28.dp, onDark = true)
-            Spacer(Modifier.width(22.dp))
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                feedFilters.forEachIndexed { i, label -> FeedTab(label, state.feed == i) { if (i == FEED_DISCOVER && state.feed == i) state.discover.tuning = true else state.feed = i } }
+    val rail = orbitWindow.rail && !orbitWindow.short
+    BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
+        val roomy = maxWidth >= 380.dp
+        Row(Modifier.fillMaxSize().padding(start = OrbitSpace.gutter, end = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (!rail) {
+                OrbitWordmark(height = if (roomy) OrbitFrame.wordmark else 24.dp, onDark = true)
+                Spacer(Modifier.width(if (roomy) OrbitSpace.md else OrbitSpace.xs))
             }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                OrbitTabs(
+                    OrbitNav.homeFilters, state.feed, text = if (roomy) OrbitText.body else OrbitText.label, gap = if (rail) OrbitSpace.xl else if (roomy) OrbitSpace.sm else OrbitSpace.xxs,
+                    overVideo = true
+                ) { if (it == FEED_DISCOVER && state.feed == it) state.discover.tuning = true else state.feed = it }
+            }
+            OrbitIconButton(Ph.MagnifyingGlassBold, "Search", tint = White) { state.searchOpen = true }
         }
-        Icon(
-            Ph.MagnifyingGlassBold, "Search", tint = White,
-            modifier = Modifier.size(NavIconSize).noRippleClickable { state.searchOpen = true }
-        )
     }
 }
 
@@ -1534,23 +1587,6 @@ private fun LivePresenceTicker(state: OrbitState) {
             }
         }
     }
-}
-
-@Composable
-private fun FeedTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    val t by animateFloatAsState(if (selected) 1f else 0f, label = "feedTab")
-    Text(
-        label,
-        color = lerp(White.copy(alpha = .62f), Accent, t),
-        fontSize = 15.sp,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1,
-        softWrap = false,
-        style = androidx.compose.ui.text.TextStyle(
-            shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid.copy(alpha = .55f), Offset(0f, 2f), 6f)
-        ),
-        modifier = Modifier.noRippleClickable(onClick = onClick).padding(vertical = 12.dp)
-    )
 }
 
 /** What the feed shows when there are no posts yet: the planet loader, a retry, or an honest "nothing here". */
@@ -1588,20 +1624,8 @@ private fun SearchScreen(state: OrbitState) {
     OrbitSearchScreen(state)
 }
 
-/** A plain circle with the person's photo, or the first letter of the handle. */
 @Composable
-private fun Avatar(handle: String, size: Int) {
-    Box(
-        Modifier.size(size.dp).clip(CircleShape).background(OrbitTheme.colors.bg),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitTheme.colors.ink, fontSize = (size * .4f).sp, fontWeight = FontWeight.Bold)
-        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
-    }
-}
-
-@Composable
-private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
+internal fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
     val onVideo = state.tab == 0 || state.tab == 1
     val barBg = if (onVideo || OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
     val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
@@ -1614,7 +1638,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             val indicator = barInk
             NavItem(Ph.HouseFill, Ph.HouseBold, "Home", state.tab == 0, Modifier.weight(1f), indicator = indicator) { state.tab = 0 }
             NavItem(Ph.UsersFill, Ph.UsersBold, "Friends", state.tab == 1, Modifier.weight(1f), indicator = indicator) { state.tab = 1 }
-            CreateNavItem(Modifier.weight(1f)) { state.createOpen = true }
+            CreateNavItem(Modifier.weight(1f).height(OrbitNav.BAR_CONTENT_DP.dp)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Comfort.UnreadCounts.on && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
@@ -1624,7 +1648,7 @@ private fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun NavItem(
+internal fun NavItem(
     selectedIcon: ImageVector,
     icon: ImageVector,
     label: String,
@@ -1632,64 +1656,58 @@ private fun NavItem(
     modifier: Modifier = Modifier,
     badge: Int = 0,
     indicator: Color = OrbitTheme.colors.ink,
+    wide: Boolean = false,
     onClick: () -> Unit
 ) {
-    val tint = indicator
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) OrbitMotion.PRESS_SCALE else 1f, label = "navScale")
-    Column(
-        modifier
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 4.dp)
-            .semantics { contentDescription = label },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
-            val navIcon: @Composable () -> Unit = {
-                Icon(
-                    if (selected) selectedIcon else icon,
-                    contentDescription = label,
-                    tint = tint,
-                    modifier = Modifier.size(OrbitNav.ICON_DP.dp)
-                )
+    val glyph: @Composable () -> Unit = {
+        Icon(
+            if (selected) selectedIcon else icon,
+            contentDescription = null,
+            tint = indicator,
+            modifier = Modifier.size(OrbitNav.ICON_DP.dp)
+        )
+    }
+    val picture: @Composable () -> Unit = {
+        // BadgedBox measures the badge inside the icon slot so an ancestor clip cannot cut it off.
+        if (badge > 0) BadgedBox(
+            badge = {
+                Box(
+                    Modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(CircleShape).background(indicator),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (badge > 9) "9+" else "$badge",
+                        color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
+                        style = OrbitText.micro.merge(OrbitType.tabular),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
             }
-            if (badge > 0) {
-                // BadgedBox measures the badge inside the icon slot so an ancestor clip cannot cut it off.
-                BadgedBox(
-                    badge = {
-                        Box(
-                            Modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                                .clip(CircleShape)
-                                .background(indicator),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                if (badge > 9) "9+" else "$badge",
-                                color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                style = OrbitType.tabular,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
-                    }
-                ) { navIcon() }
-            } else navIcon()
-        }
-        Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
+        ) { glyph() } else glyph()
+    }
+    val words: @Composable () -> Unit = {
+        // The size stays put when somebody uses large text: five names have to share the bar. The icon says it too.
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtMost(1.2f) / androidx.compose.ui.platform.LocalDensity.current.fontScale
         Text(
             label,
-            color = tint,
-            fontSize = OrbitNav.LABEL_SP.sp,
+            color = indicator,
+            fontSize = (OrbitNav.LABEL_SP * scale).sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             softWrap = false
         )
+    }
+    val place = modifier
+        .noRippleClickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
+        .semantics { contentDescription = if (badge > 0) "$label, $badge new" else label; this.selected = selected }
+    if (wide) Row(
+        place.height(OrbitSpace.touch).padding(horizontal = OrbitSpace.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
+    ) { picture(); words(); Spacer(Modifier.weight(1f)) }
+    else Column(place.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        picture()
+        Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
+        words()
     }
 }
 
@@ -1700,7 +1718,7 @@ private fun NavItem(
  * so the bar height and alignment do not change.
  */
 @Composable
-private fun CreateNavItem(
+internal fun CreateNavItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
