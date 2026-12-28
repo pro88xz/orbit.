@@ -35,6 +35,9 @@ type Body = {
   cover_ms?: number | null;
   /** What is said, with its times. The database checks every line. */
   captions?: unknown;
+  /** What the video is about, and whether its maker says it is AI-made. Older apps send neither. */
+  topic?: unknown;
+  ai_made?: unknown;
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -190,6 +193,8 @@ Deno.serve(async (req) => {
     p_visibility: body.visibility ?? "public",
     p_cover_ms: Number.isInteger(body.cover_ms) ? body.cover_ms : null,
     p_captions: Array.isArray(body.captions) ? body.captions : null,
+    p_topic: typeof body.topic === "string" ? body.topic.slice(0, 40) : null,
+    p_ai_made: body.ai_made === true,
   });
   if (publishError) {
     return json(400, { error: publishError.message || "Could not publish that video." });
