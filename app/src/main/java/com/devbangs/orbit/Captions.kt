@@ -263,10 +263,12 @@ internal fun CaptionsPage(
             ) { Text(if (saving) "Saving" else "Done", color = if (saving) faint else OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md), contentAlignment = Alignment.Center) {
-            preview(Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)))
-            // What people will see at this moment, with the line being written in its place.
-            val shown = typed.ifBlank { Captions.at(lines, at)?.text.orEmpty() }
-            if (shown.isNotBlank()) CaptionLabel(shown, Modifier.align(Alignment.BottomCenter).padding(horizontal = OrbitSpace.lg, vertical = OrbitSpace.lg))
+            Box {
+                preview(Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)))
+                // What people will see at this moment, with the line being written in its place. It stays on the picture.
+                val shown = typed.ifBlank { Captions.at(lines, at)?.text.orEmpty() }
+                if (shown.isNotBlank()) Box(Modifier.matchParentSize().padding(OrbitSpace.sm), contentAlignment = Alignment.BottomCenter) { CaptionLabel(shown) }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onPlay), contentAlignment = Alignment.Center) {
