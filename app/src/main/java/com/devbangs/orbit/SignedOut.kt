@@ -21,34 +21,23 @@ internal fun SignedOutScreen(title: String, line: String, icon: ImageVector, onL
     val c = OrbitTheme.colors
     val context = LocalContext.current
     // Friends draws edge to edge, so the screen keeps itself clear of the status bar.
-    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().padding(horizontal = OrbitSpace.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.height(OrbitFrame.topBar), contentAlignment = Alignment.Center) { Text(title, color = c.ink, style = OrbitText.section) }
         Spacer(Modifier.weight(1f))
-        val card = c.panel
-        Box(Modifier.size(112.dp).liftedProfile(CircleShape, 56.dp, 28.dp, 10.dp, 0.14f, fill = card), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.ink, modifier = Modifier.size(48.dp))
-        }
-        Spacer(Modifier.height(32.dp))
-        Text(line.removeSuffix("."), color = c.ink, fontSize = 24.sp, lineHeight = 31.sp, letterSpacing = (-.3).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(36.dp))
-        Box(
-            Modifier.fillMaxWidth().height(54.dp).liftedProfile(CircleShape, 27.dp, 20.dp, 8.dp, 0.16f, fill = OrbitSignal, hairline = false)
-                .noRippleClickable(onClick = onLogin),
-            contentAlignment = Alignment.Center
-        ) { Text("Log in or sign up", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        OrbitEmblem(icon, diameter = 112.dp)
+        Spacer(Modifier.height(OrbitSpace.xl))
+        Text(line.removeSuffix("."), color = c.ink, style = OrbitText.title, textAlign = TextAlign.Center, modifier = Modifier.column(OrbitFrame.buttonMax))
+        Spacer(Modifier.height(OrbitSpace.xl))
+        OrbitButton("Log in or sign up", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = onLogin)
         if (title == "Friends") {
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier.fillMaxWidth().height(54.dp).liftedProfile(CircleShape, 27.dp, 20.dp, 8.dp, 0.12f, fill = card)
-                    .noRippleClickable {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "Join me on Orbit: https://github.com/pro88xz/orbit./releases/download/v0.1.0-debug/orbit-release.apk")
-                        }
-                        context.startActivity(Intent.createChooser(send, "Invite friends"))
-                    },
-                contentAlignment = Alignment.Center
-            ) { Text("Invite friends", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(OrbitSpace.xs))
+            OrbitButton("Invite friends", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "Join me on Orbit: https://github.com/pro88xz/orbit./releases/download/v0.1.0-debug/orbit-release.apk")
+                }
+                context.startActivity(Intent.createChooser(send, "Invite friends"))
+            }
         }
         Spacer(Modifier.weight(1.4f))
     }

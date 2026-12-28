@@ -122,45 +122,32 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to OrbitVoid.copy(alpha = 0f), 0.75f to OrbitVoid)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(34.dp).noRippleClickable { closeCreate(state) })
+                OrbitIconButton(Ph.XBold, "Close", tint = OrbitBone) { closeCreate(state) }
                 Spacer(Modifier.weight(1f))
-                Text("Orbit", color = OrbitBone, fontSize = 20.sp)
+                OrbitWordmark(height = OrbitFrame.wordmark, onDark = true)
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.width(24.dp).height(2.dp).background(OrbitSignal))
-            Text("Create an\noriginal video", color = OrbitBone, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
-            Text("Record here, or import one you already made.", color = OrbitBone.copy(alpha = .65f), fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp))
-            val shape = RoundedCornerShape(14.dp)
+            Text("Create an\noriginal video", color = OrbitBone, fontSize = OrbitType.display, lineHeight = 39.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+            Text("Record here, or import one you already made.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.name, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp))
             if (onAllowCamera != null) {
-                Box(Modifier.fillMaxWidth().height(56.dp).clip(shape).background(OrbitSignal).clickable { onAllowCamera() }, contentAlignment = Alignment.Center) {
-                    Text("Record in Orbit", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Box(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(28.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
-                        Text("→", color = OrbitBone, fontSize = 16.sp)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                OrbitButton("Record in Orbit", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { onAllowCamera() }
+                Spacer(Modifier.height(OrbitSpace.xs))
             }
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).clip(shape).background(OrbitBone.copy(alpha = .08f))
-                    .border(1.dp, OrbitBone.copy(alpha = .35f), shape).clickable { choose() },
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ph.UploadSimpleBold, null, tint = OrbitBone, modifier = Modifier.size(20.dp))
-                Text("Import a video", color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
-            }
+            OrbitButton("Import a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large, Ph.UploadSimpleBold) { choose() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 listOf("Write a text post" to { state.writingPost = true }, "Combine clips" to { state.layoutOpen = true }).forEach { (label, open) ->
-                    Text(label, color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = open).padding(horizontal = 8.dp, vertical = 14.dp))
+                    Text(label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = open).padding(horizontal = 8.dp, vertical = 14.dp))
                 }
             }
             val drafts = remember { Drafts.list(context).size }
             if (drafts > 0) Text(
-                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = 16.dp, vertical = 14.dp)
             )
             if (onAllowCamera != null) Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = .55f), modifier = Modifier.size(14.dp))
-                Text("Camera and mic are asked only if you record.", color = OrbitBone.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(14.dp))
+                Text("Camera and mic are asked only if you record.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.meta, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }

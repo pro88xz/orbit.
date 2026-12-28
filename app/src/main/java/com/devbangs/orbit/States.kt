@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,25 +51,30 @@ internal fun EmptyState(
     onSecondary: (() -> Unit)? = null,
     ink: Color = OrbitTheme.colors.ink,
     mute: Color = OrbitTheme.colors.muted,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     Column(
         modifier.fillMaxWidth().padding(horizontal = OrbitSpace.xxl, vertical = OrbitSpace.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(title, color = ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        if (icon != null) {
+            OrbitEmblem(icon)
+            Spacer(Modifier.height(OrbitSpace.lg))
+        }
+        Text(title, color = ink, style = OrbitText.section, textAlign = TextAlign.Center, modifier = Modifier.column())
         Text(
-            body, color = mute, fontSize = OrbitType.body, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = OrbitSpace.xs)
+            body, color = mute, style = OrbitText.body, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = OrbitSpace.xxs).column()
         )
         if (action != null && onAction != null) {
             Spacer(Modifier.height(OrbitSpace.lg))
-            StateAction(action, filled = true, ink = ink, onClick = onAction)
+            OrbitButton(action, Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = onAction)
         }
         if (secondary != null && onSecondary != null) {
             Spacer(Modifier.height(OrbitSpace.xs))
-            StateAction(secondary, filled = false, ink = ink, onClick = onSecondary)
+            OrbitButton(secondary, Modifier.column(OrbitFrame.buttonMax), ButtonRole.Outline, ButtonSize.Large, onClick = onSecondary)
         }
     }
 }
@@ -91,11 +95,11 @@ internal fun SkeletonList(
     ) {
         repeat(rows) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(ink.copy(alpha = 0.08f + 0.06f * pulse)))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(ink.copy(alpha = OrbitAlpha.wash + OrbitAlpha.wash * pulse)))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth(0.46f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha = 0.10f + 0.06f * pulse)))
-                    Box(Modifier.fillMaxWidth(0.72f).height(10.dp).clip(RoundedCornerShape(6.dp)).background(ink.copy(alpha = 0.07f + 0.05f * pulse)))
+                    Box(Modifier.fillMaxWidth(0.46f).height(12.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(ink.copy(alpha = OrbitAlpha.wash + OrbitAlpha.wash * pulse)))
+                    Box(Modifier.fillMaxWidth(0.72f).height(10.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(ink.copy(alpha = OrbitAlpha.wash + OrbitAlpha.wash * pulse)))
                 }
             }
         }
@@ -114,7 +118,7 @@ internal fun SkeletonGrid(label: String, ink: Color = OrbitTheme.colors.ink, mod
                 repeat(3) {
                     Box(
                         Modifier.weight(1f).height(148.dp)
-                            .background(ink.copy(alpha = 0.08f + 0.06f * pulse))
+                            .background(ink.copy(alpha = OrbitAlpha.wash + OrbitAlpha.wash * pulse))
                     )
                 }
             }
@@ -140,7 +144,7 @@ internal fun FeedLoadingState(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            repeat(4) { Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone.copy(alpha = 0.10f))) }
+            repeat(4) { Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.fill))) }
         }
     }
 }
@@ -181,8 +185,8 @@ internal fun OrbitBrokenRing(
 private fun SkeletonBone(width: Dp, height: Dp) {
     val pulse = rememberShimmer()
     Box(
-        Modifier.width(width).height(height).clip(RoundedCornerShape(6.dp))
-            .background(OrbitBone.copy(alpha = 0.10f + 0.06f * pulse))
+        Modifier.width(width).height(height).clip(RoundedCornerShape(OrbitRadius.compact))
+            .background(OrbitBone.copy(alpha = OrbitAlpha.fill + OrbitAlpha.wash * pulse))
     )
 }
 
@@ -262,19 +266,4 @@ internal fun PermissionState(
 @Composable
 internal fun CenteredState(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
-}
-
-@Composable
-private fun StateAction(label: String, filled: Boolean, ink: Color, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    Box(
-        Modifier.fillMaxWidth().height(OrbitSpace.touch)
-            .clip(RoundedCornerShape(OrbitRadius.input))
-            .background(if (filled) c.accent else Color.Transparent)
-            .border(1.dp, if (filled) Color.Transparent else c.line, RoundedCornerShape(OrbitRadius.input))
-            .noRippleClickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = if (filled) c.onAccent else ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    }
 }

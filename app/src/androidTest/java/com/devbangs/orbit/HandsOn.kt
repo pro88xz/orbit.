@@ -22,7 +22,11 @@ abstract class HandsOn(private val name: String) {
 
     private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
     // A dialog is a window of its own.
-    protected fun screen() = all(tools.uiAutomation.rootInActiveWindow)
+    protected fun screen(): List<AccessibilityNodeInfo> {
+        // Android's copy of the screen can be older than the screen. A tap by it once pressed the button that had moved there.
+        if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+        return all(tools.uiAutomation.rootInActiveWindow)
+    }
     protected fun words() = screen().mapNotNull { (it.text ?: it.contentDescription)?.toString() }
     protected fun see(what: String) = screen().firstOrNull { (it.text ?: it.contentDescription)?.toString()?.contains(what) == true }
     protected fun shot(what: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.cacheDir, "$name-$what.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }

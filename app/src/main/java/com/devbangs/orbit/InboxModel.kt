@@ -11,6 +11,23 @@ internal val OrbitNotice.fromOrbit: Boolean get() = kind == "penalty" || kind ==
 
 internal data class NoticeSection(val title: String, val notices: List<OrbitNotice>)
 
+/** The same thing done by several people about one video, told once. */
+internal data class NoticeGroup(val first: OrbitNotice, val others: List<OrbitNotice>) {
+    val unread: Boolean get() = first.unread || others.any { it.unread }
+    val who: String get() = when (others.size) {
+        0 -> first.actorHandle
+        1 -> "${first.actorHandle} and ${others[0].actorHandle}"
+        else -> "${first.actorHandle} and ${others.size} others"
+    }
+}
+
+/** What to show under Notifications. */
+internal enum class NoticeFilter(val label: String, private val kinds: Set<String>) {
+    All("All", emptySet()), Likes("Likes", setOf("like", "comment_like", "save")), Comments("Comments", setOf("comment")), Followers("Followers", setOf("follow", "follow_accepted"));
+
+    fun keeps(n: OrbitNotice) = kinds.isEmpty() || n.kind in kinds
+}
+
 internal object InboxLogic {
     /** Everything that belongs under Notifications: no messages, newest first, and nobody's tap shown twice. */
     fun activity(notices: List<OrbitNotice>, followers: List<OrbitNotice>): List<OrbitNotice> {
@@ -21,6 +38,11 @@ internal object InboxLogic {
             // Liking, unliking and liking again is one like. Every comment is its own.
             .distinctBy { if (it.kind == "comment" || it.fromOrbit) it.id else "${it.kind}|${it.actorHandle}|${it.postId ?: it.body}" }
     }
+
+    /** Likes and saves of one video are told together. Comments say different things, so each is its own. */
+    fun together(notices: List<OrbitNotice>): List<NoticeGroup> =
+        notices.groupBy { if ((it.kind == "like" || it.kind == "save") && it.postId != null) "${it.kind}|${it.postId}" else it.id }
+            .values.map { NoticeGroup(it.first(), it.drop(1)) }
 
     fun phrase(n: OrbitNotice): String = when (n.kind) {
         "like" -> "liked your video"
@@ -88,6 +110,10 @@ internal object InboxLogic {
         return friends.filter { it.username.isNotBlank() }.distinctBy { it.username.lowercase() }
             .sortedBy { order[it.username.lowercase()] ?: Int.MAX_VALUE }
     }
+
+    /** Two messages from the same person within five minutes belong together. */
+    fun sameTurn(a: ChatMessage, b: ChatMessage): Boolean =
+        a.mine == b.mine && kotlin.math.abs(LiveLogic.parseTimeMs(b.createdAt) - LiveLogic.parseTimeMs(a.createdAt)) < 300_000L
 
     fun search(threads: List<ConversationPreview>, query: String): List<ConversationPreview> {
         val q = query.trim().removePrefix("@")

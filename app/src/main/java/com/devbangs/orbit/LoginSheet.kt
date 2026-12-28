@@ -90,26 +90,26 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         if (mode == false) Auth.savedPassword(context)?.let { (e, p) -> email = e; password = p }
     }
 
-    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = .5f)).noRippleClickable(onClick = onClose)) {
+    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = OrbitAlpha.control)).noRippleClickable(onClick = onClose)) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(c.bg)
-                .noRippleClickable {}
+                .clip(RoundedCornerShape(topStart = OrbitRadius.sheet, topEnd = OrbitRadius.sheet)).background(c.bg)
+                .noFeedbackClickable("Sign in") {}
                 .navigationBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("\u2190", color = c.ink, fontSize = 26.sp, modifier = Modifier.align(Alignment.Start).noRippleClickable { back() }.padding(4.dp))
+            OrbitIconButton(Ph.ArrowLeftBold, "Back", Modifier.align(Alignment.Start).offset(x = -OrbitSpace.sm)) { back() }
             Spacer(Modifier.height(20.dp))
             OrbitWordmark(height = 44.dp, onDark = c.isDark)
             Text(
                 when (mode) { null -> "Original videos only."; true -> "Create your account"; false -> "Log in" },
-                color = c.muted, fontSize = 15.sp
+                color = c.muted, fontSize = OrbitType.body
             )
             Spacer(Modifier.height(40.dp))
             if (resetMode) {
                 SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
-                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                fieldErrors.email?.let { Text(it, color = c.clay, fontSize = OrbitType.label, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
                 SheetButton(if (busy) "Please wait\u2026" else "Send reset link", filled = true, enabled = !busy) { sendReset() }
             } else if (mode == null) {
                 SheetButton("Continue with Google", filled = true, enabled = !busy) { google() }
@@ -117,23 +117,23 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
             } else {
                 if (mode) {
                     SheetField(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24); fieldErrors = fieldErrors.copy(username = null) }, "Username")
-                    fieldErrors.username?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                    fieldErrors.username?.let { Text(it, color = c.clay, fontSize = OrbitType.label, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
                 }
                 SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
-                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                fieldErrors.email?.let { Text(it, color = c.clay, fontSize = OrbitType.label, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
                 SheetField(password, { password = it; fieldErrors = fieldErrors.copy(password = null) }, "Password, 6 or more", KeyboardType.Password)
-                fieldErrors.password?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
+                fieldErrors.password?.let { Text(it, color = c.clay, fontSize = OrbitType.label, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
                 Spacer(Modifier.height(8.dp))
                 SheetButton(if (busy) "Please wait\u2026" else if (mode) "Create account" else "Log in", filled = true, enabled = ready) { send() }
                 if (mode == false) {
-                    Text("Forgot password", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable { resetMode = true; message = null }.padding(8.dp))
+                    Text("Forgot password", color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable { resetMode = true; message = null }.padding(8.dp))
                 }
             }
-            message?.let { Text(it, color = if (it.startsWith("Check your email")) c.muted else OrbitClay, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+            message?.let { Text(it, color = if (it.startsWith("Check your email")) c.muted else c.clay, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(40.dp))
             Text(
                 if (mode == true) "I already have an account" else "Create an account",
-                color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.Bold,
                 modifier = Modifier.noRippleClickable(enabled = !busy) { create = mode != true; message = null }.padding(12.dp)
             )
         }
@@ -141,17 +141,8 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
 }
 
 @Composable
-private fun SheetButton(label: String, filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    val card = c.panel
-    val fill = if (filled) OrbitSignal.copy(alpha = if (enabled) 1f else .4f) else card
-    Box(
-        Modifier.padding(bottom = 14.dp).fillMaxWidth().height(54.dp)
-            .liftedProfile(CircleShape, 27.dp, 20.dp, 8.dp, if (enabled) 0.14f else 0f, fill = fill, hairline = !filled)
-            .noRippleClickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = if (filled) OrbitVoid else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-}
+private fun SheetButton(label: String, filled: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    OrbitButton(label, Modifier.padding(bottom = OrbitSpace.xs).column(OrbitFrame.buttonMax), if (filled) ButtonRole.Signal else ButtonRole.Quiet, ButtonSize.Large, enabled = enabled, onClick = onClick)
 
 @Composable
 private fun SheetField(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType = KeyboardType.Ascii) {
