@@ -21,11 +21,37 @@ internal data class LiveMe(
     val banned: Boolean = false, val seat: LiveGuestStatus? = null, val seatId: String? = null, val vote: Int? = null,
     val mod: Boolean = false,
     /** When they may comment again, on this phone's clock. [LiveSafetyLogic.WHOLE_LIVE] for the rest of the live. */
-    val mutedUntil: Long? = null
+    val mutedUntil: Long? = null,
+    /** Their own questions that aren't finished yet, and the ones they voted for. */
+    val asks: List<LiveMyAsk> = emptyList(), val asked: Set<String> = emptySet()
 )
 
+/** [state] is "waiting", "held" until the host has checked it, or "on" while it is on the screen. */
+internal data class LiveMyAsk(val id: String, val text: String, val state: String)
+
+/**
+ * The questions in a live. [top] is the start of the line with its words. [order] is the whole line as the first letters
+ * of each id, so a phone always knows its own place in it.
+ *
+ * Two people who blocked each other never receive each other's words, so a question can come without them. [unsaid] are
+ * those this phone hasn't seen before and still has to ask about, once.
+ */
+internal data class LiveLine(val on: LiveAsk? = null, val top: List<LiveAsk> = emptyList(), val order: List<String> = emptyList(), val unsaid: Set<String> = emptySet()) {
+    /** 1 is next, 0 is not in line. */
+    fun place(id: String): Int = order.indexOf(id.take(ORDER_LETTERS)) + 1
+    val all: List<LiveAsk> get() = listOfNotNull(on) + top
+    /** How it looks once the server has agreed to [what], so a tap shows at once. The real line follows in a moment. */
+    fun after(id: String, what: String): LiveLine = when (what) {
+        "show" -> top.firstOrNull { it.id == id }?.let { copy(on = it, top = top - it, order = order - id.take(ORDER_LETTERS)) } ?: this
+        "done" -> if (on?.id == id) copy(on = null) else this
+        "drop" -> copy(on = on?.takeIf { it.id != id }, top = top.filter { it.id != id }, order = order - id.take(ORDER_LETTERS))
+        else -> this
+    }
+    companion object { const val ORDER_LETTERS = 8 }
+}
+
 /** The parts of a room that everyone sees, apart from chat. Always whole, so the newest one simply wins. */
-internal data class LiveDoc(val stream: LiveStream, val poll: LivePoll?, val counts: List<Int>, val stage: List<LiveGuest>)
+internal data class LiveDoc(val stream: LiveStream, val poll: LivePoll?, val counts: List<Int>, val stage: List<LiveGuest>, val line: LiveLine? = null)
 
 /**
  * What this phone knows about a live. The server's clock numbers every change to a room: [seq] for chat and [rev] for
@@ -44,6 +70,8 @@ internal data class LiveFeed(
     /** Proves that a packet came from Orbit. Null until the server has told us. */
     val key: String? = null,
     val everyMs: Long = LiveFeedLogic.CALM_MS,
+    /** Questions the server won't say the words of, because of a block. */
+    val withheld: Set<String> = emptySet(),
     /** Chat that arrived before what came ahead of it. */
     val parked: List<LiveNews> = emptyList(),
     /** Set when the server won't show this live to this person. */
@@ -77,8 +105,27 @@ internal object LiveFeedLogic {
         LiveLogic.parseStream(o.getJSONObject("stream")),
         o.optJSONObject("poll")?.let(LiveLogic::parsePoll),
         o.optJSONObject("poll")?.optJSONArray("counts")?.let { a -> List(a.length()) { a.optInt(it) } }.orEmpty(),
-        rows(o.optJSONArray("guests"), LiveLogic::parseGuest)
+        rows(o.optJSONArray("guests"), LiveLogic::parseGuest),
+        o.optJSONObject("asks")?.let(::parseLine)
     )
+
+    private fun parseLine(o: JSONObject) = LiveLine(
+        o.optJSONObject("on")?.let(::parseAsk), rows(o.optJSONArray("top"), ::parseAsk),
+        o.optJSONArray("line")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
+    )
+
+    private fun parseAsk(o: JSONObject) = LiveAsk(o.getString("id"), o.optString("user_id"), o.optString("handle"), o.optString("body"), o.optInt("votes"), hush = o.optBoolean("hush"))
+
+    /** Fills in the words of questions that came without them, from what this phone already knows. */
+    fun mend(line: LiveLine?, before: LiveLine?, withheld: Set<String>): LiveLine? {
+        if (line == null || line.all.none { it.hush }) return line
+        val known = before?.all.orEmpty().associateBy { it.id }
+        fun fill(a: LiveAsk): LiveAsk? = if (a.hush) known[a.id]?.copy(votes = a.votes) else a
+        return line.copy(
+            on = line.on?.let(::fill), top = line.top.mapNotNull(::fill),
+            unsaid = line.all.filter { it.hush && it.id !in known && it.id !in withheld }.mapTo(HashSet()) { it.id }
+        )
+    }
 
     private fun <T> rows(a: JSONArray?, parse: (JSONObject) -> T): List<T> =
         if (a == null) emptyList() else List(a.length()) { i -> runCatching { a.optJSONObject(i)?.let(parse) }.getOrNull() }.filterNotNull()
@@ -94,7 +141,9 @@ internal object LiveFeedLogic {
             me = LiveMe(
                 me.optBoolean("banned"), me.optString("seat").takeIf { it.isNotBlank() }?.let(LiveGuestStatus::parse),
                 me.optString("seat_id").takeIf { it.isNotBlank() }, if (me.has("vote")) me.optInt("vote") else null,
-                me.optBoolean("mod"), if (me.has("muted")) LiveSafetyLogic.until(me.optLong("muted"), now) else null
+                me.optBoolean("mod"), if (me.has("muted")) LiveSafetyLogic.until(me.optLong("muted"), now) else null,
+                rows(me.optJSONArray("asks")) { LiveMyAsk(it.getString("id"), it.optString("body"), it.optString("state")) },
+                me.optJSONArray("asked")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty()
             ),
             key = o.optString("key").takeIf { it.isNotBlank() },
             // The server sets the pace. Bounded, so a mistake there can't turn every phone into a flood.
@@ -122,10 +171,13 @@ internal object LiveFeedLogic {
         val newer = answer.doc != null && answer.rev >= feed.rev
         // No desk in the answer means this person has no say here, or not any more.
         val desk = answer.desk == null || answer.rev >= feed.deskRev
+        // Asked for, and still not told: it is from someone they blocked, or who blocked them.
+        val unsaid = feed.doc?.line?.unsaid.orEmpty()
+        val withheld = if (answer.doc == null || unsaid.isEmpty()) feed.withheld else feed.withheld + (unsaid - answer.doc.line?.all.orEmpty().mapTo(HashSet()) { it.id })
         return settle(
             feed.copy(
                 seq = if (answer.reset) answer.seq else maxOf(feed.seq, answer.seq),
-                rev = if (newer) answer.rev else feed.rev, doc = if (newer) answer.doc else feed.doc,
+                rev = if (newer) answer.rev else feed.rev, doc = if (newer) answer.doc else feed.doc, withheld = withheld,
                 asking = answer.asking ?: feed.asking,
                 desk = if (desk) answer.desk else feed.desk, deskRev = if (answer.desk == null) LiveFeed.NONE else if (desk) answer.rev else feed.deskRev,
                 messages = mix(if (answer.reset) emptyList() else feed.messages, answer.chat),
@@ -139,7 +191,7 @@ internal object LiveFeedLogic {
         if (news.doc != null && news.rev > feed.rev) {
             // A new poll is one this person hasn't answered yet.
             val same = news.doc.poll?.id == feed.doc?.poll?.id
-            next = next.copy(rev = news.rev, doc = news.doc, me = if (same) feed.me else feed.me.copy(vote = null))
+            next = next.copy(rev = news.rev, doc = news.doc.copy(line = mend(news.doc.line, feed.doc?.line, feed.withheld)), me = if (same) feed.me else feed.me.copy(vote = null))
         }
         if (news.asking != null) next = next.copy(asking = news.asking)
         if (news.desk != null && news.rev >= feed.deskRev) next = next.copy(desk = news.desk, deskRev = news.rev)
@@ -242,6 +294,7 @@ internal class LiveFollower(
         news.askWithinMs?.let(::soon)
         // Packets can overtake each other, so give the missing one a moment.
         if (_feed.value.behind) soon(1_200)
+        if (!_feed.value.doc?.line?.unsaid.isNullOrEmpty()) soon(1_500)
     }
 
     /** Runs until the live is over or closed to this person. */
@@ -253,7 +306,8 @@ internal class LiveFollower(
             val s = situation()
             val have = _feed.value
             val answer = try {
-                ask(LiveAskFrom(have.seq.takeIf { it >= 0 }, have.rev.takeIf { it >= 0 }, s.onAir, s.present))
+                // Words that are missing only come with the whole room.
+                ask(LiveAskFrom(have.seq.takeIf { it >= 0 }, have.rev.takeIf { it >= 0 && have.doc?.line?.unsaid.isNullOrEmpty() }, s.onAir, s.present))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

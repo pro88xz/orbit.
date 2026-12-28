@@ -24,7 +24,7 @@ class LiveSafetyTest {
         assertEquals("dee", held.handle); assertEquals("r0tten egg", held.body); assertEquals("rotten", held.word); assertEquals(1, news.desk!!.heldCount)
         assertNull("it isn't mistaken for the room", news.doc); assertNull(news.from); assertTrue(news.rev > 0)
         assertEquals(listOf("ben"), news.desk!!.mods.map { it.handle })
-        assertEquals("@ama made @ben a moderator", LiveSafetyLogic.deed(news.desk!!.log.first()))
+        assertEquals("ama made ben a moderator", LiveSafetyLogic.deed(news.desk!!.log.first()))
     }
 
     @Test
@@ -46,7 +46,7 @@ class LiveSafetyTest {
         val a = LiveFeedLogic.parseAnswer(real.getJSONObject("mod").toString(), now)
         assertTrue(a.me.mod); assertNull("who asks to come on stage is for the host", a.asking)
         assertEquals("dee", a.desk!!.muted.single().handle); assertTrue(a.desk!!.mutedUntil(a.desk!!.muted.single().userId, now)!! > now)
-        assertEquals(listOf("@ben turned comments off", "@ben muted @dee for 5 minutes", "@ama made @ben a moderator"), a.desk!!.log.map(LiveSafetyLogic::deed))
+        assertEquals(listOf("ben turned comments off", "ben muted dee for 5 minutes", "ama made ben a moderator"), a.desk!!.log.map(LiveSafetyLogic::deed))
     }
 
     @Test
@@ -82,11 +82,11 @@ class LiveSafetyTest {
     @Test
     fun theRecordReadsLikeASentence() {
         fun line(what: String, amount: Int? = null, who: String = "ben", by: String = "ama", words: String = "") = LiveSafetyLogic.deed(LiveDeed(1, by, what, who, words, amount, ""))
-        assertEquals("@ama took down @ben's comment: \u201Cbuy this\u201D", line("took_down", words = "buy this"))
-        assertEquals("@ama muted @ben for the rest of the live", line("mute")); assertEquals("@ama muted @ben for 1 minute", line("mute", 1))
-        assertEquals("@ama turned slow mode off", line("slow", 0)); assertEquals("@ama set slow mode to 10 seconds", line("slow", 10))
-        assertEquals("@ben stopped moderating", line("mod_off", by = "ben")); assertEquals("@ama took @ben off the moderators", line("mod_off"))
-        assertEquals("Someone who left Orbit removed @ben", line("remove", by = "")); assertEquals("a new kind doesn't break an older app", "@ama changed something", line("later"))
+        assertEquals("ama took down ben's comment: \u201Cbuy this\u201D", line("took_down", words = "buy this"))
+        assertEquals("ama muted ben for the rest of the live", line("mute")); assertEquals("ama muted ben for 1 minute", line("mute", 1))
+        assertEquals("ama turned slow mode off", line("slow", 0)); assertEquals("ama set slow mode to 10 seconds", line("slow", 10))
+        assertEquals("ben stopped moderating", line("mod_off", by = "ben")); assertEquals("ama took ben off the moderators", line("mod_off"))
+        assertEquals("Someone who left Orbit removed ben", line("remove", by = "")); assertEquals("a new kind doesn't break an older app", "ama changed something", line("later"))
     }
 
     @Test

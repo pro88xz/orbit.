@@ -202,7 +202,7 @@ class LayoutRegressionTest {
         val grid = overlays.substringAfter("internal fun LiveStageGrid")
         assertTrue(grid.contains("if (seats.size > 1)"))
         assertFalse(grid.contains("if (seat.host) \"HOST\""))
-        assertTrue(overlays.contains("LiveStatsOverlay"))
-        assertTrue(overlays.contains("Ph.PowerBold"))
+        assertTrue(overlays.contains("LiveDetailsSheet"))
+        assertTrue(overlays.contains("if (isHost) \"End live\" else \"Leave\""))
     }
 }

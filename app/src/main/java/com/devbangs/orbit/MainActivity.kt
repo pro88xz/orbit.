@@ -302,6 +302,8 @@ class OrbitState {
     var liveAsHost by mutableStateOf(false)
     var liveCatalog by mutableStateOf<List<LiveStream>>(emptyList())
     internal var liveHostDraft by mutableStateOf(LiveStudioDraft())
+    /** A live this phone was hosting when Orbit stopped. It is still on, and waits for its host. */
+    var liveLeft by mutableStateOf<LiveStream?>(null)
     /** Video chosen from the gallery and waiting on the "New video" screen. */
     var pickedVideo by mutableStateOf<android.net.Uri?>(null)
     /** The post whose comments are open, and this session's comments per post. */
@@ -710,6 +712,22 @@ private fun OrbitApp() {
         )
         onDispose {}
     }
+    state.liveLeft?.takeIf { state.liveRoom == null && !state.liveStudioOpen && onboarded && !showLaunch }?.let { live ->
+        LiveLeftDialog(
+            live,
+            onBack = {
+                state.liveLeft = null
+                state.liveHostDraft = LiveSetup.read(context)
+                state.liveAsHost = true
+                state.liveRoom = live
+            },
+            onEnd = {
+                state.liveLeft = null
+                LiveHosting.ending(context, live.id)
+                state.scope?.launch { LiveHosting.endLeftover(context) }
+            }
+        )
+    }
     state.reporting?.let { target -> Themed(themedDark) { ReportSheet(state, target) { state.reporting = null } } }
     Themed(frame.dark || showLaunch || !onboarded) {
         Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg, tonalElevation = 0.dp, shadowElevation = 0.dp) {
@@ -798,7 +816,6 @@ private fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
         )
         Route.LiveStudio -> LiveStudioScreen(
             onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
-            onWatchLive = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
             onLive = { stream, draft ->
                 state.liveStudioOpen = false
                 state.liveAsHost = true
@@ -1581,8 +1598,8 @@ private fun LivePresenceTicker(state: OrbitState) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()?.let { state.liveCatalog = it }
-                // Finishes ending a live that a crash or a lost signal left open.
-                if (state.liveRoom == null && !state.liveStudioOpen) runCatching { LiveHosting.endLeftover(context) }
+                // A live that a crash or a lost signal left open: tells the server it is over, or offers the way back in.
+                if (state.liveRoom == null && !state.liveStudioOpen) state.liveLeft = runCatching { LiveHosting.leftBehind(context) }.getOrNull()
                 kotlinx.coroutines.delay(if (state.liveRoom != null) 30_000 else 15_000)
             }
         }

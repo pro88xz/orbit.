@@ -9,7 +9,17 @@ import java.util.TimeZone
 import kotlin.math.max
 
 val LIVE_TOPICS = listOf("General", "Music", "Gaming", "Tech", "Q&A", "IRL", "Art")
-val LIVE_SLOW_MODES = listOf(0, 3, 10)
+val LIVE_SLOW_MODES = listOf(0, 5, 15, 30)
+
+/** Who can watch. [id] is what the server stores, and the server is what keeps the others out. */
+internal enum class LiveAudience(val id: String, val label: String, val hint: String) {
+    Public("public", "Public", "Anyone on Orbit"),
+    Followers("followers", "Followers", "People who follow you"),
+    Friends("friends", "Friends", "People you follow who follow you back"),
+    Adults("adults", "Adults only", "People aged 18 or over");
+
+    companion object { fun of(id: String): LiveAudience = entries.firstOrNull { it.id == id } ?: Public }
+}
 
 enum class LiveRole { Host, Cohost, Viewer;
     val wire: String get() = name.lowercase()
@@ -61,7 +71,13 @@ data class LiveStream(
     /** Why it ended: "host", "quiet" when the host was not heard from for two minutes, "replaced" by a newer one, "orbit" by a reviewer. */
     val endReason: String? = null,
     /** Off means only the host and moderators can comment. */
-    val commentsOn: Boolean = true
+    val commentsOn: Boolean = true,
+    /** Whether the host takes questions. Null when their app is an older one that keeps the questions itself. */
+    val asksOpen: Boolean? = null,
+    /** Where the cover is, see [LiveCover]. Blank without one. */
+    val cover: String = "",
+    /** A line people read once, when they come in. */
+    val rules: String = ""
 ) {
     val live: Boolean get() = status == "live"
 }
@@ -132,8 +148,20 @@ internal data class LiveStudioDraft(
     val frontCamera: Boolean = true,
     val torch: Boolean = false,
     val micOn: Boolean = true,
-    val cameraOn: Boolean = true
+    val cameraOn: Boolean = true,
+    /** Where the cover was uploaded to, or blank. */
+    val cover: String = "",
+    val plan: LivePlan = LivePlan(),
+    val rules: String = "",
+    val commentsOn: Boolean = true,
+    val tellFollowers: Boolean = true
 )
+
+/** What a host got ready before going live. Each part starts with one tap. */
+internal data class LivePlan(val question: String = "", val pollQuestion: String = "", val pollOptions: List<String> = emptyList()) {
+    val hasPoll: Boolean get() = LiveLogic.validPoll(pollQuestion, pollOptions)
+    val empty: Boolean get() = question.isBlank() && !hasPoll
+}
 
 internal data class LiveSummary(
     val durationMs: Long,
@@ -220,7 +248,10 @@ internal object LiveLogic {
         startedAt = o.optString("started_at"),
         endedAt = o.optString("ended_at").takeIf { it.isNotBlank() && it != "null" },
         endReason = o.optString("end_reason").takeIf { it.isNotBlank() && it != "null" },
-        commentsOn = o.optString("who_can_comment") != "none"
+        commentsOn = o.optString("who_can_comment") != "none",
+        asksOpen = if (o.isNull("asks_open")) null else o.optBoolean("asks_open"),
+        cover = o.optString("cover").takeIf { it != "null" }.orEmpty(),
+        rules = o.optString("rules").takeIf { it != "null" }.orEmpty()
     )
 
     fun parseMessage(o: JSONObject) = LiveMessage(
@@ -444,6 +475,20 @@ internal object LiveLogic {
             messages = messages,
             endReason = stream.endReason
         )
+    }
+
+    fun connectionWords(quality: LiveQuality, reconnecting: Boolean, error: String?): String = when {
+        reconnecting -> "Reconnecting"
+        !error.isNullOrBlank() -> "Couldn't connect"
+        quality == LiveQuality.Poor || quality == LiveQuality.Lost -> "Weak. Move closer to your Wi-Fi, or turn the camera off"
+        else -> "Good"
+    }
+
+    /** What to weigh up before ending. */
+    fun endWords(answered: Int, most: Int, watching: Int): String = when {
+        answered > 0 -> "You answered ${if (answered == 1) "1 question" else "$answered questions"} with ${if (most == 1) "1 person" else "$most people"} watching at once."
+        watching > 0 -> if (watching == 1) "1 person is with you." else "$watching people are with you."
+        else -> "You can keep it open while people arrive."
     }
 
     /** A line for a live that didn't end the usual way. Null when there is nothing to explain. */

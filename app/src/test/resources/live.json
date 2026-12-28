@@ -1,163 +1,163 @@
 {
- "live": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
- "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZoV3mrTtcAiBDn+ynQN5eoUXBXSNpc379zhRJDqcFOwyJSf0VenmPQt5c70NcoQLmswIBEKFmoklDCTJQ9D3UA==",
+ "live": "72201c1a-0926-4307-b253-e7cd76f3165a",
+ "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
  "viewer": {
   "me": {
    "vote": 1,
    "banned": false
   },
-  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZoV3mrTtcAiBDn+ynQN5eoUXBXSNpc379zhRJDqcFOwyJSf0VenmPQt5c70NcoQLmswIBEKFmoklDCTJQ9D3UA==",
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
   "rev": 5,
   "seq": 11,
   "chat": [
    {
-    "id": "b5ba5463-c746-40ed-9a72-99bdc04912bd",
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
     "seq": 1,
     "body": "hello",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.323965+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "260f2288-525c-4e5e-bc2b-cf19d95d1dfc",
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
     "seq": 2,
     "body": "lap 0",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.35831+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "78c4640f-4a99-439e-b89b-2c418b15ca04",
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
     "seq": 3,
     "body": "lap 1",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.08505+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "641b3660-3db4-42cd-8a9a-fdefcce62f4a",
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
     "seq": 4,
     "body": "lap 2",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.691169+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "e81a4c47-1e26-4649-b7b7-bd1eea1efac8",
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
     "seq": 5,
     "body": "lap 3",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.294599+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "21b057e2-6bff-4abd-a472-81b244d20d59",
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
     "seq": 6,
     "body": "lap 4",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.898073+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "7b34e3eb-4b16-4e9a-aa62-c00085c563d0",
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
     "seq": 7,
     "body": "lap 5",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:54.501284+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "c45c2021-0f3b-4340-ba63-fda4aa744efe",
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
     "seq": 8,
     "body": "lap 6",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.128389+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "f299c0f8-13fc-4e8b-bec7-e55cf4be979b",
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
     "seq": 9,
     "body": "lap 7",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.730493+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "849d3c43-e0a6-4439-849d-7d27907fac5d",
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
     "seq": 10,
     "body": "once",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:56.334194+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "63664415-57ce-450d-83ef-219da5700a34",
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
     "seq": 11,
     "body": "Kushɛ-o 👋🏾 “rice”",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:59.234845+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    }
   ],
   "room": {
    "poll": {
-    "id": "71cae616-36e0-4a0b-b5d6-846fecb64f49",
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
     "counts": [
      0,
      1
     ],
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
     "options": [
      "Yes",
      "No"
     ],
     "question": "Rice or cassava?",
     "is_active": true,
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:57.723499+00:00"
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
    },
    "guests": [],
    "stream": {
-    "id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
     "title": "Rice",
     "topic": "General",
     "status": "live",
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
-    "room_name": "orbit-44a2d25c-6032-4db2-808e-b0cc9ab0bdf5",
-    "started_at": "2026-12-28T10:43:47.490724+00:00",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
     "visibility": "public",
     "host_handle": "ama",
     "allow_guests": true,
@@ -175,134 +175,135 @@
   "me": {
    "banned": false
   },
-  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZoV3mrTtcAiBDn+ynQN5eoUXBXSNpc379zhRJDqcFOwyJSf0VenmPQt5c70NcoQLmswIBEKFmoklDCTJQ9D3UA==",
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
   "rev": 5,
   "seq": 11,
   "chat": [
    {
-    "id": "b5ba5463-c746-40ed-9a72-99bdc04912bd",
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
     "seq": 1,
     "body": "hello",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.323965+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "260f2288-525c-4e5e-bc2b-cf19d95d1dfc",
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
     "seq": 2,
     "body": "lap 0",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.35831+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "78c4640f-4a99-439e-b89b-2c418b15ca04",
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
     "seq": 3,
     "body": "lap 1",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.08505+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "641b3660-3db4-42cd-8a9a-fdefcce62f4a",
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
     "seq": 4,
     "body": "lap 2",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.691169+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "e81a4c47-1e26-4649-b7b7-bd1eea1efac8",
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
     "seq": 5,
     "body": "lap 3",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.294599+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "21b057e2-6bff-4abd-a472-81b244d20d59",
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
     "seq": 6,
     "body": "lap 4",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.898073+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "7b34e3eb-4b16-4e9a-aa62-c00085c563d0",
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
     "seq": 7,
     "body": "lap 5",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:54.501284+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "c45c2021-0f3b-4340-ba63-fda4aa744efe",
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
     "seq": 8,
     "body": "lap 6",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.128389+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "f299c0f8-13fc-4e8b-bec7-e55cf4be979b",
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
     "seq": 9,
     "body": "lap 7",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.730493+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "849d3c43-e0a6-4439-849d-7d27907fac5d",
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
     "seq": 10,
     "body": "once",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:56.334194+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "63664415-57ce-450d-83ef-219da5700a34",
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
     "seq": 11,
     "body": "Kushɛ-o 👋🏾 “rice”",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:59.234845+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    }
   ],
   "desk": {
    "log": [],
+   "asks": [],
    "held": [],
    "mods": [],
    "muted": [],
@@ -311,30 +312,30 @@
   },
   "room": {
    "poll": {
-    "id": "71cae616-36e0-4a0b-b5d6-846fecb64f49",
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
     "counts": [
      0,
      1
     ],
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
     "options": [
      "Yes",
      "No"
     ],
     "question": "Rice or cassava?",
     "is_active": true,
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:57.723499+00:00"
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
    },
    "guests": [],
    "stream": {
-    "id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
     "title": "Rice",
     "topic": "General",
     "status": "live",
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
-    "room_name": "orbit-44a2d25c-6032-4db2-808e-b0cc9ab0bdf5",
-    "started_at": "2026-12-28T10:43:47.490724+00:00",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
     "visibility": "public",
     "host_handle": "ama",
     "allow_guests": true,
@@ -349,187 +350,187 @@
   "reset": true,
   "asking": [
    {
-    "id": "98eb1bd1-0fef-457d-9885-1b21536f95fa",
+    "id": "8ee980c0-79f2-402c-beda-296461eb28c6",
     "status": "requested",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "updated_at": "2026-12-28T10:43:57.726816+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "updated_at": "2026-12-28T11:52:18.335388+00:00",
     "user_handle": "cal",
-    "requested_at": "2026-12-28T10:43:57.726816+00:00"
+    "requested_at": "2026-12-28T11:52:18.335388+00:00"
    }
   ]
  },
- "chat": "{\"s\":\"MEYCIQDAOUPYgpUvdyKqzau7ZawScvhznjJmRgco/KMZ5nY78AIhAKJ8S3vdHIsR0JRGL6+y0hnnXaC9QQB7OfgI80MRmamn\",\"b\":\"{\\\"r\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"f\\\":10,\\\"t\\\":11,\\\"c\\\":[{\\\"id\\\":\\\"63664415-57ce-450d-83ef-219da5700a34\\\",\\\"seq\\\":11,\\\"body\\\":\\\"Kushɛ-o 👋🏾 “rice”\\\",\\\"state\\\":\\\"shown\\\",\\\"user_id\\\":\\\"098ab043-9ebc-4a8f-b558-e99703a0909a\\\",\\\"stream_id\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"created_at\\\":\\\"2026-12-28T10:43:59.234845+00:00\\\",\\\"author_role\\\":\\\"viewer\\\",\\\"author_handle\\\":\\\"cal\\\"}]}\"}",
- "room": "{\"s\":\"MEUCIEOzEogohfiYlsq3PmrJotWOd3/yMlvtrF8KRAgEINLzAiEA/v44Ywc1KostQSkQmbaUWKHPKNG5EUZJTbJwKpIlW7w=\",\"b\":\"{\\\"r\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"v\\\":5,\\\"d\\\":{\\\"poll\\\":{\\\"id\\\":\\\"71cae616-36e0-4a0b-b5d6-846fecb64f49\\\",\\\"counts\\\":[0,1],\\\"host_id\\\":\\\"cbafd660-06d0-41ea-a026-e7d229740d6d\\\",\\\"options\\\":[\\\"Yes\\\",\\\"No\\\"],\\\"question\\\":\\\"Rice or cassava?\\\",\\\"is_active\\\":true,\\\"stream_id\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"created_at\\\":\\\"2026-12-28T10:43:57.723499+00:00\\\"},\\\"guests\\\":[],\\\"stream\\\":{\\\"id\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"title\\\":\\\"Rice\\\",\\\"topic\\\":\\\"General\\\",\\\"status\\\":\\\"live\\\",\\\"host_id\\\":\\\"cbafd660-06d0-41ea-a026-e7d229740d6d\\\",\\\"room_name\\\":\\\"orbit-44a2d25c-6032-4db2-808e-b0cc9ab0bdf5\\\",\\\"started_at\\\":\\\"2026-12-28T10:43:47.490724+00:00\\\",\\\"visibility\\\":\\\"public\\\",\\\"host_handle\\\":\\\"ama\\\",\\\"allow_guests\\\":true,\\\"peak_viewers\\\":0,\\\"viewer_count\\\":0,\\\"total_reactions\\\":0,\\\"who_can_comment\\\":\\\"everyone\\\",\\\"slow_mode_seconds\\\":0}}}\"}",
- "desk": "{\"s\":\"MEUCIQCL6rRaqqRXY11CbXvEm3IpXLOTnWucDDvxhHuoDbZXOwIgPNVu2InFY4IZ5IgtjA8CS43j0J+EYnnD+KZ9fe2OmWo=\",\"b\":\"{\\\"r\\\":\\\"26901de3-9b02-4f71-96e0-2fa34b6ee451\\\",\\\"v\\\":7,\\\"g\\\":{\\\"log\\\":[{\\\"at\\\":\\\"2026-12-28T10:44:00.463122+00:00\\\",\\\"by\\\":\\\"ama\\\",\\\"id\\\":1,\\\"who\\\":\\\"ben\\\",\\\"what\\\":\\\"mod_on\\\"}],\\\"held\\\":[{\\\"id\\\":\\\"029fbaca-e8b8-449c-9063-1cb3649f4c41\\\",\\\"body\\\":\\\"r0tten egg\\\",\\\"word\\\":\\\"rotten\\\",\\\"handle\\\":\\\"dee\\\",\\\"user_id\\\":\\\"0a512143-8966-4010-90f7-1efa70e194c9\\\"}],\\\"mods\\\":[{\\\"handle\\\":\\\"ben\\\",\\\"user_id\\\":\\\"55d9f764-96f1-4035-b2ae-57a42b4214dd\\\"}],\\\"muted\\\":[],\\\"removed\\\":[],\\\"held_count\\\":1}}\"}",
+ "chat": "{\"s\":\"MEUCIGBfrBa/oC/PlTStqyFWYr3jXKHnOWGL5SAoKwM9Fky3AiEAkSa1JsfGZBGA9EiWoScnkrHtg2c39lUoStI/nqn7sb8=\",\"b\":\"{\\\"r\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"f\\\":10,\\\"t\\\":11,\\\"c\\\":[{\\\"id\\\":\\\"a63fbf34-e05e-4a20-a0ba-eea3963c343b\\\",\\\"seq\\\":11,\\\"body\\\":\\\"Kushɛ-o 👋🏾 “rice”\\\",\\\"state\\\":\\\"shown\\\",\\\"user_id\\\":\\\"7845005c-96b9-47e8-9c33-2aab711db19d\\\",\\\"stream_id\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"created_at\\\":\\\"2026-12-28T11:52:19.845098+00:00\\\",\\\"author_role\\\":\\\"viewer\\\",\\\"author_handle\\\":\\\"cal\\\"}]}\"}",
+ "room": "{\"s\":\"MEQCIHMMVYSkJT9s7P9pWMr5spIX58kDZfvYTy7Bxgc8rCOpAiBQZsw0tWL/qEaklHr/yYz+wa7o/6tIhPdSOcjBUxEMoA==\",\"b\":\"{\\\"r\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"v\\\":5,\\\"d\\\":{\\\"poll\\\":{\\\"id\\\":\\\"eca55c8c-3441-4320-adca-7d3af5d2049a\\\",\\\"counts\\\":[0,1],\\\"host_id\\\":\\\"aa569537-bf5e-4123-ab22-4942299b14ea\\\",\\\"options\\\":[\\\"Yes\\\",\\\"No\\\"],\\\"question\\\":\\\"Rice or cassava?\\\",\\\"is_active\\\":true,\\\"stream_id\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"created_at\\\":\\\"2026-12-28T11:52:18.33199+00:00\\\"},\\\"guests\\\":[],\\\"stream\\\":{\\\"id\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"title\\\":\\\"Rice\\\",\\\"topic\\\":\\\"General\\\",\\\"status\\\":\\\"live\\\",\\\"host_id\\\":\\\"aa569537-bf5e-4123-ab22-4942299b14ea\\\",\\\"room_name\\\":\\\"orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32\\\",\\\"started_at\\\":\\\"2026-12-28T11:52:08.170653+00:00\\\",\\\"visibility\\\":\\\"public\\\",\\\"host_handle\\\":\\\"ama\\\",\\\"allow_guests\\\":true,\\\"peak_viewers\\\":0,\\\"viewer_count\\\":0,\\\"total_reactions\\\":0,\\\"who_can_comment\\\":\\\"everyone\\\",\\\"slow_mode_seconds\\\":0}}}\"}",
+ "desk": "{\"s\":\"MEYCIQD3ySpWMtJbg/5By9533qgvdvKv3p1yocWc+MRyOk0wqgIhAJmOvYSj2n/3m9N79ctyqY/31QD4N0/+cgvBofGjGJE4\",\"b\":\"{\\\"r\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"v\\\":7,\\\"g\\\":{\\\"log\\\":[{\\\"at\\\":\\\"2026-12-28T11:52:20.494003+00:00\\\",\\\"by\\\":\\\"ama\\\",\\\"id\\\":1,\\\"who\\\":\\\"ben\\\",\\\"what\\\":\\\"mod_on\\\"}],\\\"asks\\\":[],\\\"held\\\":[{\\\"id\\\":\\\"342a3f11-cd11-4d30-ba5b-25ae3be902bd\\\",\\\"body\\\":\\\"r0tten egg\\\",\\\"word\\\":\\\"rotten\\\",\\\"handle\\\":\\\"dee\\\",\\\"user_id\\\":\\\"1d6447f1-54a5-4a7b-a7af-a1986e75ce06\\\"}],\\\"mods\\\":[{\\\"handle\\\":\\\"ben\\\",\\\"user_id\\\":\\\"6a6e2e68-ca18-4b25-bf2c-279176f6ddf2\\\"}],\\\"muted\\\":[],\\\"removed\\\":[],\\\"held_count\\\":1}}\"}",
  "quiet": {
   "me": {
-   "muted": 299390,
+   "muted": 299388,
    "banned": false
   },
-  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZoV3mrTtcAiBDn+ynQN5eoUXBXSNpc379zhRJDqcFOwyJSf0VenmPQt5c70NcoQLmswIBEKFmoklDCTJQ9D3UA==",
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
   "rev": 10,
   "seq": 11,
   "chat": [
    {
-    "id": "b5ba5463-c746-40ed-9a72-99bdc04912bd",
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
     "seq": 1,
     "body": "hello",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.323965+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "260f2288-525c-4e5e-bc2b-cf19d95d1dfc",
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
     "seq": 2,
     "body": "lap 0",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.35831+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "78c4640f-4a99-439e-b89b-2c418b15ca04",
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
     "seq": 3,
     "body": "lap 1",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.08505+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "641b3660-3db4-42cd-8a9a-fdefcce62f4a",
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
     "seq": 4,
     "body": "lap 2",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.691169+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "e81a4c47-1e26-4649-b7b7-bd1eea1efac8",
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
     "seq": 5,
     "body": "lap 3",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.294599+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "21b057e2-6bff-4abd-a472-81b244d20d59",
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
     "seq": 6,
     "body": "lap 4",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.898073+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "7b34e3eb-4b16-4e9a-aa62-c00085c563d0",
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
     "seq": 7,
     "body": "lap 5",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:54.501284+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "c45c2021-0f3b-4340-ba63-fda4aa744efe",
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
     "seq": 8,
     "body": "lap 6",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.128389+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "f299c0f8-13fc-4e8b-bec7-e55cf4be979b",
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
     "seq": 9,
     "body": "lap 7",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.730493+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "849d3c43-e0a6-4439-849d-7d27907fac5d",
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
     "seq": 10,
     "body": "once",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:56.334194+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "029fbaca-e8b8-449c-9063-1cb3649f4c41",
-    "seq": 11,
-    "body": "r0tten egg",
-    "state": "held",
-    "user_id": "0a512143-8966-4010-90f7-1efa70e194c9",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:44:01.667025+00:00",
-    "author_role": "viewer",
-    "author_handle": "dee"
-   },
-   {
-    "id": "63664415-57ce-450d-83ef-219da5700a34",
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
     "seq": 11,
     "body": "Kushɛ-o 👋🏾 “rice”",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:59.234845+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
+   },
+   {
+    "id": "342a3f11-cd11-4d30-ba5b-25ae3be902bd",
+    "seq": 11,
+    "body": "r0tten egg",
+    "state": "held",
+    "user_id": "1d6447f1-54a5-4a7b-a7af-a1986e75ce06",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:21.699698+00:00",
+    "author_role": "viewer",
+    "author_handle": "dee"
    }
   ],
   "room": {
    "poll": {
-    "id": "71cae616-36e0-4a0b-b5d6-846fecb64f49",
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
     "counts": [
      0,
      1
     ],
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
     "options": [
      "Yes",
      "No"
     ],
     "question": "Rice or cassava?",
     "is_active": true,
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:57.723499+00:00"
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
    },
    "guests": [],
    "stream": {
-    "id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
     "title": "Rice",
     "topic": "General",
     "status": "live",
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
-    "room_name": "orbit-44a2d25c-6032-4db2-808e-b0cc9ab0bdf5",
-    "started_at": "2026-12-28T10:43:47.490724+00:00",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
     "visibility": "public",
     "host_handle": "ama",
     "allow_guests": true,
@@ -549,128 +550,128 @@
    "vote": 1,
    "banned": false
   },
-  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZoV3mrTtcAiBDn+ynQN5eoUXBXSNpc379zhRJDqcFOwyJSf0VenmPQt5c70NcoQLmswIBEKFmoklDCTJQ9D3UA==",
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
   "rev": 10,
   "seq": 11,
   "chat": [
    {
-    "id": "b5ba5463-c746-40ed-9a72-99bdc04912bd",
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
     "seq": 1,
     "body": "hello",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.323965+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "260f2288-525c-4e5e-bc2b-cf19d95d1dfc",
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
     "seq": 2,
     "body": "lap 0",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:51.35831+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "78c4640f-4a99-439e-b89b-2c418b15ca04",
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
     "seq": 3,
     "body": "lap 1",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.08505+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "641b3660-3db4-42cd-8a9a-fdefcce62f4a",
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
     "seq": 4,
     "body": "lap 2",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:52.691169+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "e81a4c47-1e26-4649-b7b7-bd1eea1efac8",
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
     "seq": 5,
     "body": "lap 3",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.294599+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "21b057e2-6bff-4abd-a472-81b244d20d59",
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
     "seq": 6,
     "body": "lap 4",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:53.898073+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "7b34e3eb-4b16-4e9a-aa62-c00085c563d0",
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
     "seq": 7,
     "body": "lap 5",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:54.501284+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "c45c2021-0f3b-4340-ba63-fda4aa744efe",
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
     "seq": 8,
     "body": "lap 6",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.128389+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "f299c0f8-13fc-4e8b-bec7-e55cf4be979b",
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
     "seq": 9,
     "body": "lap 7",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:55.730493+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    },
    {
-    "id": "849d3c43-e0a6-4439-849d-7d27907fac5d",
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
     "seq": 10,
     "body": "once",
     "state": "shown",
-    "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:56.334194+00:00",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
     "author_role": "viewer",
     "author_handle": "ben"
    },
    {
-    "id": "63664415-57ce-450d-83ef-219da5700a34",
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
     "seq": 11,
     "body": "Kushɛ-o 👋🏾 “rice”",
     "state": "shown",
-    "user_id": "098ab043-9ebc-4a8f-b558-e99703a0909a",
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:59.234845+00:00",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
     "author_role": "viewer",
     "author_handle": "cal"
    }
@@ -678,13 +679,13 @@
   "desk": {
    "log": [
     {
-     "at": "2026-12-28T10:44:02.909046+00:00",
+     "at": "2026-12-28T11:52:22.91708+00:00",
      "by": "ben",
      "id": 3,
      "what": "comments_off"
     },
     {
-     "at": "2026-12-28T10:44:02.301818+00:00",
+     "at": "2026-12-28T11:52:22.307824+00:00",
      "by": "ben",
      "id": 2,
      "who": "dee",
@@ -692,33 +693,34 @@
      "amount": 5
     },
     {
-     "at": "2026-12-28T10:44:00.463122+00:00",
+     "at": "2026-12-28T11:52:20.494003+00:00",
      "by": "ama",
      "id": 1,
      "who": "ben",
      "what": "mod_on"
     }
    ],
+   "asks": [],
    "held": [
     {
-     "id": "029fbaca-e8b8-449c-9063-1cb3649f4c41",
+     "id": "342a3f11-cd11-4d30-ba5b-25ae3be902bd",
      "body": "r0tten egg",
      "word": "rotten",
      "handle": "dee",
-     "user_id": "0a512143-8966-4010-90f7-1efa70e194c9"
+     "user_id": "1d6447f1-54a5-4a7b-a7af-a1986e75ce06"
     }
    ],
    "mods": [
     {
      "handle": "ben",
-     "user_id": "55d9f764-96f1-4035-b2ae-57a42b4214dd"
+     "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2"
     }
    ],
    "muted": [
     {
-     "ms": 299386,
+     "ms": 299384,
      "handle": "dee",
-     "user_id": "0a512143-8966-4010-90f7-1efa70e194c9"
+     "user_id": "1d6447f1-54a5-4a7b-a7af-a1986e75ce06"
     }
    ],
    "removed": [],
@@ -726,30 +728,30 @@
   },
   "room": {
    "poll": {
-    "id": "71cae616-36e0-4a0b-b5d6-846fecb64f49",
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
     "counts": [
      0,
      1
     ],
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
     "options": [
      "Yes",
      "No"
     ],
     "question": "Rice or cassava?",
     "is_active": true,
-    "stream_id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
-    "created_at": "2026-12-28T10:43:57.723499+00:00"
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
    },
    "guests": [],
    "stream": {
-    "id": "26901de3-9b02-4f71-96e0-2fa34b6ee451",
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
     "title": "Rice",
     "topic": "General",
     "status": "live",
-    "host_id": "cbafd660-06d0-41ea-a026-e7d229740d6d",
-    "room_name": "orbit-44a2d25c-6032-4db2-808e-b0cc9ab0bdf5",
-    "started_at": "2026-12-28T10:43:47.490724+00:00",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
     "visibility": "public",
     "host_handle": "ama",
     "allow_guests": true,
@@ -762,5 +764,476 @@
   },
   "every": 25000,
   "reset": true
- }
+ },
+ "hush": "{\"s\":\"MEQCIG704p1xLzzbWKNiuowXhwzFnqZKNzbO/Xu1ueoJCrfxAiBKA7pcQpWd7POv55yvxhneWwqmrZ+OnpLNO/JpndVODw==\",\"b\":\"{\\\"r\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"v\\\":17,\\\"d\\\":{\\\"asks\\\":{\\\"top\\\":[{\\\"id\\\":\\\"66dd66cf-a6b8-42f4-a304-2e767e7b337c\\\",\\\"body\\\":\\\"Which pot?\\\",\\\"votes\\\":1,\\\"handle\\\":\\\"cal\\\",\\\"user_id\\\":\\\"7845005c-96b9-47e8-9c33-2aab711db19d\\\"},{\\\"id\\\":\\\"1970d3bc-0883-4f63-b870-0a697f1d03a1\\\",\\\"hush\\\":true,\\\"votes\\\":0},{\\\"id\\\":\\\"96c7cdbf-3bed-41f3-8355-69ed8a14867d\\\",\\\"hush\\\":true,\\\"votes\\\":0}],\\\"line\\\":[\\\"66dd66cf\\\",\\\"1970d3bc\\\",\\\"96c7cdbf\\\"]},\\\"poll\\\":{\\\"id\\\":\\\"eca55c8c-3441-4320-adca-7d3af5d2049a\\\",\\\"counts\\\":[0,1],\\\"host_id\\\":\\\"aa569537-bf5e-4123-ab22-4942299b14ea\\\",\\\"options\\\":[\\\"Yes\\\",\\\"No\\\"],\\\"question\\\":\\\"Rice or cassava?\\\",\\\"is_active\\\":true,\\\"stream_id\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"created_at\\\":\\\"2026-12-28T11:52:18.33199+00:00\\\"},\\\"guests\\\":[],\\\"stream\\\":{\\\"id\\\":\\\"72201c1a-0926-4307-b253-e7cd76f3165a\\\",\\\"cover\\\":\\\"aa569537-bf5e-4123-ab22-4942299b14ea/live-cbc25f9a-b593-47f8-a282-62de367e1575.jpg\\\",\\\"title\\\":\\\"Rice\\\",\\\"topic\\\":\\\"General\\\",\\\"status\\\":\\\"live\\\",\\\"host_id\\\":\\\"aa569537-bf5e-4123-ab22-4942299b14ea\\\",\\\"asks_open\\\":true,\\\"room_name\\\":\\\"orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32\\\",\\\"started_at\\\":\\\"2026-12-28T11:52:08.170653+00:00\\\",\\\"visibility\\\":\\\"public\\\",\\\"host_handle\\\":\\\"ama\\\",\\\"allow_guests\\\":true,\\\"peak_viewers\\\":3,\\\"viewer_count\\\":3,\\\"total_reactions\\\":0,\\\"who_can_comment\\\":\\\"none\\\",\\\"slow_mode_seconds\\\":0}}}\"}",
+ "line": {
+  "me": {
+   "asks": [
+    {
+     "id": "66dd66cf-a6b8-42f4-a304-2e767e7b337c",
+     "body": "Which pot?",
+     "state": "waiting"
+    }
+   ],
+   "seat": "requested",
+   "banned": false,
+   "seat_id": "8ee980c0-79f2-402c-beda-296461eb28c6"
+  },
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
+  "rev": 17,
+  "seq": 11,
+  "chat": [
+   {
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
+    "seq": 1,
+    "body": "hello",
+    "state": "shown",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
+    "author_role": "viewer",
+    "author_handle": "ben"
+   },
+   {
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
+    "seq": 2,
+    "body": "lap 0",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
+    "seq": 3,
+    "body": "lap 1",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
+    "seq": 4,
+    "body": "lap 2",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
+    "seq": 5,
+    "body": "lap 3",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
+    "seq": 6,
+    "body": "lap 4",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
+    "seq": 7,
+    "body": "lap 5",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
+    "seq": 8,
+    "body": "lap 6",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
+    "seq": 9,
+    "body": "lap 7",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
+    "seq": 10,
+    "body": "once",
+    "state": "shown",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
+    "author_role": "viewer",
+    "author_handle": "ben"
+   },
+   {
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
+    "seq": 11,
+    "body": "Kushɛ-o 👋🏾 “rice”",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   }
+  ],
+  "room": {
+   "asks": {
+    "top": [
+     {
+      "id": "66dd66cf-a6b8-42f4-a304-2e767e7b337c",
+      "body": "Which pot?",
+      "votes": 1,
+      "handle": "cal",
+      "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d"
+     },
+     {
+      "id": "1970d3bc-0883-4f63-b870-0a697f1d03a1",
+      "body": "How long does the rice take?",
+      "votes": 0,
+      "handle": "ben",
+      "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2"
+     },
+     {
+      "id": "96c7cdbf-3bed-41f3-8355-69ed8a14867d",
+      "body": "Salt first?",
+      "votes": 0,
+      "handle": "dee",
+      "user_id": "1d6447f1-54a5-4a7b-a7af-a1986e75ce06"
+     }
+    ],
+    "line": [
+     "66dd66cf",
+     "1970d3bc",
+     "96c7cdbf"
+    ]
+   },
+   "poll": {
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
+    "counts": [
+     0,
+     1
+    ],
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "question": "Rice or cassava?",
+    "is_active": true,
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
+   },
+   "guests": [],
+   "stream": {
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "cover": "aa569537-bf5e-4123-ab22-4942299b14ea/live-cbc25f9a-b593-47f8-a282-62de367e1575.jpg",
+    "title": "Rice",
+    "topic": "General",
+    "status": "live",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "asks_open": true,
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
+    "visibility": "public",
+    "host_handle": "ama",
+    "allow_guests": true,
+    "peak_viewers": 3,
+    "viewer_count": 3,
+    "total_reactions": 0,
+    "who_can_comment": "none",
+    "slow_mode_seconds": 0
+   }
+  },
+  "every": 25000,
+  "reset": true
+ },
+ "blocked": {
+  "me": {
+   "mod": true,
+   "asks": [
+    {
+     "id": "1970d3bc-0883-4f63-b870-0a697f1d03a1",
+     "body": "How long does the rice take?",
+     "state": "waiting"
+    }
+   ],
+   "vote": 1,
+   "asked": [
+    "66dd66cf-a6b8-42f4-a304-2e767e7b337c"
+   ],
+   "banned": false
+  },
+  "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnKTmaZzheWqyKpVzUMWvne9snYinUUXuX/t7Whd2WBH0mdnu7e52oCpUKVxQeFLghmHDL27Bv6FZYWZO3MTH+Q==",
+  "rev": 17,
+  "seq": 11,
+  "chat": [
+   {
+    "id": "26f1e707-07d2-47b6-9944-af267accebba",
+    "seq": 1,
+    "body": "hello",
+    "state": "shown",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.947952+00:00",
+    "author_role": "viewer",
+    "author_handle": "ben"
+   },
+   {
+    "id": "5028b0ef-0e8a-4a1f-902d-0b8b927320fb",
+    "seq": 2,
+    "body": "lap 0",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:11.981101+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "3b309698-16bd-41be-b4ae-9037a5cba061",
+    "seq": 3,
+    "body": "lap 1",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:12.708834+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "078a517d-d7ec-49df-b380-2e16032c98ab",
+    "seq": 4,
+    "body": "lap 2",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.309265+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "7f3add06-1f41-4e88-b2b8-1d63fd6bb1c6",
+    "seq": 5,
+    "body": "lap 3",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:13.911479+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "96cfeb90-60f6-4cdd-9980-90abd08258f3",
+    "seq": 6,
+    "body": "lap 4",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:14.513696+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "14422d78-0ad5-400f-919c-57ae381983e6",
+    "seq": 7,
+    "body": "lap 5",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.141186+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "6320b7fb-3bbd-4fff-ab8a-9de934d3b01b",
+    "seq": 8,
+    "body": "lap 6",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:15.741108+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "9e1d7fa1-6464-460b-8628-1488bca7abf3",
+    "seq": 9,
+    "body": "lap 7",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.342884+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   },
+   {
+    "id": "ecc94fbb-7bd7-415c-a474-cec498086d52",
+    "seq": 10,
+    "body": "once",
+    "state": "shown",
+    "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:16.944236+00:00",
+    "author_role": "viewer",
+    "author_handle": "ben"
+   },
+   {
+    "id": "a63fbf34-e05e-4a20-a0ba-eea3963c343b",
+    "seq": 11,
+    "body": "Kushɛ-o 👋🏾 “rice”",
+    "state": "shown",
+    "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d",
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:19.845098+00:00",
+    "author_role": "viewer",
+    "author_handle": "cal"
+   }
+  ],
+  "desk": {
+   "log": [
+    {
+     "at": "2026-12-28T11:52:22.930332+00:00",
+     "by": "ama",
+     "id": 4,
+     "who": "dee",
+     "what": "unmute",
+     "amount": 0
+    },
+    {
+     "at": "2026-12-28T11:52:22.91708+00:00",
+     "by": "ben",
+     "id": 3,
+     "what": "comments_off"
+    },
+    {
+     "at": "2026-12-28T11:52:22.307824+00:00",
+     "by": "ben",
+     "id": 2,
+     "who": "dee",
+     "what": "mute",
+     "amount": 5
+    },
+    {
+     "at": "2026-12-28T11:52:20.494003+00:00",
+     "by": "ama",
+     "id": 1,
+     "who": "ben",
+     "what": "mod_on"
+    }
+   ],
+   "asks": [],
+   "held": [
+    {
+     "id": "342a3f11-cd11-4d30-ba5b-25ae3be902bd",
+     "body": "r0tten egg",
+     "word": "rotten",
+     "handle": "dee",
+     "user_id": "1d6447f1-54a5-4a7b-a7af-a1986e75ce06"
+    }
+   ],
+   "mods": [
+    {
+     "handle": "ben",
+     "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2"
+    }
+   ],
+   "muted": [],
+   "removed": [],
+   "held_count": 1
+  },
+  "room": {
+   "asks": {
+    "top": [
+     {
+      "id": "66dd66cf-a6b8-42f4-a304-2e767e7b337c",
+      "body": "Which pot?",
+      "votes": 1,
+      "handle": "cal",
+      "user_id": "7845005c-96b9-47e8-9c33-2aab711db19d"
+     },
+     {
+      "id": "1970d3bc-0883-4f63-b870-0a697f1d03a1",
+      "body": "How long does the rice take?",
+      "votes": 0,
+      "handle": "ben",
+      "user_id": "6a6e2e68-ca18-4b25-bf2c-279176f6ddf2"
+     }
+    ],
+    "line": [
+     "66dd66cf",
+     "1970d3bc",
+     "96c7cdbf"
+    ]
+   },
+   "poll": {
+    "id": "eca55c8c-3441-4320-adca-7d3af5d2049a",
+    "counts": [
+     0,
+     1
+    ],
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "question": "Rice or cassava?",
+    "is_active": true,
+    "stream_id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "created_at": "2026-12-28T11:52:18.33199+00:00"
+   },
+   "guests": [],
+   "stream": {
+    "id": "72201c1a-0926-4307-b253-e7cd76f3165a",
+    "cover": "aa569537-bf5e-4123-ab22-4942299b14ea/live-cbc25f9a-b593-47f8-a282-62de367e1575.jpg",
+    "title": "Rice",
+    "topic": "General",
+    "status": "live",
+    "host_id": "aa569537-bf5e-4123-ab22-4942299b14ea",
+    "asks_open": true,
+    "room_name": "orbit-68b76ce8-6219-4e9b-ba0d-615da00fde32",
+    "started_at": "2026-12-28T11:52:08.170653+00:00",
+    "visibility": "public",
+    "host_handle": "ama",
+    "allow_guests": true,
+    "peak_viewers": 3,
+    "viewer_count": 3,
+    "total_reactions": 0,
+    "who_can_comment": "none",
+    "slow_mode_seconds": 0
+   }
+  },
+  "every": 25000,
+  "reset": true
+ },
+ "salt": "96c7cdbf-3bed-41f3-8355-69ed8a14867d",
+ "pot": "66dd66cf-a6b8-42f4-a304-2e767e7b337c"
 }
