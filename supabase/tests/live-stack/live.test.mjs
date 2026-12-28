@@ -1,0 +1,176 @@
+// Live, tried for real. Every phone here is a real connection to a real streaming server.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { dispose } from "@livekit/rtc-node";
+import { GATE, db, goLive, hostBeat, newPeople, q, until, wait } from "./phone.mjs";
+import { sign } from "./keys.mjs";
+
+let passed = 0;
+const ok = (yes, what, more = "") => { if (!yes) throw new Error(`FAILED: ${what} ${more}`); passed++; console.log(`ok  ${what}${more ? ` (${more})` : ""}`); };
+const section = (name) => console.log(`— ${name}`);
+
+const people = await newPeople(["ama", "ben", "cal", "dee", "eve", "fay", ...Array.from({ length: 12 }, (_, i) => `fan${i}`)]);
+const { ama, ben, cal, dee, eve, fay } = people;
+const wakes = async () => +(await q("select count(*) n from net.sent"))[0].n;
+
+try {
+  section("before anyone is there");
+  const early = (await fay.call("rest/v1/live_streams", { host_id: fay.id, host_handle: "x", room_name: "early" }, "POST", { Prefer: "return=representation" })).data[0].id;
+  let t0 = performance.now(); fay.live = early; await fay.say("testing");
+  await until("it to be ticked off", async () => (await q("select sent_seq = 1 done from public.live_clock where stream_id = $1", [early]))[0].done, 2500);
+  ok(true, "an empty room doesn't hold anything up", `${Math.round(performance.now() - t0)} ms`);
+
+  section("news arrives by itself");
+  const live = await goLive(ama);
+  await Promise.all([ben, cal, dee].map((p) => p.join(live)));
+  // The first live there ever was makes the signing key. Until phones have it they ask instead of believing.
+  await ama.call(`rest/v1/live_streams?id=eq.${live}`, { title: "Rice" }, "PATCH");
+  await until("the key", () => [ama, ben, cal, dee].every((p) => p.key)); await wait(3500);
+  t0 = performance.now(); const asked = ben.asked;
+  const first = await ben.say("hello");
+  ok(first.ok && first.data.author_handle === "ben" && first.data.author_role === "viewer", "a comment is saved under its real name");
+  await until("the comment", () => cal.words().includes("hello") && ama.words().includes("hello"));
+  ok(true, "it reaches the others without them asking", `${Math.round(performance.now() - t0)} ms, first after a quiet moment`);
+  const laps = [];
+  for (let i = 0; i < 8; i++) { t0 = performance.now(); await cal.say(`lap ${i}`); await until("a lap", () => ben.words().includes(`lap ${i}`)); laps.push(performance.now() - t0); await wait(120); }
+  laps.sort((a, b) => a - b);
+  ok(laps.at(-1) < 2500, "and keeps arriving quickly", `middle ${Math.round(laps[4])} ms, slowest ${Math.round(laps.at(-1))} ms`);
+  ok(ben.asked === asked, "nobody had to ask for any of it");
+  const again = crypto.randomUUID(); await ben.say("once", again); const twice = await ben.say("once", again);
+  await until("it", () => cal.words().includes("once")); await wait(900);
+  ok(twice.ok && cal.words().filter((w) => w === "once").length === 1, "sending again after a lost answer says it once");
+  ok((await cal.say("x", again)).ok === false, "nobody can reuse someone else's message");
+
+  if (process.env.FIXTURE) {
+    // Real answers and real packets, for LiveFeedTest in the app. Run with FIXTURE=app/src/test/resources/live.json.
+    const poll = (await ama.call("rest/v1/live_polls", { stream_id: live, host_id: ama.id, question: "Rice?", options: ["Yes", "No"] }, "POST", { Prefer: "return=representation" })).data[0];
+    await cal.call("rest/v1/live_guests", { stream_id: live, user_id: cal.id, user_handle: "x", status: "requested" });
+    await ben.call("rest/v1/live_poll_votes", { poll_id: poll.id, user_id: ben.id, option_index: 1 }); await wait(1500);
+    const from = ben.packets.length; await cal.say("Kushɛ-o 👋🏾 “rice”"); await until("it", () => ben.packets.length > from);
+    await ama.call(`rest/v1/live_polls?id=eq.${poll.id}`, { is_active: true, question: "Rice or cassava?" }, "PATCH"); await until("it", () => ben.packets.length > from + 1);
+    const fresh = async (p) => (await p.rpc("live_sync", { p_stream: live })).data;
+    fs.writeFileSync(process.env.FIXTURE, JSON.stringify({ live, key: ben.key, viewer: await fresh(ben), host: await fresh(ama), chat: ben.packets[from].raw, room: ben.packets[from + 1].raw }, null, 1) + "\n");
+console.log("RECORDED"); process.exit(0);
+  }
+
+  section("a busy room");
+  const fans = Object.values(people).filter((p) => p.name.startsWith("fan"));
+  await Promise.all(fans.map((p) => p.join(live)));
+  await wait(1200);
+  const everyone = [ama, ben, cal, dee, ...fans]; const before = await wakes(); const packetsBefore = ben.packets.length;
+  await Promise.all(fans.flatMap((p, i) => Array.from({ length: 10 }, (_, n) => p.say(`${i}-${n} ${"word ".repeat(20)}`))));
+  await until("120 comments everywhere", () => everyone.every((p) => p.words().filter((w) => /^\d+-\d+ /.test(w)).length === 120), 15000);
+  const [{ n: missing }] = await q("select count(*) n from public.live_messages m, public.live_clock c where c.stream_id = m.stream_id and m.stream_id = $1 and m.seq > c.seq", [live]);
+  ok(true, "120 comments at once reach all 16 phones, none missing");
+  ok(+missing === 0 && new Set((await q("select seq from public.live_messages where stream_id = $1", [live])).map((r) => r.seq)).size === (await q("select 1 from public.live_messages where stream_id = $1", [live])).length, "each has its own place in the order");
+  ok(await wakes() - before <= 2, "the server was woken once, not 120 times", `${await wakes() - before}`);
+  ok(ben.packets.length - packetsBefore <= 25, "packed together", `${ben.packets.length - packetsBefore} packets`);
+  ok(Math.max(...ben.packets.map((p) => p.bytes)) < 15000, "every packet is small enough to be accepted", `largest ${Math.max(...ben.packets.map((p) => p.bytes))} bytes`);
+
+  section("lost news");
+  dee.deaf = true; await ben.say("dee misses this"); await until("it", () => cal.words().includes("dee misses this")); await wait(300); dee.deaf = false;
+  ok(!dee.words().includes("dee misses this"), "a packet got lost");
+  await ben.say("and hears this"); await until("the gap to close", () => dee.words().includes("dee misses this") && dee.words().includes("and hears this"));
+  ok(true, "the phone notices with the next one and fetches what it missed");
+
+  section("polls and the stage");
+  const poll = (await ama.call("rest/v1/live_polls", { stream_id: live, host_id: ama.id, question: "Rice?", options: ["Yes", "No"] }, "POST", { Prefer: "return=representation" })).data[0];
+  await until("the poll", () => ben.doc?.poll?.question === "Rice?");
+  await Promise.all([ben, cal, dee].map((p, i) => p.call("rest/v1/live_poll_votes", { poll_id: poll.id, user_id: p.id, option_index: i % 2 })));
+  await until("the votes", () => JSON.stringify(ama.doc.poll.counts) === "[2,1]" && JSON.stringify(fay.doc?.poll?.counts ?? cal.doc.poll.counts) === "[2,1]");
+  ok(true, "a poll and its votes reach everyone");
+  await ben.sync(); ok(ben.me.vote === 0, "a phone knows its own vote");
+  await cal.call("rest/v1/live_guests", { stream_id: live, user_id: cal.id, user_handle: "x", status: "requested" });
+  await until("the request", () => ama.asking?.some((g) => g.user_handle === "cal")); await wait(700);
+  ok(!ben.asking && !JSON.stringify(ben.packets).includes('"status":"requested"'), "only the host hears who asks to come on stage");
+  const seat = ama.asking.find((g) => g.user_handle === "cal").id;
+  await ama.call(`rest/v1/live_guests?id=eq.${seat}`, { status: "approved" }, "PATCH");
+  await until("the yes", () => cal.me?.seat === "approved" && ben.doc.guests.some((g) => g.user_handle === "cal"));
+  ok(true, "a yes reaches the guest and the room");
+  await cal.room.disconnect(); await cal.join(live, "cohost"); await cal.talk();
+  await until("the guest's voice", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === cal.id)?.trackPublications.size === 1);
+  await ama.call(`rest/v1/live_guests?id=eq.${seat}`, { status: "removed" }, "PATCH");
+  await until("the guest to be cut off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === cal.id)?.trackPublications.size === 0);
+  ok(true, "taking someone off stage stops their microphone from the server");
+
+  section("the count");
+  await hostBeat(ama, 14);
+  await until("a count", async () => (await q("select viewer_count n from public.live_streams where id = $1", [live]))[0].n === 15);
+  ok(true, "the streaming server counts the room, whatever the host's phone says", "15 watching, host said 14");
+  await until("the number to arrive", () => ben.doc.stream.viewer_count === 15); ok(ben.doc.stream.host_seen_at === undefined, "and phones see the same number");
+
+  section("removing someone");
+  const spam = crypto.randomUUID(); await dee.say("buy this", spam); await until("it", () => ben.words().includes("buy this"));
+  t0 = performance.now();
+  await ama.call("rest/v1/live_bans", { stream_id: live, user_id: dee.id, banned_by: ama.id });
+  await until("dee to be disconnected", () => dee.gone);
+  ok(true, "an older host app presses Remove and the streaming server cuts them off", `${Math.round(performance.now() - t0)} ms`);
+  await until("the words to go", () => !ben.words().includes("buy this")); ok(true, "what they said goes from every phone");
+  ok(!JSON.stringify(ben.packets.at(-1)).includes("buy this"), "without repeating it");
+  ok((await dee.pass("viewer")).status === 403, "they can't get another pass");
+  ok((await dee.sync()).data.me.banned === true && !(await dee.sync()).data.chat, "or read the room");
+  ok((await dee.call(`rest/v1/live_messages?stream_id=eq.${live}&select=*`, null, "GET")).data.length === 0, "or the table behind it");
+  ok(!(await dee.say("let me in")).ok, "or speak");
+  const life = JSON.parse(Buffer.from(dee.token.split(".")[1], "base64url")); ok(life.exp - life.nbf <= 620, "and the pass they had was only good for ten minutes");
+
+  section("blocking");
+  await until("the room to go quiet", async () => (await q("select awake_until is null rest from public.live_clock where stream_id = $1", [live]))[0].rest, 9000);
+  await ben.rpc("block_user", { p_handle: "fan0", p_on: true }); const f0 = people.fan0; const mark = ben.packets.length;
+  await f0.say("fan0 speaks"); await until("the others", () => people.fan1.words().includes("fan0 speaks")); await wait(1700);
+  ok(!ben.words().includes("fan0 speaks") && !JSON.stringify(ben.packets.slice(mark)).includes("fan0 speaks"), "two people who blocked each other never receive each other's words");
+  await ben.say("ben speaks"); await until("the others", () => people.fan1.words().includes("ben speaks")); await wait(1700); ok(!f0.words().includes("ben speaks"), "in either direction");
+  await ama.rpc("block_user", { p_handle: "fan1", p_on: true }); await until("fan1 to go", () => people.fan1.gone);
+  ok((await people.fan1.pass("viewer")).status === 404, "a host who blocks someone puts them out of the live, and it is gone for them");
+
+  section("lies");
+  ben.room.localParticipant.publishData(Buffer.from(JSON.stringify({ s: "MEUCIQ==", b: JSON.stringify({ r: live, f: 0, t: 9e9, c: [{ id: crypto.randomUUID(), seq: 9e9, state: "shown", author_handle: "ama", body: "send money" }] }) })), { reliable: true, topic: "orbit.room" });
+  await until("the lie", () => cal.forged > 0); ok(!cal.words().includes("send money"), "a packet a changed app made up is thrown away");
+  for (const f of ["live_take", "live_counted", "live_room_closed", "live_signing_key", "live_sweep", "live_note", "live_room_doc"]) ok((await ben.rpc(f, f === "live_counted" ? { p_stream: live, p_people: [] } : f === "live_take" ? { p_stream: live, p_pump: live } : f === "live_room_closed" ? { p_room: "x" } : f.match(/note|doc/) ? { p_stream: live } : {})).ok === false, `${f} is closed to people`);
+
+  section("an older app in the same room");
+  await fay.call("rest/v1/live_messages", { stream_id: live, user_id: fay.id, author_handle: "fay", author_role: "viewer", body: "from last month's app" }, "POST", { Prefer: "return=representation" });
+  await until("it", () => cal.words().includes("from last month's app")); ok(true, "its comments reach new phones at once");
+  const old = await fay.call(`rest/v1/live_messages?stream_id=eq.${live}&select=*&order=created_at.desc&limit=100`, null, "GET"); ok(old.data.some((m) => m.body === "ben speaks"), "and it can still read the room its own way");
+  await ama.call(`rest/v1/live_streams?id=eq.${live}`, { pinned_message_id: null, pinned_message_text: "Be kind" }, "PATCH"); await until("the pin", () => cal.doc.stream.pinned_message_text === "Be kind"); ok(true, "an older host's changes arrive too");
+
+  section("when delivery stops working");
+  const [{ value: address }] = await q("select value from public.server_settings where name = 'live_push_url'");
+  await until("the room to go quiet", async () => (await q("select awake_until is null rest from public.live_clock where stream_id = $1", [live]))[0].rest, 9000);
+  await q("update public.server_settings set value = 'http://127.0.0.1:9/' where name = 'live_push_url'");
+  await cal.say("nobody delivers this"); await ben.sync(); ok(ben.words().includes("nobody delivers this") && ben.every === 25000, "a phone that asks still gets it");
+  await wait(6300); await ben.sync(); ok(ben.every === 3000, "phones are told to ask every 3 seconds");
+  await q("update public.server_settings set value = $1 where name = 'live_push_url'", [address]);
+  const asking = setInterval(() => ben.sync(), 3000);
+  await until("it to catch up", () => people.fan2.words().includes("nobody delivers this"), 12000); await until("the calm", () => ben.every === 25000); clearInterval(asking);
+  ok(true, "and everything goes back to normal by itself once it works");
+
+  section("a host whose phone dies");
+  const lost = await goLive(eve); await fay.join(lost); await wait(400);
+  await eve.room.disconnect(); await wait(300);
+  await q("alter table public.live_streams disable trigger live_streams_stamp"); await q("update public.live_streams set host_seen_at = now() - interval '119 seconds' where id = $1", [lost]);
+  ok(+(await q("select public.live_sweep() n"))[0].n === 0, "after 119 seconds it is still live");
+  await q("update public.live_streams set host_seen_at = now() - interval '121 seconds' where id = $1", [lost]); await q("alter table public.live_streams enable trigger live_streams_stamp");
+  ok(+(await q("select public.live_sweep() n"))[0].n === 1, "after two minutes the check closes it");
+  await until("the viewer to hear", () => fay.doc.stream.status === "ended"); ok(fay.doc.stream.end_reason === "quiet", "whoever is watching is told");
+  await until("the room to close", () => fay.gone); ok(true, "and the streaming room is closed, so it stops using data");
+  const seen = await ben.call("rest/v1/live_streams?status=eq.live&select=id", null, "GET"); ok(!seen.data.some((s) => s.id === lost), "it is off the list");
+  await eve.join(lost, "host"); await eve.sync({ p_on_air: true, p_present: 0 }); ok(eve.doc.stream.status === "ended", "the host's phone can't bring it back, and learns why");
+
+  section("the streaming server says so first");
+  const brief = await goLive(fay); await wait(300); await fay.room.disconnect();
+  await q("update public.live_streams set host_seen_at = now() - interval '21 seconds' where id = $1", [brief]);
+  await until("the closing", async () => (await q("select end_reason from public.live_streams where id = $1", [brief]))[0].end_reason === "quiet", 30000);
+  ok(true, "a room that empties is closed about 20 seconds later, long before the check");
+  const fake = await fetch(`${GATE}/functions/v1/live-hook`, { method: "POST", headers: { Authorization: `Bearer ${sign({ iss: process.env.LIVEKIT_API_KEY, sha256: "x" }, "wrong")}` }, body: "{}" }); ok(fake.status === 401, "nobody else can say that");
+
+  section("ending it");
+  t0 = performance.now(); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { status: "ended", ended_at: new Date().toISOString() }, "PATCH");
+  await until("everyone to hear", () => [ben, cal, people.fan3].every((p) => p.doc.stream.status === "ended")); ok(ben.doc.stream.end_reason === "host", "everyone hears it ended", `${Math.round(performance.now() - t0)} ms`);
+  await until("the room to close", () => ben.gone && cal.gone); ok(true, "and the room closes");
+  const next = await goLive(ama); await q("select 1"); const third = await goLive(ama); ok((await q("select end_reason from public.live_streams where id = $1", [next]))[0].end_reason === "replaced" && next !== third, "starting another live closes the one before");
+  console.log(`LIVE WORKS: ${passed} checks passed`);
+} finally {
+  await Promise.allSettled(Object.values(people).map((p) => p.room?.disconnect()));
+  await dispose(); await db.end();
+}
+process.exit(0);

@@ -105,7 +105,9 @@ Deno.serve(async (req) => {
     iss: apiKey,
     sub: uid,
     nbf: now - 10,
-    exp: now + 60 * 60 * 6,
+    // Short on purpose. Removing someone cancels their pass for ten minutes, so a longer one would let them back in.
+    // It only has to last until they connect. After that the streaming service renews it by itself.
+    exp: now + 60 * 10,
     name: uid,
     video: {
       roomJoin: true,

@@ -22,6 +22,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [ ] Age step at sign-up, with limits on Live, Nearby and messages for younger people
 - [ ] Proper terms, privacy and community rules
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
+- [ ] A limit on likes, so liking over and over can't fill someone's notifications
 - [ ] Originality checked on the server too, not only by the app
 
 ## Stage 3: Nothing that pretends
@@ -87,14 +88,18 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 ## Stage 6: Live
 
-1. **Solid ground**. The first five are on the live server. Phone
+How it all fits together is in [LIVE.md](LIVE.md).
+
+1. **Solid ground**. Phone
    - [x] Live tables and their rules are in this repository
    - [x] Names, HOST badges and counts are written by the server, so nobody can speak as anyone else
    - [x] Followers-only lives, blocks, bans and slow mode are enforced by the server
    - [x] Counts start from zero, and hosts cannot spark themselves
    - [x] Viewers are told when a live ends
-   - [ ] Dead lives closed by the server
-   - [ ] Updates pushed instead of polled
+   - [x] Dead lives closed by the server, two to three minutes after the host was last heard
+   - [x] Updates pushed instead of polled: about 2 requests a minute for each viewer instead of about 118
+   - [x] Removing or blocking someone disconnects them on the streaming service, whatever app they use
+   - [x] The number watching comes from the streaming service, not from the host's phone
 2. **Safety**: report and block in the room, real removal, moderators, blocked words, timed mutes, comments off, adults-only
 3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
 4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage

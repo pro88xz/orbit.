@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "dependencies": { "@livekit/rtc-node": "1.2.4", "deno": "2.9.10", "pg": "8.23.1" } }

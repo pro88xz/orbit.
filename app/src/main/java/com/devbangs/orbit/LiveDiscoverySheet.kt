@@ -73,7 +73,7 @@ internal fun LiveDiscoverySheet(
     }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(4000)
+            delay(8000)
             live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull() ?: live
             loading = false
             now = System.currentTimeMillis()

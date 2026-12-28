@@ -7,20 +7,6 @@ import org.junit.Test
 
 class LiveModelsTest {
     @Test
-    fun pollTalliesCountEachOption() {
-        val votes = listOf(
-            LivePollVote("p", "a", 0),
-            LivePollVote("p", "b", 1),
-            LivePollVote("p", "c", 1),
-            LivePollVote("p", "d", 3)
-        )
-        val counts = LiveLogic.pollTallies(3, votes)
-        assertEquals(1, counts[0])
-        assertEquals(2, counts[1])
-        assertEquals(0, counts[2])
-    }
-
-    @Test
     fun pollPercentsSumToOneHundred() {
         val percents = LiveLogic.pollPercents(intArrayOf(1, 1, 1))
         assertEquals(100, percents.sum())

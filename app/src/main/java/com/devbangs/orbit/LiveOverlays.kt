@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -510,15 +511,14 @@ internal fun LiveReactionTrigger(
 @Composable
 internal fun LivePollCard(
     poll: LivePoll,
-    votes: List<LivePollVote>,
+    votes: List<Int>,
     myVote: Int?,
     isHost: Boolean,
     onVote: (Int) -> Unit,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val counts = LiveLogic.pollTallies(poll.options.size, votes)
-    val percents = LiveLogic.pollPercents(counts)
+    val percents = LiveLogic.pollPercents(IntArray(poll.options.size) { votes.getOrElse(it) { 0 } })
     Column(
         modifier
             .widthIn(max = 280.dp)
@@ -673,7 +673,7 @@ internal fun LiveVoiceOnly(handle: String, speaking: Boolean) {
 }
 
 @Composable
-internal fun LiveSummaryCard(summary: LiveSummary, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LiveSummaryCard(summary: LiveSummary, isHost: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier
             .clip(RoundedCornerShape(22.dp))
@@ -683,6 +683,9 @@ internal fun LiveSummaryCard(summary: LiveSummary, onDone: () -> Unit, modifier:
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("Live ended", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        LiveLogic.endedBecause(summary.endReason, isHost)?.let {
+            Text(it, color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = OrbitSpace.xs))
+        }
         Spacer(Modifier.height(16.dp))
         SummaryRow("Duration", formatLiveDuration(summary.durationMs))
         SummaryRow("Peak viewers", LiveLogic.compactCount(summary.peakViewers))

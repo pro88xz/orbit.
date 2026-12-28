@@ -69,11 +69,7 @@ internal object LiveRepository {
             val profile = runCatching { ProfileData.fetchMine(context) }.getOrNull()
             val handle = profile?.optString("username")?.takeIf { it.isNotBlank() } ?: deviceHandle(context)
             val avatar = profile?.optString("avatar_url").orEmpty().takeIf { it.isNotBlank() && it != "null" }
-            // One live per host. A crash can leave an old one behind that still says LIVE.
-            rest(
-                "PATCH", "live_streams?host_id=eq.${s.id}&status=eq.live",
-                JSONObject().put("status", "ended").put("ended_at", LiveLogic.utcNowIso()).toString(), s.token, "return=minimal"
-            )
+            // The server closes any live this host left behind, and starts every count at zero.
             val room = "orbit-${UUID.randomUUID()}"
             val body = JSONObject()
                 .put("host_id", s.id)
@@ -85,8 +81,6 @@ internal object LiveRepository {
                 .put("status", "live")
                 .put("allow_guests", draft.allowGuests)
                 .put("slow_mode_seconds", draft.slowModeSeconds.coerceIn(0, 60))
-                .put("viewer_count", 1)
-                .put("peak_viewers", 1)
             if (avatar != null) body.put("host_avatar_url", avatar)
             val (code, text) = rest("POST", "live_streams", body.toString(), s.token, "return=representation")
             if (code !in 200..299) return@runCatching null
@@ -132,59 +126,23 @@ internal object LiveRepository {
         ok(rest("PATCH", "live_streams?id=eq.${q(streamId)}", body.toString(), s.token, "return=minimal"))
     }
 
-    suspend fun updateViewerCount(context: Context, streamId: String, count: Int): Boolean = withContext(Dispatchers.IO) {
-        val s = session(context) ?: return@withContext false
-        val body = JSONObject().put("p_stream_id", streamId).put("p_count", count.coerceAtLeast(0))
-        ok(rest("POST", "rpc/update_live_viewer_count", body.toString(), s.token))
+    /** Everything that changed in a live since the last time, in one call. For a host it is also the sign that they are on air. */
+    suspend fun catchUp(context: Context, streamId: String, from: LiveAskFrom): Answer<LiveCaughtUp> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("p_stream", streamId).put("p_seq", from.seq ?: JSONObject.NULL).put("p_rev", from.rev ?: JSONObject.NULL)
+            .put("p_on_air", from.onAir).put("p_present", from.present ?: JSONObject.NULL)
+        val reply = authed(context, "live_sync", body)
+        if (ok(reply)) Answer(runCatching { LiveFeedLogic.parseAnswer(reply.second) }.getOrNull()) else Answer(null, TrustApi.refusal(reply))
     }
 
-    suspend fun fetchMessages(context: Context?, streamId: String): List<LiveMessage> = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
-            "GET",
-            "live_messages?stream_id=eq.${q(streamId)}&select=*&order=created_at.desc&limit=100",
-            token = token(context)
-        )
-        if (code !in 200..299) return@withContext emptyList()
-        parseRows(text, LiveLogic::parseMessage)
+    /** [id] is made by this phone. Sending again with the same one after a lost answer never says it twice. */
+    suspend fun say(context: Context, streamId: String, id: String, body: String): Answer<LiveMessage> = withContext(Dispatchers.IO) {
+        val reply = authed(context, "live_say", JSONObject().put("p_stream", streamId).put("p_id", id).put("p_body", LiveLogic.sanitizeBody(body)))
+        if (ok(reply)) Answer(runCatching { LiveLogic.parseMessage(JSONObject(reply.second)) }.getOrNull()) else Answer(null, TrustApi.refusal(reply))
     }
 
-    suspend fun sendMessage(context: Context, stream: LiveStream, body: String, role: LiveRole): LiveMessage? =
-        withContext(Dispatchers.IO) {
-            val s = session(context) ?: return@withContext null
-            val payload = JSONObject()
-                .put("stream_id", stream.id)
-                .put("user_id", s.id)
-                .put("author_handle", deviceHandle(context))
-                .put("author_role", when (role) {
-                    LiveRole.Host -> "host"
-                    LiveRole.Cohost -> "cohost"
-                    LiveRole.Viewer -> "viewer"
-                })
-                .put("body", LiveLogic.sanitizeBody(body))
-            val (code, text) = rest("POST", "live_messages", payload.toString(), s.token, "return=representation")
-            if (code !in 200..299) return@withContext null
-            parseFirst(text, LiveLogic::parseMessage)
-        }
-
-    suspend fun fetchActivePoll(context: Context?, streamId: String): LivePoll? = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
-            "GET",
-            "live_polls?stream_id=eq.${q(streamId)}&is_active=eq.true&select=*&order=created_at.desc&limit=1",
-            token = token(context)
-        )
-        if (code !in 200..299) return@withContext null
-        parseFirst(text, LiveLogic::parsePoll)
-    }
-
-    suspend fun fetchVotes(context: Context?, pollId: String): List<LivePollVote> = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
-            "GET",
-            "live_poll_votes?poll_id=eq.${q(pollId)}&select=poll_id,user_id,option_index",
-            token = token(context)
-        )
-        if (code !in 200..299) return@withContext emptyList()
-        parseRows(text, LiveLogic::parseVote)
-    }
+    private fun authed(context: Context, name: String, body: JSONObject): Pair<Int, String> = runCatching {
+        Session.authedCall(context, "POST", "rest/v1/rpc/$name", "application/json", body.toString().toByteArray())
+    }.getOrDefault(0 to "")
 
     suspend fun launchPoll(context: Context, streamId: String, question: String, options: List<String>): LivePoll? =
         withContext(Dispatchers.IO) {
@@ -235,18 +193,6 @@ internal object LiveRepository {
         )
     }
 
-    /** Null when the list could not be read. An empty stage and a lost signal must not look the same. */
-    suspend fun fetchGuests(context: Context, streamId: String): List<LiveGuest>? = withContext(Dispatchers.IO) {
-        val t = session(context)?.token ?: return@withContext null
-        val (code, text) = rest(
-            "GET",
-            "live_guests?stream_id=eq.${q(streamId)}&select=*&order=requested_at.asc",
-            token = t
-        )
-        if (code !in 200..299) return@withContext null
-        parseRows(text, LiveLogic::parseGuest)
-    }
-
     suspend fun requestSeat(context: Context, streamId: String): LiveGuest? = withContext(Dispatchers.IO) {
         val s = session(context) ?: return@withContext null
         val profile = runCatching { ProfileData.fetchMine(context) }.getOrNull()
@@ -291,16 +237,6 @@ internal object LiveRepository {
             ok(rest("POST", "live_bans", body.toString(), s.token, "return=minimal"))
         }
 
-    suspend fun isBanned(context: Context, streamId: String): Boolean = withContext(Dispatchers.IO) {
-        val s = session(context) ?: return@withContext false
-        val (code, text) = rest(
-            "GET",
-            "live_bans?stream_id=eq.${q(streamId)}&user_id=eq.${s.id}&select=user_id",
-            token = s.token
-        )
-        code in 200..299 && arr(text).length() > 0
-    }
-
     suspend fun incrementReactions(context: Context, streamId: String, delta: Int = 1): Int? =
         withContext(Dispatchers.IO) {
             val s = session(context) ?: return@withContext null
@@ -321,15 +257,4 @@ internal object LiveRepository {
             }.getOrDefault(0 to "")
             LiveLogic.tokenReply(code, text, role)
         }
-
-    suspend fun myGuestRow(context: Context, streamId: String): LiveGuest? = withContext(Dispatchers.IO) {
-        val s = session(context) ?: return@withContext null
-        val (code, text) = rest(
-            "GET",
-            "live_guests?stream_id=eq.${q(streamId)}&user_id=eq.${s.id}&select=*",
-            token = s.token
-        )
-        if (code !in 200..299) return@withContext null
-        parseFirst(text, LiveLogic::parseGuest)
-    }
 }
