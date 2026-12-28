@@ -45,6 +45,10 @@ We don't check every video before it appears. People are responsible for what th
 
 Nothing here takes away rights that the law where you live gives you.
 
+## Reach us
+
+Questions about these terms, or anything else: mebssoftware9@gmail.com
+
 ## When these terms change
 
 If a change matters, Orbit tells you in the app before it counts and asks you again. If you don't agree, you can delete your account.

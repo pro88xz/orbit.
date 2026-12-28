@@ -83,12 +83,24 @@ internal fun LegalText(lines: List<LegalLine>) {
                 LegalKind.Heading -> Text(line.text, color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.padding(top = OrbitSpace.xl, bottom = OrbitSpace.xs))
                 LegalKind.Point -> Row(Modifier.padding(vertical = OrbitSpace.xxs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                     Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.muted))
-                    Text(line.text, color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp)
+                    Text(withAddress(line.text), color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp)
                 }
-                LegalKind.Words -> Text(line.text, color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp, modifier = Modifier.padding(vertical = OrbitSpace.xxs))
+                LegalKind.Words -> Text(withAddress(line.text), color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp, modifier = Modifier.padding(vertical = OrbitSpace.xxs))
             }
         }
     }
+}
+
+private val ADDRESS = Regex("[A-Za-z0-9._-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+")
+
+/** An email address in a page opens the phone's mail app. */
+@Composable
+private fun withAddress(text: String) = buildAnnotatedString {
+    val c = OrbitTheme.colors
+    val at = ADDRESS.find(text) ?: return@buildAnnotatedString append(text)
+    append(text.substring(0, at.range.first))
+    withLink(LinkAnnotation.Url("mailto:${at.value}", TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)))) { append(at.value) }
+    append(text.substring(at.range.last + 1))
 }
 
 /** What going on means, with each page one tap away. */

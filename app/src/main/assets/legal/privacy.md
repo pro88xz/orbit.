@@ -48,7 +48,7 @@ Under 13, there is no account. From 13 to 17, only friends can message you, you 
 
 If an account says its owner is under 13, nobody else can see it from that moment. It is deleted after 14 days, unless the owner asks us to correct the date.
 
-If you are a parent and your child under 13 has an account, press Report on their profile and tell us.
+If you are a parent and your child under 13 has an account, write to us or press Report on their profile.
 
 ## How long
 
@@ -62,7 +62,11 @@ If you are a parent and your child under 13 has an account, press Report on thei
 - See and change your profile, your settings and who sees your videos, in the app.
 - Correct your date of birth in Settings, under Account.
 - Delete your account in Settings, under Account. No waiting and no questions.
-- Depending on where you live, you may also have the right to a copy of your data, or to complain to a data protection office.
+- Depending on where you live, you may also have the right to a copy of your data, or to complain to a data protection office. Write to us and we will help.
+
+## Reach us
+
+Anything about your data, or a child's account: mebssoftware9@gmail.com
 
 ## When this page changes
 

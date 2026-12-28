@@ -55,3 +55,4 @@ Don't sell drugs, weapons or stolen things, and don't show people how to commit 
 - A person looks at reports. Danger to children and danger to life go first.
 - Depending on how bad it is, we remove it, give a warning, or pause the account.
 - You always see the rule and the reason, and you can ask for another look.
+- If you can't use the app, write to mebssoftware9@gmail.com.

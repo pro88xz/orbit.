@@ -58,6 +58,8 @@ class AgesTest {
         assertTrue("< $MIN_AGE then 'child'" in schema); assertTrue("< $GROWN_UP then 'teen'" in schema); assertTrue("told_at + interval '14 days'" in schema)
         fun text(d: LegalDoc) = pages.getValue(d).joinToString("\n") { it.text }
         listOf(LegalDoc.Terms, LegalDoc.Privacy).forEach { assertTrue("deleted after 14 days" in text(it)); assertTrue("you can't be on camera in a live, and Nearby stays off" in text(it)) }
+        // One way to reach a person, the same on every page.
+        assertEquals(1, LegalDoc.entries.map { d -> Regex("[\\w.-]+@[\\w.-]+\\w").findAll(text(d)).map { it.value }.toList().also { assertTrue("${d.name} has no address", it.isNotEmpty()) } }.flatten().distinct().size)
         assertTrue("13 or older" in text(LegalDoc.Terms)); assertTrue("aged 13 and over" in text(LegalDoc.Rules))
         // Everything a person can report has a rule to go with it.
         val rule = mapOf(
