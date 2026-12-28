@@ -38,9 +38,13 @@ open=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\"
 is "$(status "$(jq -er .post.video_url <<<"$open")")" 200 "posting a public video works, and anyone can play it"
 path="uploads/$IA/ci.mp4"
 curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" -H "Cache-Control: private, no-store" --data-binary @/tmp/v.mp4
-post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\",\"cover_ms\":400}")
+post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\",\"cover_ms\":400,\"captions\":[{\"s\":0,\"e\":700,\"t\":\"Hello\"}]}")
 url=$(jq -er .post.video_url <<<"$post"); id=$(jq -er .post.id <<<"$post")
 is "$(jq -r .post.cover_ms <<<"$post") $(jq -r .post.cover_ms <<<"$open")" "400 null" "a chosen cover is kept, and an older app posts without one"
+is "$(jq -c '.post.captions|map([.s,.e,.t])' <<<"$post") $(jq -c .post.captions <<<"$open")" '[[0,700,"Hello"]] null' "captions are kept, and an older app posts without them"
+is "$(rpc "$TA" set_captions "{\"p_post\":\"$id\",\"p_captions\":[{\"s\":0,\"e\":500,\"t\":\"Fixed\"}]}" | jq -r '.captions[0].t')" Fixed "the maker can fix captions after posting"
+c=$(status -X POST "$SUPABASE_URL/rest/v1/rpc/set_captions" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_post\":\"$id\",\"p_captions\":[]}")
+is "$([ "$c" -ge 400 ] && echo no)" no "nobody else can"
 is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TA")" 200 "the author can play a friends video"
 is "$([ "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB")" = 200 ] && echo open || echo shut)" shut "a stranger cannot"
 is "$([ "$(status "$url")" = 200 ] && echo open || echo shut)" shut "the bare address does not open"

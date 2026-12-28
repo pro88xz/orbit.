@@ -132,10 +132,14 @@ internal data class VideoEdit(
     /** How loud the video's own sound is, when [sound] is on, and what plays along with it. */
     val voice: Float = 1f, val track: AddedSound? = null,
     /** The moment to use as the cover, counted from the start of the original, so trimming doesn't shift it. */
-    val coverMs: Long? = null
+    val coverMs: Long? = null,
+    /** What is said, also counted from the start of the original. People can switch it off, so it is never drawn into the video. */
+    val captions: List<CaptionLine> = emptyList()
 ) {
-    /** What the file itself is made from. Choosing a cover changes nothing in the video. */
-    val forFile: VideoEdit get() = if (coverMs == null) this else copy(coverMs = null)
+    /** What the file itself is made from. A cover and captions go beside the video and change nothing in it. */
+    val forFile: VideoEdit get() = if (coverMs == null && captions.isEmpty()) this else copy(coverMs = null, captions = emptyList())
+    /** Nothing here that anyone would miss. */
+    val blank: Boolean get() = untouched && coverMs == null && captions.isEmpty()
 
     /** The cover, counted from the start of what is posted. Null when none was chosen, or when it was trimmed away. */
     fun coverInPost(durationMs: Long): Int? = coverMs?.let { it - startMs }?.takeIf { it >= 0 && it < keptMs(durationMs) }?.toInt()
@@ -148,7 +152,7 @@ internal data class VideoEdit(
 
     fun encode(): String = JSONObject()
         .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound).put("voice", voice.toDouble())
-        .put("cover", coverMs).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs) })
+        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs) })
         .put("texts", JSONArray().also { all ->
             texts.forEach { t ->
                 all.put(
@@ -174,6 +178,7 @@ internal data class VideoEdit(
                     )
                 },
                 startMs = o.optLong("start").coerceAtLeast(0L), endMs = o.optLong("end").coerceAtLeast(0L), sound = o.optBoolean("sound", true),
+                captions = Captions.fromJson(o.optJSONArray("captions")),
                 coverMs = if (o.isNull("cover")) null else o.optLong("cover", -1).takeIf { it >= 0 },
                 voice = o.share("voice", 1f).coerceIn(0f, 1f),
                 track = o.optJSONObject("track")?.takeIf { it.optString("file").isNotBlank() && '/' !in it.optString("file") && it.optLong("length") > 0 }?.let { t ->

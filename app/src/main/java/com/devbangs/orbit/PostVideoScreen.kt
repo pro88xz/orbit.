@@ -184,7 +184,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 val privacy = SupabaseApi.loadPrivacy(context)
                 val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
                 val meta = withContext(Dispatchers.IO) { videoFacts(context, ready) }
-                val cover = edit.coverInPost(withContext(Dispatchers.IO) { videoFacts(context, uri) }.durationMs)
+                val original = withContext(Dispatchers.IO) { videoFacts(context, uri) }.durationMs
                 val post = SupabaseApi.publishVideo(
                     context = context,
                     resolver = context.contentResolver,
@@ -198,7 +198,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     geohash = hash,
                     region = null,
                     visibility = visibility,
-                    coverMs = cover
+                    coverMs = edit.coverInPost(original),
+                    captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original))
                 ) { progress = it }
                 if (visibility == "public") {
                     state.posts = listOf(post) + state.posts.filter { it.key != post.key }
@@ -362,6 +363,11 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Spacer(Modifier.height(8.dp))
                 SettingsPostRow(Ph.GlobeBold, visTitle, visSub) { sheet = PostSheet.Visibility }
                 Hairline()
+                if (!fromWords) {
+                    val lines = edit.captions.size
+                    SettingsPostRow(Ph.SubtitlesBold, "Captions", when (lines) { 0 -> "For people watching without sound"; 1 -> "1 line"; else -> "$lines lines" }) { if (!uploading && !waiting) state.captionsOpen = true }
+                    Hairline()
+                }
                 SettingsPostRow(Ph.ShareNetworkBold, "Share", "Send to people or other apps") { sheet = PostSheet.Share }
                 Hairline()
                 SettingsPostRow(Ph.SealCheckBold, "Original only", "No other app watermarks") { sheet = PostSheet.Original }

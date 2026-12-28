@@ -133,7 +133,8 @@ object SupabaseApi {
         height = o.optInt("height"),
         visibility = o.optString("visibility").ifBlank { "public" },
         removedByOrbit = o.optString("moderation_status") == "rejected",
-        coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms")
+        coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms"),
+        captions = Captions.fromJson(o.optJSONArray("captions"))
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -172,6 +173,7 @@ object SupabaseApi {
         region: String?,
         visibility: String = "public",
         coverMs: Int? = null,
+        captions: List<CaptionLine> = emptyList(),
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
@@ -273,6 +275,7 @@ object SupabaseApi {
         if (!geohash.isNullOrBlank()) payload.put("geohash", geohash)
         if (!region.isNullOrBlank()) payload.put("region", region)
         coverMs?.let { payload.put("cover_ms", it) }
+        if (captions.isNotEmpty()) payload.put("captions", Captions.toJson(captions))
         payload.put("visibility", when (visibility) {
             "friends", "orbit" -> visibility
             else -> "public"
@@ -338,6 +341,12 @@ object SupabaseApi {
         )
         if (code !in 200..299) return@withContext null
         parsePost(JSONObject(text))
+    }
+
+    /** Adds, changes or takes away the captions of a posted video. Null when it didn't work. */
+    suspend fun setCaptions(context: Context, postId: String, lines: List<CaptionLine>): FeedPost? = withContext(Dispatchers.IO) {
+        val (code, text) = rpc(context, "set_captions", JSONObject().put("p_post", postId).put("p_captions", Captions.toJson(lines)))
+        if (code !in 200..299) null else parsePost(JSONObject(text))
     }
 
     suspend fun fetchNearby(context: Context, prefix: String): List<FeedPost> = withContext(Dispatchers.IO) {

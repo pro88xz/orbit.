@@ -132,7 +132,9 @@ data class FeedPost(
     /** Taken down by a reviewer. Only its author still sees it. */
     val removedByOrbit: Boolean = false,
     /** The moment of the video to show before it plays. Null is its opening. */
-    val coverMs: Int? = null
+    val coverMs: Int? = null,
+    /** What is said, for people to read or switch off. */
+    val captions: List<CaptionLine> = emptyList()
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -242,6 +244,9 @@ class OrbitState {
     /** The words behind the picked video, when it is a text post, and whether they are being written now. */
     internal var words by mutableStateOf<TextPost?>(null)
     var writingPost by mutableStateOf(false)
+    /** Writing captions for the picked video, or for one that is already posted. */
+    var captionsOpen by mutableStateOf(false)
+    var captioning by mutableStateOf<FeedPost?>(null)
     private var madeFromWords: java.io.File? = null
 
     private fun forgetWords() {
@@ -249,6 +254,7 @@ class OrbitState {
         madeFromWords = null
         words = null
         writingPost = false
+        captionsOpen = false
     }
 
     /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
@@ -322,6 +328,12 @@ class OrbitState {
         yourOrbitPosts = yourOrbitPosts.map(transform)
         friendsPosts = friendsPosts.map(transform)
         nearbyPosts = nearbyPosts.map(transform)
+    }
+
+    /** Puts the server's new version of a post everywhere this one is shown. */
+    fun replacePost(post: FeedPost) {
+        mapPosts { if (it.id == post.id) post else it }
+        profilePlayerPosts = profilePlayerPosts.map { if (it.id == post.id) post else it }
     }
 
     fun bumpLikes(key: String, delta: Int) {
@@ -503,7 +515,8 @@ private fun OrbitApp() {
     }
     var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
     val viewingPublic = state.publicProfileHandle != null || state.profilePlayerPosts.isNotEmpty()
-    val liveOpen = state.liveDiscoveryOpen || state.liveStudioOpen || state.liveRoom != null
+    // Live, and writing captions for a posted video, cover the whole screen.
+    val liveOpen = state.liveDiscoveryOpen || state.liveStudioOpen || state.liveRoom != null || state.captioning != null
     // Home / Friends stay edge-to-edge even when a sheet hides the bottom bar.
     val feedChrome = !state.searchOpen && !state.settingsOpen && !state.createOpen && !state.editingProfile && !state.followingListOpen && !viewingPublic && !liveOpen
     val nearbySheetOpen = state.nearbyControlsOpen && state.tab == 0
@@ -570,6 +583,7 @@ private fun OrbitApp() {
                     )
                 ) {
                     when {
+                        state.captioning != null -> OrbitTheme(true) { PostedCaptionsScreen(state, state.captioning!!) }
                         state.liveRoom != null -> OrbitTheme(true) {
                             LiveRoomScreen(
                                 start = state.liveRoom!!,
@@ -801,7 +815,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     LaunchedEffect(currentPage) { scrubbing = false }
     val haptic = LocalHapticFeedback.current
     menuFor?.let { post ->
-        PostMenu(context, post.videoUrl, post.id, post.handle, state, onHide = { touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
+        PostMenu(context, post.videoUrl, post.id, post.handle, state, captioned = post.captions.isNotEmpty(), onHide = { touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
     }
     VerticalPager(
         state = pagerState,
@@ -876,6 +890,8 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
                     .graphicsLayer { alpha = chromeAlpha }
                     .padding(start = 18.dp, end = 72.dp, top = 14.dp, bottom = 24.dp)
             ) {
+                // Above the name, so a long description pushes them up and never covers them.
+                if (page == currentPage && Comfort.Captions.on) CaptionOverlay(pool.playerFor(page), p.captions, Modifier.padding(bottom = 10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f),

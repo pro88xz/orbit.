@@ -104,10 +104,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.annotation.OptIn
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.util.UUID
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -120,15 +123,19 @@ import kotlinx.coroutines.withContext
 private val Faint = OrbitBone.copy(alpha = 0.6f)
 private val Line = OrbitBone.copy(alpha = 0.14f)
 
-/** Plays a video over and over, but only the part that is kept. Stops when the app is left. */
+/** Plays the part of a video that is kept, over and over unless [loop] is off. Stops when the app is left. */
+@OptIn(UnstableApi::class)
 @Composable
-internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean): ExoPlayer {
+internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop: Boolean = true): ExoPlayer {
     val context = LocalContext.current
     val now by rememberUpdatedState(edit)
     val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext).build().apply {
+        val builder = ExoPlayer.Builder(context.applicationContext)
+        // A video that is already posted may only open with its maker's sign-in.
+        if (uri.scheme == "https") builder.setMediaSourceFactory(DefaultMediaSourceFactory(heroSourceFactory(context.applicationContext)))
+        builder.build().apply {
             setMediaItem(MediaItem.fromUri(uri))
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = 0f
             playWhenReady = true
             prepare()
@@ -178,7 +185,9 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean): Exo
     LaunchedEffect(player) {
         while (true) {
             val at = player.currentPosition
-            if (player.isPlaying && (at < now.startMs - 250 || (now.endMs > 0 && at >= now.endMs))) player.seekTo(now.startMs)
+            val over = now.endMs > 0 && at >= now.endMs
+            if (player.isPlaying && over && !loop) player.pause()
+            else if (player.isPlaying && (over || at < now.startMs - 250)) player.seekTo(now.startMs)
             delay(40)
         }
     }
@@ -280,7 +289,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     LaunchedEffect(player) {
         while (true) { at = player.currentPosition; playing = player.playWhenReady; delay(50) }
     }
-    BackHandler { when { writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.untouched -> onClose(); else -> leaving = true } }
+    BackHandler { when { writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.blank -> onClose(); else -> leaving = true } }
 
     EditorPage(
         edit, facts, frames, tool, at, playing, writing, adding, still,
@@ -297,7 +306,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         onAddSound = { pickSound.launch("audio/*") },
         onSeek = { player.pause(); player.seekTo(it) },
         onSeekDone = { player.seekTo(edit.startMs); player.play() },
-        onNext = onNext, onClose = { if (edit.untouched) onClose() else leaving = true }
+        onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }
     )
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
@@ -663,7 +672,7 @@ private fun Loudness(icon: ImageVector, label: String, iconDoes: String?, value:
 }
 
 @Composable
-private fun Bar(value: Float, range: ClosedFloatingPointRange<Float>, says: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null, onValue: (Float) -> Unit) = Slider(
+internal fun Bar(value: Float, range: ClosedFloatingPointRange<Float>, says: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null, onValue: (Float) -> Unit) = Slider(
     value, onValue, modifier = modifier.semantics { contentDescription = says }, valueRange = range, onValueChangeFinished = onDone,
     colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = 0.2f))
 )

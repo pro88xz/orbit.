@@ -174,7 +174,7 @@ internal fun SeekBar(
 
 /** Long-press menu. Blocking and muting ask first and can be undone in Settings. */
 @Composable
-internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, handle: String, state: OrbitState, onHide: () -> Unit, onDismiss: () -> Unit) {
+internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, handle: String, state: OrbitState, captioned: Boolean, onHide: () -> Unit, onDismiss: () -> Unit) {
     var pending by remember { mutableStateOf<SafetyAction?>(null) }
     @Composable
     fun Item(label: String, action: () -> Unit) =
@@ -214,7 +214,9 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                     state.scope?.let { SavedCopies.save(context, it, videoUrl, handle, mine = handle == deviceHandle(context)) }
                 }
                 val mine = handle == deviceHandle(context)
+                if (captioned) Item(if (Comfort.Captions.on) "Turn captions off" else "Turn captions on") { Comfort.Captions.set(context, !Comfort.Captions.on) }
                 val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
+                if (mine && post?.id != null) Item(if (post.captions.isEmpty()) "Add captions" else "Change captions") { state.captioning = post }
                 if (mine && post?.id != null) {
                     if (post.removedByOrbit) Item("Why was this removed?") {
                         state.settingsPage = "standing"
