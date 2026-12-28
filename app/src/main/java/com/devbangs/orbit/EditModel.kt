@@ -103,8 +103,23 @@ internal enum class TextCard(val id: String, val label: String) {
  */
 internal data class TextItem(
     val id: String, val text: String, val card: TextCard = TextCard.Plain,
-    val x: Float = 0.5f, val y: Float = 0.38f, val size: Float = 0.075f, val turn: Float = 0f
+    val x: Float = 0.5f, val y: Float = 0.38f, val size: Float = 0.075f, val turn: Float = 0f,
+    /** When it shows, counted from the start of the original. A [toMs] of 0 means up to the end. */
+    val fromMs: Long = 0L, val toMs: Long = 0L,
+    /** What a template suggests writing here. Only the editor shows it, never the finished video. */
+    val ask: String = ""
 ) {
+    val shown: String get() = text.ifBlank { ask }
+    val timed: Boolean get() = fromMs > 0L || toMs > 0L
+
+    /** How much of it is there at a moment, from 0 to 1. Words that come and go fade, so they don't pop. */
+    fun there(ms: Long): Float {
+        if (ms < fromMs || (toMs > 0L && ms >= toMs)) return 0f
+        val coming = if (fromMs > 0L) (ms - fromMs + 1f) / FADE_MS else 1f
+        val going = if (toMs > 0L) (toMs - ms).toFloat() / FADE_MS else 1f
+        return minOf(coming, going, 1f)
+    }
+
     fun moved(dx: Float, dy: Float, zoom: Float, spin: Float): TextItem = copy(
         x = (x + dx).coerceIn(0.05f, 0.95f), y = (y + dy).coerceIn(0.04f, 0.96f),
         size = (size * zoom).coerceIn(MIN_SIZE, MAX_SIZE), turn = turnBy(turn, spin)
@@ -114,6 +129,7 @@ internal data class TextItem(
         const val MAX_LENGTH = 150
         const val MIN_SIZE = 0.035f
         const val MAX_SIZE = 0.24f
+        const val FADE_MS = 160f
         fun turnBy(from: Float, by: Float): Float = ((from + by + 180f).mod(360f)) - 180f
     }
 }
@@ -137,16 +153,18 @@ internal data class VideoEdit(
     val captions: List<CaptionLine> = emptyList()
 ) {
     /** What the file itself is made from. A cover and captions go beside the video and change nothing in it. */
-    val forFile: VideoEdit get() = if (coverMs == null && captions.isEmpty()) this else copy(coverMs = null, captions = emptyList())
+    val forFile: VideoEdit get() = if (coverMs == null && captions.isEmpty() && said.size == texts.size) this else copy(coverMs = null, captions = emptyList(), texts = said)
+    /** The words that will be in the video. A template's empty places are not. */
+    val said: List<TextItem> get() = texts.filter { it.text.isNotBlank() }
     /** Nothing here that anyone would miss. */
-    val blank: Boolean get() = untouched && coverMs == null && captions.isEmpty()
+    val blank: Boolean get() = untouched && texts.isEmpty() && coverMs == null && captions.isEmpty()
 
     /** The cover, counted from the start of what is posted. Null when none was chosen, or when it was trimmed away. */
     fun coverInPost(durationMs: Long): Int? = coverMs?.let { it - startMs }?.takeIf { it >= 0 && it < keptMs(durationMs) }?.toInt()
 
     val voiceVolume: Float get() = if (sound) voice else 0f
     val tint: Tint get() = if (look == Look.Original) Tint.NONE else look.tint.at(strength)
-    val untouched: Boolean get() = (look == Look.Original || strength <= 0f) && texts.isEmpty() && startMs <= 0L && endMs <= 0L && sound && voice >= 1f && track == null
+    val untouched: Boolean get() = (look == Look.Original || strength <= 0f) && said.isEmpty() && startMs <= 0L && endMs <= 0L && sound && voice >= 1f && track == null
 
     fun keptMs(durationMs: Long): Long = ((if (endMs > 0L) minOf(endMs, durationMs) else durationMs) - startMs).coerceAtLeast(0L)
 
@@ -158,6 +176,7 @@ internal data class VideoEdit(
                 all.put(
                     JSONObject().put("id", t.id).put("text", t.text).put("card", t.card.id).put("x", t.x.toDouble())
                         .put("y", t.y.toDouble()).put("size", t.size.toDouble()).put("turn", t.turn.toDouble())
+                        .put("from", t.fromMs).put("to", t.toMs).put("ask", t.ask)
                 )
             }
         }).toString()
@@ -170,11 +189,12 @@ internal data class VideoEdit(
             val all = o.optJSONArray("texts") ?: JSONArray()
             VideoEdit(
                 look = Look.of(o.optString("look")), strength = o.share("strength", 1f).coerceIn(0f, 1f),
-                texts = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.filter { it.optString("text").isNotBlank() }.map { t ->
+                texts = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.filter { it.optString("text").isNotBlank() || it.optString("ask").isNotBlank() }.map { t ->
                     TextItem(
                         t.optString("id"), t.optString("text").take(TextItem.MAX_LENGTH), TextCard.of(t.optString("card")),
                         t.share("x", 0.5f).coerceIn(0f, 1f), t.share("y", 0.38f).coerceIn(0f, 1f),
-                        t.share("size", 0.075f).coerceIn(TextItem.MIN_SIZE, TextItem.MAX_SIZE), t.share("turn", 0f)
+                        t.share("size", 0.075f).coerceIn(TextItem.MIN_SIZE, TextItem.MAX_SIZE), t.share("turn", 0f),
+                        t.optLong("from").coerceAtLeast(0L), t.optLong("to").coerceAtLeast(0L), t.optString("ask").take(TextItem.MAX_LENGTH)
                     )
                 },
                 startMs = o.optLong("start").coerceAtLeast(0L), endMs = o.optLong("end").coerceAtLeast(0L), sound = o.optBoolean("sound", true),

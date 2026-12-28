@@ -51,6 +51,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -196,7 +200,7 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop
 
 /** The video as it will be posted: its look and its words, on the player's own frames. */
 @Composable
-internal fun EditPreview(player: ExoPlayer, edit: VideoEdit, aspect: Float, modifier: Modifier = Modifier, hidden: String? = null) {
+internal fun EditPreview(player: ExoPlayer, edit: VideoEdit, aspect: Float, modifier: Modifier = Modifier, hidden: String? = null, asks: Boolean = false) {
     Box(modifier.aspectRatio(aspect.coerceIn(0.3f, 3f))) {
         AndroidView(
             factory = { TextureView(it).also { view -> view.isOpaque = false; player.setVideoTextureView(view) } },
@@ -207,15 +211,19 @@ internal fun EditPreview(player: ExoPlayer, edit: VideoEdit, aspect: Float, modi
             onRelease = { player.clearVideoTextureView(it) },
             modifier = Modifier.fillMaxSize()
         )
-        Words(edit.texts.filter { it.id != hidden }, Modifier.fillMaxSize())
+        val timed = edit.texts.any { it.timed }
+        val at = remember { mutableLongStateOf(0L) }
+        // Every frame, so words fade as smoothly here as in the finished video. Only when some of them come and go.
+        if (timed) LaunchedEffect(player) { while (true) withFrameMillis { at.longValue = player.currentPosition } }
+        Words(edit.texts.filter { it.id != hidden && (asks || it.text.isNotBlank()) }, Modifier.fillMaxSize(), asks) { if (timed) at.longValue else null }
     }
 }
 
 @Composable
-internal fun Words(items: List<TextItem>, modifier: Modifier = Modifier) {
+internal fun Words(items: List<TextItem>, modifier: Modifier = Modifier, asks: Boolean = false, at: () -> Long? = { null }) {
     if (items.isEmpty()) return
-    Canvas(modifier.semantics { contentDescription = items.joinToString { it.text } }) {
-        drawIntoCanvas { TextPainter.draw(it.nativeCanvas, size.width, size.height, items) }
+    Canvas(modifier.semantics { contentDescription = items.joinToString { it.shown } }) {
+        drawIntoCanvas { TextPainter.draw(it.nativeCanvas, size.width, size.height, items, at(), asks) }
     }
 }
 
@@ -247,7 +255,7 @@ internal suspend fun stills(context: Context, uri: Uri, count: Int, height: Int,
     }
 }
 
-internal enum class EditTool(val label: String) { Looks("Looks"), Text("Text"), Trim("Trim"), Sound("Sound"), Cover("Cover") }
+internal enum class EditTool(val label: String) { Looks("Looks"), Text("Text"), Templates("Templates"), Trim("Trim"), Sound("Sound"), Cover("Cover") }
 
 @Composable
 internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> Unit, onNext: () -> Unit, onClose: () -> Unit, still: Boolean = false) {
@@ -257,6 +265,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     var writing by remember { mutableStateOf<TextItem?>(null) }
     var leaving by remember { mutableStateOf(false) }
     var comparing by remember { mutableStateOf(false) }
+    var playOnAfterwards by remember { mutableStateOf(false) }
     val facts by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
     val frames by produceState(emptyList<Bitmap>(), uri) {
         value = stills(context, uri, 8, 160, exactly = false)
@@ -293,7 +302,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
 
     EditorPage(
         edit, facts, frames, tool, at, playing, writing, adding, still,
-        preview = { modifier -> EditPreview(player, if (comparing) edit.copy(look = Look.Original) else edit, facts?.aspect ?: (9f / 16f), modifier, hidden = writing?.id) },
+        preview = { modifier -> EditPreview(player, if (comparing) edit.copy(look = Look.Original) else edit, facts?.aspect ?: (9f / 16f), modifier, hidden = writing?.id, asks = true) },
         onEdit = ::change,
         onTool = { next ->
             // Choosing a cover holds the video still at that moment. Leaving the panel lets it play again.
@@ -302,6 +311,9 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
             tool = next
         }, onWriting = { writing = it },
         onCompare = { comparing = it },
+        onHold = { holding ->
+            if (holding) { playOnAfterwards = player.playWhenReady; player.pause() } else if (playOnAfterwards) player.play()
+        },
         onPlay = { if (player.playWhenReady) player.pause() else player.play() },
         onAddSound = { pickSound.launch("audio/*") },
         onSeek = { player.pause(); player.seekTo(it) },
@@ -321,7 +333,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
 internal fun EditorPage(
     edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean, still: Boolean,
     preview: @Composable (Modifier) -> Unit,
-    onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit,
+    onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onHold: (Boolean) -> Unit,
     onPlay: () -> Unit, onAddSound: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
 ) {
     val length = facts?.durationMs ?: 0L
@@ -343,14 +355,17 @@ internal fun EditorPage(
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
                 // A cover is chosen on a still picture, with nothing on top of it.
-                Stage(edit, facts?.aspect ?: (9f / 16f), playing || tool == EditTool.Cover, writing != null, preview, onEdit, onWriting, onCompare, onPlay)
+                Stage(edit, facts?.aspect ?: (9f / 16f), at, playing || tool == EditTool.Cover, writing != null, preview, onEdit, onWriting, onCompare, onHold, onPlay)
             }
-            when (tool) {
-                EditTool.Looks -> LooksPanel(edit, frames.getOrNull(frames.size / 2), onEdit)
-                EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
-                EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
-                EditTool.Sound -> SoundPanel(edit, length, adding, onEdit, onAddSound, onSeekDone)
-                else -> Unit
+            Box(Modifier.alpha(chrome)) {
+                when (tool) {
+                    EditTool.Looks -> LooksPanel(edit, frames.getOrNull(frames.size / 2), onEdit)
+                    EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
+                    EditTool.Templates -> if (length > 0) TemplatesPanel(edit, length, frames.getOrNull(frames.size / 2), facts?.aspect ?: (9f / 16f)) { onEdit(it); onSeekDone() }
+                    EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
+                    EditTool.Sound -> SoundPanel(edit, length, adding, onEdit, onAddSound, onSeekDone)
+                    else -> Unit
+                }
             }
             Row(Modifier.fillMaxWidth().alpha(chrome).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xs)) {
                 Tool(Ph.CircleHalfBold, if (edit.look == Look.Original) "Looks" else edit.look.label, tool == EditTool.Looks) { onTool(if (tool == EditTool.Looks) null else EditTool.Looks) }
@@ -359,6 +374,7 @@ internal fun EditorPage(
                     // A second text starts a little lower, so it never hides the first.
                     onWriting(TextItem(UUID.randomUUID().toString(), "", y = (0.3f + 0.12f * (edit.texts.size % 4))))
                 }
+                if (!still) Tool(Ph.StackBold, "Templates", tool == EditTool.Templates) { onTool(if (tool == EditTool.Templates) null else EditTool.Templates) }
                 Tool(Ph.ScissorsBold, "Trim", tool == EditTool.Trim) { onTool(if (tool == EditTool.Trim) null else EditTool.Trim) }
                 val silent = edit.voiceVolume <= 0f && edit.track == null
                 Tool(
@@ -371,10 +387,10 @@ internal fun EditorPage(
         }
         writing?.let { item ->
             WriteOver(
-                item, isNew = edit.texts.none { it.id == item.id }, onItem = onWriting,
+                item, isNew = edit.texts.none { it.id == item.id }, startMs = edit.startMs, endMs = edit.startMs + edit.keptMs(length), onItem = onWriting,
                 onDone = {
                     val said = item.copy(text = item.text.trim())
-                    onEdit(edit.copy(texts = if (said.text.isEmpty()) edit.texts.filter { it.id != said.id } else if (edit.texts.any { it.id == said.id }) edit.texts.map { if (it.id == said.id) said else it } else edit.texts + said))
+                    onEdit(edit.copy(texts = if (said.shown.isEmpty()) edit.texts.filter { it.id != said.id } else if (edit.texts.any { it.id == said.id }) edit.texts.map { if (it.id == said.id) said else it } else edit.texts + said))
                     onWriting(null)
                 },
                 onDelete = { onEdit(edit.copy(texts = edit.texts.filter { it.id != item.id })); onWriting(null) }
@@ -386,10 +402,11 @@ internal fun EditorPage(
 /** The video, and the fingers on it. One finger moves words, two size and turn them, a tap edits them or plays. */
 @Composable
 private fun Stage(
-    edit: VideoEdit, aspect: Float, playing: Boolean, writing: Boolean, preview: @Composable (Modifier) -> Unit,
-    onEdit: (VideoEdit) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onPlay: () -> Unit
+    edit: VideoEdit, aspect: Float, at: Long, playing: Boolean, writing: Boolean, preview: @Composable (Modifier) -> Unit,
+    onEdit: (VideoEdit) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onHold: (Boolean) -> Unit, onPlay: () -> Unit
 ) {
     val now by rememberUpdatedState(edit)
+    val moment by rememberUpdatedState(at)
     val haptic = LocalHapticFeedback.current
     var moving by remember { mutableStateOf<String?>(null) }
     Box(
@@ -401,8 +418,10 @@ private fun Stage(
                     val down = awaitFirstDown()
                     val w = size.width.toFloat(); val h = size.height.toFloat()
                     // The one on top is the one drawn last.
-                    val hit = now.texts.lastOrNull { TextPainter.place(it, w, h).holds(down.position.x, down.position.y, slack) }
+                    val hit = now.texts.lastOrNull { it.there(moment) > 0f && TextPainter.place(it, w, h).holds(down.position.x, down.position.y, slack) }
+                    // Timed by the finger, not by the clock: a busy phone may get round to a quick tap late.
                     val began = down.uptimeMillis
+                    var ended = began
                     var held = false
                     var moved = false
                     var travelled = Offset.Zero
@@ -410,9 +429,15 @@ private fun Stage(
                     while (true) {
                         val event = if (hit == null && !held && !moved) withTimeoutOrNull(280) { awaitPointerEvent() } else awaitPointerEvent()
                         if (event == null) { held = true; onCompare(true); continue }
+                        ended = event.changes.maxOf { it.uptimeMillis }
                         if (event.changes.all { it.changedToUp() || !it.pressed }) break
                         travelled += event.calculatePan()
-                        if (!moved && (travelled.getDistance() > slop || event.changes.count { it.pressed } > 1)) { moved = true; moving = hit?.id }
+                        if (!moved && (travelled.getDistance() > slop || event.changes.count { it.pressed } > 1)) {
+                            moved = true
+                            moving = hit?.id
+                            // Words that come and go would leave from under the finger, so the video waits.
+                            if (hit?.timed == true) onHold(true)
+                        }
                         val id = hit?.id
                         if (moved && id != null && event.calculateCentroid() != Offset.Unspecified) {
                             val pan = event.calculatePan()
@@ -430,8 +455,9 @@ private fun Stage(
                         }
                     }
                     if (held) onCompare(false)
+                    if (moved && hit?.timed == true) onHold(false)
                     moving = null
-                    if (!moved && !held && currentEventTime(began) < 600) if (hit != null) onWriting(now.texts.first { it.id == hit.id }) else onPlay()
+                    if (!moved && !held && ended - began < 600) if (hit != null) onWriting(now.texts.first { it.id == hit.id }) else onPlay()
                     // Straight and centred are what people mean when they are nearly there.
                     if (moved && hit != null) onEdit(now.copy(texts = now.texts.map { t ->
                         if (t.id != hit.id) t else t.copy(x = if (abs(t.x - 0.5f) < 0.012f) 0.5f else t.x, turn = if (abs(t.turn) < 4f) 0f else t.turn)
@@ -446,8 +472,6 @@ private fun Stage(
         ) { Icon(Ph.PlayFill, "Play", tint = OrbitBone, modifier = Modifier.size(28.dp)) }
     }
 }
-
-private fun currentEventTime(since: Long): Long = android.os.SystemClock.uptimeMillis() - since
 
 /** Shows where the feed puts the name, caption and buttons, while words are being moved. */
 @Composable
@@ -471,7 +495,7 @@ private fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean, tint: C
         Box(
             Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.08f)), contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = if (on) OrbitVoid else tint, modifier = Modifier.size(22.dp)) }
-        Text(label, color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 6.dp))
+        Text(label, color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 6.dp).wrapContentWidth(unbounded = true))
     }
 }
 
@@ -518,7 +542,7 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
             Text("${formatScrubTime(edit.startMs)} to ${formatScrubTime(end)}", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, modifier = Modifier.weight(1f))
             if (edit.startMs > 0 || edit.endMs > 0) Text(
                 "Use it all", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold,
-                modifier = Modifier.noRippleClickable(role = Role.Button) { onEdit(edit.copy(startMs = 0, endMs = 0)) }.padding(vertical = OrbitSpace.xs)
+                modifier = Modifier.noRippleClickable(role = Role.Button) { onEdit(edit.copy(startMs = 0, endMs = 0).retimed(edit, length)) }.padding(vertical = OrbitSpace.xs)
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp)) {
@@ -548,7 +572,7 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
                             ms += by / px * length
                             val e = if (now.endMs > 0) now.endMs else length
                             val (s, f) = if (left) trimTo(ms.toLong(), e, length, true) else trimTo(now.startMs, ms.toLong(), length, false)
-                            onEdit(now.copy(startMs = s, endMs = if (f >= length) 0L else f))
+                            onEdit(now.copy(startMs = s, endMs = if (f >= length) 0L else f).retimed(now, length))
                             onSeek(if (left) s else (f - 60).coerceAtLeast(s))
                         }
                     },
@@ -679,7 +703,7 @@ internal fun Bar(value: Float, range: ClosedFloatingPointRange<Float>, says: Str
 
 /** Typing, right over the video, at the size and on the card it will have. */
 @Composable
-private fun WriteOver(item: TextItem, isNew: Boolean, onItem: (TextItem) -> Unit, onDone: () -> Unit, onDelete: () -> Unit) {
+private fun WriteOver(item: TextItem, isNew: Boolean, startMs: Long, endMs: Long, onItem: (TextItem) -> Unit, onDone: () -> Unit, onDelete: () -> Unit) {
     val focus = remember { FocusRequester() }
     var typed by remember(item.id) { mutableStateOf(TextFieldValue(item.text, TextRange(item.text.length))) }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -702,10 +726,11 @@ private fun WriteOver(item: TextItem, isNew: Boolean, onItem: (TextItem) -> Unit
                 modifier = Modifier.focusRequester(focus).clip(RoundedCornerShape(OrbitRadius.input))
                     .background(when (item.card) { TextCard.Plain -> Color.Transparent; TextCard.Dark -> OrbitVoid; TextCard.Light -> OrbitBone })
                     .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs),
-                decorationBox = { field -> Box(contentAlignment = Alignment.Center) { if (item.text.isEmpty()) Text("Say something", color = ink.copy(alpha = 0.6f), fontSize = 28.sp, fontWeight = FontWeight.Bold); field() } }
+                decorationBox = { field -> Box(contentAlignment = Alignment.Center) { if (item.text.isEmpty()) Text(item.ask.ifEmpty { "Say something" }, color = ink.copy(alpha = 0.6f), fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center); field() } }
             )
         }
-        Row(Modifier.fillMaxWidth().padding(OrbitSpace.md), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.CenterHorizontally)) {
+        if (endMs - startMs > 1_000) WhenItShows(item, startMs, endMs, onItem)
+        Row(Modifier.fillMaxWidth().padding(start = OrbitSpace.md, end = OrbitSpace.md, bottom = OrbitSpace.md), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.CenterHorizontally)) {
             TextCard.entries.forEach { card ->
                 val on = card == item.card
                 Text(
@@ -713,6 +738,64 @@ private fun WriteOver(item: TextItem, isNew: Boolean, onItem: (TextItem) -> Unit
                     modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.12f))
                         .noRippleClickable(role = Role.RadioButton) { onItem(item.copy(card = card)) }.padding(horizontal = 14.dp, vertical = 11.dp)
                 )
+            }
+        }
+    }
+}
+
+/** When these words come and go. Both ends of the bar are "from the start" and "to the end". */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WhenItShows(item: TextItem, startMs: Long, endMs: Long, onItem: (TextItem) -> Unit) {
+    val from = maxOf(item.fromMs, startMs); val to = if (item.toMs > 0) minOf(item.toMs, endMs) else endMs
+    Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter)) {
+        Text(
+            if (from <= startMs && to >= endMs) "Shows the whole time" else "Shows from ${formatScrubTime(from - startMs)} to ${formatScrubTime(to - startMs)}",
+            color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular
+        )
+        RangeSlider(
+            from.toFloat().coerceIn(startMs.toFloat(), to.toFloat())..to.toFloat(), { r ->
+                val (a, b) = shownFor(r.start.toLong(), r.endInclusive.toLong(), startMs, endMs, movedStart = r.start.toLong() != from)
+                onItem(item.copy(fromMs = a, toMs = b))
+            }, valueRange = startMs.toFloat()..endMs.toFloat(), modifier = Modifier.semantics { contentDescription = "When these words show" },
+            colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = 0.2f))
+        )
+    }
+}
+
+/** Keeps the two times apart and inside the video. An end that touches the edge is saved as 0, so it follows a later trim. */
+internal fun shownFor(from: Long, to: Long, startMs: Long, endMs: Long, movedStart: Boolean): Pair<Long, Long> {
+    val shortest = minOf(500L, endMs - startMs)
+    val a = if (movedStart) from.coerceIn(startMs, maxOf(startMs, to - shortest)) else from
+    val b = if (movedStart) to else to.coerceIn(minOf(endMs, from + shortest), endMs)
+    return (if (a - startMs < 60) 0L else a) to (if (endMs - b < 60) 0L else b)
+}
+
+@Composable
+private fun TemplatesPanel(edit: VideoEdit, length: Long, frame: Bitmap?, aspect: Float, onEdit: (VideoEdit) -> Unit) {
+    val now = edit.template
+    Column(Modifier.fillMaxWidth().padding(vertical = OrbitSpace.xs)) {
+        Text(
+            if (now == null) "Ready-made words, timing and look." else "Tap words to change them. Empty ones are left out.",
+            color = Faint, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)
+        )
+        val step = with(LocalDensity.current) { (76.dp + OrbitSpace.sm).roundToPx() }
+        val scroll = rememberScrollState(((now?.ordinal ?: 0) * step).coerceAtLeast(0))
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
+            (listOf<Template?>(null) + Template.entries).forEach { template ->
+                val on = template == now
+                Column(
+                    Modifier.width(76.dp).noRippleClickable(role = Role.RadioButton) { if (!on) onEdit(edit.with(template, length)) }, horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val shape = RoundedCornerShape(OrbitRadius.input)
+                    Box(Modifier.size(76.dp, 100.dp).clip(shape).background(OrbitBone.copy(alpha = 0.08f)).border(if (on) 2.dp else 1.dp, if (on) OrbitBone else Line, shape)) {
+                        val look = template?.let { it.look.tint.at(it.strength) } ?: Tint.NONE
+                        frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(look.forScreen()))) }
+                        // Its first words, large enough to tell the templates apart.
+                        template?.items(0, 1000)?.first()?.let { first -> Words(listOf(first.copy(text = first.shown, x = 0.5f, y = 0.3f, size = 0.15f, fromMs = 0, toMs = 0)), Modifier.fillMaxSize()) }
+                    }
+                    Text(template?.label ?: "None", color = if (on) OrbitBone else Faint, fontSize = OrbitType.meta, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 6.dp, bottom = OrbitSpace.xs))
+                }
             }
         }
     }
