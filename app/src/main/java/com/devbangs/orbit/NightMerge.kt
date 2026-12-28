@@ -19,6 +19,14 @@ internal object NightMerge {
     /** A merged picture, and how strong the grain left in it is: known from how the shots differ, so detail can't be mistaken for it. */
     class Merged(val pixels: IntArray, val grain: Float?)
 
+    /** One shot. Handed out a few rows at a time, so a full size one never has to be copied whole. */
+    interface Shot : AutoCloseable {
+        fun rows(top: Int, count: Int, into: IntArray)
+        override fun close() = Unit
+    }
+
+    private const val BAND = 32
+
     private class Grey(val w: Int, val h: Int, val v: ByteArray) {
         fun at(x: Int, y: Int): Int = v[y * w + x].toInt() and 0xFF
     }
@@ -31,51 +39,72 @@ internal object NightMerge {
     }
 
     /**
-     * [frame] gives the pixels of shot 0 until [count]. It is asked for some more than once, so only two shots need
-     * to be in memory at a time.
+     * Merges [count] shots onto shot [lead], which should be the sharpest. [open] is asked for one shot at a time and
+     * each is closed before the next.
      */
-    fun merge(w: Int, h: Int, count: Int, frame: (Int) -> IntArray): Merged {
+    fun merge(w: Int, h: Int, count: Int, lead: Int = 0, open: (Int) -> Shot): Merged {
         require(count > 0)
-        // Hands shake. The sharpest shot leads and the others follow it.
-        val lead = if (count == 1) 0 else (0 until count).maxByOrNull { sharpness(grey(w, h, frame(it))) }!!
-        val base = frame(lead)
-        if (count == 1) return Merged(base.copyOf(), null)
-        val basePyramid = pyramid(grey(w, h, base))
-        val baseSoft = soften(basePyramid[0])
-        val baseTint = soften(tint(w, h, base))
+        if (count == 1) return Merged(IntArray(w * h).also { all -> open(lead).use { it.rows(0, h, all) } }, null)
         val r = ShortArray(w * h); val g = ShortArray(w * h); val b = ShortArray(w * h)
         val weight = ByteArray(w * h)
-        rows(h) { y ->
-            for (i in y * w until (y + 1) * w) {
-                val p = base[i]
-                r[i] = ((p shr 16 and 255) * FULL).toShort()
-                g[i] = ((p shr 8 and 255) * FULL).toShort()
-                b[i] = ((p and 255) * FULL).toShort()
-                weight[i] = FULL.toByte()
+        val base = ByteArray(w * h); val tint = ByteArray(w * h)
+        open(lead).use { shot ->
+            bands(h) { top, rows ->
+                val p = IntArray(w * rows)
+                shot.rows(top, rows, p)
+                for (k in p.indices) {
+                    val i = top * w + k; val c = p[k]
+                    val cr = c shr 16 and 255; val cg = c shr 8 and 255; val cb = c and 255
+                    r[i] = (cr * FULL).toShort(); g[i] = (cg * FULL).toShort(); b[i] = (cb * FULL).toShort()
+                    weight[i] = FULL.toByte()
+                    base[i] = (cr * 77 + cg * 150 + cb * 29 shr 8).toByte()
+                    tint[i] = (128 + (cr - cb) / 2).toByte()
+                }
             }
         }
+        val basePyramid = pyramid(Grey(w, h, base))
+        val baseSoft = soften(basePyramid[0])
+        val baseTint = soften(Grey(w, h, tint))
+        val shotGrey = ByteArray(w * h)
         var grain = 0.0
         for (n in 0 until count) {
             if (n == lead) continue
-            val shot = frame(n)
-            val shotPyramid = pyramid(grey(w, h, shot))
-            val shift = align(basePyramid, shotPyramid)
-            val shotSoft = soften(shotPyramid[0])
-            val shotTint = soften(tint(w, h, shot))
-            val apart = apart(baseSoft, shotSoft, shift)
-            grain += apart / (count - 1)
-            val trust = trust(apart)
-            val trustTint = trust(apart(baseTint, shotTint, shift))
-            rows(h) { y ->
-                eachMoved(w, h, y, shift) { x, sx, sy ->
-                    val i = y * w + x
-                    val t = minOf(trust[abs(baseSoft.at(x, y) - shotSoft.at(sx, sy))], trustTint[abs(baseTint.at(x, y) - shotTint.at(sx, sy))])
-                    if (t > 0) {
-                        val p = shot[sy * w + sx]
-                        r[i] = (r[i] + (p shr 16 and 255) * t).toShort()
-                        g[i] = (g[i] + (p shr 8 and 255) * t).toShort()
-                        b[i] = (b[i] + (p and 255) * t).toShort()
-                        weight[i] = (weight[i] + t).toByte()
+            open(n).use { shot ->
+                bands(h) { top, rows ->
+                    val p = IntArray(w * rows)
+                    shot.rows(top, rows, p)
+                    for (k in p.indices) {
+                        val i = top * w + k; val c = p[k]
+                        val cr = c shr 16 and 255; val cb = c and 255
+                        shotGrey[i] = (cr * 77 + (c shr 8 and 255) * 150 + cb * 29 shr 8).toByte()
+                        tint[i] = (128 + (cr - cb) / 2).toByte()
+                    }
+                }
+                val shotPyramid = pyramid(Grey(w, h, shotGrey))
+                val shift = align(basePyramid, shotPyramid)
+                val shotSoft = soften(shotPyramid[0])
+                val shotTint = soften(Grey(w, h, tint))
+                val apart = apart(baseSoft, shotSoft, shift)
+                grain += apart / (count - 1)
+                val trust = trust(apart)
+                val trustTint = trust(apart(baseTint, shotTint, shift))
+                bands(h) { top, rows ->
+                    // The rows of the other shot this band can reach, wherever its tiles moved to.
+                    val near = maxOf(0, top / TILE - 1) * shift.across until minOf(shift.down, (top + rows) / TILE + 2) * shift.across
+                    val from = (top + near.minOf { shift.dy[it] }).coerceIn(0, h)
+                    val to = (top + rows + near.maxOf { shift.dy[it] }).coerceIn(from, h)
+                    val p = IntArray(w * (to - from))
+                    if (p.isNotEmpty()) shot.rows(from, to - from, p)
+                    for (y in top until top + rows) eachMoved(w, h, y, shift) { x, sx, sy ->
+                        val i = y * w + x
+                        val t = minOf(trust[abs(baseSoft.at(x, y) - shotSoft.at(sx, sy))], trustTint[abs(baseTint.at(x, y) - shotTint.at(sx, sy))])
+                        if (t > 0) {
+                            val c = p[(sy - from) * w + sx]
+                            r[i] = (r[i] + (c shr 16 and 255) * t).toShort()
+                            g[i] = (g[i] + (c shr 8 and 255) * t).toShort()
+                            b[i] = (b[i] + (c and 255) * t).toShort()
+                            weight[i] = (weight[i] + t).toByte()
+                        }
                     }
                 }
             }
@@ -91,6 +120,9 @@ internal object NightMerge {
         // Two grainy shots differ by more than either one's grain, and merging has already averaged most of it away.
         return Merged(out, (grain / sqrt(2.0) / sqrt(count.toDouble())).toFloat())
     }
+
+    private inline fun bands(h: Int, crossinline work: (top: Int, rows: Int) -> Unit) =
+        rows((h + BAND - 1) / BAND) { n -> work(n * BAND, minOf(BAND, h - n * BAND)) }
 
     /** How far two shots differ where nothing moved, which is their grain. */
     private fun apart(base: Grey, shot: Grey, shift: Shift): Double {
@@ -113,14 +145,17 @@ internal object NightMerge {
         val top = fy.toInt().coerceAtMost(s.down - 1)
         val low = (top + 1).coerceAtMost(s.down - 1)
         val ky = fy - top
-        for (x in 0 until w) {
-            val fx = ((x - TILE / 2f) / TILE).coerceIn(0f, s.across - 1f)
+        var start = 0
+        while (start < w) {
+            val end = minOf(w, start + 8)
+            val fx = ((start + 3.5f - TILE / 2f) / TILE).coerceIn(0f, s.across - 1f)
             val left = fx.toInt().coerceAtMost(s.across - 1)
             val right = (left + 1).coerceAtMost(s.across - 1)
             val kx = fx - left
-            val sx = x + between(s.dx, s.across, left, right, top, low, kx, ky)
+            val mx = between(s.dx, s.across, left, right, top, low, kx, ky)
             val sy = y + between(s.dy, s.across, left, right, top, low, kx, ky)
-            if (sx in 0 until w && sy in 0 until h) use(x, sx, sy)
+            if (sy in 0 until h) for (x in maxOf(start, -mx) until minOf(end, w - mx)) use(x, x + mx, sy)
+            start = end
         }
     }
 
@@ -201,24 +236,6 @@ internal object NightMerge {
         return bx to by
     }
 
-    private fun grey(w: Int, h: Int, p: IntArray): Grey {
-        val v = ByteArray(w * h)
-        rows(h) { y ->
-            for (i in y * w until (y + 1) * w) {
-                val c = p[i]
-                v[i] = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29 shr 8).toByte()
-            }
-        }
-        return Grey(w, h, v)
-    }
-
-    /** Red against blue, so a red shirt isn't mistaken for a grey wall that is just as bright. */
-    private fun tint(w: Int, h: Int, p: IntArray): Grey {
-        val v = ByteArray(w * h)
-        rows(h) { y -> for (i in y * w until (y + 1) * w) v[i] = (128 + ((p[i] shr 16 and 255) - (p[i] and 255)) / 2).toByte() }
-        return Grey(w, h, v)
-    }
-
     private fun pyramid(full: Grey): List<Grey> {
         val all = mutableListOf(full)
         while (all.size < 5 && minOf(all.last().w, all.last().h) >= 128) {
@@ -248,9 +265,9 @@ internal object NightMerge {
         return Grey(s.w, s.h, v)
     }
 
-    /** Edge strength on a half size copy, where grain counts for little and shake still shows. */
-    private fun sharpness(full: Grey): Double {
-        val s = pyramid(full).let { it.getOrElse(1) { _ -> it[0] } }
+    /** Edge strength, to find the shot that shook least. Give it small copies, where grain counts for little and shake still shows. */
+    fun sharpness(w: Int, h: Int, p: IntArray): Double {
+        val s = Grey(w, h, ByteArray(w * h) { lightOf(p[it]).roundToInt().toByte() })
         var sum = 0.0
         for (y in 1 until s.h - 1 step 2) for (x in 1 until s.w - 1 step 2) {
             val d = (4 * s.at(x, y) - s.at(x - 1, y) - s.at(x + 1, y) - s.at(x, y - 1) - s.at(x, y + 1)).toDouble()
@@ -262,6 +279,7 @@ internal object NightMerge {
     // ─────────────── Cleaning one picture ───────────────
 
     private const val FINE = 16 // sixteenths of a brightness step
+    private const val OUTLINE = 20f * FINE
     private val SPREAD = intArrayOf(1, 4, 6, 4, 1)
 
     /** How much of the grain measured between shots shows up as fine, medium and coarse detail. */
@@ -293,7 +311,8 @@ internal object NightMerge {
                 red[y * cw + x] = (cr * FINE / 4).roundToInt().toShort()
             }
         }
-        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.5f, 0.4f, 0.1f, 0f), known = grain)
+        for (plane in listOf(blue, red)) dropSpecks(cw, ch, plane)
+        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.7f, 1.1f, 0.5f, 0.1f), known = grain)
         val none = FloatArray(4)
         smooth(cw, ch, blue, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
         smooth(cw, ch, red, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
@@ -348,7 +367,7 @@ internal object NightMerge {
     }
 
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
-    private const val LIFT_TO = 0.77f
+    private const val LIFT_TO = 0.68f
     private const val MOST_LIFT = 2.8f
 
     /**
@@ -382,9 +401,27 @@ internal object NightMerge {
     private fun byte(v: Float) = v.roundToInt().coerceIn(0, 255)
     private fun lightOf(c: Int) = 0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)
 
+    /** Cameras have a few stuck pixels that always show one colour. One that stands out from everything round it is brought back in line. */
+    private fun dropSpecks(w: Int, h: Int, v: ShortArray) {
+        val was = v.copyOf()
+        rows(h - 2) { row ->
+            val y = row + 1
+            for (x in 1 until w - 1) {
+                val i = y * w + x
+                var least = Short.MAX_VALUE; var most = Short.MIN_VALUE
+                for (oy in -w..w step w) for (ox in -1..1) if (oy != 0 || ox != 0) {
+                    val near = was[i + oy + ox]
+                    if (near < least) least = near
+                    if (near > most) most = near
+                }
+                v[i] = was[i].coerceIn(least, most)
+            }
+        }
+    }
+
     private fun smooth(w: Int, h: Int, v: ShortArray, levels: Int, strength: Float, leave: Float, crisp: FloatArray, known: Float? = null) {
         val sum = IntArray(w * h)
-        var now = v.copyOf()
+        var now = v
         for (level in 0 until levels) {
             val gap = 1 shl level
             if (gap * 4 >= minOf(w, h)) break
@@ -409,7 +446,9 @@ internal object NightMerge {
                     val real = if (power <= limit) 0f else (power - limit) / power
                     // Only what is surely an edge is made crisper, or leftover grain would turn into specks.
                     val gain = maxOf(leave, real) + extra * real * real * real * real
-                    sum[y * w + x] += (here * gain).roundToInt()
+                    // A little more edge is crisp, a lot is an outline.
+                    val more = (here * (gain - 1)).coerceIn(-OUTLINE, OUTLINE)
+                    sum[y * w + x] += (if (gain > 1) here + more else here * gain).roundToInt()
                 }
             }
             now = coarse

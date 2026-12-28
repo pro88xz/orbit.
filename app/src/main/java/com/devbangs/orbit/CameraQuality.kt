@@ -4,9 +4,11 @@ import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
@@ -97,8 +99,8 @@ internal object CameraQuality {
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 1.4f
     private const val PATIENCE_MS = 3_000L
-    private const val MERGED_SIDE = 1440
-    private const val NIGHT_SIDE = 2160
+    private const val FULL_SIDE = 2160
+    private const val SMALL_SIDE = 1440
 
     /**
      * Starts the camera with the preview and the [output] covering the same area. A photo is exactly what fills the
@@ -224,35 +226,37 @@ internal object CameraQuality {
         return !memory.isLowRamDevice && memory.memoryClass >= 192
     }
 
+    private fun roomForFullSize(context: Context): Boolean =
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.let { it.memoryClass >= 256 } == true
+
+    /** A photo as the camera packed it, with which part to keep and which way is up. Small enough to hold several. */
+    internal class Shot(val packed: ByteArray, val keep: Rect, val turn: Int)
+
     /** Takes several photos quickly, or one in the phone's own [night] mode. Keeps the ones it got if the camera stops partway. */
-    suspend fun takeShots(context: Context, camera: Camera?, capture: ImageCapture, night: Boolean): List<Bitmap> {
-        if (night || camera == null) return shots(context, capture, if (night) 1 else SHOTS, if (night) NIGHT_SIDE else MERGED_SIDE)
+    suspend fun takeShots(context: Context, camera: Camera?, capture: ImageCapture, night: Boolean): List<Shot> {
+        if (night || camera == null) return shots(context, capture, if (night) 1 else SHOTS)
         askForPlainShots(context, camera, true)
         try {
-            return shots(context, capture, SHOTS, MERGED_SIDE)
+            return shots(context, capture, SHOTS)
         } finally {
             withContext(NonCancellable) { askForPlainShots(context, camera, false) }
         }
     }
 
-    private suspend fun shots(context: Context, capture: ImageCapture, wanted: Int, side: Int): List<Bitmap> {
-        val shots = mutableListOf<Bitmap>()
+    private suspend fun shots(context: Context, capture: ImageCapture, wanted: Int): List<Shot> {
+        val shots = mutableListOf<Shot>()
         val started = System.nanoTime()
         while (shots.size < wanted) {
             if (shots.size >= 3 && (System.nanoTime() - started) / 1_000_000 > PATIENCE_MS) break
             try {
-                val image = shoot(context, capture)
-                val shot = withContext(Dispatchers.Default) { image.use { upright(it, side) } }
-                // The first shot sets the size. One that differs can't be lined up with it.
-                if (shots.isEmpty() || (shot.width == shots[0].width && shot.height == shots[0].height)) shots += shot
-                else break
+                shots += shoot(context, capture).use { image ->
+                    val bytes = image.planes[0].buffer
+                    Shot(ByteArray(bytes.remaining()).also { bytes.get(it) }, Rect(image.cropRect), image.imageInfo.rotationDegrees)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (shots.isEmpty()) throw e
-                break
-            } catch (e: OutOfMemoryError) {
-                if (shots.isEmpty()) throw IllegalStateException("No room for a photo", e)
                 break
             }
         }
@@ -270,20 +274,18 @@ internal object CameraQuality {
         })
     }
 
-    /** The part of a shot the preview showed, the right way up, with a short side of [side] at most. */
-    internal fun upright(image: ImageProxy, side: Int): Bitmap {
-        val full = image.toBitmap()
-        val keep = image.cropRect
-        val turn = image.imageInfo.rotationDegrees
-        val shortSide = minOf(keep.width(), keep.height())
-        val k = minOf(1f, side.toFloat() / shortSide)
-        val sideways = turn % 180 != 0
-        val w = ((if (sideways) keep.height() else keep.width()) * k).roundToInt()
-        val h = ((if (sideways) keep.width() else keep.height()) * k).roundToInt()
+    /** The part of a shot the preview showed, the right way up, with a short side of [side] at most. [small] divides the size, for a quick look. */
+    internal fun upright(shot: Shot, side: Int, small: Int = 1): Bitmap {
+        val full = requireNotNull(BitmapFactory.decodeByteArray(shot.packed, 0, shot.packed.size, BitmapFactory.Options().apply { inSampleSize = small }))
+        val across = shot.keep.width().toFloat() / small; val down = shot.keep.height().toFloat() / small
+        val k = minOf(1f, side.toFloat() / small / minOf(across, down))
+        val sideways = shot.turn % 180 != 0
+        val w = ((if (sideways) down else across) * k).roundToInt()
+        val h = ((if (sideways) across else down) * k).roundToInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val move = Matrix().apply {
-            postTranslate(-keep.exactCenterX(), -keep.exactCenterY())
-            postRotate(turn.toFloat())
+            postTranslate(-shot.keep.exactCenterX() / small, -shot.keep.exactCenterY() / small)
+            postRotate(shot.turn.toFloat())
             postScale(k, k)
             postTranslate(w / 2f, h / 2f)
         }
@@ -292,22 +294,45 @@ internal object CameraQuality {
         return out
     }
 
-    /** Merges the shots, cleans what is left, brightens and saves it. The phone's [night] mode has done its own cleaning. Falls back to one plain shot if the phone runs out of room. */
-    suspend fun finish(context: Context, shots: List<Bitmap>, name: String, night: Boolean): Uri? {
+    private class Opened(val picture: Bitmap) : NightMerge.Shot {
+        override fun rows(top: Int, count: Int, into: IntArray) = picture.getPixels(into, 0, picture.width, 0, top, picture.width, count)
+        override fun close() = picture.recycle()
+    }
+
+    /** Merges the shots, cleans what is left, brightens and saves it. The phone's [night] mode has done its own cleaning. Tries full size first, and smaller if the phone runs out of room. */
+    suspend fun finish(context: Context, shots: List<Shot>, name: String, night: Boolean): Uri? {
         val done = withContext(Dispatchers.Default) {
-            val w = shots[0].width; val h = shots[0].height
-            try {
-                val merged = NightMerge.merge(w, h, shots.size) { n -> IntArray(w * h).also { shots[n].getPixels(it, 0, w, 0, 0, w, h) } }
-                val pixels = merged.pixels
-                if (!night) NightMerge.clean(w, h, pixels, merged.grain)
-                NightMerge.neutral(pixels)
-                NightMerge.brighten(pixels)
-                Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-            } catch (e: OutOfMemoryError) {
-                shots[0]
-            }
+            val sides = if (roomForFullSize(context)) listOf(FULL_SIDE, SMALL_SIDE) else listOf(SMALL_SIDE)
+            sides.firstNotNullOfOrNull { side ->
+                try {
+                    develop(shots, side, night)
+                } catch (e: OutOfMemoryError) {
+                    null
+                }
+            } ?: upright(shots[0], SMALL_SIDE)
         }
         return withContext(Dispatchers.IO) { save(context, done, name) }
+    }
+
+    internal fun develop(shots: List<Shot>, side: Int, night: Boolean): Bitmap {
+        // Hands shake. The sharpest shot leads and the others follow it.
+        val lead = if (shots.size == 1) 0 else shots.indices.maxByOrNull { n ->
+            val look = upright(shots[n], side, small = 4)
+            val p = IntArray(look.width * look.height).also { look.getPixels(it, 0, look.width, 0, 0, look.width, look.height) }
+            NightMerge.sharpness(look.width, look.height, p).also { look.recycle() }
+        }!!
+        val first = upright(shots[lead], side)
+        val w = first.width; val h = first.height
+        // Shots of another size can't be lined up. They all come from one camera, so there shouldn't be any.
+        val same = shots.indices.filter { it == lead || (shots[it].keep == shots[lead].keep && shots[it].turn == shots[lead].turn) }
+        var waiting: Bitmap? = first
+        val merged = NightMerge.merge(w, h, same.size, same.indexOf(lead)) { n ->
+            Opened(waiting?.takeIf { same[n] == lead }?.also { waiting = null } ?: upright(shots[same[n]], side))
+        }
+        if (!night) NightMerge.clean(w, h, merged.pixels, merged.grain)
+        NightMerge.neutral(merged.pixels)
+        NightMerge.brighten(merged.pixels)
+        return Bitmap.createBitmap(merged.pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
     fun photoValues(name: String) = ContentValues().apply {
