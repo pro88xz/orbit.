@@ -120,7 +120,7 @@ internal fun CodePage(
         else {
             if (!accepted) Line(code, "Code", KeyboardType.Number, big = true, onDone = if (what == CodeFor.Confirm) onFinish else null, onValue = onCode)
             if (what == CodeFor.Reset) Row(verticalAlignment = Alignment.CenterVertically) {
-                Line(password, "New password, 6 or more", KeyboardType.Password, Modifier.weight(1f), hidden = !shown, onDone = onFinish, onValue = onPassword)
+                Line(password, "New password, 6+", KeyboardType.Password, Modifier.weight(1f), hidden = !shown, onDone = onFinish, onValue = onPassword)
                 Text(if (shown) "Hide" else "Show", color = c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onShow).padding(OrbitSpace.sm))
             }
         }
