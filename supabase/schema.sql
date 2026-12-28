@@ -943,7 +943,7 @@ create table if not exists public.notifications (
 alter table public.notifications drop constraint if exists notifications_kind_ck;
 alter table public.notifications add constraint notifications_kind_ck
   check (kind in ('like', 'comment', 'comment_like', 'orbit', 'follow', 'message', 'save',
-                  'follow_request', 'follow_accepted', 'penalty', 'report', 'age'));
+                  'follow_request', 'follow_accepted', 'penalty', 'report', 'age', 'launch'));
 create index if not exists notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
 -- For asking whether someone was already told.
 create index if not exists notifications_once_idx on public.notifications (actor_id, kind, recipient_id)
@@ -2165,6 +2165,332 @@ begin
   end loop;
 end $$;
 
+-- ───────────── Launches (Promote) ─────────────
+
+-- A maker sends one of their videos further than it went by itself. It is free, so nothing here knows about money.
+-- A reviewer looks at each launch first. Then, for 1 to 7 days, it gets a place in other people's Discover, always marked.
+-- The app asks for these with launches_next and never gets them from discover_feed, so an app from before launches, which
+-- would show one without its mark, never shows one at all.
+create table if not exists public.launches (
+  id         uuid primary key default gen_random_uuid(),
+  post_id    uuid not null references public.posts(id) on delete cascade,
+  owner_id   uuid not null references public.orbit_profiles(id) on delete cascade,
+  goal       text not null default 'views' check (goal in ('views', 'visits', 'follows')),   -- the button it carries, and what is counted first
+  reach      text not null default 'all' check (reach in ('country', 'all')),
+  country    text check (country ~ '^[A-Z]{2}$'),
+  days       int  not null check (days between 1 and 7),
+  state      text not null default 'check' check (state in ('check', 'run', 'done', 'stopped', 'refused')),
+  why        text,                    -- stopped: 'owner' or 'video'. refused: the rule
+  note       text not null default '' check (char_length(note) <= 500),
+  shown      int  not null default 0, -- only for taking turns. What the maker sees is counted from launch_views
+  created_at timestamptz not null default now(),
+  starts_at  timestamptz,
+  ends_at    timestamptz,
+  ended_at   timestamptz,
+  decided_by uuid references public.orbit_profiles(id) on delete set null,
+  check (reach = 'all' or country is not null)
+);
+create unique index if not exists launches_once_idx on public.launches (post_id) where state in ('check', 'run');
+create index if not exists launches_open_idx on public.launches (state, ends_at) where state in ('check', 'run');
+create index if not exists launches_owner_idx on public.launches (owner_id, created_at desc);
+
+-- Who a launch reached. Once per person, and it goes with their account.
+create table if not exists public.launch_views (
+  launch_id  uuid not null references public.launches(id) on delete cascade,
+  viewer_id  uuid not null references public.orbit_profiles(id) on delete cascade,
+  seen_at    timestamptz not null default now(),
+  visited_at timestamptz,
+  primary key (launch_id, viewer_id)
+);
+create index if not exists launch_views_viewer_idx on public.launch_views (viewer_id, seen_at desc);
+create index if not exists video_views_viewer_idx on public.video_views (viewer_id, viewed_at desc);
+
+-- Countries are only ever added up. Which one a person was in is not kept anywhere.
+create table if not exists public.launch_places (
+  launch_id uuid not null references public.launches(id) on delete cascade,
+  country   text not null,            -- empty when it isn't known
+  people    int  not null default 0,
+  primary key (launch_id, country)
+);
+create table if not exists public.discover_days (
+  day     date not null,
+  country text not null,
+  people  int  not null default 0,
+  primary key (day, country)
+);
+-- The last day somebody opened Discover in an app that can show a launch. It is how Orbit knows how many it can reach.
+create table if not exists public.discover_people (
+  user_id  uuid primary key references public.orbit_profiles(id) on delete cascade,
+  last_day date not null default current_date
+);
+create index if not exists discover_people_day_idx on public.discover_people (last_day);
+alter table public.launches enable row level security;
+alter table public.launch_views enable row level security;
+alter table public.launch_places enable row level security;
+alter table public.discover_days enable row level security;
+alter table public.discover_people enable row level security;
+revoke all on public.launches, public.launch_views, public.launch_places, public.discover_days, public.discover_people from anon, authenticated, public;
+
+-- The country this request came from, as the network in front of the server says. Null when it doesn't say.
+create or replace function public.my_country()
+returns text language plpgsql stable set search_path = public as $$
+declare c text;
+begin
+  c := upper(nullif(current_setting('request.headers', true), '')::jsonb ->> 'cf-ipcountry');
+  return case when c ~ '^[A-Z]{2}$' and c <> 'XX' then c end;
+exception when others then return null;
+end $$;
+
+-- What stands between a video and a launch, or null. The app has words for each. These two are views, so the database can
+-- work through thousands of people or launches in one go. Only the functions below read them.
+create or replace view public.launch_doors as
+  select p.id, case
+    when p.author_id is null or coalesce(p.status, 'published') <> 'published' then 'gone'
+    when coalesce(p.moderation_status, 'published') <> 'published' then 'removed'
+    when public.age_group_on(b.born, current_date) is distinct from 'adult' then 'age'
+    when exists (select 1 from public.moderation_actions m where m.subject_id = p.author_id and m.action = 'suspend' and m.until_at > now()
+                    and m.appeal_status is distinct from 'overturned') then 'paused'
+    when coalesce(s.private_account, false) then 'private'
+    when coalesce(p.visibility, 'public') <> 'public' then 'friends' end as shut
+    from public.posts p left join public.birth_dates b on b.user_id = p.author_id left join public.user_privacy_settings s on s.user_id = p.author_id;
+create or replace function public.launch_blocked(p_post uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce((select coalesce(shut, '') from public.launch_doors where id = p_post), 'gone');
+$$;
+
+-- Who a video may be put in front of: everything they chose in Discover holds here too, and nobody gets a video they have
+-- already watched.
+create or replace view public.launch_people as
+  select p.id as post_id, d.user_id, d.last_day
+    from public.posts p cross join public.discover_people d join public.birth_dates b on b.user_id = d.user_id
+   where public.age_group_on(b.born, current_date) = 'adult' and d.user_id <> p.author_id
+     and not exists (select 1 from public.blocks k where k.blocker_id = d.user_id and k.blocked_id = p.author_id)
+     and not exists (select 1 from public.blocks k where k.blocked_id = d.user_id and k.blocker_id = p.author_id)
+     and not exists (select 1 from public.discover_hidden_creators h where h.user_id = d.user_id and h.creator_id = p.author_id)
+     and not exists (select 1 from public.discover_hidden_videos h where h.user_id = d.user_id and h.post_id = p.id)
+     and not exists (select 1 from public.discover_topics t where t.user_id = d.user_id and t.topic = p.topic and t.level = 0)
+     and not exists (select 1 from public.discover_settings s where s.user_id = d.user_id and p.ai_made and not s.ai_made)
+     and not exists (select 1 from public.video_views v where v.post_id = p.id and v.viewer_id = d.user_id);
+revoke all on public.launch_doors, public.launch_people from anon, authenticated, public;
+
+-- "Track day", or "Your video" when it has no words.
+create or replace function public.launch_name(p public.posts)
+returns text language sql immutable set search_path = public as $$
+  select case when trim(coalesce(p.caption, '')) = '' then 'Your video'
+              else '"' || case when char_length(trim(p.caption)) > 40 then rtrim(left(trim(p.caption), 39)) || '…' else trim(p.caption) end || '"' end;
+$$;
+
+-- Ends what is over, and what may no longer be shown because the video was hidden or taken down. Called by the functions
+-- below, so it needs no timer. A row somebody else is ending is left to them.
+create or replace function public.launches_sweep()
+returns void language plpgsql security definer set search_path = public as $$
+declare l record; n int;
+begin
+  for l in
+    select x.id, x.owner_id, x.post_id, x.ends_at, x.state, public.launch_name(p) as name
+      from public.launches x join public.posts p on p.id = x.post_id join public.launch_doors d on d.id = x.post_id
+     where x.state in ('check', 'run') and ((x.state = 'run' and x.ends_at <= now()) or d.shut is not null)
+       for update of x skip locked
+  loop
+    if l.state = 'run' and l.ends_at <= now() then
+      update public.launches set state = 'done', ended_at = l.ends_at where id = l.id;
+      select count(*) into n from public.launch_views where launch_id = l.id;
+      perform public.notify_system(l.owner_id, 'launch', l.name || ' has finished. ' ||
+        case n when 0 then 'It reached nobody new this time.' when 1 then 'It reached 1 more person.' else 'It reached ' || n || ' more people.' end, l.post_id);
+    else
+      update public.launches set state = 'stopped', why = 'video', ended_at = now() where id = l.id;
+    end if;
+  end loop;
+end $$;
+
+-- What a launch of this video could do, counted and never guessed: how many people who would be shown it came to Discover
+-- in the last 1, 2 … 7 days. `here` is the same for the maker's own country, from the share of visits that came from there.
+create or replace function public.launch_options(p_post uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.posts; c text := public.my_country(); anyone int[]; near int[];
+begin
+  if me is null then raise exception 'Sign in to promote a video'; end if;
+  select * into p from public.posts where id = p_post and author_id = me;
+  if p.id is null then raise exception 'You can only promote your own videos'; end if;
+  with who as materialized (
+    select w.last_day from public.launch_people w where w.post_id = p.id and w.last_day > current_date - 7
+  ), days as (
+    select n, (select count(*) from who where last_day > current_date - n)::int as came,
+           (select sum(v.people) filter (where v.country = c)::numeric / nullif(sum(v.people), 0) from public.discover_days v where v.day > current_date - n) as share
+      from generate_series(1, 7) n
+  )
+  select array_agg(d.came order by n), case when c is not null then array_agg(round(d.came * coalesce(d.share, 0))::int order by n) end
+    into anyone, near from days d;
+  return jsonb_build_object('blocked', nullif(public.launch_blocked(p.id), ''), 'country', c, 'people', anyone, 'here', near,
+    'busy', (select count(*) from public.launches where owner_id = me and state in ('check', 'run')),
+    'on', (select id from public.launches where post_id = p.id and state in ('check', 'run')));
+end $$;
+
+create or replace function public.launch_start(p_post uuid, p_days int, p_reach text default 'all', p_goal text default 'views')
+returns public.launches language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.posts; l public.launches; c text := public.my_country(); stop text;
+begin
+  if me is null then raise exception 'Sign in to promote a video'; end if;
+  -- One at a time for each person, or two taps at once could both be counted as the last one allowed.
+  perform 1 from public.orbit_profiles where id = me for update;
+  perform public.launches_sweep();
+  select * into p from public.posts where id = p_post and author_id = me;
+  if p.id is null then raise exception 'You can only promote your own videos'; end if;
+  -- Asked twice, because the first answer got lost on the way.
+  select * into l from public.launches where post_id = p.id and state in ('check', 'run');
+  if l.id is not null then return l; end if;
+  stop := public.launch_blocked(p.id);
+  if stop <> '' then
+    raise exception '%', case stop
+      when 'age' then 'Promote is for people 18 and over.'
+      when 'paused' then 'Your account is paused. See Account standing in Settings.'
+      when 'private' then 'Your account is private, so only followers could see it. Make it public to promote a video.'
+      when 'friends' then 'Only the people you chose can see this video. Make it public first.'
+      else 'This video can''t be promoted.' end;
+  end if;
+  if coalesce(p_days, 0) not between 1 and 7 then raise exception 'Choose 1 to 7 days.'; end if;
+  if p_reach is null or p_reach not in ('country', 'all') or p_goal is null or p_goal not in ('views', 'visits', 'follows') then raise exception 'That can''t be chosen.'; end if;
+  if p_reach = 'country' and c is null then raise exception 'Orbit can''t tell which country you are in. Choose Everywhere.'; end if;
+  if (select count(*) from public.launches where owner_id = me and state in ('check', 'run')) >= 2 then
+    raise exception 'Two of your videos are already out. Wait for one to finish.';
+  end if;
+  if (select count(*) from public.launches where owner_id = me and created_at > now() - interval '7 days') >= 5 then
+    raise exception 'You have promoted five videos this week. Try again in a few days.';
+  end if;
+  insert into public.launches (post_id, owner_id, goal, reach, country, days)
+  values (p.id, me, p_goal, p_reach, case when p_reach = 'country' then c end, p_days) returning * into l;
+  return l;
+end $$;
+
+create or replace function public.launch_stop(p_launch uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in'; end if;
+  update public.launches set state = 'stopped', why = 'owner', ended_at = now()
+   where id = p_launch and owner_id = auth.uid() and state in ('check', 'run');
+end $$;
+
+-- Up to two launched videos for this person's Discover, or none. No more than one in ten of what they watch in a day, and
+-- each launch once. Whoever has been shown least for the time it has been out goes first, so nobody is left behind.
+create or replace function public.launches_next(p_seen uuid[] default '{}')
+returns table (post public.posts, launch uuid, goal text) language plpgsql security definer set search_path = public set jit = off as $$
+declare me uuid := auth.uid(); c text := public.my_country(); n int; seen uuid[] := coalesce(p_seen, '{}');
+begin
+  if me is null or public.age_group(me) is distinct from 'adult' then return; end if;
+  insert into public.discover_people as d (user_id) values (me)
+    on conflict (user_id) do update set last_day = current_date where d.last_day < current_date;
+  if found then
+    insert into public.discover_days as d values (current_date, coalesce(c, ''), 1) on conflict (day, country) do update set people = d.people + 1;
+    delete from public.discover_days where day < current_date - 30;
+  end if;
+  perform public.launches_sweep();
+  n := least(2, ((select count(*) from public.video_views v where v.viewer_id = me and v.viewed_at > now() - interval '1 day') + 10) / 10
+              - (select count(*) from public.launch_views v where v.viewer_id = me and v.seen_at > now() - interval '1 day'));
+  if n <= 0 then return; end if;
+  if cardinality(seen) > 1000 then seen := seen[cardinality(seen) - 999:]; end if;
+  return query
+    select p, l.id, l.goal from public.launches l join public.posts p on p.id = l.post_id join public.launch_people w on w.post_id = p.id and w.user_id = me
+     where l.state = 'run' and l.ends_at > now() and (l.reach = 'all' or l.country = c)
+       and p.id <> all (seen)
+       and not exists (select 1 from public.launch_views v where v.launch_id = l.id and v.viewer_id = me)
+       and not (l.goal = 'follows' and public.is_following(me, p.author_id)) -- nobody is asked to follow somebody they follow
+       -- Held back while a reviewer has something serious, or something several people said, still to look at.
+       and not exists (select 1 from public.reports r where r.target_kind = 'video' and r.target_id = p.id and r.status = 'open'
+                        having bool_or(r.reason = 'minor_safety') or count(*) >= 3)
+     order by l.shown / greatest(extract(epoch from now() - l.starts_at) / 3600, 1), random()
+     limit n;
+end $$;
+
+-- 'seen' once it has been watched for two seconds, and 'visit' when they went on to the maker's profile. Counted once.
+create or replace function public.launch_did(p_launch uuid, p_what text default 'seen')
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); l public.launches; c text := public.my_country();
+begin
+  if me is null then return; end if;
+  if p_what = 'visit' then
+    update public.launch_views set visited_at = now() where launch_id = p_launch and viewer_id = me and visited_at is null and seen_at > now() - interval '1 day';
+    return;
+  end if;
+  -- One that was on the screen as it ended still counts.
+  select * into l from public.launches where id = p_launch and state in ('run', 'done') and ends_at > now() - interval '1 hour';
+  if l.id is null or l.owner_id = me or public.age_group(me) is distinct from 'adult' or not public.can_view_post(l.post_id)
+     or (l.reach = 'country' and l.country is distinct from c) then return; end if;
+  insert into public.launch_views (launch_id, viewer_id) values (l.id, me) on conflict do nothing;
+  if not found then return; end if;
+  update public.launches set shown = shown + 1 where id = l.id;
+  insert into public.launch_places as p values (l.id, coalesce(c, ''), 1) on conflict (launch_id, country) do update set people = p.people + 1;
+end $$;
+
+-- A maker's launches with what came of them, newest first. One taken back before it started is as if it never was.
+-- Without jit = off Postgres spends 700 ms compiling what then runs in 20.
+create or replace function public.my_launches()
+returns table (launch jsonb, post public.posts) language plpgsql security definer set search_path = public set jit = off as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Sign in to see your launches'; end if;
+  perform public.launches_sweep();
+  return query
+    select jsonb_build_object('id', l.id, 'state', l.state, 'why', l.why, 'note', l.note, 'goal', l.goal, 'reach', l.reach, 'country', l.country,
+             'days', l.days, 'day', d.day, 'created_at', l.created_at, 'starts_at', l.starts_at, 'ends_at', l.ends_at, 'ended_at', l.ended_at,
+             'people', v.people, 'visits', v.visits,
+             -- Somebody who followed or liked within a day of being shown it. Whoever unfollows again no longer counts.
+             'follows', (select count(*) from public.launch_views x join public.follows f on f.follower_id = x.viewer_id and f.followed_id = me
+                          where x.launch_id = l.id and f.created_at between x.seen_at - interval '1 minute' and x.seen_at + interval '1 day'),
+             'likes', (select count(*) from public.launch_views x join public.post_likes k on k.user_id = x.viewer_id and k.post_id = l.post_id
+                        where x.launch_id = l.id and k.created_at between x.seen_at - interval '1 minute' and x.seen_at + interval '1 day'),
+             'by_day', (select coalesce(jsonb_agg((select count(*) from public.launch_views x where x.launch_id = l.id
+                          and x.seen_at >= l.starts_at + make_interval(days => i - 1) and (x.seen_at < l.starts_at + make_interval(days => i) or i = d.day)) order by i), '[]') from generate_series(1, d.day) i),
+             -- What the video did by itself on those same days.
+             'own_by_day', (select coalesce(jsonb_agg((select count(*) from public.video_views w where w.post_id = l.post_id
+                              and w.viewed_at >= l.starts_at + make_interval(days => i - 1) and w.viewed_at < least(l.starts_at + make_interval(days => i), coalesce(l.ended_at, now()))
+                              and not exists (select 1 from public.launch_views x where x.launch_id = l.id and x.viewer_id = w.viewer_id
+                                               and w.viewed_at between x.seen_at - interval '5 minutes' and x.seen_at + interval '5 minutes')) order by i), '[]') from generate_series(1, d.day) i),
+             -- A country is only named once three people were reached there.
+             'places', (select coalesce(jsonb_agg(jsonb_build_object('c', q.c, 'n', q.n) order by q.c is null, q.n desc, q.c), '[]') from (
+                         select case when country <> '' and people >= 3 then country end as c, sum(people) as n from public.launch_places where launch_id = l.id group by 1) q)),
+           p
+      from public.launches l join public.posts p on p.id = l.post_id
+     cross join lateral (select case when l.starts_at is null then 0 else
+         least(l.days, greatest(1, ceil(extract(epoch from coalesce(l.ended_at, now()) - l.starts_at) / 86400)::int)) end as day) d
+     cross join lateral (select count(*) as people, count(x.visited_at) as visits from public.launch_views x where x.launch_id = l.id) v
+     where l.owner_id = me and not (l.state = 'stopped' and l.starts_at is null and l.why = 'owner')
+     order by l.created_at desc limit 50;
+end $$;
+
+-- Waiting for a reviewer, oldest first.
+create or replace function public.launch_queue(p_limit int default 50)
+returns table (launch jsonb, post public.posts) language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  perform public.launches_sweep();
+  return query
+    select jsonb_build_object('id', l.id, 'goal', l.goal, 'reach', l.reach, 'country', l.country, 'days', l.days, 'created_at', l.created_at,
+             'reports', (select count(*) from public.reports r where r.target_kind = 'video' and r.target_id = p.id and r.status = 'open'),
+             'past_actions', (select count(*) from public.moderation_actions m where m.subject_id = l.owner_id and m.action <> 'age' and m.appeal_status is distinct from 'overturned')), p
+      from public.launches l join public.posts p on p.id = l.post_id
+     where l.state = 'check' order by l.created_at limit greatest(1, least(coalesce(p_limit, 50), 100));
+end $$;
+
+-- Saying no to a launch is not a penalty: the video stays where it is, and nothing is written against the account.
+create or replace function public.launch_decide(p_launch uuid, p_ok boolean, p_rule text default 'other', p_note text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare l public.launches; p public.posts;
+begin
+  if not public.is_staff() then raise exception 'Reviewers only'; end if;
+  if p_ok is null then raise exception 'Choose yes or no'; end if;
+  select * into l from public.launches where id = p_launch and state = 'check' for update;
+  if l.id is null then raise exception 'Someone already decided this'; end if;
+  select * into p from public.posts where id = l.post_id;
+  if p_ok then
+    if public.launch_blocked(p.id) <> '' then raise exception 'This video can no longer be promoted'; end if;
+    update public.launches set state = 'run', starts_at = now(), ends_at = now() + make_interval(days => l.days), decided_by = auth.uid() where id = l.id;
+    perform public.notify_system(l.owner_id, 'launch', public.launch_name(p) || ' is on its way. It is out for ' || case l.days when 1 then '1 day.' else l.days || ' days.' end, p.id);
+  else
+    update public.launches set state = 'refused', why = left(coalesce(nullif(trim(p_rule), ''), 'other'), 40), note = left(trim(coalesce(p_note, '')), 500), ended_at = now(), decided_by = auth.uid() where id = l.id;
+    perform public.notify_system(l.owner_id, 'launch', public.launch_name(p) || ' was not promoted. See why in Promote.', p.id);
+  end if;
+end $$;
+
 -- ───────────── Trust RPCs ─────────────
 
 create or replace function public.hides_likes(p_user uuid)
@@ -2848,7 +3174,7 @@ begin
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
     'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)', 'topic_from_tags(text)',
-    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()'
+    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()', 'launch_blocked(uuid)', 'launch_name(public.posts)', 'launches_sweep()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -2861,7 +3187,9 @@ begin
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
     'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
     'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)',
-    'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'set_post_about(uuid,text,boolean)'
+    'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'set_post_about(uuid,text,boolean)',
+    'my_country()', 'launch_options(uuid)', 'launch_start(uuid,int,text,text)', 'launch_stop(uuid)', 'launches_next(uuid[])', 'launch_did(uuid,text)',
+    'my_launches()', 'launch_queue(int)', 'launch_decide(uuid,boolean,text,text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
