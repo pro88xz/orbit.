@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -46,8 +47,8 @@ internal data class LiveSpot(val left: Float, val top: Float, val right: Float, 
 /** Someone the host could invite. [no] when they already said not now. */
 internal data class LiveInvitee(val id: String, val handle: String, val friend: Boolean, val no: Boolean)
 
-/** Room for a face without a picture. [low] when the comments and buttons cover the middle of the place it stands in. */
-internal data class LiveFace(val size: Dp, val low: Boolean)
+/** Where a face without a picture goes, clear of the name and of what covers the lower part of the screen. */
+internal data class LiveFace(val size: Dp, val align: Alignment = Alignment.Center, val room: PaddingValues = PaddingValues())
 
 /** What the Stage button opens for someone who isn't the host. */
 internal enum class LiveStageDoor { Check, Waiting, Next, Stage }
@@ -176,7 +177,10 @@ internal fun LiveStage(seats: List<LiveSeat>, layout: LiveLayout, modifier: Modi
                         .semantics { if (seats.size > 1) contentDescription = LiveStageLogic.said(seat) }
                 ) {
                     val low = LiveStageLogic.low(spot)
-                    seatContent(seat, LiveFace(min(if (low) LIVE_FACE * 0.7f else LIVE_FACE, min(right - left, bottom - top) * 0.6f), low))
+                    val face = min(if (low) LIVE_FACE * 0.7f else LIVE_FACE, min(right - left, bottom - top) * 0.6f)
+                    // The name hangs at the top of a low place, and stands around the middle of a tall one.
+                    val room = if (low) PaddingValues(top = OrbitSpace.xl) else if (seats.size > 1 && spot.bottom - spot.top > 0.8f) PaddingValues(bottom = h * 0.2f) else PaddingValues()
+                    seatContent(seat, LiveFace(face, if (low) Alignment.TopCenter else Alignment.Center, room))
                     if (seats.size > 1) {
                         val (at, above) = LiveStageLogic.name(spot)
                         // The host's picture reaches the very top, where the buttons are.

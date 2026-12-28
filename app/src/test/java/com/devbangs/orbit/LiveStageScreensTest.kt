@@ -86,7 +86,7 @@ class LiveStageScreensTest {
         open {
             LiveStage(people.value, layout) { seat, face ->
                 remember { made++ }
-                Box(Modifier.fillMaxSize().testTag(seat.handle).background(OrbitBone.copy(alpha = tints[names.indexOf(seat.handle)])), contentAlignment = if (face.low) Alignment.TopCenter else Alignment.Center) { LiveVoiceOnly(seat.handle, seat.speaking, face.size, if (face.low) Modifier.padding(top = OrbitSpace.xl) else Modifier) }
+                Box(Modifier.fillMaxSize().testTag(seat.handle).background(OrbitBone.copy(alpha = tints[names.indexOf(seat.handle)])), contentAlignment = face.align) { LiveVoiceOnly(seat.handle, seat.speaking, face.size, Modifier.padding(face.room)) }
             }
         }
         val whole = rule.onRoot().fetchSemanticsNode().size

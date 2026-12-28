@@ -303,7 +303,7 @@ private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
         val local = (asHost && seat.host) || (ui.role == LiveRole.Cohost && seat.identity == me)
         // Never fall back to someone else's picture: a guest without video would appear as the host.
         val track = if (local) engineState.localVideo else engineState.remoteVideo[seat.identity]
-        Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = if (face.low) Alignment.TopCenter else Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = face.align) {
             when {
                 local && ui.cameraOn && track != null && !engineState.localPreview ->
                     LiveKitVideo(engine, track, mirror = ui.frontCamera, modifier = Modifier.fillMaxSize())
@@ -323,7 +323,7 @@ private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
                         RemotePicture(LiveCover.url(current.cover), Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.55f)))
                     }
-                    LiveVoiceOnly(seat.handle, seat.speaking, face.size, if (face.low) Modifier.padding(top = OrbitSpace.xl) else Modifier)
+                    LiveVoiceOnly(seat.handle, seat.speaking, face.size, Modifier.padding(face.room))
                 }
             }
         }
@@ -335,7 +335,7 @@ private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 12.dp)
                     .size(width = 96.dp, height = 136.dp).clip(RoundedCornerShape(OrbitRadius.input))
-            ) { seatVideo(seats.first(), LiveFace(56.dp, false)) }
+            ) { seatVideo(seats.first(), LiveFace(56.dp)) }
         }
     } else LiveStage(seats, current.layout, Modifier.fillMaxSize(), seatVideo)
     LiveFrontFillLight(enabled = active && onStage && ui.cameraOn && ui.frontCamera && ui.torch)
