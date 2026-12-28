@@ -727,7 +727,7 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
         Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp))
             .background(placeholder).noRippleCombinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize()) }
+        post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = .78f))))
@@ -760,13 +760,14 @@ private val thumbCache = object : android.util.LruCache<String, Bitmap>((Runtime
 private val thumbGate = Semaphore(3)
 
 @Composable
-internal fun VideoThumb(url: String, modifier: Modifier = Modifier) {
+internal fun VideoThumb(url: String, modifier: Modifier = Modifier, coverMs: Int? = null) {
     val context = LocalContext.current
-    val frame by produceState<Bitmap?>(thumbCache.get(url), url) {
+    val key = VideoThumbs.key(url, coverMs)
+    val frame by produceState<Bitmap?>(thumbCache.get(key), key) {
         if (value == null) {
             value = thumbGate.withPermit {
-                withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, url) }
-            }?.also { thumbCache.put(url, it) }
+                withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, url, coverMs) }
+            }?.also { thumbCache.put(key, it) }
         }
     }
     frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }

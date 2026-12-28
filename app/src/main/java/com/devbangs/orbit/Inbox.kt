@@ -215,7 +215,7 @@ internal fun InboxScreen(state: OrbitState) {
                         val post = n.postId?.let { videos[it] }
                         val following = state.following.any { it.equals(n.actorHandle, true) }
                         NoticeRow(
-                            n, now, post?.videoUrl, following,
+                            n, now, post?.videoUrl, post?.coverMs, following,
                             onOpen = {
                                 if (n.kind == "penalty") { state.settingsPage = "standing"; state.settingsOpen = true }
                                 else if (n.kind == "report") Unit
@@ -346,7 +346,7 @@ internal fun ThreadRow(t: ConversationPreview, now: Long, onOpen: () -> Unit) {
 
 @Composable
 internal fun NoticeRow(
-    n: OrbitNotice, now: Long, videoUrl: String?, following: Boolean,
+    n: OrbitNotice, now: Long, videoUrl: String?, coverMs: Int?, following: Boolean,
     onOpen: () -> Unit, onProfile: () -> Unit, onFollow: () -> Unit
 ) {
     val c = OrbitTheme.colors
@@ -378,7 +378,7 @@ internal fun NoticeRow(
             }
             videoUrl != null -> Box(
                 Modifier.size(width = 40.dp, height = 48.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink.copy(alpha = 0.06f))
-            ) { VideoThumb(videoUrl, Modifier.fillMaxSize()) }
+            ) { VideoThumb(videoUrl, Modifier.fillMaxSize(), coverMs) }
         }
     }
 }

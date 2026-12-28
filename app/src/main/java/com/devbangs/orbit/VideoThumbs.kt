@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -18,49 +19,56 @@ import java.security.MessageDigest
 
 /** Disk + memory frames for profile grids. Repeat opens read `cacheDir/thumbs/<sha256>.jpg`. */
 internal object VideoThumbs {
-    fun load(context: Context, url: String): Bitmap? {
+    /** The picture for a video at [coverMs], or from its opening when no cover was chosen. */
+    fun load(context: Context, url: String, coverMs: Int? = null): Bitmap? {
         if (url.isBlank()) return null
-        readDisk(context, url)?.let { return it }
-        val frame = extract(context, url) ?: return null
-        writeDisk(context, url, frame)
+        val key = key(url, coverMs)
+        readDisk(context, key)?.let { return it }
+        val frame = extract(context, url, coverMs) ?: return null
+        writeDisk(context, key, frame)
         return frame
     }
 
-    fun diskFile(context: Context, url: String): File {
+    /** A video with another cover is another picture. */
+    fun key(url: String, coverMs: Int?): String = if (coverMs == null) url else "$url#cover=$coverMs"
+
+    private fun diskFile(context: Context, key: String): File {
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
-        return File(dir, sha256(url) + ".jpg")
+        return File(dir, sha256(key) + ".jpg")
     }
 
-    private fun readDisk(context: Context, url: String): Bitmap? {
-        val file = diskFile(context, url)
+    private fun readDisk(context: Context, key: String): Bitmap? {
+        val file = diskFile(context, key)
         if (!file.isFile || file.length() <= 0L) return null
         return BitmapFactory.decodeFile(file.absolutePath)
     }
 
-    private fun writeDisk(context: Context, url: String, frame: Bitmap) {
-        val file = diskFile(context, url)
+    private fun writeDisk(context: Context, key: String, frame: Bitmap) {
+        val file = diskFile(context, key)
         runCatching {
             file.outputStream().use { out -> frame.compress(Bitmap.CompressFormat.JPEG, 82, out) }
         }
     }
 
-    private fun extract(context: Context, url: String): Bitmap? {
+    private fun extract(context: Context, url: String, coverMs: Int?): Bitmap? {
         // A file already on the phone is read where it is. It belongs to someone, so nothing here may delete it.
-        if (!url.startsWith("http")) return frameFromRetriever { it.setDataSource(url.removePrefix("file://")) }
-        fromFeedCache(context, url)?.let { return it }
-        frameFromRetriever { it.setDataSource(url, HashMap(MediaAccess.headers(context, url))) }?.let { return it }
+        if (!url.startsWith("http")) return frameFromRetriever(coverMs) { it.setDataSource(url.removePrefix("file://")) }
+        fromFeedCache(context, url, coverMs)?.let { return it }
+        frameFromRetriever(coverMs) { it.setDataSource(url, HashMap(MediaAccess.headers(context, url))) }?.let { return it }
         val local = downloadTemp(context, url) ?: return null
         return try {
-            frameFromRetriever { it.setDataSource(local.absolutePath) }
+            frameFromRetriever(coverMs) { it.setDataSource(local.absolutePath) }
         } finally {
             local.delete()
         }
     }
 
     @OptIn(UnstableApi::class)
-    private fun fromFeedCache(context: Context, url: String): Bitmap? {
+    private fun fromFeedCache(context: Context, url: String, coverMs: Int?): Bitmap? {
         val cache = FeedCache.get(context)
-        if (!cache.isCached(url, 0, 64 * 1024)) return null
+        // Only when all of it is here. Reading a half-kept video through the cache would fetch the rest of it for one picture.
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(url))
+        if (length <= 0 || !cache.isCached(url, 0, length)) return null
         val dest = File(context.cacheDir, "thumbs/${sha256(url)}.src")
         val factory = CacheDataSource.Factory()
             .setCache(cache)
@@ -78,7 +86,7 @@ internal object VideoThumbs {
                 }
             }
             if (dest.length() <= 0L) null
-            else frameFromRetriever { it.setDataSource(dest.absolutePath) }
+            else frameFromRetriever(coverMs) { it.setDataSource(dest.absolutePath) }
         } catch (_: Exception) {
             null
         } finally {
@@ -112,11 +120,13 @@ internal object VideoThumbs {
         }
     }
 
-    private fun frameFromRetriever(bind: (MediaMetadataRetriever) -> Unit): Bitmap? {
+    private fun frameFromRetriever(coverMs: Int?, bind: (MediaMetadataRetriever) -> Unit): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             bind(retriever)
-            scaledFrame(retriever, 500_000L)
+            // Somebody picked this exact moment, so the nearest easy frame won't do.
+            coverMs?.let { scaledFrame(retriever, it * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) }
+                ?: scaledFrame(retriever, 500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(-1)
         } catch (_: Exception) {
@@ -126,16 +136,16 @@ internal object VideoThumbs {
         }
     }
 
-    private fun scaledFrame(retriever: MediaMetadataRetriever, timeUs: Long): Bitmap? {
+    private fun scaledFrame(retriever: MediaMetadataRetriever, timeUs: Long, exactly: Int): Bitmap? {
         if (Build.VERSION.SDK_INT >= 27) {
             retriever.getScaledFrameAtTime(
                 timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                exactly,
                 360,
                 480
             )?.let { return it }
         }
-        val full = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+        val full = retriever.getFrameAtTime(timeUs, exactly) ?: return null
         val w = minOf(full.width, 360).coerceAtLeast(1)
         val h = (full.height * w / full.width.toFloat()).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }

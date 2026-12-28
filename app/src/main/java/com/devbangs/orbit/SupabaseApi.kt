@@ -132,7 +132,8 @@ object SupabaseApi {
         width = o.optInt("width"),
         height = o.optInt("height"),
         visibility = o.optString("visibility").ifBlank { "public" },
-        removedByOrbit = o.optString("moderation_status") == "rejected"
+        removedByOrbit = o.optString("moderation_status") == "rejected",
+        coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -170,6 +171,7 @@ object SupabaseApi {
         geohash: String?,
         region: String?,
         visibility: String = "public",
+        coverMs: Int? = null,
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
@@ -270,6 +272,7 @@ object SupabaseApi {
             .put("quality_ok", qualityOk)
         if (!geohash.isNullOrBlank()) payload.put("geohash", geohash)
         if (!region.isNullOrBlank()) payload.put("region", region)
+        coverMs?.let { payload.put("cover_ms", it) }
         payload.put("visibility", when (visibility) {
             "friends", "orbit" -> visibility
             else -> "public"
