@@ -106,7 +106,7 @@ internal object TrustApi {
 
     /** How many things are waiting for a reviewer, or null for everyone who isn't one. */
     suspend fun reviewerWaiting(c: Context): Int? =
-        rows(rpc(c, "am_i_staff")) { if (it.optBoolean("staff")) it.optInt("waiting") else -1 }?.firstOrNull()?.takeIf { it >= 0 }
+        rows(rpc(c, "am_i_staff")) { if (it.optBoolean("staff")) it.optInt("waiting") else -1 }?.firstOrNull()?.takeIf { it >= 0 }?.let { it + LaunchApi.queue(c).orEmpty().size }
 
     suspend fun reviewQueue(c: Context): List<ReviewItem>? = rows(rpc(c, "review_queue"), ::parseReview)
 

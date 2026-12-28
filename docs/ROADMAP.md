@@ -99,6 +99,8 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 ## Stage 5: Reach and comfort
 
+- [x] Promote, free: a maker sends a video further, a reviewer looks first, it is always marked, and every number is counted. Phone
+- [ ] Paid Promote. Only once Orbit has about 10,000 views a day, or it would sell what it can't give. Pay for views that happened, and the rest back
 - [ ] Orbit links that open the video, or a simple page without the app
 - [ ] Lighter versions of videos for slow networks
 
@@ -144,6 +146,7 @@ How it all fits together is in [LIVE.md](LIVE.md).
 ## Decided
 
 - `orbit.me` is the first reviewer
+- One video in ten at most is promoted, never the first, and people under 18 aren't shown any
 - OneDevs, the prototype that shared this database, is removed. Its logins stay, because Orbit uses the same ones
 - Streaming stays on LiveKit's free plan. That is about 50 GB of video a month, 100 people connected at once and 60 minutes of recording, so replays wait until there is a budget
 

@@ -345,14 +345,17 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenLive: (LiveStream
     var tab by remember { mutableIntStateOf(0) }
     var queue by remember { mutableStateOf<List<ReviewItem>?>(null) }
     var appeals by remember { mutableStateOf<List<AppealItem>?>(null) }
+    var launches by remember { mutableStateOf<List<Launch>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(tick) {
         val q = TrustApi.reviewQueue(context)
         val a = TrustApi.appeals(context)
-        failed = q == null || a == null
+        val l = LaunchApi.queue(context)
+        failed = q == null || a == null || l == null
         if (q != null) queue = q
         if (a != null) appeals = a
+        if (l != null) launches = l
     }
     ReviewPage(
         tab, queue, appeals, failed, onTab = { tab = it }, onRetry = { failed = false; tick++ }, onOpenVideo,
@@ -384,7 +387,14 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenLive: (LiveStream
                 } else { Notice.show(problem); tick++ }
             }
         },
-        onBack
+        onBack, launches,
+        onLaunch = { item, ok, rule, note ->
+            scope.launch {
+                val problem = LaunchApi.decide(context, item.id, ok, rule, note)
+                if (problem == null) { launches = launches?.filter { it.id != item.id }; Notice.show(if (ok) "It is out. They've been told." else "Not promoted. They've been told why.") }
+                else { Notice.show(problem); tick++ }
+            }
+        }
     )
 }
 
@@ -392,21 +402,26 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenLive: (LiveStream
 internal fun ReviewPage(
     tab: Int, queue: List<ReviewItem>?, appeals: List<AppealItem>?, failed: Boolean, onTab: (Int) -> Unit, onRetry: () -> Unit,
     onOpenVideo: (String) -> Unit, onOpenLive: (String) -> Unit, onOpenProfile: (String) -> Unit,
-    onDecide: (ReviewItem, String, ReportReason, String, Int?) -> Unit, onAnswer: (AppealItem, Boolean, String) -> Unit, onBack: () -> Unit
+    onDecide: (ReviewItem, String, ReportReason, String, Int?) -> Unit, onAnswer: (AppealItem, Boolean, String) -> Unit, onBack: () -> Unit,
+    launches: List<Launch>? = emptyList(), onLaunch: (Launch, Boolean, ReportReason, String) -> Unit = { _, _, _, _ -> }
 ) {
     val now = System.currentTimeMillis()
     TrustPage("Review", onBack) {
         Row(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
             Pick("Reports ${queue?.size ?: ""}".trim(), tab == 0) { onTab(0) }
             Pick("Appeals ${appeals?.size ?: ""}".trim(), tab == 1) { onTab(1) }
+            Pick("Promote ${launches?.size ?: ""}".trim(), tab == 2) { onTab(2) }
         }
-        val waiting = if (tab == 0) queue else appeals
+        val waiting = when (tab) { 0 -> queue; 1 -> appeals; else -> launches }
         when {
             waiting == null && failed -> CenteredState { ErrorState("Couldn't load this", "Check your connection and try again.", onRetry = onRetry) }
             waiting == null -> SkeletonList("Loading reports")
-            waiting.isEmpty() -> EmptyState(if (tab == 0) "Nothing to review" else "No appeals", "You're up to date.")
+            waiting.isEmpty() -> EmptyState(when (tab) { 0 -> "Nothing to review"; 1 -> "No appeals"; else -> "No videos waiting" }, "You're up to date.")
             tab == 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(queue.orEmpty(), key = { it.kind + it.id }) { item -> ReviewCard(item, now, onOpenVideo, onOpenLive, onOpenProfile, onDecide) }
+            }
+            tab == 2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
+                items(launches.orEmpty(), key = { it.id }) { item -> LaunchReviewCard(item, now, onOpenVideo, onOpenProfile, onLaunch) }
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(appeals.orEmpty(), key = { it.id }) { item ->
@@ -429,6 +444,42 @@ internal fun ReviewPage(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A video somebody wants to send further. A no needs a rule and a sentence, and is not a penalty. */
+@Composable
+private fun LaunchReviewCard(item: Launch, now: Long, onOpenVideo: (String) -> Unit, onOpenProfile: (String) -> Unit, onLaunch: (Launch, Boolean, ReportReason, String) -> Unit) {
+    val c = OrbitTheme.colors
+    var refusing by remember(item.id) { mutableStateOf(false) }
+    var rule by remember(item.id) { mutableStateOf(ReportReason.NotOriginal) }
+    var note by remember(item.id) { mutableStateOf("") }
+    TrustCard {
+        val past = if (item.pastActions == 0) "" else " · ${item.pastActions} before"
+        CardHead("@${item.post.handle}", "Wants to promote a video$past", "", "video") { onOpenProfile(item.post.handle) }
+        if (item.reports > 0) Text(if (item.reports == 1) "Somebody reported this video" else "${item.reports} people reported this video", color = c.clay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
+        if (item.post.description.isNotBlank()) Labelled("Caption", item.post.description)
+        Labelled("Where and how long", "${LaunchWords.place(item.country)}, ${LaunchWords.days(item.days)}")
+        item.post.videoUrl?.let { url -> TrustButton("Watch the video", Modifier.fillMaxWidth(), filled = false) { onOpenVideo(url) } }
+        if (!refusing) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+                TrustButton("Don't", Modifier.weight(1f), filled = false) { refusing = true }
+                TrustButton("Promote it", Modifier.weight(1f)) { onLaunch(item, true, rule, "") }
+            }
+            return@TrustCard
+        }
+        Text("Why not?", color = c.muted, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold)
+        ReportReason.entries.forEach { r ->
+            Row(Modifier.fillMaxWidth().heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.RadioButton) { rule = r }, verticalAlignment = Alignment.CenterVertically) {
+                Text(r.label, color = c.ink, fontSize = OrbitType.label, fontWeight = if (r == rule) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                if (r == rule) Icon(Ph.CheckBold, "Chosen", tint = c.ink, modifier = Modifier.size(OrbitIcon.small))
+            }
+        }
+        TrustField(note, "Why, in words they'll understand", 500, lines = 2) { note = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+            TrustButton("Back", Modifier.weight(1f), filled = false) { refusing = false }
+            TrustButton("Don't promote it", Modifier.weight(1f), enabled = note.isNotBlank()) { onLaunch(item, false, rule, note) }
         }
     }
 }

@@ -224,6 +224,7 @@ internal object Auth {
         Alerts.loggedOut(c)
         Ages.forget(c)
         Discover.forget(c)
+        Launches.forget()
         // Messages and the rest that was kept for offline belong to the person leaving.
         Kept.forget(c)
         // The next person to sign in here has their own list.

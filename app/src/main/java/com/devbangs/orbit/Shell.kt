@@ -81,13 +81,14 @@ internal sealed class Route(val key: String, val arrives: Arrives, val order: In
     data object Settings : Route("settings", Arrives.Forward, 2)
     data object Create : Route("create", Arrives.Up, 3)
     data object Following : Route("following", Arrives.Forward, 1)
+    data object Promote : Route("promote", Arrives.Forward, 1)
     class Tab(val index: Int) : Route("tab:$index", Arrives.Beside, 0)
 
     override fun equals(other: Any?) = other is Route && other.key == key
     override fun hashCode() = key.hashCode()
 
     /** Always Void, because a video or the camera fills it. */
-    val alwaysDark: Boolean get() = this is Captioning || this is LiveRoom || this === LiveStudio || this === LiveHub || this is Player
+    val alwaysDark: Boolean get() = this is Captioning || this is LiveRoom || this === LiveStudio || this === LiveHub || this is Player || this === Promote
 
     /** Navigation stays beside these on a wide screen. */
     val keepsRail: Boolean get() = arrives != Arrives.Up
@@ -105,6 +106,7 @@ internal fun OrbitState.openRoutes(): List<Route> = buildList {
     if (settingsOpen) add(Route.Settings)
     if (createOpen) add(Route.Create)
     if (followingListOpen) add(Route.Following)
+    if (promoting.isNotEmpty()) add(Route.Promote)
     add(Route.Tab(tab))
 }
 
@@ -116,6 +118,7 @@ internal fun OrbitState.close(route: Route) {
         Route.Search -> searchOpen = false
         Route.Settings -> settingsOpen = false
         Route.Following -> followingListOpen = false
+        Route.Promote -> promoting = emptyList()
         else -> Unit
     }
 }
@@ -123,7 +126,7 @@ internal fun OrbitState.close(route: Route) {
 /** Goes to one of the five places. On a wide screen they can be reached from anywhere, so whatever is open is closed. */
 internal fun OrbitState.go(place: Int) {
     profilePlayerPosts = emptyList(); profilePlayerKey = null; publicProfileHandle = null
-    searchOpen = false; settingsOpen = false; followingListOpen = false
+    searchOpen = false; settingsOpen = false; followingListOpen = false; promoting = emptyList()
     tab = place
 }
 
