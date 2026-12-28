@@ -168,6 +168,7 @@ object SupabaseApi {
         status = o.optString("status").ifBlank { "published" },
         likeCount = o.optInt("like_count"),
         saveCount = o.optInt("save_count"),
+        shareCount = o.optInt("share_count"),
         viewCount = o.optInt("view_count"),
         width = o.optInt("width"),
         height = o.optInt("height"),
@@ -649,6 +650,14 @@ object SupabaseApi {
         val (code, text) = rest("POST", "rpc/record_video_view", body, t)
         if (code !in 200..299) return@withContext null
         text.trim().toIntOrNull()
+    }
+
+    /** Counts that somebody sent a video on, and gives the new number. Null when it couldn't be counted. Works signed out. */
+    suspend fun recordShare(context: Context, postId: String): Int? = withContext(Dispatchers.IO) {
+        val session = context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("view_session", null)
+        val body = JSONObject().put("p_post", postId).put("p_session", session ?: JSONObject.NULL)
+        val (code, text) = if (Auth.email(context) != null) rpc(context, "record_share", body) else rest("POST", "rpc/record_share", body.toString())
+        if (code in 200..299) text.trim().toIntOrNull() else null
     }
 
     suspend fun fetchComments(context: Context?, videoUrl: String): List<OrbitComment>? = withContext(Dispatchers.IO) {

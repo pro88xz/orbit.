@@ -1096,6 +1096,24 @@ select public.discover_choose('[{"k":"gravity","v":1}]'); select t.ok((public.my
 select t.be('server'); delete from auth.users where email in ('gia', 'hal', 'ivy'); delete from public.posts where id in (select id from g); delete from public.notifications where body like '%omment%' and actor_id is null;
 select t.ok(not exists (select 1 from public.gravity_watches), 'what it learned goes with the account');
 
+\echo '— counting shares'
+select t.be('server'); insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['shay', 'shot']) u;
+select t.post('dee', 'sent') as sent \gset
+select t.post('dee', 'close', 'friends') as close \gset
+select t.be('shay');
+select t.ok(public.record_share(:'sent') = 1 and public.record_share(:'sent') = 1, 'one person counts once, however often they share');
+select t.refused('select * from public.post_shares', 'reading who shared what');
+select t.refused(format('update public.posts set share_count = 99 where id = %L', :'sent'), 'writing the number yourself');
+select t.ok(public.record_share(:'close') = 0 and public.record_share(gen_random_uuid()) = 0, 'a video they can''t see, or that isn''t there, counts nothing');
+select t.be('shot'); select t.ok(public.record_share(:'sent') = 2, 'somebody else counts too');
+select t.be(null); select t.ok(public.record_share(:'sent', 'a-phone-1') = 3 and public.record_share(:'sent', 'a-phone-1') = 3 and public.record_share(:'sent', 'x') = 3 and public.record_share(:'sent') = 3, 'signed out, a phone counts once, and nothing without one');
+select t.be('dee'); select t.ok(public.record_share(:'sent') = 3 and public.record_share(:'close') = 0, 'a maker sharing their own video counts nothing');
+select t.refused('select * from public.post_shares', 'a maker asking who shared their video');
+select t.be('server'); select public.purge_account(t.id('shot')); delete from auth.users where email = 'shot';
+select t.ok((select share_count = 2 from public.posts where id = :'sent'), 'somebody who deletes their account takes their share with them');
+delete from public.posts where id in (:'sent', :'close'); delete from auth.users where email = 'shay';
+select t.ok(not exists (select 1 from public.post_shares), 'and a deleted video takes its shares');
+
 \echo '— topics from hashtags'
 select t.ok(public.topic_from_tags('Live guitar solo. #MUSIC #creators') = 'music' and public.topic_from_tags('#sports #football') = 'football' and public.topic_from_tags('#sports #community') = 'sports'
   and public.topic_from_tags('#dance #music') = 'dance' and public.topic_from_tags('#stem #tech') = 'tech' and public.topic_from_tags('football, no tag') is null and public.topic_from_tags(null) is null, 'the closest hashtag decides');
