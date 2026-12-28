@@ -1118,6 +1118,161 @@ delete from auth.users where email in ('fan', 'old', 'fresh', 'nosy'); delete fr
 select t.ok(not exists (select 1 from public.discover_settings) and not exists (select 1 from public.discover_hidden_creators), 'choices go with the account');
 update public.posts p set status = w.status from was w where w.id = p.id;
 
+\echo '— launches'
+-- lia makes videos. The others watch, from two countries.
+create function t.from(p text) returns void language sql as $$ select set_config('request.headers', case when p is null then '' else jsonb_build_object('cf-ipcountry', p)::text end, false) $$;
+create function t.next() returns text language sql as $$ select coalesce(string_agg((n.post).caption, ',' order by (n.post).caption), '') from public.launches_next() n $$;
+create function t.mine(p_name text, p_key text) returns jsonb language sql as $$ select l.launch->p_key from public.my_launches() l where (l.post).caption = p_name order by l.launch->>'created_at' desc limit 1 $$;
+create function t.launch(p_name text, p_days int default 3, p_reach text default 'all', p_goal text default 'views') returns uuid language sql as $$
+  select id from public.launch_start((select id from public.posts where caption = p_name), p_days, p_reach, p_goal) $$;
+create function t.yes(p_id uuid) returns void language plpgsql security definer as $$
+begin update public.launches set state = 'run', starts_at = now(), ends_at = now() + make_interval(days => days) where id = p_id; end $$;
+-- Watches this many ordinary videos, so the next place for a launched one comes round.
+create function t.watch(p_who text, p_n int) returns void language plpgsql security definer as $$
+begin insert into public.video_views (post_id, viewer_id) select (select id from public.posts where caption = 'plain'), t.id(p_who) from generate_series(1, p_n); end $$;
+grant execute on all functions in schema t to public;
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['lia', 'max', 'nia', 'oba', 'pia', 'kid', 'mum']) u;
+insert into public.birth_dates (user_id, born) select t.id(u), date '1990-01-01' from unnest(array['lia', 'max', 'nia', 'oba', 'pia']) u;
+insert into public.birth_dates (user_id, born) values (t.id('kid'), current_date - interval '15 years');
+select t.post('lia', n) from unnest(array['one', 'two', 'three', 'four', 'five', 'six']) n; select t.post('lia', 'close', 'friends'); select t.post('mum', 'mums'); select t.post('kid', 'kids'); select t.post('dee', 'plain');
+update public.posts set topic = 'music' where caption = 'one';
+
+select t.be(null);
+select t.refused('select public.launch_start(gen_random_uuid(), 3)', 'promoting while signed out');
+select t.refused('select * from public.launches_next()', 'asking for launches while signed out');
+select t.be('max');
+select t.refused('select * from public.launches', 'reading launches directly');
+select t.refused('select * from public.launch_views', 'reading who a launch reached');
+select t.refused('select * from public.discover_people', 'reading who opened Discover');
+select t.refused('select * from public.launch_places', 'reading countries');
+select t.refused('select * from public.launch_people', 'reading who a video could be shown to');
+select t.refused('select * from public.launch_doors', 'reading why a video can''t be promoted');
+select t.refused('select public.launches_sweep()', 'ending launches by hand');
+select t.says('select t.launch(''one'')', 'You can only promote your own videos', 'promoting somebody else''s video');
+select t.refused('select * from public.launch_queue()', 'seeing what waits for a reviewer');
+select t.be('mum'); select t.says('select t.launch(''mums'')', 'Promote is for people 18 and over.', 'promoting without having said how old you are');
+select t.be('kid'); select t.says('select t.launch(''kids'')', 'Promote is for people 18 and over.', 'promoting under 18');
+select t.be('lia');
+select t.says('select t.launch(''close'')', '%Make it public first.', 'promoting a video for friends');
+select t.says('select t.launch(''one'', 8)', 'Choose 1 to 7 days.', 'eight days');
+select t.says('select t.launch(''one'', 3, ''moon'')', 'That can''t be chosen.', 'a place that isn''t one');
+select t.from(null); select t.says('select t.launch(''one'', 3, ''country'')', '%Choose Everywhere.', 'a country nobody knows');
+select public.launch_options((select id from public.posts where caption = 'one')) as o \gset
+select t.ok(:'o'::jsonb->'people' = '[0,0,0,0,0,0,0]' and :'o'::jsonb->'here' = 'null' and :'o'::jsonb->'blocked' = 'null', 'with nobody there yet it promises nobody');
+
+-- Who comes to Discover, and where from. A person counts once a day however often they come.
+select t.from('SL'); select t.be('max'); select t.next(); select t.next(); select t.be('nia'); select t.next(); select t.be('kid'); select t.next(); select t.be('mum'); select t.next();
+select t.from('NG'); select t.be('oba'); select t.next(); select t.from('GH'); select t.be('pia'); select t.next();
+select t.ok(t.raw('select 1 from public.discover_people') = 4 and t.raw('select 1 from public.discover_days where country = ''SL'' and people = 2') = 1, 'grown-ups are counted once a day, the others not at all');
+select t.ok(t.raw('select 1 from information_schema.columns where table_schema = ''public'' and table_name in (''launch_views'', ''discover_people'', ''launches'') and column_name ~ ''country''') = 1, 'no person''s country is kept');
+select t.be('server'); update public.discover_people set last_day = current_date - 4 where user_id = t.id('pia');
+select t.be('lia'); select t.from('SL');
+select public.launch_options((select id from public.posts where caption = 'one')) as o \gset
+select t.ok(:'o'::jsonb->'people' = '[3,3,3,3,4,4,4]' and :'o'::jsonb->'here' = '[2,2,2,2,2,2,2]' and :'o'::jsonb->>'country' = 'SL', 'it says how many came, by day and by country');
+select t.be('max'); select public.discover_choose('[{"k":"topic","id":"music","v":0}]'); select t.be('nia'); select public.block_user('lia', true); select t.be('lia');
+select t.ok(public.launch_options((select id from public.posts where caption = 'one'))->'people'->>0 = '1', 'and leaves out whoever wouldn''t be shown it');
+select t.be('max'); select public.discover_choose('[{"k":"reset"}]'); select t.be('nia'); select public.block_user('lia', false);
+select t.be('server');
+create function t.came() returns text language sql as $$ select public.launch_options((select id from public.posts where caption = 'one'))->'people'->>0 $$; grant execute on function t.came() to public;
+select t.be('lia'); select t.ok(t.came() = '3', 'back to three');
+select public.block_user('nia', true); select t.ok(t.came() = '2', 'somebody the maker blocked is left out'); select public.block_user('nia', false);
+select t.be('nia'); select public.discover_choose(jsonb_build_array(jsonb_build_object('k', 'video', 'id', (select id from public.posts where caption = 'one'), 'v', 1)));
+select t.be('lia'); select t.ok(t.came() = '2', 'so is whoever hid the video'); select t.be('nia'); select public.discover_choose('[{"k":"reset"},{"k":"ai","v":0}]');
+select t.be('lia'); select t.ok(t.came() = '3', 'AI off changes nothing for a video that isn''t'); select t.be('server'); update public.posts set ai_made = true where caption = 'one';
+select t.be('lia'); select t.ok(t.came() = '2', 'and leaves them out for one that is'); select t.be('server'); update public.posts set ai_made = false where caption = 'one'; select t.be('nia'); select public.discover_choose('[{"k":"reset"}]');
+select t.be('server'); update public.user_privacy_settings set private_account = true where user_id = t.id('lia');
+select t.be('lia'); select t.says('select t.launch(''one'')', 'Your account is private%', 'promoting from a private account'); select t.ok(public.launch_options((select id from public.posts where caption = 'one'))->>'blocked' = 'private', 'and the app is told why');
+select t.be('server'); update public.user_privacy_settings set private_account = false where user_id = t.id('lia');
+
+-- Asked for, looked at, and only then shown.
+select t.be('lia'); select t.launch('one', 3, 'all', 'follows') as l1 \gset
+select t.ok(t.launch('one', 5) = :'l1' and (select count(*) = 1 from public.my_launches()), 'asking twice is asking once');
+select t.ok(t.mine('one', 'state') = '"check"' and t.mine('one', 'by_day') = '[]', 'it waits for a reviewer');
+select t.launch('two', 1, 'country') as l2 \gset
+select t.says('select t.launch(''three'')', 'Two of your videos are already out%', 'a third at the same time');
+select t.be('max'); select t.ok(t.next() = '', 'nobody is shown one that waits');
+select public.launch_did(:'l1'); select t.ok(t.raw('select 1 from public.launch_views') = 0, 'nor can it be counted');
+select t.refused(format('select public.launch_decide(%L, true)', :'l1'), 'letting a launch through without being a reviewer');
+select public.launch_stop(:'l1'); select t.ok(t.raw('select 1 from public.launches where state = ''stopped''') = 0, 'nobody can stop somebody else''s');
+select t.be('rev');
+select t.ok((select array_agg((q.post).caption order by q.launch->>'created_at') = array['one', 'two'] and bool_and(q.launch->>'reports' = '0') from public.launch_queue() q), 'a reviewer sees them, oldest first');
+select public.launch_decide(:'l1', true); select public.launch_decide(:'l2', true);
+select t.says(format('select public.launch_decide(%L, false)', :'l1'), 'Someone already decided this', 'deciding twice');
+select t.be('lia'); select t.ok(t.mine('one', 'state') = '"run"' and (select count(*) = 2 from public.notifications where kind = 'launch' and body like '%is on its way%'), 'the maker is told it is out');
+select t.ok(t.next() = '', 'nobody is shown their own');
+
+-- Who gets it, how often, and what is counted.
+select t.from('SL'); select t.be('max');
+select t.ok((select count(*) = 1 from public.launches_next()), 'one place in the first ten, not two');
+select t.ok(t.next() ~ '^(one|two)$', 'and it says which launch it is');
+select public.launch_did(:'l1'); select public.launch_did(:'l1');
+select t.ok(t.raw(format('select 1 from public.launch_views where launch_id = %L', :'l1')) = 1, 'a person is counted once');
+select t.ok(t.next() = '', 'no second one before ten more videos');
+select t.watch('max', 9); select t.ok(t.next() = '', 'nine is not ten');
+select t.watch('max', 1); select t.ok(t.next() = 'two', 'then the other one, not the same again');
+select t.ok((select count(*) = 0 from public.launches_next(array[(select id from public.posts where caption = 'two')])), 'nor one the phone already has');
+select public.record_video_view((select video_url from public.posts where caption = 'two')); select t.ok(t.next() = '', 'nor one they have watched by themselves');
+select t.from('NG'); select t.be('oba'); select t.watch('oba', 40); select t.ok(t.next() = 'one', 'one for Sierra Leone stays there');
+select public.launch_did(:'l2'); select t.ok(t.raw(format('select 1 from public.launch_views where launch_id = %L', :'l2')) = 0, 'and isn''t counted elsewhere');
+select t.be('kid'); select t.ok(t.next() = '', 'nobody under 18 is shown one'); select public.launch_did(:'l1');
+select t.be('mum'); select t.ok(t.next() = '', 'nor anyone who hasn''t said'); select public.launch_did(:'l1');
+select t.be('lia'); select public.launch_did(:'l1'); select t.ok(t.raw('select 1 from public.launch_views') = 1, 'none of them can be counted, nor the maker');
+select t.from('SL'); select t.be('nia');
+select public.discover_choose('[{"k":"creator","id":"lia","v":1}]'); select t.ok(t.next() = '', 'a creator somebody hid stays hidden'); select public.discover_choose('[{"k":"reset"}]');
+select t.from('NG'); select t.ok(t.next() = 'one', 'one that asks to be followed is shown'); select public.set_follow('lia', true); select t.ok(t.next() = '', 'but nobody is asked to follow somebody they follow'); select public.set_follow('lia', false); select t.from('SL');
+select t.be('server'); insert into public.reports (reporter_id, subject_id, target_kind, target_id, reason) select t.id('dee'), t.id('lia'), 'video', id, 'minor_safety' from public.posts where caption in ('one', 'two');
+select t.be('nia'); select t.ok(t.next() = '', 'held back while something serious is looked at');
+select t.be('server'); delete from public.reports where reporter_id = t.id('dee') and reason = 'minor_safety';
+
+-- What came of it.
+select t.be('max'); select public.launch_did(:'l1', 'visit'); select public.set_follow('lia', true); select public.set_like((select video_url from public.posts where caption = 'one'), true);
+select t.from('NG'); select t.be('oba'); select public.launch_did(:'l1'); select t.from('GH'); select t.be('pia'); select public.launch_did(:'l1');
+select public.record_video_view((select video_url from public.posts where caption = 'one'));
+select t.be('dee'); select public.record_video_view((select video_url from public.posts where caption = 'one'));
+select t.be('lia');
+select t.ok(t.mine('one', 'people') = '3' and t.mine('one', 'visits') = '1' and t.mine('one', 'follows') = '1' and t.mine('one', 'likes') = '1', 'people, visits, follows and likes add up');
+select t.ok(t.mine('one', 'by_day') = '[3]' and t.mine('one', 'own_by_day') = '[1]', 'and what it did by itself is kept apart');
+select t.ok(t.mine('one', 'places') = '[{"c": null, "n": 3}]', 'one person in a country doesn''t name the country');
+select t.be('server'); update public.launch_places set people = 3 where launch_id = :'l1' and country = 'SL'; select t.be('lia');
+select t.ok(t.mine('one', 'places') = '[{"c": "SL", "n": 3}, {"c": null, "n": 2}]', 'three do');
+select t.be('max'); select public.set_follow('lia', false); select t.be('lia'); select t.ok(t.mine('one', 'follows') = '0', 'whoever unfollows no longer counts');
+select t.be('max'); select t.ok((select count(*) = 0 from public.my_launches()), 'nobody sees somebody else''s results');
+
+-- How it ends.
+select t.be('server'); update public.launches set starts_at = now() - interval '26 hours', ends_at = now() - interval '2 hours' where id = :'l2';
+select t.be('lia');
+select t.ok(t.mine('two', 'state') = '"done"' and t.mine('two', 'day') = '1', 'it ends by itself');
+select t.ok((select count(*) = 1 from public.notifications where kind = 'launch' and body = '"two" has finished. It reached nobody new this time.'), 'and says what came of it');
+select public.my_launches(); select t.ok((select count(*) = 1 from public.notifications where kind = 'launch' and body like '%finished%'), 'and says so once');
+select t.be('nia'); select t.ok(t.next() = 'one', 'the one that is left is still shown');
+select t.be('server'); update public.posts set visibility = 'friends' where caption = 'one'; select t.be('nia'); select t.ok(t.next() = '', 'a video that is no longer public is no longer shown');
+select t.be('lia'); select t.ok(t.mine('one', 'state') = '"stopped"' and t.mine('one', 'why') = '"video"', 'and its launch has ended');
+select t.launch('three') as l3 \gset
+select t.be('rev'); select public.launch_decide(:'l3', false, 'not_original', 'It carries another app''s mark.');
+select t.be('lia'); select t.ok(t.mine('three', 'state') = '"refused"' and t.mine('three', 'why') = '"not_original"' and t.mine('three', 'note')::text like '%mark."' and (select count(*) = 0 from public.my_standing()), 'a no comes with its reason, and is no penalty');
+select t.launch('three') as l4 \gset
+select public.launch_stop(:'l4'); select t.ok(t.mine('three', 'state') = '"refused"', 'one taken back before it started is as if it never was');
+select t.launch('four') as l5 \gset
+select t.says('select t.launch(''five'')', 'You have promoted five videos this week%', 'a sixth in a week');
+select t.be('server'); select t.yes(:'l5'); insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, until_at) values (t.id('lia'), 'person', t.id('lia'), 'suspend', 'scam', now() + interval '3 days');
+select t.be('nia'); select t.ok(t.next() = '', 'nothing of a paused account is promoted');
+select t.be('server'); select t.ok((select state = 'stopped' from public.launches where id = :'l5'), 'and its launch has ended too');
+delete from public.moderation_actions where subject_id = t.id('lia'); update public.launches set state = 'run' where id = :'l5';
+select t.be('pia'); select t.watch('pia', 10); select t.ok(t.next() = 'four', 'a launch that is out is shown again'); select public.launch_did(:'l5'); select public.launch_did(:'l1');
+select t.be('server'); select public.purge_account(t.id('pia'));
+select t.ok(not exists (select 1 from public.launch_views where viewer_id = t.id('pia')) and not exists (select 1 from public.discover_people where user_id = t.id('pia')), 'an account that goes takes what it saw with it');
+select t.be('lia'); select public.delete_post((select id from public.posts where caption = 'four'));
+select t.be('server'); select t.ok(not exists (select 1 from public.launches where id = :'l5') and not exists (select 1 from public.launch_views where launch_id = :'l5'), 'deleting the video deletes its launch');
+-- Two that have been out as long: the one fewer people saw goes first.
+update public.posts set visibility = 'public' where caption = 'one'; delete from public.launches;
+insert into public.launches (post_id, owner_id, days, state, starts_at, ends_at, shown) select id, author_id, 3, 'run', now() - interval '5 hours', now() + interval '2 days', case caption when 'five' then 50 else 2 end from public.posts where caption in ('five', 'six');
+delete from public.video_views where viewer_id = t.id('nia'); select t.be('nia'); select t.ok(t.next() = 'six', 'whoever was shown least goes first');
+select t.be('server'); select t.from(null);
+delete from public.posts where caption in ('one', 'two', 'three', 'four', 'five', 'six', 'close', 'mums', 'kids', 'plain'); delete from public.notifications where kind = 'launch'; delete from public.discover_days;
+delete from auth.users where email in ('lia', 'max', 'nia', 'oba', 'pia', 'kid', 'mum');
+select t.ok(not exists (select 1 from public.launches) and not exists (select 1 from public.discover_people) and not exists (select 1 from public.launch_places), 'launches go with the account');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');

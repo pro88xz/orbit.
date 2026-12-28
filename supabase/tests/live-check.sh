@@ -78,6 +78,16 @@ ffmpeg -v error -y -f lavfi -i testsrc=size=720x1280:rate=24:duration=1 -pix_fmt
 curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/open.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
 open=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/open.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}")
 is "$(status "$(jq -er .post.video_url <<<"$open")")" 200 "posting a public video works, and anyone can play it"
+# A launch only waits for a reviewer here, so nobody is ever shown it, and it is taken back at once.
+oid=$(jq -er .post.id <<<"$open"); rpc "$TB" launches_next '{}' >/dev/null
+is "$(rpc "$TA" launch_options "{\"p_post\":\"$oid\"}" | jq -r '[.blocked, (.people | length)] | map(tostring) | join(" ")')" "null 7" "a public video can be promoted, and Orbit says how many could see it"
+echo "::notice title=Launches::the server sees requests from $(rpc "$TA" my_country '{}' | jq -r '. // "no known country, so only Everywhere can be chosen"')"
+lid=$(rpc "$TA" launch_start "{\"p_post\":\"$oid\",\"p_days\":1}" | jq -er .id)
+is "$(rpc "$TA" my_launches '{}' | jq -r '.[0].launch.state')" check "it waits for a reviewer"
+is "$(rpc "$TB" launches_next '{}' | jq --arg id "$oid" '[.[] | select(.post.id == $id)] | length')" 0 "and nobody is shown it"
+c=$(status -X POST "$SUPABASE_URL/rest/v1/rpc/launch_decide" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: application/json" -d "{\"p_launch\":\"$lid\",\"p_ok\":true}")
+is "$([ "$c" -ge 400 ] && echo no)" no "nobody can let their own through"
+rpc "$TA" launch_stop "{\"p_launch\":\"$lid\"}" >/dev/null; is "$(rpc "$TA" my_launches '{}' | jq length)" 0 "and it can be taken back"
 path="uploads/$IA/ci.mp4"
 curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/private_videos/$path" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" -H "Cache-Control: private, no-store" --data-binary @/tmp/v.mp4
 post=$(as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"$path\",\"bucket\":\"private_videos\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000,\"visibility\":\"friends\",\"cover_ms\":400,\"captions\":[{\"s\":0,\"e\":700,\"t\":\"Hello\"}]}")
