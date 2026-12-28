@@ -50,6 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.stream.IntStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -336,18 +341,35 @@ internal object CameraQuality {
 
     internal fun develop(shots: List<Shot>, side: Int, night: Boolean): Bitmap {
         // Hands shake. The sharpest shot leads and the others follow it.
-        val lead = if (shots.size == 1) 0 else shots.indices.maxByOrNull { n ->
+        val sharp = DoubleArray(shots.size)
+        if (shots.size > 1) IntStream.range(0, shots.size).parallel().forEach { n ->
             val look = upright(shots[n], side, small = 4)
             val p = IntArray(look.width * look.height).also { look.getPixels(it, 0, look.width, 0, 0, look.width, look.height) }
-            NightMerge.sharpness(look.width, look.height, p).also { look.recycle() }
-        }!!
+            sharp[n] = NightMerge.sharpness(look.width, look.height, p)
+            look.recycle()
+        }
+        val lead = shots.indices.maxByOrNull { sharp[it] }!!
         val first = upright(shots[lead], side)
         val w = first.width; val h = first.height
         // Shots of another size can't be lined up. They all come from one camera, so there shouldn't be any.
         val same = shots.indices.filter { it == lead || (shots[it].keep == shots[lead].keep && shots[it].turn == shots[lead].turn) }
-        var waiting: Bitmap? = first
-        val merged = NightMerge.merge(w, h, same.size, same.indexOf(lead)) { n ->
-            Opened(waiting?.takeIf { same[n] == lead }?.also { waiting = null } ?: upright(shots[same[n]], side))
+        // The next shot is opened while this one is being merged, which saves most of the time opening takes.
+        val opener = Executors.newSingleThreadExecutor()
+        val others = same.filter { it != lead }
+        fun openLater(n: Int?): Future<Bitmap>? = n?.let { opener.submit(Callable { upright(shots[it], side) }) }
+        var next: Future<Bitmap>? = openLater(others.firstOrNull())
+        var firstWaiting: Bitmap? = first
+        val merged = try {
+            NightMerge.merge(w, h, same.size, same.indexOf(lead)) { n ->
+                if (same[n] == lead) Opened(firstWaiting!!).also { firstWaiting = null }
+                else {
+                    val ready = try { next!!.get() } catch (e: ExecutionException) { throw e.cause ?: e }
+                    next = openLater(others.getOrNull(others.indexOf(same[n]) + 1))
+                    Opened(ready)
+                }
+            }
+        } finally {
+            opener.shutdown()
         }
         if (!night) NightMerge.clean(w, h, merged.pixels, merged.grain)
         NightMerge.neutral(merged.pixels)
