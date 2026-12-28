@@ -293,7 +293,7 @@ internal object NightMerge {
     // ─────────────── Cleaning one picture ───────────────
 
     private const val FINE = 16 // sixteenths of a brightness step
-    private const val OUTLINE = 20f * FINE
+    private const val OUTLINE = 12f * FINE
     private val SPREAD = intArrayOf(1, 4, 6, 4, 1)
 
     /** How much of the grain measured between shots shows up as fine, medium and coarse detail. */
@@ -336,10 +336,10 @@ internal object NightMerge {
                 red[y * cw + x] = (red[y * cw + x] * keep).roundToInt().toShort()
             }
         }
-        smooth(w, h, light, levels = 4, strength = 1.3f, leave = 0.32f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.25f, 0.7f, 0.4f, 0.1f), known = grain, thin = thin, part = PART)
+        smooth(w, h, light, levels = 4, strength = 1.3f, leave = 0.32f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.5f, 1.3f, 0.45f, 0.05f), known = grain, thin = thin, part = PART)
         val none = FloatArray(5)
-        smooth(cw, ch, blue, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
-        smooth(cw, ch, red, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
+        smooth(cw, ch, blue, levels = 5, strength = 2.1f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
+        smooth(cw, ch, red, levels = 5, strength = 2.1f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
         rows(h) { y ->
             val fy = ((y - 0.5f) / 2).coerceIn(0f, ch - 1f)
             val t = fy.toInt(); val b = minOf(ch - 1, t + 1); val ky = fy - t
@@ -379,20 +379,26 @@ internal object NightMerge {
         }
         if (all == 0 || n < all * 0.25) return
         val grey = (r + g + b) / 3f
-        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.6f).coerceIn(0.92f, 1.08f)
-        val table = listOf(fix(r), fix(g), fix(b)).map { k -> IntArray(256) { byte(it * k) } }
+        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.5f).coerceIn(0.92f, 1.08f)
+        val kr = fix(r) - 1; val kg = fix(g) - 1; val kb = fix(b) - 1
+        // Shadows are lit by what bounces round the room, not by the lamp, and turn blue if they are corrected too.
+        val much = FloatArray(256) { ((it - 50) / 100f).coerceIn(0f, 1f) }
         val row = 4096
         rows((p.size + row - 1) / row) { y ->
             for (i in y * row until minOf(p.size, (y + 1) * row)) {
                 val c = p[i]
-                p[i] = (255 shl 24) or (table[0][c shr 16 and 255] shl 16) or (table[1][c shr 8 and 255] shl 8) or table[2][c and 255]
+                val k = much[lightOf(c).roundToInt().coerceIn(0, 255)]
+                if (k > 0f) p[i] = (255 shl 24) or (byte((c shr 16 and 255) * (1 + kr * k)) shl 16) or (byte((c shr 8 and 255) * (1 + kg * k)) shl 8) or byte((c and 255) * (1 + kb * k))
             }
         }
     }
 
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
-    private const val LIFT_TO = 0.57f
+    private const val LIFT_TO = 0.64f
     private const val MOST_LIFT = 1.6f
+
+    /** How much more the shadows of a dim scene come up than its walls. */
+    private const val SHADOWS = 0.35f
 
     /**
      * Brings a dim photo up to a normal brightness, in place, now that there is no grain to bring up with it. Blacks
@@ -403,13 +409,17 @@ internal object NightMerge {
         val seen = LongArray(256)
         for (i in p.indices step 7) seen[lightOf(p[i]).roundToInt().coerceIn(0, 255)]++
         val light = (quantile(seen, 0.85) / 255).toFloat().coerceIn(0.02f, 0.98f)
-        val lift = (LIFT_TO * (1 - light) / (light * (1 - LIFT_TO))).coerceAtMost(MOST_LIFT)
-        if (lift <= 1.03f) return
+        val lift = (LIFT_TO * (1 - light) / (light * (1 - LIFT_TO))).coerceIn(1f, MOST_LIFT)
+        // A scene with bright walls has its shadows on purpose.
+        val shadows = SHADOWS * ((0.82f - light) / 0.12f).coerceIn(0f, 1f)
+        if (lift <= 1.03f && shadows <= 0.03f) return
         // Dark places are lifted less. How dark a place is comes from its light, not from each colour on its own:
         // that would leave the blue behind and turn dark skin red.
         val gain = FloatArray(256) { n ->
-            val t = (n / 255f / 0.5f).coerceAtMost(1f)
-            1 + (lift - 1) * t * t * (3 - 2 * t)
+            val v = n / 255f
+            fun rise(from: Float, to: Float): Float { val t = ((v - from) / (to - from)).coerceIn(0f, 1f); return t * t * (3 - 2 * t) }
+            // Black stays black, dark things come up most, and light ones hardly at all.
+            1 + (lift - 1) * rise(0f, 0.3f) + shadows * rise(0.02f, 0.14f) * (1 - rise(0.35f, 0.7f))
         }
         fun curve(c: Int, g: Float): Int { val v = c / 255f; return byte(255 * v * g / (1 + (g - 1) * v)) }
         val chunk = 65_536

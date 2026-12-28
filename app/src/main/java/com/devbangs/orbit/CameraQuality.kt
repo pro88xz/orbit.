@@ -105,7 +105,7 @@ internal object CameraQuality {
     private const val SHOTS = 5
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 0.7f
-    private const val DIM_LIFT_PHOTO = 0.35f
+    private const val DIM_LIFT_PHOTO = 0.6f
     private const val PATIENCE_MS = 3_000L
     private const val FULL_SIDE = 2160
     private const val SMALL_SIDE = 1440
