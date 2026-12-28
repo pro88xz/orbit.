@@ -45,7 +45,12 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         AgeSteps({ born = it; null }, onClose, { create = null }, "Just watch") {}
         return
     }
-    fun back() { if (resetMode) { resetMode = false; message = null } else if (mode == null) onClose() else { create = null; message = null; fieldErrors = AuthFieldErrors() } }
+    var confirming by remember { mutableStateOf(false) }
+    if (resetMode || confirming) {
+        CodeSteps(email, if (confirming) CodeFor.Confirm else CodeFor.Reset, onSignedIn) { resetMode = false; confirming = false }
+        return
+    }
+    fun back() { if (mode == null) onClose() else { create = null; message = null; fieldErrors = AuthFieldErrors() } }
     BackHandler { back() }
 
     val ready = mode != null && !busy
@@ -59,22 +64,11 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
             born?.takeIf { mode }?.let { Ages.wait(context, email, it) }
             message = Auth.submit(context, mode, email, password, username)
             busy = false
-            if (message == null) {
+            if (message == AuthWords.CONFIRM) { message = null; confirming = true }
+            else if (message == null) {
                 Auth.savePassword(context, email, password)
                 onSignedIn()
             }
-        }
-    }
-    fun sendReset() {
-        if (!AuthValidation.emailOk(email)) {
-            fieldErrors = AuthFieldErrors(email = "Enter a valid email address.")
-            return
-        }
-        busy = true; message = null
-        scope.launch {
-            val result = Auth.recover(context, email)
-            busy = false
-            message = result ?: "Check your email for a reset link. Your other fields were kept."
         }
     }
     fun google() {
@@ -107,11 +101,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                 color = c.muted, fontSize = OrbitType.body
             )
             Spacer(Modifier.height(40.dp))
-            if (resetMode) {
-                SheetField(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
-                fieldErrors.email?.let { Text(it, color = c.clay, fontSize = OrbitType.label, modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp)) }
-                SheetButton(if (busy) "Please wait\u2026" else "Send reset link", filled = true, enabled = !busy) { sendReset() }
-            } else if (mode == null) {
+            if (mode == null) {
                 SheetButton("Continue with Google", filled = true, enabled = !busy) { google() }
                 SheetButton("Log in with email", filled = false, enabled = !busy) { create = false; message = null }
             } else {
@@ -129,7 +119,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                     Text("Forgot password", color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable { resetMode = true; message = null }.padding(8.dp))
                 }
             }
-            message?.let { Text(it, color = if (it.startsWith("Check your email")) c.muted else c.clay, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
+            message?.let { Text(it, color = c.clay, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(40.dp))
             Text(
                 if (mode == true) "I already have an account" else "Create an account",

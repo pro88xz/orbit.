@@ -141,6 +141,10 @@ To walk through the age step on an emulator against the real rules, see `AgesOnD
 
 `delete_post` removes the video and everything attached to it at once and leaves one row in `deleted_videos`. `supabase/functions/erase-videos` then removes the file. The database calls it straight away and again every ten minutes while anything is left, so a file is never forgotten because something was down.
 
+## Emails
+
+The words are in `supabase/emails`, and the Supabase workflow puts them on the project with `apply.sh`. They carry a 6-digit code, never a link. The workflow says whether the project has a mail sender of its own. Without one, only a few emails an hour go out, and maybe only to the project's own team. Set it in Supabase under Authentication, Emails, SMTP settings. Its password belongs there and nowhere else.
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.
