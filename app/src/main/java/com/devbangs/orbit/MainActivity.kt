@@ -204,6 +204,8 @@ data class FeedPost(
     val status: String = "published",
     val likeCount: Int = 0,
     val saveCount: Int = 0,
+    /** How many people passed it on, counted by the server. */
+    val shareCount: Int = 0,
     val viewCount: Int = 0,
     val width: Int = 0,
     val height: Int = 0,
@@ -476,6 +478,8 @@ class OrbitState {
     }
 
     fun bumpSaves(key: String, delta: Int) = mapPosts { p -> if (p.key != key) p else p.copy(saveCount = (p.saveCount + delta).coerceAtLeast(0)) }
+
+    fun setShares(id: String, count: Int) = mapPosts { p -> if (p.id != id) p else p.copy(shareCount = count.coerceAtLeast(0)) }
 
     fun bumpLikes(key: String, delta: Int) {
         mapPosts { p ->
@@ -1347,7 +1351,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         }
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
         DockAction(Ph.ChatCircleFill, if (count == "0") "Comment" else count, "Comments", White) { state.commentsFor = post }
-        DockAction(Ph.PaperPlaneTiltFill, "Share", "Share", White) {
+        DockAction(Ph.PaperPlaneTiltFill, FeedWords.count(post.shareCount, "Share"), "Share", White) {
             if (MediaAccess.isPrivate(post.videoUrl)) {
                 Notice.show("This video isn't public, so a link wouldn't open")
                 return@DockAction
@@ -1359,7 +1363,9 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, text)
             }
-            Gravity.share(context, send, "Share", post.id)
+            Gravity.share(context, send, "Share", post.id) { id ->
+                state.scope?.launch { SupabaseApi.recordShare(context, id)?.let { state.setShares(id, it) } }
+            }
         }
         DockAction(
             icon = Ph.BookmarkSimpleFill,

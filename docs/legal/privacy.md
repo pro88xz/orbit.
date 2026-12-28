@@ -20,6 +20,7 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 
 ## What Orbit notes by itself
 
+- Which videos you shared, to count each person once. Only the number is shown, never who.
 - Which videos you watched and when, to count views. Without an account it is a random number made on your phone.
 - With Gravity on, how long you watched each video and whether you shared it. Together with your comments, saves and likes this decides what Discover shows you, and nothing else. Nobody else can see it, and we don't use it for ads.
 - Your choices in Settings, and how often you do things like comment or follow, to stop scripts.

@@ -497,6 +497,8 @@ create table if not exists public.posts (
 alter table public.posts add column if not exists author_id uuid references public.orbit_profiles(id) on delete set null;
 alter table public.posts add column if not exists view_count int not null default 0;
 alter table public.posts add column if not exists save_count int not null default 0;
+-- People, not times. See record_share.
+alter table public.posts add column if not exists share_count int not null default 0;
 alter table public.posts add column if not exists duration_ms int;
 alter table public.posts add column if not exists width int;
 alter table public.posts add column if not exists height int;
@@ -587,7 +589,7 @@ alter table public.posts drop constraint if exists posts_handle_len;
 alter table public.posts add constraint posts_handle_len check (char_length(author_handle) between 1 and 40);
 alter table public.posts drop constraint if exists posts_counts_ck;
 alter table public.posts add constraint posts_counts_ck check (
-  like_count >= 0 and comment_count >= 0 and view_count >= 0 and save_count >= 0
+  like_count >= 0 and comment_count >= 0 and view_count >= 0 and save_count >= 0 and share_count >= 0
 );
 alter table public.posts drop constraint if exists posts_moderation_ck;
 alter table public.posts add constraint posts_moderation_ck
@@ -887,6 +889,17 @@ alter table public.video_views add constraint video_views_viewer_id_fkey
   foreign key (viewer_id) references public.orbit_profiles(id) on delete cascade;
 create index if not exists video_views_user_idx on public.video_views (post_id, viewer_id, viewed_at desc);
 create index if not exists video_views_session_idx on public.video_views (post_id, session_key, viewed_at desc);
+
+create table if not exists public.post_shares (
+  post_id     uuid not null references public.posts(id) on delete cascade,
+  user_id     uuid references public.orbit_profiles(id) on delete cascade,
+  session_key text,
+  created_at  timestamptz not null default now(),
+  check ((user_id is null) <> (session_key is null))
+);
+create unique index if not exists post_shares_user_uidx on public.post_shares (post_id, user_id) where user_id is not null;
+create unique index if not exists post_shares_session_uidx on public.post_shares (post_id, session_key) where session_key is not null;
+create index if not exists post_shares_who_idx on public.post_shares (user_id);
 
 -- ───────────── Messaging ─────────────
 
@@ -1367,6 +1380,22 @@ begin
   values (pid, me, case when me is null then p_session else null end);
   update public.posts set view_count = view_count + 1 where id = pid returning view_count into n;
   return n;
+end $$;
+
+-- Somebody picked a person or an app to send a video to. Each of them counts once for a video, however often they send
+-- it, and its maker not at all, so the number says how many people passed it on. Only the number can be read.
+create or replace function public.record_share(p_post uuid, p_session text default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); v public.posts; n int;
+begin
+  select * into v from public.posts where id = p_post;
+  -- Only a public video has a link that opens for others.
+  if v.id is null or not public.can_view_post(v.id) or public.media_is_private(v) then return coalesce(case when public.can_view_post(p_post) then v.share_count end, 0); end if;
+  if me = v.author_id or (me is null and coalesce(char_length(p_session), 0) not between 8 and 80) then return v.share_count; end if;
+  insert into public.post_shares (post_id, user_id, session_key) values (v.id, me, case when me is null then p_session end) on conflict do nothing;
+  get diagnostics n = row_count;
+  if n > 0 then update public.posts set share_count = share_count + 1 where id = v.id returning share_count into n; return n; end if;
+  return v.share_count;
 end $$;
 
 create or replace function public.post_comment(p_video_url text, p_body text, p_parent uuid default null, p_moment_ms int default null)
@@ -2074,7 +2103,7 @@ begin
   -- somebody who watches a lot still reaches what they haven't seen further back.
   with allowed as not materialized (
     select p.id, p.author_id, p.topic, p.created_at,
-           case when grav then least(1, (4 * p.comment_count + 2.5 * p.save_count + 0.5 * p.like_count) / (p.view_count + 20.0)) else 0 end as good,
+           case when grav then least(1, (4 * p.comment_count + 3 * p.share_count + 2.5 * p.save_count + 0.5 * p.like_count) / (p.view_count + 20.0)) else 0 end as good,
            exists (select 1 from public.video_views v where v.post_id = p.id
              and case when me is not null then v.viewer_id = me else v.viewer_id is null and v.session_key = p_session end) as watched
       from public.posts p
@@ -2902,6 +2931,7 @@ begin
   -- Counts on other people's videos should not remember someone who is gone.
   update public.posts p set like_count = greatest(like_count - 1, 0) from public.post_likes l where l.post_id = p.id and l.user_id = p_user and p.author_id is distinct from p_user;
   update public.posts p set save_count = greatest(save_count - 1, 0) from public.post_saves v where v.post_id = p.id and v.user_id = p_user and p.author_id is distinct from p_user;
+  update public.posts p set share_count = greatest(share_count - 1, 0) from public.post_shares s where s.post_id = p.id and s.user_id = p_user and p.author_id is distinct from p_user;
   update public.comments c set like_count = greatest(like_count - 1, 0) from public.comment_likes l where l.comment_id = c.id and l.user_id = p_user and c.author_id <> p_user;
   delete from public.video_views where viewer_id = p_user;
   delete from public.posts where author_id = p_user;
@@ -2941,6 +2971,8 @@ alter table public.post_saves enable row level security;
 alter table public.comments enable row level security;
 alter table public.comment_likes enable row level security;
 alter table public.video_views enable row level security;
+-- No policy: nobody reads who shared what, not even its maker.
+alter table public.post_shares enable row level security;
 alter table public.conversations enable row level security;
 alter table public.conversation_participants enable row level security;
 alter table public.messages enable row level security;
@@ -3062,6 +3094,7 @@ revoke all on public.post_saves from anon, authenticated, public;
 revoke all on public.comments from anon, authenticated, public;
 revoke all on public.comment_likes from anon, authenticated, public;
 revoke all on public.video_views from anon, authenticated, public;
+revoke all on public.post_shares from anon, authenticated, public;
 revoke all on public.conversations from anon, authenticated, public;
 revoke all on public.conversation_participants from anon, authenticated, public;
 revoke all on public.messages from anon, authenticated, public;
@@ -3105,6 +3138,7 @@ revoke all on function public.set_orbit(text, int, boolean) from public;
 revoke all on function public.username_available(text) from public;
 revoke all on function public.set_username(text) from public;
 revoke all on function public.record_video_view(text, text) from public;
+revoke all on function public.record_share(uuid, text) from public;
 revoke all on function public.post_comment(text, text, uuid, int) from public;
 revoke all on function public.delete_comment(uuid) from public;
 revoke all on function public.set_comment_like(uuid, boolean) from public;
@@ -3137,6 +3171,7 @@ grant execute on function public.set_orbit(text, int, boolean) to authenticated;
 grant execute on function public.username_available(text) to anon, authenticated;
 grant execute on function public.set_username(text) to authenticated;
 grant execute on function public.record_video_view(text, text) to anon, authenticated;
+grant execute on function public.record_share(uuid, text) to anon, authenticated;
 grant execute on function public.post_comment(text, text, uuid, int) to authenticated;
 grant execute on function public.delete_comment(uuid) to authenticated;
 grant execute on function public.set_comment_like(uuid, boolean) to authenticated;
