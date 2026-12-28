@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import { AudioFrame, AudioSource, LocalAudioTrack, Room, RoomEvent, TrackPublishOptions, TrackSource } from "@livekit/rtc-node";
+import { AudioFrame, AudioSource, LocalAudioTrack, LocalVideoTrack, Room, RoomEvent, TrackPublishOptions, TrackSource, VideoBufferType, VideoFrame, VideoSource } from "@livekit/rtc-node";
 import { sign } from "./keys.mjs";
 
 export const { GATE, DB } = process.env;
@@ -95,6 +95,20 @@ export class Phone {
     const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_MICROPHONE;
     await this.room.localParticipant.publishTrack(track, options);
     await source.captureFrame(AudioFrame.create(48000, 1, 480));
+  }
+  /** A moving picture in one colour, so a screen shows who is where. Small and slow: software phones have to keep up. */
+  async film([r, g, b], width = 180, height = 320) {
+    const source = new VideoSource(width, height), track = LocalVideoTrack.createVideoTrack("camera", source);
+    const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_CAMERA; options.simulcast = false;
+    await this.room.localParticipant.publishTrack(track, options);
+    const data = new Uint8Array(width * height * 4); let n = 0; const room = this.room;
+    const timer = setInterval(() => {
+      if (this.room !== room || this.gone) return clearInterval(timer);
+      const bar = (n++ * 8) % height;
+      for (let i = 0; i < width * height; i++) { const lit = Math.abs(((i / width) | 0) - bar) < 10; data.set(lit ? [255, 255, 255, 255] : [r, g, b, 255], i * 4); }
+      source.captureFrame(new VideoFrame(data, width, height, VideoBufferType.RGBA));
+    }, 200);
+    timer.unref();
   }
 }
 

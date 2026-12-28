@@ -103,6 +103,23 @@ console.log("RECORDED"); process.exit(0);
   await ama.call(`rest/v1/live_guests?id=eq.${seat}`, { status: "removed" }, "PATCH");
   await until("the guest to be cut off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === cal.id)?.trackPublications.size === 0);
   ok(true, "taking someone off stage stops their microphone from the server");
+  // An invitation: only the two of them know, nothing opens before the yes, and the yes is all it takes.
+  {
+  const [guest] = fans; const mark = ben.packets.length;
+  await ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: "grid" }, "PATCH"); await until("the layout", () => [ben, cal, guest].every((p) => p.doc.stream.layout === "grid"));
+  ok(true, "the host's layout is the same on every phone");
+  const could = (await ama.rpc("live_could_invite", { p_stream: live, p_present: [guest.id, fay.id] })).data;
+  ok(could.length === 1 && could[0].name === guest.name && !could[0].friend, "the host can invite someone who has commented", `${could.map((c) => c.name)}`);
+  t0 = performance.now(); await ama.rpc("live_invite", { p_stream: live, p_user: guest.id }); await until("the invitation", () => guest.me?.seat === "invited");
+  ok(true, "the invitation arrives by itself", `${Math.round(performance.now() - t0)} ms`); await wait(900);
+  ok(ama.asking.some((g) => g.user_id === guest.id && g.status === "invited") && !JSON.stringify(ben.packets.slice(mark)).includes("invited") && !ben.doc.guests.length, "and nobody else hears of it");
+  ok((await guest.pass("cohost")).status === 403, "it opens nothing before they say yes");
+  ok((await guest.rpc("live_go_on", { p_stream: live })).data === "approved", "yes"); await guest.room.disconnect(); await guest.join(live, "cohost"); await guest.talk();
+  await until("the invited guest", () => ben.doc.guests.some((g) => g.user_id === guest.id) && [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 1);
+  ok(true, "and the room sees and hears them");
+  await guest.call(`rest/v1/live_guests?stream_id=eq.${live}&user_id=eq.${guest.id}`, { status: "left" }, "PATCH");
+  await until("the guest to be off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 0); await guest.room.disconnect(); await guest.join(live);
+  }
 
   section("the count");
   await hostBeat(ama, 14);
