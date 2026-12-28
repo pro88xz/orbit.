@@ -3,11 +3,12 @@ import { execFile, spawn } from "node:child_process";
 import { until, wait } from "./phone.mjs";
 
 const adb = process.env.ADB, APP = "com.devbangs.orbit";
-/** Outside the app's own folder, because the app under test is built the way people get it and doesn't let anyone in there. */
-const PICTURES = `/sdcard/Android/data/${APP}/cache`;
+/** The app under test is built the way people get it and lets nobody into its folders, so this needs an emulator that allows `adb root`. */
+const PICTURES = `/data/media/0/Android/data/${APP}/cache`;
 export const sh = (...a) => new Promise((r) => execFile(adb, ["shell", ...a], (_, out) => r(String(out))));
 
 export async function onDevice(test, extras) {
+  await new Promise((r) => execFile(adb, ["root"], () => r())); await wait(3000);
   await sh(`rm -f ${PICTURES}/live-*.png ${PICTURES}/host-*.png`);
   const args = ["shell", "am", "instrument", "-w", "-e", "class", `${APP}.LiveOnDeviceTest#${test}`, ...Object.entries(extras).flatMap(([k, v]) => ["-e", k, v]), `${APP}.test/androidx.test.runner.AndroidJUnitRunner`];
   let out = ""; const run = spawn(adb, args); run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
