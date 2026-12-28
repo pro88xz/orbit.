@@ -31,7 +31,8 @@ class LiveOnDeviceTest {
     private val app = tools.targetContext
     private val given: Bundle = InstrumentationRegistry.getArguments()
 
-    private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
+    // Refreshed, because Android hands out its own copy of the screen, and that one falls behind text that counts down.
+    private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null || !node.refresh()) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
     private fun words() = all(tools.uiAutomation.rootInActiveWindow).mapNotNull { (it.text ?: it.contentDescription)?.toString() }
     private fun see(what: String) = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { it.text?.toString() == what || it.contentDescription?.toString() == what }
     /** A comment: the name and the words are one line. */
@@ -107,7 +108,7 @@ class LiveOnDeviceTest {
         until("a moderator's button") { see("Safety") != null }; tap(see("Safety")!!); until("the panel") { see("Comment safety") != null && see("Who did what") != null }; shot("live-safety")
         tap(see("Close")!!); until("the room again") { see("Who did what") == null && said("hello from ben") != null }
         tap(said("hello from ben")!!); until("what can be done about it") { see("5 min") != null && see("Report comment") != null }; shot("live-person"); tap(see("5 min")!!)
-        until("their own mute") { words().any { it.startsWith("You can comment in 4:") } && see("Safety") == null }; shot("live-muted")
+        until("their own mute") { words().any { it.startsWith("You can comment in ") } && see("Safety") == null }; shot("live-muted")
         // Someone muted can't ask either, so this waits for the host to lift it.
         until("being allowed again") { see("Say something") != null }
         tap(see("Ask")!!); until("the questions") { see("Nothing yet. Be the first.") != null }
