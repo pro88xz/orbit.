@@ -74,6 +74,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -575,8 +576,11 @@ private fun CameraCapture(state: OrbitState) {
         lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
     }
 
-    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        // Exactly the area that is saved, never more or less. Taller screens leave Void under it for the controls.
+    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitVoid)) {
+        // Taller screens leave Void under the picture. The tabs go in it when they fit, and every other control stays
+        // on the picture, so its edge never runs through a button.
+        val under = (maxHeight - maxWidth / CAMERA_ASPECT).coerceAtLeast(0.dp).takeIf { it >= 60.dp } ?: 0.dp
+        // Exactly the area that is saved, never more or less.
         Box(Modifier.align(Alignment.TopCenter).aspectRatio(CAMERA_ASPECT)) {
             AndroidView({ previewView }, Modifier.fillMaxSize())
             // Tap to focus, pinch to zoom.
@@ -611,8 +615,13 @@ private fun CameraCapture(state: OrbitState) {
                 .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = .7f), 1f to OrbitVoid.copy(alpha = .92f)))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = under).height(if (under > 0.dp) 260.dp else 330.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = if (under > 0.dp) .4f else .7f),
+                        1f to OrbitVoid.copy(alpha = if (under > 0.dp) .6f else .92f)
+                    )
+                )
         )
         if (countdown > 0) Text(
             "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
@@ -676,7 +685,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (under > 0.dp) 0.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!inSession) {
@@ -752,7 +761,13 @@ private fun CameraCapture(state: OrbitState) {
                     } else CameraButton(Ph.CameraRotateBold, "Flip camera", 56.dp) { flip() }
                 }
             }
-            if (!inSession) {
+            if (under > 0.dp) {
+                // Kept while recording too, so the shutter doesn't move under a thumb.
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.fillMaxWidth().height(under), contentAlignment = Alignment.Center) {
+                    if (!inSession) CameraTabs(state, Modifier.fillMaxWidth())
+                }
+            } else if (!inSession) {
                 Spacer(Modifier.height(12.dp))
                 CameraTabs(state, Modifier.fillMaxWidth())
             }

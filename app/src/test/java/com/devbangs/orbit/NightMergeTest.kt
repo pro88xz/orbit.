@@ -122,6 +122,8 @@ class NightMergeTest {
         assertTrue(camera.contains("aspectRatio(CAMERA_ASPECT)"))
         assertTrue(camera.contains("CameraQuality.bind("))
         assertFalse(camera.contains(".bindToLifecycle("))
+        // The strip under the picture holds the tabs only, so the edge never crosses a button.
+        assertTrue(camera.contains("Box(Modifier.fillMaxWidth().height(under), contentAlignment = Alignment.Center) {\n                    if (!inSession) CameraTabs("))
         assertTrue(source("CameraQuality.kt").contains("setViewPort(ViewPort.Builder(Rational(9, 16)"))
         assertEquals(9f / 16f, CAMERA_ASPECT, 0f)
     }
