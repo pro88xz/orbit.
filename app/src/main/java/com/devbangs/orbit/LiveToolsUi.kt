@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private val Quiet = OrbitBone.copy(alpha = 0.60f)
@@ -102,7 +103,7 @@ internal fun LiveSheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)?
     BackHandler(onBack = onBack ?: onClose)
     Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.55f)).noRippleClickable(onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.imePadding().fillMaxWidth().heightIn(max = 520.dp)
+            Modifier.imePadding().fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.86f).dp)
                 .clip(RoundedCornerShape(topStart = OrbitRadius.sheet, topEnd = OrbitRadius.sheet))
                 .background(OrbitVoid)
                 .noRippleClickable { }
@@ -196,8 +197,8 @@ private fun ShelfBar(title: String, value: Int, target: Int) {
 
 /** Whatever the host has switched on, in one quiet column under the top bar. */
 @Composable
-internal fun LiveToolShelf(state: LiveToolState, sparks: Int, viewers: Int, isHost: Boolean, onAnswered: () -> Unit, modifier: Modifier = Modifier) {
-    if (!state.onStage) return
+internal fun LiveToolShelf(state: LiveToolState, sparks: Int, viewers: Int, modifier: Modifier = Modifier) {
+    if (!state.copy(answering = null).onStage) return
     Column(modifier.widthIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         state.score?.let { ShelfPill(Ph.TrophyBold, "Won ${it.wins}", "Lost ${it.losses}") }
         state.timer?.let { ShelfPill(Ph.TimerBold, it.label, LiveToolLogic.timerLabel(rememberTimerLeft(it))) }
@@ -210,56 +211,106 @@ internal fun LiveToolShelf(state: LiveToolState, sparks: Int, viewers: Int, isHo
                 modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = OrbitSpace.sm, vertical = 9.dp)
             )
         }
-        state.answering?.let { ask ->
-            Column(Modifier.clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone).padding(OrbitSpace.sm)) {
-                Text("@${ask.handle}", color = OrbitVoid.copy(alpha = 0.6f), fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold)
-                Text(ask.text, color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
-                if (isHost) {
-                    Text("Done", color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onAnswered).padding(top = OrbitSpace.xs, end = OrbitSpace.xl, bottom = OrbitSpace.xxs))
-                }
+    }
+}
+
+/** The question the host is answering, for everyone. Whoever asked it sees it in Signal. */
+@Composable
+internal fun LiveAnswering(ask: LiveAsk, isHost: Boolean, mine: Boolean, first: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    LiveCard(modifier, mine = mine) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                val from = ask.handle.ifBlank { "someone watching" }
+                Text(if (first) "First question" else if (mine) "Answering you now" else if (isHost) "Asked by $from" else "Answering $from", color = Quiet, fontSize = OrbitType.meta)
+                Text(ask.text, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
             }
+            if (isHost) LiveButton("Done", onClick = onDone)
         }
     }
 }
 
-/** Viewers ask here and add their vote to what others asked. */
+/** Viewers ask here and vote for what others asked. [mine] are their own questions, [line] the whole line when the server keeps it. */
 @Composable
-internal fun LiveAskSheet(tool: LiveTool, state: LiveToolState, me: String?, voted: Set<String>, onSend: (String) -> Unit, onVote: (String) -> Unit, onClose: () -> Unit) {
+internal fun LiveAskSheet(
+    host: String, tool: LiveTool, state: LiveToolState, me: String?, voted: Set<String>, onSend: (String) -> Unit, onVote: (String) -> Unit, onClose: () -> Unit,
+    mine: List<LiveMyAsk> = emptyList(), line: LiveLine? = null, onTakeBack: (String) -> Unit = {}, onOpen: ((LiveAsk) -> Unit)? = null
+) {
     var text by remember { mutableStateOf("") }
-    LiveSheet(tool.label, onClose) {
+    LiveSheet("Ask $host", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-            LiveField(text, if (tool == LiveTool.Requests) "What would you like?" else "Ask a question", 140, Modifier.weight(1f)) { text = it }
-            LiveButton("Send", enabled = text.isNotBlank()) { onSend(text); text = "" }
+            LiveField(text, if (tool == LiveTool.Requests) "What would you like?" else "What do you want to know?", 140, Modifier.weight(1f)) { text = it }
+            LiveButton("Ask", enabled = text.isNotBlank()) { onSend(text); text = "" }
         }
-        Spacer(Modifier.height(OrbitSpace.sm))
-        if (state.asks.isEmpty()) Text("Nothing yet. Be the first.", color = Quiet, fontSize = OrbitType.body, modifier = Modifier.padding(vertical = OrbitSpace.sm))
-        state.asks.forEach { ask ->
-            val done = ask.id in voted || ask.userId == me
-            AskRow(ask) {
-                LiveButton(if (ask.votes > 0) "+${ask.votes}" else if (done) "0" else "+1", quiet = done, enabled = !done) { onVote(ask.id) }
+        Text("The most wanted get answered first. Votes are free, and nobody can pay to jump the line.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(vertical = OrbitSpace.sm))
+        state.answering?.let { AskRow(null, it.text, "Being answered now") {} }
+        mine.filter { it.state == "held" }.forEach { q -> AskRow(null, q.text, "The host checks this one first") { LiveButton("Remove", quiet = true) { onTakeBack(q.id) } } }
+        state.asks.forEachIndexed { i, ask ->
+            val own = mine.any { it.id == ask.id } || ask.userId.isNotBlank() && ask.userId == me
+            val place = line?.place(ask.id)?.takeIf { it > 0 } ?: (i + 1)
+            AskRow(place, ask.text, "${if (own) "You" else ask.by}, ${votes(ask.votes)}", onOpen?.takeIf { !own && ask.userId.isNotBlank() }?.let { open -> { open(ask) } }) {
+                val done = ask.id in voted
+                if (own) LiveButton("Remove", quiet = true) { onTakeBack(ask.id) } else LiveButton(if (done) "Voted" else "Vote", quiet = done, enabled = !done) { onVote(ask.id) }
             }
+        }
+        // Further back than the part of the line that comes with words.
+        mine.filter { q -> q.state == "waiting" && state.asks.none { it.id == q.id } }.forEach { q ->
+            AskRow(line?.place(q.id)?.takeIf { it > 0 }, q.text, "You") { LiveButton("Remove", quiet = true) { onTakeBack(q.id) } }
+        }
+        if (state.asks.isEmpty() && mine.isEmpty()) Text("Nothing yet. Be the first.", color = Quiet, fontSize = OrbitType.body)
+    }
+}
+
+private fun votes(n: Int) = if (n == 1) "1 vote" else "$n votes"
+
+/** One question: its place, the words, who asked and how many want it, and what can be done with it. */
+@Composable
+private fun AskRow(place: Int?, text: String, detail: String, onOpen: (() -> Unit)? = null, end: @Composable () -> Unit) {
+    Column {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+            if (place != null) Text(LiveQuestionLogic.ordinal(place), color = Quiet, fontSize = 14.sp, fontWeight = FontWeight.Bold, style = OrbitType.tabular, modifier = Modifier.widthIn(min = 32.dp))
+            Column(Modifier.weight(1f).then(if (onOpen == null) Modifier else Modifier.noRippleClickable(onClickLabel = "Report, block and more", onClick = onOpen))) {
+                Text(text, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = Quiet, fontSize = OrbitType.label)
+            }
+            end()
         }
     }
 }
 
+/** The host's own view of the line: put one on the screen, or take it out. */
 @Composable
-private fun AskRow(ask: LiveAsk, end: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-        Column(Modifier.weight(1f)) {
-            Text("@${ask.handle}", color = Quiet, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold)
-            Text(ask.text, color = OrbitBone, fontSize = OrbitType.body)
+internal fun LiveAsksSheet(
+    tool: LiveTool, s: LiveToolState, plan: LivePlan, answered: List<LiveAnswered>, act: (LiveToolAction) -> Unit, onOpen: (LiveAsk) -> Unit, onFirst: () -> Unit, onClose: () -> Unit
+) = LiveSheet(tool.label, onClose) {
+    val name = tool.label.lowercase()
+    Text("The most wanted are first. Tap Answer to put one on screen.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
+    if (plan.question.isNotBlank()) AskRow(null, plan.question, "Your prepared question") { LiveButton("Show", onClick = onFirst) }
+    s.asks.forEach { ask ->
+        AskRow(null, ask.text, "${ask.by}, ${votes(ask.votes)}", if (ask.userId.isBlank()) null else ({ onOpen(ask) })) {
+            Box(Modifier.size(44.dp).noRippleClickable(role = Role.Button) { act(LiveToolAction.RemoveAsk(ask.id)) }, contentAlignment = Alignment.Center) { Icon(Ph.TrashBold, "Remove question", tint = OrbitBone, modifier = Modifier.size(20.dp)) }
+            LiveButton("Answer") { act(LiveToolAction.Answer(ask.id)) }
         }
-        end()
+    }
+    if (s.asks.isEmpty()) Text(if (s.asksOpen) "No $name waiting." else "Viewers can't send any right now.", color = Quiet, fontSize = OrbitType.body, modifier = Modifier.padding(vertical = OrbitSpace.sm))
+    Spacer(Modifier.height(OrbitSpace.sm))
+    LiveButton(if (s.asksOpen) "Stop taking $name" else "Take $name", Modifier.fillMaxWidth(), quiet = true) { act(LiveToolAction.OpenAsks(!s.asksOpen)) }
+    if (answered.isNotEmpty()) {
+        Text("Answered", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = OrbitSpace.lg, bottom = OrbitSpace.xs))
+        answered.forEach { AskRow(null, it.text, "At ${LiveToolLogic.timerLabel(it.atMs)}") {} }
     }
 }
 
 // What the host uses
 
-/** The host's toolbox for this type of live. Each row says what is on right now. */
+/** What else the toolbox opens, besides the things that go on the live. */
+internal enum class LiveToolbox { Poll, Screen, Comments, Held, Mods, Log, Rules, Light, Flip, Details, Clean }
+
+/** The host's toolbox. What suits this type of live comes first, then people, then the phone. */
 @Composable
 internal fun LiveToolsSheet(
-    topic: String, state: LiveToolState, sparks: Int, viewers: Int, sharing: Boolean, pollOn: Boolean, held: Int,
-    onSafety: () -> Unit, onAction: (LiveToolAction) -> Unit, onShare: () -> Unit, onPoll: () -> Unit, onStats: () -> Unit, onClean: () -> Unit, onClose: () -> Unit
+    topic: String, state: LiveToolState, sparks: Int, viewers: Int, sharing: Boolean, pollOn: Boolean, light: Boolean, plan: LivePlan, rules: String, held: Int, mods: Int,
+    onAction: (LiveToolAction) -> Unit, onOpen: (LiveToolbox) -> Unit, onClose: () -> Unit
 ) {
     var open by remember { mutableStateOf<LiveTool?>(null) }
     val tool = open
@@ -272,44 +323,33 @@ internal fun LiveToolsSheet(
                 LiveTool.Score -> ScoreEditor(state, onAction)
                 LiveTool.Song -> SongEditor(state, onAction)
                 LiveTool.Progress -> ProgressEditor(state, onAction)
-                LiveTool.Questions, LiveTool.Requests -> AsksEditor(tool, state, onAction)
-                LiveTool.Screen, LiveTool.Poll -> Unit
+                LiveTool.Questions, LiveTool.Requests, LiveTool.Screen, LiveTool.Poll -> Unit
             }
         }
         return
     }
-    LiveSheet(if (topic == "General") "Live tools" else "$topic tools", onClose) {
-        LiveSheetRow(
-            Ph.ShieldBold, "Safety", when (held) { 0 -> "Comments, moderators and who did what"; 1 -> "1 comment waits for you"; else -> "$held comments wait for you" }, more = true
-        ) { onSafety() }
-        LiveToolLogic.toolsFor(topic).forEach { t ->
-            val now = status(t, state, sharing, pollOn)
-            Row(
-                Modifier.fillMaxWidth().noRippleClickable(role = Role.Button) {
-                    when (t) {
-                        LiveTool.Screen -> { onShare(); onClose() }
-                        LiveTool.Poll -> { onPoll(); onClose() }
-                        else -> open = t
-                    }
-                }.padding(vertical = OrbitSpace.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(if (now != null) OrbitBone else Fill), contentAlignment = Alignment.Center) {
-                    Icon(t.icon, null, tint = if (now != null) OrbitVoid else OrbitBone, modifier = Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f).padding(horizontal = OrbitSpace.sm)) {
-                    Text(if (t == LiveTool.Screen && sharing) "Stop sharing" else t.label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
-                    Text(now ?: t.hint, color = Quiet, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(Ph.CaretRightBold, null, tint = Quiet, modifier = Modifier.size(16.dp))
-            }
+    LiveSheet("Tools", onClose) {
+        LiveSheetRow(Ph.ChartBarBold, if (pollOn) "Poll is running" else "Start a poll", if (plan.hasPoll) plan.pollQuestion else "Let people choose") { onOpen(LiveToolbox.Poll) }
+        LiveToolLogic.toolsFor(topic).filter { it != LiveTool.Poll && it != LiveTool.Screen && it != LiveTool.Questions && it != LiveTool.Requests }.forEach { t ->
+            LiveSheetRow(t.icon, t.label, status(t, state, sharing, pollOn) ?: t.hint, more = true) { open = t }
         }
-        Row(Modifier.fillMaxWidth().padding(top = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-            LiveButton("Stats", Modifier.weight(1f), quiet = true) { onStats(); onClose() }
-            LiveButton("Clean view", Modifier.weight(1f), quiet = true) { onClean(); onClose() }
-        }
+        LiveSheetRow(Ph.ScreencastBold, if (sharing) "Stop sharing" else "Share screen", if (sharing) "Viewers see your screen" else "Show a game or an app") { onOpen(LiveToolbox.Screen) }
+        ToolGroup("People")
+        LiveSheetRow(Ph.ChatCircleBold, "Comment safety", "Blocked words and slow mode", more = true) { onOpen(LiveToolbox.Comments) }
+        LiveSheetRow(Ph.HourglassBold, "Held comments", "Waiting for your decision", end = "$held") { onOpen(LiveToolbox.Held) }
+        LiveSheetRow(Ph.ShieldCheckBold, "Moderators", "They help you keep it kind", end = "$mods of ${LiveSafetyLogic.MAX_MODS}") { onOpen(LiveToolbox.Mods) }
+        LiveSheetRow(Ph.ClockCounterClockwiseBold, "Who did what", "Everything you and they decided", more = true) { onOpen(LiveToolbox.Log) }
+        if (rules.isNotBlank()) LiveSheetRow(Ph.PushPinBold, "Pin my rules", rules) { onOpen(LiveToolbox.Rules) }
+        ToolGroup("This phone")
+        LiveSheetRow(Ph.CameraRotateBold, "Flip camera") { onOpen(LiveToolbox.Flip) }
+        LiveSheetRow(Ph.LightningBold, "Light", end = if (light) "On" else "Off") { onOpen(LiveToolbox.Light) }
+        LiveSheetRow(Ph.GaugeBold, "Live details") { onOpen(LiveToolbox.Details) }
+        LiveSheetRow(Ph.EyeSlashBold, "Clean view", "Only the picture") { onOpen(LiveToolbox.Clean) }
     }
 }
+
+@Composable
+private fun ToolGroup(name: String) = Text(name, color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = OrbitSpace.lg, bottom = OrbitSpace.xxs))
 
 /** What a tool is doing now, or null while it is off. */
 private fun status(t: LiveTool, s: LiveToolState, sharing: Boolean, pollOn: Boolean): String? = when (t) {
@@ -432,22 +472,6 @@ private fun ProgressEditor(s: LiveToolState, act: (LiveToolAction) -> Unit) {
     LiveField(total, "How many steps", 3, number = true) { total = it }
     Buttons {
         LiveButton("Show", Modifier.weight(1f), enabled = (total.toIntOrNull() ?: 0) > 0) { act(LiveToolAction.Progress(LiveProgress(label, 0, total.toIntOrNull() ?: 1))) }
-    }
-}
-
-@Composable
-private fun AsksEditor(tool: LiveTool, s: LiveToolState, act: (LiveToolAction) -> Unit) {
-    val name = tool.label.lowercase()
-    LiveButton(if (s.asksOpen) "Stop taking $name" else "Take $name", Modifier.fillMaxWidth(), quiet = s.asksOpen) { act(LiveToolAction.OpenAsks(!s.asksOpen)) }
-    if (s.asks.isEmpty()) {
-        Text(if (s.asksOpen) "What viewers send will show here." else "Viewers can't send any right now.", color = Quiet, fontSize = OrbitType.body, modifier = Modifier.padding(vertical = OrbitSpace.md))
-    }
-    s.asks.forEach { ask ->
-        AskRow(ask) {
-            if (ask.votes > 0) Text("+${ask.votes}", color = Quiet, fontSize = OrbitType.label, style = OrbitType.tabular)
-            LiveButton("Show") { act(LiveToolAction.Answer(ask.id)) }
-            Icon(Ph.TrashBold, "Remove", tint = Quiet, modifier = Modifier.noRippleClickable { act(LiveToolAction.RemoveAsk(ask.id)) }.padding(10.dp).size(18.dp))
-        }
     }
 }
 

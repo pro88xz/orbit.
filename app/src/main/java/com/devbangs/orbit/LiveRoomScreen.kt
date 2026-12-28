@@ -2,19 +2,14 @@ package com.devbangs.orbit
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.collectLatest
 import java.util.UUID
-import android.content.pm.PackageManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,10 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +51,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -81,6 +72,7 @@ internal fun LiveRoomScreen(
     var rooms by remember(start.id) { mutableStateOf(if (asHost) listOf(start) else LiveLogic.extendRooms(listOf(start), catalog)) }
     LaunchedEffect(catalog) { if (!asHost) rooms = LiveLogic.extendRooms(rooms, catalog) }
     val pager = rememberPagerState { rooms.size }
+    val scope = rememberCoroutineScope()
     BackHandler(enabled = !asHost, onBack = onClose)
     VerticalPager(state = pager, userScrollEnabled = !asHost, key = { rooms[it].id }, modifier = Modifier.fillMaxSize()) { page ->
         val stream = rooms[page]
@@ -89,134 +81,72 @@ internal fun LiveRoomScreen(
             asHost = asHost && stream.id == start.id,
             following = stream.hostHandle in following,
             active = page == pager.settledPage,
-            onFollow = onFollow,
-            onOpenProfile = onOpenProfile,
-            onClose = onClose,
-            onNeedSignIn = onNeedSignIn,
-            onReport = onReport,
-            onBlock = onBlock,
+            onOther = { other -> rooms = LiveLogic.extendRooms(rooms, listOf(other)); scope.launch { pager.animateScrollToPage(rooms.indexOfFirst { it.id == other.id }.coerceAtLeast(0)) } },
+            go = LiveDoors(onFollow, onOpenProfile, onClose, onNeedSignIn, onReport, onBlock),
             hostDraft = hostDraft
         )
     }
 }
 
-private fun can(context: Context, permission: String) =
-    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-
-/** Which panel is open over the live. Only one at a time. */
-private enum class LivePanel { None, Tools, Ask, Stage, Poll, Stats, EndLive, Invite, Person, Safety, About, Block }
-
+/** One live in the pager. It only puts the parts on top of each other: the picture, what is over it, and the open panel. */
 @Composable
 private fun LiveRoomPage(
-    stream: LiveStream,
-    asHost: Boolean,
-    following: Boolean,
-    active: Boolean,
-    onFollow: (String, Boolean) -> Unit,
-    onOpenProfile: (String) -> Unit,
-    onClose: () -> Unit,
-    onNeedSignIn: () -> Unit,
-    onReport: (ReportTarget) -> Unit,
-    onBlock: (String) -> Unit,
-    hostDraft: LiveStudioDraft
+    stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
-    // The engine owns the camera, mic and light. The screen only shows what the engine says is on.
-    val engine = remember(stream.id) {
-        LiveEngine(context).also {
-            if (asHost) it.applyHostMedia(hostDraft.cameraOn, hostDraft.micOn, hostDraft.frontCamera, hostDraft.torch)
+    val room = remember(stream.id) { LiveRoom(context, scope, stream, asHost, hostDraft) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { room.asked = true; room.look(); room.joinTick++ }
+    val share = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val permission = result.data
+        if (result.resultCode == Activity.RESULT_OK && permission != null) scope.launch {
+            Notice.show(if (room.engine.startScreenShare(permission)) "Viewers see your screen. Open your game." else "Couldn't share your screen")
         }
     }
-    val engineState by engine.state.collectAsState()
-    var ui by remember(stream.id) { mutableStateOf(LiveRoomUi(stream = stream, role = if (asHost) LiveRole.Host else LiveRole.Viewer)) }
-    var tools by remember(stream.id) { mutableStateOf(if (asHost) LiveToolLogic.startState(stream.topic) else LiveToolState()) }
-    var panel by remember(stream.id) { mutableStateOf(LivePanel.None) }
-    var draft by remember(stream.id) { mutableStateOf("") }
-    var pollQuestion by remember { mutableStateOf("") }
-    var pollOptions by remember { mutableStateOf(listOf("", "")) }
-    val sparks = remember(stream.id) { mutableStateListOf<Long>() }
-    var sparkSeq by remember { mutableLongStateOf(0L) }
-    var unsentSparks by remember(stream.id) { mutableIntStateOf(0) }
-    var sparkCount by remember(stream.id) { mutableIntStateOf(stream.totalReactions) }
-    var peak by remember(stream.id) { mutableIntStateOf(stream.peakViewers) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var voted by remember(stream.id) { mutableStateOf(emptySet<String>()) }
-    val follower = remember(stream.id) { LiveFollower(stream.id, ask = { LiveRepository.catchUp(context, stream.id, it) }) }
-    val feed by follower.feed.collectAsState()
-    val safety = remember(stream.id) { LiveSafetyActions(context, scope, stream.id, follower) }
-    val rules = rememberLiveRules()
-    val power = when { asHost -> LivePower.Host; feed.me.mod -> LivePower.Mod; else -> LivePower.None }
-    /** The comment someone tapped, and who they are about to block. */
-    var about by remember(stream.id) { mutableStateOf<LiveMessage?>(null) }
-    var blocking by remember(stream.id) { mutableStateOf("") }
+    val shareScreen = { room.toggleScreen { share.launch(it) } }
     // Blocking reaches the server in a moment. Here it counts straight away.
-    val blocks = remember(feed, panel) { SafetyStore.blocked(context) }
-    /** The comment that didn't get an answer, and its id. Sending the same words again must not say them twice. */
-    var unsent by remember(stream.id) { mutableStateOf<Pair<String, String>?>(null) }
-    var mySeat by remember(stream.id) { mutableStateOf<LiveGuestStatus?>(null) }
-    var hostAway by remember(stream.id) { mutableStateOf(false) }
-    var ending by remember(stream.id) { mutableStateOf(false) }
-    var asked by remember(stream.id) { mutableStateOf(false) }
-    var joinTick by remember(stream.id) { mutableIntStateOf(0) }
-    val me = remember { Session.userId(context) }
-    val signedIn = Auth.email(context) != null
-    val onStage = ui.role != LiveRole.Viewer
-    val connected = engineState.link == LiveLinkState.Connected
-    val current = ui.stream ?: stream
-    val asksTool = LiveToolLogic.asksTool(current.topic)
-    val hudAlpha by animateFloatAsState(if (ui.cleanView) 0f else 1f, OrbitMotion.component(), label = "liveHud")
+    val blocks = remember(room.feed, room.panel) { SafetyStore.blocked(context) }
 
-    fun act(action: LiveToolAction) { tools = LiveToolLogic.reduce(tools, action, System.currentTimeMillis()) }
-
-    fun finish(ended: LiveStream) {
-        engine.disconnect()
-        panel = LivePanel.None
-        ui = LiveLogic.reduce(ui, LiveRoomEvent.Ended(LiveLogic.summaryOf(ended, ui.messages.size, System.currentTimeMillis())))
-    }
-
-    fun endLive() {
-        if (ending) return
-        ending = true
-        scope.launch {
-            val ended = LiveRepository.endStream(context, stream.id)
-            if (ended != null && !ended.live) LiveHosting.clear(context, stream.id)
-            // Offline: the picture stops now, and LiveHosting tells the server as soon as there is signal.
-            else Notice.show("You're offline. Your live closes as soon as you're back.")
-            finish(ended ?: current)
+    room.Connection(active) { permissions.launch(it) }
+    room.News(active)
+    if (asHost) BackHandler(enabled = room.ui.summary == null) { room.panel = LivePanel.EndLive }
+    Box(
+        Modifier.fillMaxSize().background(OrbitVoid).pointerInput(room) {
+            detectHorizontalDragGestures { _, drag ->
+                if (drag > 24f) room.ui = LiveLogic.reduce(room.ui, LiveRoomEvent.Clean(true))
+                if (drag < -24f) room.ui = LiveLogic.reduce(room.ui, LiveRoomEvent.Clean(false))
+            }
         }
+    ) {
+        room.Picture(active)
+        room.Hud(following, blocks, go, shareScreen)
+        room.InTheWay(go)
+        room.Panels(blocks, go, shareScreen)
+        room.TheEnd(following, onOther, go)
     }
+}
 
+/** The picture, the voice and what the host puts up: everything that goes over the streaming connection. */
+@Composable
+private fun LiveRoom.Connection(active: Boolean, askFor: (Array<String>) -> Unit) {
+    val view = LocalView.current
     DisposableEffect(active) {
-        val window = (view.context as? android.app.Activity)?.window
+        val window = (view.context as? Activity)?.window
         if (active) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             engine.disconnect()
         }
     }
-
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        asked = true
-        joinTick++
-    }
-    val share = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val permission = result.data
-        if (result.resultCode == Activity.RESULT_OK && permission != null) scope.launch {
-            Notice.show(if (engine.startScreenShare(permission)) "Viewers see your screen. Open your game." else "Couldn't share your screen")
-        }
-    }
+    LaunchedEffect(engine) { engine.state.collect { engineState = it } }
 
     // One place decides how this phone is connected. Changing role, permissions or Retry starts it again.
-    val canCamera = can(context, Manifest.permission.CAMERA)
-    val canMic = can(context, Manifest.permission.RECORD_AUDIO)
     LaunchedEffect(active, ui.role, joinTick, signedIn) {
         if (!active || !signedIn || ui.ended || ui.banned) return@LaunchedEffect
         val role = ui.role
         if (role != LiveRole.Viewer) {
             if (!asked && (!canCamera || !canMic)) {
-                ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                askFor(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                 return@LaunchedEffect
             }
             if (!canCamera && !canMic) return@LaunchedEffect
@@ -243,30 +173,22 @@ private fun LiveRoomPage(
     }
 
     // What the host puts on the live reaches everyone at once, again for late joiners, and again in case it got lost.
-    LaunchedEffect(tools.rev, connected) {
-        if (asHost && connected) engine.send(LiveToolLogic.encodeTools(tools, System.currentTimeMillis()))
+    // Orbit's newer apps get the questions from the server. Older ones only know what this sends.
+    LaunchedEffect(tools.rev, shown.asksOpen, shown.answering?.id, connected) {
+        if (asHost && connected) engine.send(LiveToolLogic.encodeTools(shown, System.currentTimeMillis()))
     }
+    LaunchedEffect(tools.rev) { if (asHost) LiveHosting.keep(context, stream.id, tools) }
     LaunchedEffect(asHost, active) {
         if (!asHost || !active) return@LaunchedEffect
         launch {
             engine.joined.collectLatest {
                 delay(400)
-                engine.send(LiveToolLogic.encodeTools(tools, System.currentTimeMillis()))
+                engine.send(LiveToolLogic.encodeTools(shown, System.currentTimeMillis()))
             }
         }
         while (true) {
             delay(10_000)
-            engine.send(LiveToolLogic.encodeTools(tools, System.currentTimeMillis()))
-        }
-    }
-
-    fun showSparks(count: Int) {
-        repeat(count.coerceAtMost(5)) {
-            if (sparks.size >= 24) return
-            sparkSeq += 1L
-            val id = sparkSeq
-            sparks.add(id)
-            scope.launch { delay(1500); sparks.remove(id) }
+            engine.send(LiveToolLogic.encodeTools(shown, System.currentTimeMillis()))
         }
     }
 
@@ -277,6 +199,11 @@ private fun LiveRoomPage(
                 // Only the host may change what is on the live. The sender is checked by the server, not by the message.
                 is LiveSignal.Tools -> if (!asHost && from == stream.hostId) tools = LiveToolLogic.accept(tools, signal.state)
                 is LiveSignal.Ask -> if (asHost && follower.feed.value.desk?.let { d -> d.removed.any { it.userId == from } || d.mutedUntil(from, System.currentTimeMillis()) != null } != true) launch {
+                    if (follower.feed.value.doc?.stream?.asksOpen != null) {
+                        // From an older app. The server takes it without a name, because this phone can't prove who asked.
+                        runCatching { UUID.fromString(signal.id) }.getOrNull()?.let { LiveQuestionsApi.relay(context, stream.id, it.toString(), signal.text) }
+                        return@launch
+                    }
                     val handle = handles[from] ?: LiveRepository.handleOf(context, from)?.also { handles[from] = it } ?: "orbit"
                     act(LiveToolAction.Ask(LiveAsk(signal.id, from, handle, signal.text)))
                 }
@@ -300,17 +227,16 @@ private fun LiveRoomPage(
 
     LaunchedEffect(active) {
         while (active) {
-            now = System.currentTimeMillis()
+            look()
             delay(500)
         }
     }
+}
 
-    val approved = LiveLogic.approvedGuests(ui.guests)
-    val audience = LiveLogic.audience(engineState.present, approved.mapTo(HashSet()) { it.userId })
-    val viewers = if (asHost && connected) audience else current.viewerCount
-    // Chat, polls, guests and the rest arrive by themselves. This asks only on arrival, when something got lost, and now
-    // and then to be sure. A host's asking is also how the server knows the live is still on.
-    val situation by rememberUpdatedState(LiveSituation(connected, onAir = asHost && connected, present = audience.takeIf { asHost && connected }))
+/** Chat, polls, guests and the rest. They arrive by themselves, and [LiveFollower] asks only on arrival, when something got lost, and now and then to be sure. */
+@Composable
+private fun LiveRoom.News(active: Boolean) {
+    // A host's asking is also how the server knows the live is still on.
     LaunchedEffect(active, stream.id, signedIn) {
         if (active && signedIn && !ui.ended && !ui.banned) follower.run { situation }
     }
@@ -320,6 +246,7 @@ private fun LiveRoomPage(
     LaunchedEffect(audience) { if (asHost && connected) { peak = maxOf(peak, audience); follower.soon(2_000) } }
     LaunchedEffect(follower) {
         follower.feed.collect { feed ->
+            this@News.feed = feed
             ui = LiveLogic.reduce(ui, LiveRoomEvent.Feed(feed))
             if (ui.banned) { engine.disconnect(); return@collect }
             val fresh = feed.doc?.stream ?: return@collect
@@ -345,13 +272,23 @@ private fun LiveRoomPage(
 
     var wasMod by remember(stream.id) { mutableStateOf(false) }
     LaunchedEffect(power) {
-        if (power == LivePower.Mod) Notice.show("You're a moderator for @${stream.hostHandle}")
+        if (power == LivePower.Mod) Notice.show("You're a moderator for ${stream.hostHandle}")
         else if (wasMod) { if (panel == LivePanel.Safety) panel = LivePanel.None; Notice.show("You no longer moderate this live") }
         wasMod = power == LivePower.Mod
     }
-    val silence = LiveSafetyLogic.silence(feed.me, power, current.commentsOn, now)
+    LaunchedEffect(ui.ended) {
+        if (ui.ended && !asHost) others = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull().orEmpty().filter { it.live && it.id != stream.id }.sortedByDescending { it.viewerCount }
+    }
+    LaunchedEffect(panel, ui.ended, shown.answering?.id) {
+        if (served && signedIn && (panel == LivePanel.Asks || panel == LivePanel.Details || panel == LivePanel.EndLive || ui.ended)) LiveQuestionsApi.story(context, stream.id)?.let { story = it }
+    }
+    // The card says it while it is being answered. This says it once it is done.
+    var wasMine by remember(stream.id) { mutableStateOf(false) }
+    LaunchedEffect(answeringMe) {
+        if (wasMine && !answeringMe) Notice.show("Your question was answered")
+        wasMine = answeringMe && !asHost
+    }
 
-    val hostHere = asHost || stream.hostId in engineState.present
     LaunchedEffect(connected, hostHere) {
         hostAway = false
         if (connected && !hostHere) {
@@ -359,465 +296,342 @@ private fun LiveRoomPage(
             hostAway = true
         }
     }
+}
 
-    val elapsed = LiveLogic.elapsedLabel(current.startedAt, now)
-    val cooldown = LiveLogic.slowModeRemainingMs(current.slowModeSeconds, ui.lastSentAtMs, now)
-    val seats = buildList {
-        add(LiveSeat(current.hostId, current.hostHandle, true, asHost && !ui.cameraOn, asHost && !ui.micOn, current.hostId in engineState.speakingIds))
-        approved.filter { it.userId in engineState.present || (it.userId == me && ui.role == LiveRole.Cohost) }
-            .forEach { g -> add(LiveSeat(g.userId, g.userHandle, false, cameraOff = false, micOff = false, speaking = g.userId in engineState.speakingIds)) }
-    }.take(4)
-
-    fun spark() {
-        if (!signedIn) { onNeedSignIn(); return }
-        sparkCount += 1
-        unsentSparks += 1
-        showSparks(1)
-    }
-
-    fun toggleScreen() {
-        if (engineState.sharingScreen) { scope.launch { engine.stopScreenShare() }; return }
-        if (!connected) { Notice.show("Wait until you're connected"); return }
-        val manager = context.getSystemService(MediaProjectionManager::class.java) ?: return
-        runCatching { share.launch(manager.createScreenCaptureIntent()) }.onFailure { Notice.show("This phone can't share its screen") }
-    }
-
-    if (asHost) BackHandler(enabled = ui.summary == null) { panel = LivePanel.EndLive }
-
-    Box(
-        Modifier.fillMaxSize().background(OrbitVoid).pointerInput(Unit) {
-            detectHorizontalDragGestures { _, drag ->
-                if (drag > 24f) ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true))
-                if (drag < -24f) ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false))
-            }
-        }
-    ) {
-        val seatVideo: @Composable (LiveSeat) -> Unit = { seat ->
-            val local = (asHost && seat.host) || (ui.role == LiveRole.Cohost && seat.identity == me)
-            // Never fall back to someone else's picture: a guest without video would appear as the host.
-            val track = if (local) engineState.localVideo else engineState.remoteVideo[seat.identity]
-            Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
-                when {
-                    local && ui.cameraOn && track != null && !engineState.localPreview ->
-                        LiveKitVideo(engine, track, mirror = ui.frontCamera, modifier = Modifier.fillMaxSize())
-                    local && ui.cameraOn && canCamera ->
-                        LiveCameraPreview(
-                            engine,
-                            ui.frontCamera,
-                            enabled = active && engineState.previewActive,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    !local && track != null ->
-                        LiveKitVideo(engine, track, mirror = false, modifier = Modifier.fillMaxSize())
-                    local -> LiveAudioWaveform(engine.micLevel, active = ui.micOn, modifier = Modifier.fillMaxWidth().height(140.dp).padding(32.dp))
-                    else -> LiveVoiceOnly(seat.handle, seat.speaking)
-                }
-            }
-        }
-        val screen = engineState.remoteScreens.values.firstOrNull()
-        if (screen != null) {
-            LiveKitVideo(engine, screen, mirror = false, modifier = Modifier.fillMaxSize(), fit = true)
-            if (engineState.remoteVideo[current.hostId] != null) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 12.dp)
-                        .size(width = 96.dp, height = 136.dp).clip(RoundedCornerShape(OrbitRadius.input))
-                ) { seatVideo(seats.first()) }
-            }
-        } else LiveStageGrid(seats, Modifier.fillMaxSize(), seatVideo)
-        LiveFrontFillLight(enabled = active && onStage && ui.cameraOn && ui.frontCamera && ui.torch)
-        LiveReactionLayer(sparks)
-        if (hostAway && !ui.ended) {
-            Text(
-                "The host will be right back", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(OrbitRadius.pill))
-                    .background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 10.dp)
-            )
-        }
-        Column(Modifier.fillMaxSize().graphicsLayer { alpha = hudAlpha }) {
-            // Hidden controls must not take taps, or clean view ends lives by accident.
-            if (hudAlpha > 0f) {
-                LiveTopBar(
-                    stream = current,
-                    viewers = viewers,
-                    elapsed = elapsed,
-                    quality = ui.quality,
-                    reconnecting = ui.link == LiveLinkState.Reconnecting,
-                    following = following,
-                    isHost = asHost,
-                    sparks = sparkCount,
-                    onOpenStats = { panel = LivePanel.Stats },
-                    onFollow = { if (signedIn) onFollow(current.hostHandle, !following) else onNeedSignIn() },
-                    onClose = { if (asHost) panel = LivePanel.EndLive else onClose() },
-                    onOpenProfile = { if (!asHost) panel = LivePanel.About }
-                )
-                val bannerKind = LiveLogic.previewBannerKind(
-                    keysConfigured = ui.keysConfigured || ui.error != null || ui.link == LiveLinkState.Failed,
-                    link = ui.link,
-                    localPreview = ui.localPreview && onStage,
-                    localVideoPresent = engineState.localVideo != null,
-                    error = ui.error,
-                    dismissed = ui.previewBannerDismissed
-                )
-                LivePreviewBanner(
-                    visible = bannerKind != LivePreviewBannerKind.Hidden,
-                    message = LiveLogic.previewBannerMessage(bannerKind, ui.error).orEmpty(),
-                    onDismiss = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(true)) },
-                    onRetry = if (bannerKind == LivePreviewBannerKind.ConnectionError) {
-                        {
-                            ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(false))
-                            joinTick++
-                        }
-                    } else null,
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                )
-                if (ui.link == LiveLinkState.Reconnecting) {
-                    Text("Reconnecting", color = OrbitClay, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
-                if (engineState.howling) {
-                    LiveTip(
-                        if (onStage) "Another phone is playing your live near you. Move it away or turn it down."
-                        else "This phone is too close to the host. Move away or use headphones.",
-                        Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+@Composable
+private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
+    val seatVideo: @Composable (LiveSeat) -> Unit = { seat ->
+        val local = (asHost && seat.host) || (ui.role == LiveRole.Cohost && seat.identity == me)
+        // Never fall back to someone else's picture: a guest without video would appear as the host.
+        val track = if (local) engineState.localVideo else engineState.remoteVideo[seat.identity]
+        Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
+            when {
+                local && ui.cameraOn && track != null && !engineState.localPreview ->
+                    LiveKitVideo(engine, track, mirror = ui.frontCamera, modifier = Modifier.fillMaxSize())
+                local && ui.cameraOn && canCamera ->
+                    LiveCameraPreview(
+                        engine,
+                        ui.frontCamera,
+                        enabled = active && engineState.previewActive,
+                        modifier = Modifier.fillMaxSize()
                     )
-                }
-                if (engineState.sharingScreen) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(OrbitRadius.pill))
-                            .background(OrbitBone).noRippleClickable { toggleScreen() }.padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) { Text("Sharing your screen · Stop", color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold) }
-                }
-                LiveToolShelf(
-                    tools, sparkCount, viewers, isHost = asHost, onAnswered = { act(LiveToolAction.Answered) },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-                Spacer(Modifier.weight(1f))
-                ui.poll?.let { poll ->
-                    LivePollCard(
-                        poll = poll,
-                        votes = ui.pollCounts,
-                        myVote = ui.myVote,
-                        isHost = asHost,
-                        onVote = { idx ->
-                            if (!signedIn) onNeedSignIn()
-                            else scope.launch {
-                                if (LiveRepository.vote(context, poll.id, idx)) follower.mine { it.copy(me = it.me.copy(vote = idx)) }
-                                else Notice.show("Couldn't vote. Try again.")
-                            }
-                        },
-                        onEnd = {
-                            scope.launch {
-                                if (LiveRepository.closePoll(context, poll.id)) follower.mine { it.copy(doc = it.doc?.copy(poll = null, counts = emptyList())) }
-                                else Notice.show("Couldn't end the poll. Try again.")
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-                Box(Modifier.fillMaxWidth()) {
-                    LiveBottomFade(Modifier.align(Alignment.BottomCenter))
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
-                    ) {
-                        LiveChatFeed(
-                            messages = if (blocks.isEmpty()) ui.messages else ui.messages.filter { it.authorHandle.lowercase() !in blocks },
-                            pinnedText = current.pinnedMessageText,
-                            onOpen = { msg -> about = msg; panel = LivePanel.Person }
-                        )
-                        Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LiveComposer(
-                                value = draft,
-                                onValue = { draft = it.take(300) },
-                                cooldownMs = cooldown,
-                                enabled = signedIn && !ui.banned && current.live && silence == null,
-                                silence = silence,
-                                onSend = {
-                                    val body = draft
-                                    if (!LiveLogic.canSendChat(current.slowModeSeconds, ui.lastSentAtMs, System.currentTimeMillis(), body, ui.banned)) return@LiveComposer
-                                    draft = ""
-                                    scope.launch {
-                                        val id = unsent?.takeIf { it.first == body }?.second ?: UUID.randomUUID().toString()
-                                        val answer = LiveRepository.say(context, current.id, id, body)
-                                        val sent = answer.got
-                                        if (sent != null) {
-                                            unsent = null
-                                            ui = LiveLogic.reduce(ui, LiveRoomEvent.Sent(System.currentTimeMillis()))
-                                            follower.mine { it.copy(messages = LiveFeedLogic.mix(it.messages, listOf(sent))) }
-                                            if (sent.held) Notice.show("The host checks this comment first")
-                                        } else {
-                                            unsent = body to id
-                                            // Give the words back, unless they already started on the next ones.
-                                            if (draft.isEmpty()) draft = body
-                                            Notice.show(answer.refusal ?: "Couldn't send. Try again.")
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            // Sparks come from the people watching, so a host has nothing to tap here.
-                            if (!asHost) LiveReactionTrigger(onSpark = { spark() })
-                        }
-                        LiveCommandDock(
-                            performing = onStage,
-                            isHost = asHost,
-                            cameraOn = ui.cameraOn,
-                            micOn = ui.micOn,
-                            torch = ui.torch,
-                            listening = engineState.listening,
-                            pendingGuests = LiveLogic.requestedGuests(ui.guests).size,
-                            waitingAsks = tools.asks.size + (feed.desk?.heldCount ?: 0),
-                            held = if (power == LivePower.Mod) feed.desk?.heldCount ?: 0 else null,
-                            ask = asksTool.takeIf { !asHost && tools.asksOpen },
-                            seat = if (!asHost && current.allowGuests) LiveSeatButton.of(ui.role, mySeat) else null,
-                            onFlip = { scope.launch { engine.flipCamera() } },
-                            onMic = { scope.launch { engine.setMic(!engineState.micOn) } },
-                            onCamera = { scope.launch { engine.setCamera(!engineState.cameraOn) } },
-                            onTorch = {
-                                if (!engineState.torchReady) Notice.show("This camera has no light")
-                                else engine.setTorch(!engineState.torch)
-                            },
-                            onListen = { engine.setListening(!engineState.listening) },
-                            onTools = { panel = LivePanel.Tools },
-                            onStage = { panel = LivePanel.Stage },
-                            onAsk = {
-                                if (!signedIn) onNeedSignIn()
-                                else if (feed.me.mutedUntil != null && silence != null) Notice.show(silence)
-                                else panel = LivePanel.Ask
-                            },
-                            onSeat = {
-                                if (!signedIn) onNeedSignIn()
-                                else if (Ages.limited) Notice.show("Joining on camera is for people $GROWN_UP and over")
-                                else scope.launch {
-                                    if (ui.role == LiveRole.Cohost || mySeat == LiveGuestStatus.Requested) {
-                                        val seat = follower.feed.value.me.seatId
-                                        if (seat != null && LiveRepository.setGuestStatus(context, seat, LiveGuestStatus.Left)) {
-                                            mySeat = LiveGuestStatus.Left
-                                            follower.mine { it.copy(me = it.me.copy(seat = LiveGuestStatus.Left)) }
-                                            ui = ui.copy(role = LiveRole.Viewer)
-                                        } else Notice.show("Couldn't do that. Try again.")
-                                    } else {
-                                        val seat = LiveRepository.requestSeat(context, current.id)
-                                        if (seat != null) {
-                                            mySeat = LiveGuestStatus.Requested
-                                            follower.mine { it.copy(me = it.me.copy(seat = seat.status, seatId = seat.id)) }
-                                            Notice.show("Asked to join")
-                                        } else Notice.show("Couldn't ask. Try again.")
-                                    }
-                                }
-                            },
-                            onSafety = { panel = LivePanel.Safety },
-                            onMore = { panel = LivePanel.About }
-                        )
+                !local && track != null ->
+                    LiveKitVideo(engine, track, mirror = false, modifier = Modifier.fillMaxSize())
+                local -> LiveAudioWaveform(engine.micLevel, active = ui.micOn, modifier = Modifier.fillMaxWidth().height(140.dp).padding(32.dp))
+                else -> {
+                    // Something to look at until the host's picture arrives.
+                    if (seat.host && current.cover.isNotBlank()) {
+                        RemotePicture(LiveCover.url(current.cover), Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.55f)))
                     }
+                    LiveVoiceOnly(seat.handle, seat.speaking)
                 }
             }
         }
-        if (ui.cleanView) {
-            BackHandler { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)) }
+    }
+    val screen = engineState.remoteScreens.values.firstOrNull()
+    if (screen != null) {
+        LiveKitVideo(engine, screen, mirror = false, modifier = Modifier.fillMaxSize(), fit = true)
+        if (engineState.remoteVideo[current.hostId] != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(OrbitSpace.touch).clip(CircleShape)
-                    .background(OrbitVoid.copy(alpha = 0.45f))
-                    .noRippleClickable { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)) },
-                contentAlignment = Alignment.Center
-            ) { Icon(Ph.EyeBold, "Show controls", tint = OrbitBone, modifier = Modifier.size(20.dp)) }
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 12.dp)
+                    .size(width = 96.dp, height = 136.dp).clip(RoundedCornerShape(OrbitRadius.input))
+            ) { seatVideo(seats.first()) }
         }
-        if (onStage && !canCamera && !canMic && asked) {
-            Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Orbit needs your camera or microphone", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                LiveButton("Open settings") {
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    } else LiveStageGrid(seats, Modifier.fillMaxSize(), seatVideo)
+    LiveFrontFillLight(enabled = active && onStage && ui.cameraOn && ui.frontCamera && ui.torch)
+    LiveReactionLayer(sparks)
+    if (hostAway && !ui.ended) {
+        Text(
+            "The host will be right back", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(OrbitRadius.pill))
+                .background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+    }
+}
+
+/** Everything around the picture. A swipe hides it. */
+@Composable
+private fun LiveRoom.Hud(following: Boolean, blocks: Set<String>, go: LiveDoors, shareScreen: () -> Unit) {
+    val hudAlpha by animateFloatAsState(if (ui.cleanView) 0f else 1f, OrbitMotion.component(), label = "liveHud")
+    // Hidden controls must not take taps, or clean view ends lives by accident.
+    if (hudAlpha > 0f) Column(Modifier.fillMaxSize().graphicsLayer { alpha = hudAlpha }) {
+        OnTop(following, go, shareScreen)
+        Spacer(Modifier.weight(1f))
+        AtTheBottom(blocks, go)
+    }
+}
+
+/** From the top down: who it is, what to do next, what everyone is looking at, and anything wrong. */
+@Composable
+private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () -> Unit) {
+    LiveTopBar(
+        stream = current,
+        viewers = viewers,
+        elapsed = LiveLogic.elapsedLabel(current.startedAt, now),
+        quality = ui.quality,
+        reconnecting = ui.link == LiveLinkState.Reconnecting,
+        following = following,
+        isHost = asHost,
+        sparks = sparkCount,
+        onOpenStats = { panel = if (asHost) LivePanel.Details else LivePanel.About },
+        onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() },
+        onClose = { if (asHost) panel = LivePanel.EndLive else go.onClose() },
+        onOpenProfile = { if (!asHost) panel = LivePanel.About }
+    )
+    val side = Modifier.padding(horizontal = OrbitSpace.sm)
+    if (asHost && current.live) LiveNextLogic.pick(
+        LiveMoment(
+            now, now - LiveLogic.parseTimeMs(current.startedAt), viewers, feed.desk?.waiting ?: 0, LiveLogic.requestedGuests(ui.guests), shown.answering != null,
+            shown.asks.firstOrNull(), waitingAsks, ui.poll != null, plan.takeIf { served } ?: LivePlan(), usedNext, hiddenNext
+        )
+    )?.let { next ->
+        LiveNextBar(
+            next,
+            onDo = {
+                when (next.kind) {
+                    LiveNextKind.Held -> { desk = LiveSafetyPage.Held; panel = LivePanel.Safety }
+                    LiveNextKind.Stage -> panel = LivePanel.Stage
+                    LiveNextKind.TopQuestion -> act(LiveToolAction.Answer(next.id))
+                    LiveNextKind.FirstQuestion -> firstQuestion()
+                    LiveNextKind.Poll -> startPoll(plan.pollQuestion, plan.pollOptions)
                 }
-                Spacer(Modifier.height(8.dp))
-                LiveButton("Try again", quiet = true) { asked = false; joinTick++ }
+            },
+            onHide = { hiddenNext = hiddenNext + (next.kind to System.currentTimeMillis() + LiveNextLogic.HIDE_MS) }, modifier = side
+        )
+    }
+    // Read once, on the way in.
+    if (!asHost && current.rules.isNotBlank() && !rulesSeen) LiveCard(side) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${current.hostHandle}'s rules", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.meta)
+                Text(current.rules, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
             }
+            LiveButton("OK") { rulesSeen = true }
         }
-        if (!signedIn) {
-            Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Log in to watch live", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                LiveButton("Log in or sign up", onClick = onNeedSignIn)
+    }
+    shown.answering?.let { q ->
+        LiveAnswering(q, asHost, answeringMe, first = asHost && q.text == plan.question, onDone = { act(LiveToolAction.Answered) }, modifier = side.padding(top = 9.dp))
+    }
+    Trouble(shareScreen)
+    ui.poll?.takeIf { it.id != hiddenPoll }?.let { poll ->
+        LivePollCard(
+            poll = poll, votes = ui.pollCounts, myVote = ui.myVote, isHost = asHost,
+            onVote = { idx ->
+                if (!signedIn) go.onNeedSignIn()
+                else scope.launch {
+                    if (LiveRepository.vote(context, poll.id, idx)) follower.mine { it.copy(me = it.me.copy(vote = idx)) }
+                    else Notice.show("Couldn't vote. Try again.")
+                }
+            },
+            onEnd = {
+                scope.launch {
+                    if (LiveRepository.closePoll(context, poll.id)) follower.mine { it.copy(doc = it.doc?.copy(poll = null, counts = emptyList())) }
+                    else Notice.show("Couldn't end the poll. Try again.")
+                }
+            },
+            onHide = { hiddenPoll = poll.id },
+            modifier = side.padding(top = 9.dp)
+        )
+    }
+    if (!answeringMe) myPlace?.let { LivePlace(it, side.padding(top = OrbitSpace.xs)) { panel = LivePanel.Ask } }
+    LiveToolShelf(shown, sparkCount, viewers, modifier = side.padding(top = OrbitSpace.xs))
+}
+
+@Composable
+private fun LiveRoom.Trouble(shareScreen: () -> Unit) {
+    val bannerKind = LiveLogic.previewBannerKind(
+        keysConfigured = ui.keysConfigured || ui.error != null || ui.link == LiveLinkState.Failed,
+        link = ui.link,
+        localPreview = ui.localPreview && onStage,
+        localVideoPresent = engineState.localVideo != null,
+        error = ui.error,
+        dismissed = ui.previewBannerDismissed
+    )
+    LivePreviewBanner(
+        visible = bannerKind != LivePreviewBannerKind.Hidden,
+        message = LiveLogic.previewBannerMessage(bannerKind, ui.error).orEmpty(),
+        onDismiss = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(true)) },
+        onRetry = if (bannerKind == LivePreviewBannerKind.ConnectionError) {
+            {
+                ui = LiveLogic.reduce(ui, LiveRoomEvent.Banner(false))
+                joinTick++
             }
-        }
-        when (panel) {
-            LivePanel.None -> Unit
-            LivePanel.Tools -> LiveToolsSheet(
-                current.topic, tools, sparkCount, viewers, engineState.sharingScreen, ui.poll != null, feed.desk?.heldCount ?: 0,
-                onSafety = { panel = LivePanel.Safety },
-                onAction = { act(it) },
-                onShare = { toggleScreen() },
-                onPoll = { panel = LivePanel.Poll },
-                onStats = { panel = LivePanel.Stats },
-                onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
-                onClose = { if (panel == LivePanel.Tools) panel = LivePanel.None }
+        } else null,
+        modifier = Modifier.padding(horizontal = 14.dp)
+    )
+    if (ui.link == LiveLinkState.Reconnecting) {
+        Text("Reconnecting", color = OrbitClay, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    }
+    if (engineState.howling) {
+        LiveTip(
+            if (onStage) "Another phone is playing your live near you. Move it away or turn it down."
+            else "This phone is too close to the host. Move away or use headphones.",
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        )
+    }
+    if (engineState.sharingScreen) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(OrbitRadius.pill))
+                .background(OrbitBone).noRippleClickable { shareScreen() }.padding(horizontal = 12.dp, vertical = 8.dp)
+        ) { Text("Sharing your screen · Stop", color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold) }
+    }
+}
+
+/** Chat, the box to write in, and the buttons. */
+@Composable
+private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
+    val silence = this.silence
+    Box(Modifier.fillMaxWidth()) {
+        LiveBottomFade(Modifier.align(Alignment.BottomCenter))
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            LiveChatFeed(
+                messages = if (blocks.isEmpty()) ui.messages else ui.messages.filter { it.authorHandle.lowercase() !in blocks },
+                pinnedText = current.pinnedMessageText,
+                onOpen = { msg -> about = msg; aboutQuestion = false; panel = LivePanel.Person }
             )
-            LivePanel.Person -> about?.let { msg ->
-                val who = LivePerson(msg.userId, msg.authorHandle)
-                LivePersonSheet(
-                    msg, mine = msg.userId == me, power = power, canAct = LiveSafetyLogic.canActOn(power, msg.userId, me, stream.hostId, feed.desk),
-                    isMod = feed.desk?.mods.orEmpty().any { it.userId == msg.userId }, mutedUntil = feed.desk?.mutedUntil(msg.userId, now), now = now,
-                    onPin = { scope.launch { if (!LiveRepository.pinMessage(context, current.id, msg)) Notice.show("Couldn't pin that. Try again.") } },
-                    onTakeDown = { safety.takeDown(msg.id) }, onMute = { safety.mute(who, it) }, onUnmute = { safety.unmute(who) }, onRemove = { safety.remove(who) },
-                    onModerator = { safety.moderator(who, it) }, onProfile = { onOpenProfile(msg.authorHandle) },
-                    onReport = { onReport(ReportTarget("live_comment", msg.id, msg.authorHandle)) },
-                    onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }
-                )
-            }
-            LivePanel.Safety -> LiveSafetySheet(power, current, feed.desk ?: LiveDesk(), now, safety, rules.takeIf { asHost }) { panel = LivePanel.None }
-            LivePanel.About -> LiveAboutSheet(
-                current.hostHandle, onProfile = { onOpenProfile(current.hostHandle) }, onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
-                onReport = { if (signedIn) onReport(ReportTarget("live", stream.id, current.hostHandle)) else onNeedSignIn() },
-                onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else onNeedSignIn() }, onClose = { panel = LivePanel.None }
-            )
-            LivePanel.Block -> LiveConfirm(
-                "Block @$blocking?", if (blocking.equals(current.hostHandle, true)) "You leave this live, and you won't see each other anywhere in Orbit." else if (asHost) "They leave your live, and you won't see each other anywhere in Orbit." else "You won't see each other anywhere in Orbit. They aren't told.",
-                yes = "Block", no = "Cancel", destructive = true,
-                onYes = {
-                    panel = LivePanel.None
-                    onBlock(blocking)
-                    if (blocking.equals(current.hostHandle, true)) onClose()
-                },
-                onNo = { panel = LivePanel.None }
-            )
-            LivePanel.Ask -> LiveAskSheet(
-                asksTool ?: LiveTool.Questions, tools, me, voted,
-                onSend = { text ->
-                    scope.launch {
-                        val sent = engine.send(LiveToolLogic.encodeAskMessage(UUID.randomUUID().toString(), text), to = stream.hostId)
-                        Notice.show(if (sent) "Sent to the host" else "Couldn't send. Try again.")
-                    }
-                },
-                onVote = { id -> voted = voted + id; scope.launch { engine.send(LiveToolLogic.encodeVote(id), to = stream.hostId) } },
-                onClose = { panel = LivePanel.None }
-            )
-            LivePanel.Stats -> LiveStatsOverlay(
-                watching = viewers,
-                peakViewers = maxOf(peak, viewers),
-                sparks = sparkCount,
-                messages = ui.messages.size,
-                elapsed = elapsed,
-                localPreview = ui.localPreview,
-                quality = ui.quality,
-                reconnecting = ui.link == LiveLinkState.Reconnecting,
-                keysConfigured = ui.keysConfigured,
-                connectionError = ui.error,
-                onClose = { panel = LivePanel.None }
-            )
-            LivePanel.Stage -> LiveStageSheet(
-                guests = ui.guests,
-                isHost = asHost,
-                onSet = { g, status ->
-                    scope.launch {
-                        if (LiveRepository.setGuestStatus(context, g.id, status)) {
-                            // Shown straight away. The server's own list follows in a moment.
-                            follower.mine { feed ->
-                                val stage = feed.doc?.stage.orEmpty().filter { it.id != g.id } + listOf(g.copy(status = status)).filter { status == LiveGuestStatus.Approved }
-                                feed.copy(asking = feed.asking.filter { it.id != g.id }, doc = feed.doc?.copy(stage = stage))
+            Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+                LiveComposer(
+                    value = draft,
+                    onValue = { draft = it.take(300) },
+                    cooldownMs = LiveLogic.slowModeRemainingMs(current.slowModeSeconds, ui.lastSentAtMs, now),
+                    enabled = signedIn && !ui.banned && current.live && silence == null,
+                    silence = silence,
+                    onSend = {
+                        val body = draft
+                        if (!LiveLogic.canSendChat(current.slowModeSeconds, ui.lastSentAtMs, System.currentTimeMillis(), body, ui.banned)) return@LiveComposer
+                        draft = ""
+                        scope.launch {
+                            val id = unsent?.takeIf { it.first == body }?.second ?: UUID.randomUUID().toString()
+                            val answer = LiveRepository.say(context, current.id, id, body)
+                            val sent = answer.got
+                            if (sent != null) {
+                                unsent = null
+                                ui = LiveLogic.reduce(ui, LiveRoomEvent.Sent(System.currentTimeMillis()))
+                                follower.mine { it.copy(messages = LiveFeedLogic.mix(it.messages, listOf(sent))) }
+                                if (sent.held) Notice.show("The host checks this comment first")
+                            } else {
+                                unsent = body to id
+                                // Give the words back, unless they already started on the next ones.
+                                if (draft.isEmpty()) draft = body
+                                Notice.show(answer.refusal ?: "Couldn't send. Try again.")
                             }
-                        } else Notice.show("Couldn't do that. Try again.")
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                // Sparks come from the people watching, so a host has nothing to tap here.
+                if (!asHost) LiveReactionTrigger(onSpark = { spark(go) })
+            }
+            LiveCommandDock(
+                performing = onStage,
+                isHost = asHost,
+                cameraOn = ui.cameraOn,
+                micOn = ui.micOn,
+                torch = ui.torch,
+                listening = engineState.listening,
+                pendingGuests = LiveLogic.requestedGuests(ui.guests).size,
+                waitingAsks = waitingAsks,
+                asksLabel = asksTool.label,
+                held = if (power == LivePower.None) null else feed.desk?.waiting ?: 0,
+                ask = asksTool.takeIf { !asHost && shown.asksOpen },
+                seat = if (!asHost && current.allowGuests) LiveSeatButton.of(ui.role, mySeat) else null,
+                onFlip = { scope.launch { engine.flipCamera() } },
+                onMic = { scope.launch { engine.setMic(!engineState.micOn) } },
+                onCamera = { scope.launch { engine.setCamera(!engineState.cameraOn) } },
+                onTorch = {
+                    if (!engineState.torchReady) Notice.show("This camera has no light")
+                    else engine.setTorch(!engineState.torch)
+                },
+                onListen = { engine.setListening(!engineState.listening) },
+                onTools = { panel = LivePanel.Tools },
+                onStage = { panel = LivePanel.Stage },
+                onAsk = {
+                    if (asHost) panel = LivePanel.Asks
+                    else if (!signedIn) go.onNeedSignIn()
+                    else if (feed.me.mutedUntil != null && silence != null) Notice.show(silence)
+                    else panel = LivePanel.Ask
+                },
+                onSeat = {
+                    if (!signedIn) go.onNeedSignIn()
+                    else if (Ages.limited) Notice.show("Joining on camera is for people $GROWN_UP and over")
+                    else scope.launch {
+                        if (ui.role == LiveRole.Cohost || mySeat == LiveGuestStatus.Requested) {
+                            val seat = follower.feed.value.me.seatId
+                            if (seat != null && LiveRepository.setGuestStatus(context, seat, LiveGuestStatus.Left)) {
+                                mySeat = LiveGuestStatus.Left
+                                follower.mine { it.copy(me = it.me.copy(seat = LiveGuestStatus.Left)) }
+                                ui = ui.copy(role = LiveRole.Viewer)
+                            } else Notice.show("Couldn't do that. Try again.")
+                        } else {
+                            val seat = LiveRepository.requestSeat(context, current.id)
+                            if (seat != null) {
+                                mySeat = LiveGuestStatus.Requested
+                                follower.mine { it.copy(me = it.me.copy(seat = seat.status, seatId = seat.id)) }
+                                Notice.show("Asked to join")
+                            } else Notice.show("Couldn't ask. Try again.")
+                        }
                     }
                 },
-                onClose = { panel = LivePanel.None }
+                onSafety = { desk = LiveSafetyPage.All; panel = LivePanel.Safety },
+                onMore = { panel = LivePanel.About }
             )
-            LivePanel.Poll -> LivePollComposer(
-                question = pollQuestion,
-                options = pollOptions,
-                onQuestion = { pollQuestion = it.take(140) },
-                onOption = { i, v -> pollOptions = pollOptions.toMutableList().also { it[i] = v.take(40) } },
-                onAdd = { if (pollOptions.size < 4) pollOptions = pollOptions + "" },
-                onLaunch = {
-                    scope.launch {
-                        val poll = LiveRepository.launchPoll(context, current.id, pollQuestion, pollOptions)
-                        if (poll == null) { Notice.show("Couldn't start the poll. Try again."); return@launch }
-                        follower.mine { it.copy(doc = it.doc?.copy(poll = poll, counts = emptyList()), me = it.me.copy(vote = null)) }
-                        panel = LivePanel.None
-                        pollQuestion = ""
-                        pollOptions = listOf("", "")
-                    }
-                },
-                onClose = { panel = LivePanel.None }
-            )
-            LivePanel.EndLive -> LiveConfirm(
-                "End your live?", if (viewers == 1) "1 person is watching." else "${LiveLogic.compactCount(viewers)} people are watching.",
-                yes = if (ending) "Ending" else "End live", no = "Keep going", destructive = true,
-                onYes = { endLive() }, onNo = { panel = LivePanel.None }
-            )
-            LivePanel.Invite -> LiveConfirm(
-                "You're invited on stage", "Everyone watching will see and hear you.",
-                yes = "Join", no = "Not now",
-                onYes = { panel = LivePanel.None; asked = false; ui = ui.copy(role = LiveRole.Cohost) },
-                onNo = {
-                    panel = LivePanel.None
-                    scope.launch {
-                        follower.feed.value.me.seatId?.let { LiveRepository.setGuestStatus(context, it, LiveGuestStatus.Left) }
-                    }
-                }
-            )
-        }
-        if (ui.banned) {
-            Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.8f)).noRippleClickable { }, contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("You can't join this live.", color = OrbitBone, fontSize = 16.sp)
-                    Spacer(Modifier.height(12.dp))
-                    LiveButton("Leave", onClick = onClose)
-                }
-            }
-        }
-        ui.summary?.let { summary ->
-            if (asHost) BackHandler(onBack = onClose)
-            Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.72f)).then(if (asHost) Modifier.noRippleClickable { } else Modifier), contentAlignment = Alignment.Center) {
-                LiveSummaryCard(isHost = asHost, summary = summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount)), onDone = onClose, modifier = Modifier.padding(24.dp))
-            }
         }
     }
 }
 
+/** What has to be sorted out before watching or going on camera. */
 @Composable
-private fun LiveStageSheet(
-    guests: List<LiveGuest>,
-    isHost: Boolean,
-    onSet: (LiveGuest, LiveGuestStatus) -> Unit,
-    onClose: () -> Unit
-) {
-    LiveSheet("Stage", onClose) {
-        val rows = (if (isHost) LiveLogic.requestedGuests(guests) else emptyList()) + LiveLogic.approvedGuests(guests)
-        val full = LiveLogic.approvedGuests(guests).size >= 3
-        if (rows.isEmpty()) Text(if (isHost) "No requests yet." else "Only the host is on stage.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body)
-        rows.forEach { g ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("@${g.userHandle}", color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                if (isHost && g.status == LiveGuestStatus.Requested) {
-                    LiveButton(if (full) "Stage full" else "Let in", enabled = !full) { onSet(g, LiveGuestStatus.Approved) }
-                    LiveButton("Decline", quiet = true) { onSet(g, LiveGuestStatus.Declined) }
-                } else if (isHost) {
-                    Text("Remove", color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable { onSet(g, LiveGuestStatus.Removed) }.padding(12.dp))
-                }
-            }
-        }
+private fun LiveRoom.InTheWay(go: LiveDoors) = Box(Modifier.fillMaxSize()) {
+    if (ui.cleanView) {
+        BackHandler { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)) }
+        Box(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(OrbitSpace.touch).clip(CircleShape)
+                .background(OrbitVoid.copy(alpha = 0.45f))
+                .noRippleClickable { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)) },
+            contentAlignment = Alignment.Center
+        ) { Icon(Ph.EyeBold, "Show controls", tint = OrbitBone, modifier = Modifier.size(20.dp)) }
     }
-}
-
-@Composable
-private fun LivePollComposer(
-    question: String,
-    options: List<String>,
-    onQuestion: (String) -> Unit,
-    onOption: (Int, String) -> Unit,
-    onAdd: () -> Unit,
-    onLaunch: () -> Unit,
-    onClose: () -> Unit
-) {
-    LiveSheet("Poll", onClose) {
-        LiveField(question, "Question", 140, onValue = onQuestion)
-        options.forEachIndexed { i, opt ->
+    if (onStage && !canCamera && !canMic && asked) {
+        Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Orbit needs your camera or microphone", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            LiveButton("Open settings") {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            }
             Spacer(Modifier.height(8.dp))
-            LiveField(opt, "Option ${i + 1}", 40) { onOption(i, it) }
+            LiveButton("Try again", quiet = true) { asked = false; look(); joinTick++ }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (options.size < 4) LiveButton("Add option", Modifier.weight(1f), quiet = true, onClick = onAdd)
-            LiveButton("Start poll", Modifier.weight(1f), enabled = LiveLogic.validPoll(question, options), onClick = onLaunch)
+    }
+    if (!signedIn) {
+        Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Log in to watch live", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            LiveButton("Log in or sign up", onClick = go.onNeedSignIn)
         }
+    }
+}
+
+@Composable
+private fun LiveRoom.TheEnd(following: Boolean, onOther: (LiveStream) -> Unit, go: LiveDoors) {
+
+    if (ui.banned) {
+        Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.8f)).noRippleClickable { }, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("You can't join this live.", color = OrbitBone, fontSize = 16.sp)
+                Spacer(Modifier.height(12.dp))
+                LiveButton("Leave", onClick = go.onClose)
+            }
+        }
+    }
+    ui.summary?.let { summary ->
+        if (asHost) BackHandler(onBack = go.onClose)
+        val whole = summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount))
+        if (asHost) LiveHostEnd(whole, story, go.onClose)
+        else LiveViewerEnd(current, whole.endReason, story, following, others, onOther, onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() }, onDone = go.onClose)
     }
 }

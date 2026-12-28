@@ -21,10 +21,15 @@ internal data class LiveDeed(val id: Long, val by: String, val what: String, val
 /** What the host and moderators of a live share, and nobody else is sent. */
 internal data class LiveDesk(
     val held: List<LiveHeld> = emptyList(), val heldCount: Int = 0, val muted: List<LiveMuted> = emptyList(),
-    val removed: List<LivePerson> = emptyList(), val mods: List<LivePerson> = emptyList(), val log: List<LiveDeed> = emptyList()
+    val removed: List<LivePerson> = emptyList(), val mods: List<LivePerson> = emptyList(), val log: List<LiveDeed> = emptyList(),
+    /** Questions that wait for a yes. */
+    val asks: List<LiveHeld> = emptyList()
 ) {
+    /** Everything that waits, comments and questions. */
+    val waiting: Int get() = heldCount + asks.size
     fun mutedUntil(userId: String, now: Long): Long? = muted.firstOrNull { it.userId == userId && it.until > now }?.until
     fun without(messageId: String) = if (held.none { it.id == messageId }) this else copy(held = held.filter { it.id != messageId }, heldCount = (heldCount - 1).coerceAtLeast(0))
+    fun withoutAsk(id: String) = copy(asks = asks.filter { it.id != id })
 }
 
 /** What a host set up once for all their lives. */
@@ -43,10 +48,12 @@ internal object LiveSafetyLogic {
     private fun <T> JSONObject.each(name: String, read: (JSONObject) -> T): List<T> =
         optJSONArray(name)?.let { a: JSONArray -> List(a.length()) { a.optJSONObject(it) }.filterNotNull().map(read) }.orEmpty()
 
+    private fun held(o: JSONObject) = LiveHeld(o.optString("id"), o.optString("user_id"), o.optString("handle"), o.optString("body"), o.optString("word").takeIf { it != "null" }.orEmpty())
+
     private fun person(o: JSONObject) = LivePerson(o.optString("user_id"), o.optString("handle"))
 
     fun parseDesk(o: JSONObject, now: Long) = LiveDesk(
-        held = o.each("held") { LiveHeld(it.optString("id"), it.optString("user_id"), it.optString("handle"), it.optString("body"), it.optString("word").takeIf { w -> w != "null" }.orEmpty()) },
+        held = o.each("held", ::held), asks = o.each("asks", ::held),
         heldCount = o.optInt("held_count"),
         muted = o.each("muted") { LiveMuted(it.optString("user_id"), it.optString("handle"), if (it.isNull("ms")) WHOLE_LIVE else until(it.optLong("ms"), now)) },
         removed = o.each("removed", ::person), mods = o.each("mods", ::person),
@@ -82,13 +89,16 @@ internal object LiveSafetyLogic {
     }
 
     fun deed(d: LiveDeed): String {
-        val by = if (d.by.isBlank()) "Someone who left Orbit" else "@${d.by}"
-        val who = if (d.who.isBlank()) "someone" else "@${d.who}"
+        val by = if (d.by.isBlank()) "Someone who left Orbit" else "${d.by}"
+        val who = if (d.who.isBlank()) "someone" else "${d.who}"
         val quote = if (d.words.isBlank()) "" else ": \u201C${d.words}\u201D"
         return by + " " + when (d.what) {
             "let_through" -> "let $who's comment through$quote"
             "turned_down" -> "turned down $who's comment$quote"
             "took_down" -> "took down $who's comment$quote"
+            "ask_let" -> "let $who's question through$quote"
+            "ask_no" -> "turned down $who's question$quote"
+            "ask_down" -> "took down $who's question$quote"
             "mute" -> "muted $who " + when (d.amount) { null -> "for the rest of the live"; 1 -> "for 1 minute"; else -> "for ${d.amount} minutes" }
             "unmute" -> "let $who comment again"
             "remove" -> "removed $who"
@@ -144,18 +154,21 @@ internal class LiveSafetyActions(private val context: Context, private val scope
     fun turnDown(id: String) = run(null, { LiveSafetyApi.judge(context, id, false) }, desk { it.without(id) })
     fun takeDown(id: String) = run("Comment taken down", { LiveSafetyApi.judge(context, id, false) }) { feed -> feed.copy(messages = feed.messages.filter { it.id != id }, desk = feed.desk?.without(id)) }
 
+    fun letAsk(id: String) = run(null, { LiveQuestionsApi.set(context, id, "let") }, desk { it.withoutAsk(id) })
+    fun dropAsk(id: String) = run(null, { LiveQuestionsApi.set(context, id, "drop") }) { feed -> feed.copy(desk = feed.desk?.withoutAsk(id), doc = feed.doc?.let { it.copy(line = it.line?.after(id, "drop")) }, me = feed.me.copy(asks = feed.me.asks.filter { it.id != id })) }
+
     fun mute(who: LivePerson, minutes: Int?) = run(
-        "@${who.handle} can't comment " + if (minutes == null) "in this live" else if (minutes == 1) "for a minute" else "for $minutes minutes",
+        "${who.handle} can't comment " + if (minutes == null) "in this live" else if (minutes == 1) "for a minute" else "for $minutes minutes",
         { LiveSafetyApi.mute(context, stream, who.userId, minutes) },
         desk { d -> d.copy(muted = d.muted.filter { it.userId != who.userId } + LiveMuted(who.userId, who.handle, LiveSafetyLogic.until(minutes?.times(60_000L) ?: -1L, System.currentTimeMillis()))) }
     )
-    fun unmute(who: LivePerson) = run("@${who.handle} can comment again", { LiveSafetyApi.mute(context, stream, who.userId, 0) }, desk { d -> d.copy(muted = d.muted.filter { it.userId != who.userId }) })
+    fun unmute(who: LivePerson) = run("${who.handle} can comment again", { LiveSafetyApi.mute(context, stream, who.userId, 0) }, desk { d -> d.copy(muted = d.muted.filter { it.userId != who.userId }) })
 
-    fun remove(who: LivePerson) = run("@${who.handle} was removed", { LiveSafetyApi.remove(context, stream, who.userId, true) }, desk { d -> d.copy(removed = d.removed.filter { it.userId != who.userId } + who) })
-    fun letBack(who: LivePerson) = run("@${who.handle} can come back in", { LiveSafetyApi.remove(context, stream, who.userId, false) }, desk { d -> d.copy(removed = d.removed.filter { it.userId != who.userId }) })
+    fun remove(who: LivePerson) = run("${who.handle} was removed", { LiveSafetyApi.remove(context, stream, who.userId, true) }, desk { d -> d.copy(removed = d.removed.filter { it.userId != who.userId } + who) })
+    fun letBack(who: LivePerson) = run("${who.handle} can come back in", { LiveSafetyApi.remove(context, stream, who.userId, false) }, desk { d -> d.copy(removed = d.removed.filter { it.userId != who.userId }) })
 
     fun moderator(who: LivePerson, on: Boolean) = run(
-        if (on) "@${who.handle} is a moderator now, here and in your next lives" else "@${who.handle} is no longer a moderator",
+        if (on) "${who.handle} is a moderator now, here and in your next lives" else "${who.handle} is no longer a moderator",
         { LiveSafetyApi.mod(context, who.handle, on).let { if (it.got != null) null else it.refusal ?: "Something went wrong. Try again." } },
         desk { d -> d.copy(mods = d.mods.filter { it.userId != who.userId } + listOf(who).filter { on }) }
     )

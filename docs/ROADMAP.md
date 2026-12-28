@@ -121,10 +121,20 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [x] Up to 30 moderators, and a record of who did what
    - [x] Blocked words, with comments held for the host and moderators. Tricks with spelling are caught
    - [x] Timed mutes, comments off, slow mode during a live, letting someone back in
-   - [ ] Adults-only lives. Needs an age step at sign-up first
-3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
-4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
-5. **Bringing people in**: share link, follower alerts, scheduled lives, pictures in the list, friends-only chat, next live with its reason
+   - [x] Lives for followers, friends or adults only
+3. **Hosting**. Phone
+   - [x] Setup that is remembered, with cover, rules, moderators, comments, and what is still missing
+   - [x] Questions kept by the server in every live, checked like comments, with a prepared first one
+   - [x] A prepared poll, and "what to do next"
+   - [x] Going back into a live after Orbit stopped
+   - [x] What the live came to, for the host and for viewers
+   - [ ] Invited guests, layouts, four guests
+4. **Viewers**. Phone
+   - [x] Place in line, and repeated questions become votes
+   - [ ] Quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
+5. **Bringing people in**
+   - [x] Follower alerts, and lives as pictures
+   - [ ] Share link, scheduled lives, friends-only chat, next live with its reason
 6. **Replays**: only when the host turns it on, chapters by question, catch up, send me the answer
 7. Later: live captions, once a speech service is chosen and priced
 

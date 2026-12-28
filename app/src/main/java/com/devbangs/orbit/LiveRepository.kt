@@ -77,10 +77,12 @@ internal object LiveRepository {
                 .put("room_name", room)
                 .put("title", LiveLogic.sanitizeTitle(draft.title).ifBlank { "Live on Orbit" })
                 .put("topic", draft.topic.ifBlank { "General" })
-                .put("visibility", if (draft.visibility == "followers") "followers" else "public")
+                .put("visibility", LiveAudience.of(draft.visibility).id)
                 .put("status", "live")
                 .put("allow_guests", draft.allowGuests)
                 .put("slow_mode_seconds", draft.slowModeSeconds.coerceIn(0, 60))
+                .put("asks_open", true).put("rules", LiveToolLogic.clean(draft.rules, 120)).put("who_can_comment", if (draft.commentsOn) "everyone" else "none").put("tell_followers", draft.tellFollowers)
+            if (draft.cover.startsWith(s.id)) body.put("cover", draft.cover)
             if (avatar != null) body.put("host_avatar_url", avatar)
             val (code, text) = rest("POST", "live_streams", body.toString(), s.token, "return=representation")
             if (code !in 200..299) return@runCatching null
@@ -124,6 +126,12 @@ internal object LiveRepository {
             body.put("pinned_message_id", message.id).put("pinned_message_text", message.body)
         }
         ok(rest("PATCH", "live_streams?id=eq.${q(streamId)}", body.toString(), s.token, "return=minimal"))
+    }
+
+    /** Pins a line that nobody said, such as the host's own rules. */
+    suspend fun pinWords(context: Context, streamId: String, words: String): Boolean = withContext(Dispatchers.IO) {
+        val s = session(context) ?: return@withContext false
+        ok(rest("PATCH", "live_streams?id=eq.${q(streamId)}", JSONObject().put("pinned_message_id", JSONObject.NULL).put("pinned_message_text", words).toString(), s.token, "return=minimal"))
     }
 
     /** Everything that changed in a live since the last time, in one call. For a host it is also the sign that they are on air. */

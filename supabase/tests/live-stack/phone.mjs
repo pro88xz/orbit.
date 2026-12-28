@@ -14,7 +14,7 @@ export const until = async (what, test, ms = 8000) => {
 
 /** A phone with the new app. It follows the same rules as LiveFeed.kt. */
 export class Phone {
-  constructor(name, id) { Object.assign(this, { name, id, jwt: sign({ sub: id, role: "authenticated" }), seq: null, rev: null, chat: new Map(), parked: [], packets: [], asked: 0, forged: 0, deaf: false, events: [] }); }
+  constructor(name, id) { Object.assign(this, { name, id, jwt: sign({ sub: id, role: "authenticated" }), seq: null, rev: null, chat: new Map(), parked: [], packets: [], said: new Map(), withheld: new Set(), unsaid: [], asked: 0, forged: 0, deaf: false, events: [] }); }
   async call(path, body, method = "POST", headers = {}) {
     const r = await fetch(`${GATE}/${path}`, { method, headers: { Authorization: `Bearer ${this.jwt}`, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
     const text = await r.text();
@@ -24,20 +24,36 @@ export class Phone {
   pass(role) { return this.call("functions/v1/live-token", { stream_id: this.live, role }); }
   async sync(more = {}) {
     this.asked++;
-    const r = await this.rpc("live_sync", { p_stream: this.live, p_seq: this.seq, p_rev: this.rev, ...more });
+    const r = await this.rpc("live_sync", { p_stream: this.live, p_seq: this.seq, p_rev: this.unsaid.length ? null : this.rev, ...more });
     if (!r.ok) return (this.refused = r.data.message, r);
     const d = r.data; this.me = d.me; this.every = d.every;
     if (d.me.banned) return r;
     if (d.key) this.key = d.key;
     if (d.reset) this.chat.clear();
     this.take(d.chat); this.seq = Math.max(this.seq ?? 0, d.seq);
-    if (d.room && (this.rev ?? -1) <= d.rev) { this.doc = d.room; this.rev = d.rev; }
+    if (d.room && (this.rev ?? -1) <= d.rev) {
+      // Asked for, and still not told: it is from someone they blocked, or who blocked them.
+      const told = new Set([d.room.asks?.on, ...(d.room.asks?.top ?? [])].filter(Boolean).map((a) => a.id));
+      for (const id of this.unsaid) if (!told.has(id)) this.withheld.add(id);
+      this.unsaid = []; this.doc = d.room; this.rev = d.rev; this.mend();
+    }
     if (d.asking) this.asking = d.asking;
     this.desk = d.desk ?? null;
     this.unpark();
     return r;
   }
   take(rows) { for (const m of rows) if (m.state !== "removed") this.chat.set(m.id, m); else this.chat.delete(m.id); }
+  /** Questions that came without their words are filled in from what this phone already knows, or asked about once. */
+  mend() {
+    const q = this.doc?.asks; if (!q) return;
+    const fill = (a) => { if (!a?.hush) { if (a) this.said.set(a.id, a); return a; } const had = this.said.get(a.id); if (had) return { ...had, votes: a.votes }; if (!this.withheld.has(a.id) && !this.unsaid.includes(a.id)) this.unsaid.push(a.id); return null; };
+    q.on = fill(q.on); q.top = q.top.map(fill).filter(Boolean);
+    if (this.unsaid.length) { clearTimeout(this.wonder); this.wonder = setTimeout(() => this.sync(), Math.random() * 600); }
+  }
+  /** 1 is next. */
+  place(id) { return (this.doc?.asks?.line.indexOf(id.slice(0, 8)) ?? -1) + 1; }
+  questions() { return (this.doc?.asks?.top ?? []).map((a) => a.body); }
+  ask(body, id = crypto.randomUUID()) { return this.rpc("live_ask", { p_stream: this.live, p_id: id, p_body: body }).then((r) => ({ ...r, id })); }
   unpark() {
     this.parked.sort((a, b) => a.f - b.f);
     while (this.parked.length && this.parked[0].f <= this.seq) { const p = this.parked.shift(); if (p.t > this.seq) { this.take(p.c); this.seq = p.t; } }
@@ -53,14 +69,14 @@ export class Phone {
     if (this.deaf) return;
     this.packets.push({ ...p, bytes: bytes.length, at: performance.now(), raw: Buffer.from(bytes).toString() });
     if (p.c) { this.parked.push(p); this.unpark(); if (this.parked.length) setTimeout(() => this.parked.length && this.sync(), 700); }
-    if (p.d && p.v > (this.rev ?? -1)) { this.doc = p.d; this.rev = p.v; }
+    if (p.d && p.v > (this.rev ?? -1)) { this.doc = p.d; this.rev = p.v; this.mend(); }
     if (p.g) this.desk = p.g;
     if (p.a) this.asking = p.a;
     if (p.p) setTimeout(() => this.sync(), Math.random() * p.p);
   }
   async join(live, role = "viewer") {
     // Every live has its own clock.
-    if (this.live !== live) { Object.assign(this, { live, seq: null, rev: null, doc: null, desk: null, parked: [] }); this.chat.clear(); }
+    if (this.live !== live) { Object.assign(this, { live, seq: null, rev: null, doc: null, desk: null, parked: [], unsaid: [] }); this.chat.clear(); }
     await this.sync();
     const t = await this.pass(role);
     if (!t.ok) return t;

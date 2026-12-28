@@ -22,14 +22,14 @@ Who may watch, speak, come on stage or be removed is decided in one place, in th
 | The hook | `functions/live-hook` | Hears from the streaming service that a room closed |
 | The feed | `LiveFeed.kt` | Keeps one phone up to date, and notices when it isn't |
 | The engine | `LiveEngine.kt` | Camera, microphone, screen and the streaming connection |
-| The room | `LiveRoomScreen.kt` | Draws the feed. It never asks the server for anything by itself |
+| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
 
 ## The clock
 
 Each live has a row in `live_clock` with two counters.
 
 - `seq` moves with every change to chat. A message carries the tick at which it **last changed**, so taking one down travels exactly like a new one.
-- `rev` moves with every change to anything else: title, pin, poll, votes, stage, number watching. All of that is one small document, always sent whole, so the newest simply wins.
+- `rev` moves with every change to anything else: title, pin, poll, votes, questions, stage, number watching. All of that is one small document, always sent whole, so the newest simply wins.
 
 A change and its tick are one transaction, and the clock's row is locked until it is saved. So the order of ticks is the order things happened, there are no holes, and "everything after 41" has exactly one answer.
 
@@ -112,7 +112,36 @@ A moderator can't act on the host or another moderator. The app only hides butto
 
 **What a run has in its hands is kept apart from what is waiting** (`pulling`, `kicking`, `demoting`). Someone muted and unmuted within a second is told twice. Before, the second one was ticked off with the first.
 
-Not here yet: questions still live on the host's phone, so moderators can't check those until Step 3. Someone muted can't ask either. Adults-only lives wait for an age step at sign-up.
+Someone muted can't ask questions either, and removing someone takes theirs out of the line.
+
+## Questions
+
+The line belongs to the server (`live_asks`, `live_ask_votes`), so it is the same on every phone, survives a host restarting Orbit, and is checked like comments.
+
+- **Order**: most votes first, then who asked first. A vote is one per person, free, and never for your own.
+- **The same question twice** becomes a vote for the first. Compared in the same plain form as blocked words, so capitals and question marks don't matter.
+- **Blocked words** hold a question back exactly like a comment. The desk shows both.
+- **What travels**: the one on screen, the first 20 with their words, and the first eight letters of every id in line. That is how a phone knows it is 34th without being told 33 other questions.
+- **Blocks**: if anyone in the room is blocked with whoever asked, the packet says only that a question is there (`hush`), and each phone asks for its own copy.
+- **The line holds 50**, three of them from one person, who can ask 5 a minute and 100 a day.
+
+**Older apps.** `asks_open` is null on a live started by an app from before this, and then questions stay on the host's phone as they were. A question sent by an older viewer to a newer host goes through the host's phone (`live_ask_relay`) and joins without a name, because nothing proves who asked.
+
+**Lock order for questions:** `live_streams`, then the lock on the line (`live_asks_lock`), then `live_guests`, `live_asks`, `live_clock` and `live_messages`. A change to `live_guests` moves the clock by itself, so the line has to come before it.
+
+`live_story` says what was answered and when, for the end screens. Only the host is told how many were left and how many people followed during the live. The times are what chapters in a replay would be made of.
+
+## Who can watch
+
+`visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
+
+## The host's setup
+
+Title, light and microphone start fresh. Everything else is remembered per account on the phone (`LiveSetup`): type, cover, rules, who can watch, comments, slow mode, guests, the prepared poll and first question. "n of 4 ready" waits until the server has said which moderators and words there are, so it never claims something is missing that isn't.
+
+**What to do next** (`LiveNextLogic`) is one suggestion at a time: someone wanting to join, then comments held back, then the top question, then what was prepared. Nothing while a poll runs. Hiding one hides it for a while.
+
+**Coming back.** If Orbit stops while hosting, it offers to go back in or end the live. What was on screen (timer, score, song) is kept on the phone for that.
 
 ## What the free plans allow
 
@@ -129,14 +158,15 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 - `supabase/tests/run.sh` checks the rules in seconds, in an empty Postgres.
 - `supabase/tests/live-stack/run.sh` runs the real streaming server, database API and functions on your machine, with real clients in the room. The pipeline runs it before anything reaches the live project.
+- `supabase/tests/storm.sh` is a very busy live for 20 seconds. Run it after changing anything that locks: it once found 219 deadlocks that every other test missed.
+- On a device or emulator, `live-stack/run.sh device.mjs` watches a live and `host.mjs` goes back into one, both through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. Live sound and picture need a real phone: a software one freezes on them.
 - `LiveFeedTest` checks the app against packets recorded from that run. Record them again after changing what is sent: `FIXTURE=$PWD/app/src/test/resources/live.json supabase/tests/live-stack/run.sh`.
 
 ## What comes next, and what it stands on
 
 | Step | Builds on |
 |---|---|
-| 2. Safety: adults-only lives | Built, apart from this. It needs an age step at sign-up |
-| 3. Hosting: questions kept by the server and checked by moderators, prepared polls, what to do next, invitations, layouts | Questions become part of the room document. An invitation is a `live_guests` row the host makes |
-| 3. Watching: place in line, quiet feedback, lighter data, watch your way | The place in line comes with the question's own ticks |
-| 4. Bringing people in: covers, schedule, share link, alerts | Alerts need a free Firebase project, the link needs a web address |
+| 3. Hosting: invitations, layouts, four guests, a look at yourself before going on stage | An invitation is a `live_guests` row the host makes. Eight guests only after a test on a low-cost phone |
+| 3. Watching: quiet feedback, lighter data, watch your way, comment choices | Feedback is counted by the server and shown to the host as one line |
+| 4. Bringing people in: schedule, share link, friends-only chat, search in the list | The link needs a web address |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

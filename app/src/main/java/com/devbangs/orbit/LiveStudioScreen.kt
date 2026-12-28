@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -57,17 +60,39 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.sin
 
+/** What is open over the camera while setting up. */
+internal enum class StudioPanel { None, Settings, Plan, Mods, Comments, Audience, Rules, Cover }
+
 @Composable
 internal fun LiveStudioScreen(
     onClose: () -> Unit,
-    onLive: (LiveStream, LiveStudioDraft) -> Unit,
-    onWatchLive: () -> Unit
+    onLive: (LiveStream, LiveStudioDraft) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val engine = remember { LiveEngine(context.applicationContext) }
     val engineState by engine.state.collectAsState()
-    var draft by remember { mutableStateOf(LiveStudioDraft()) }
+    // As they left it last time, so going live again is one more tap.
+    var draft by remember { mutableStateOf(LiveSetup.read(context)) }
+    LaunchedEffect(draft) { LiveSetup.save(context, draft) }
+    var panel by remember { mutableStateOf(StudioPanel.None) }
+    var covering by remember { mutableStateOf(false) }
+    val rules = rememberLiveRules()
+    LaunchedEffect(rules) { rules.load() }
+    fun cover(place: String) {
+        val old = draft.cover
+        draft = draft.copy(cover = place)
+        scope.launch { LiveCover.remove(context, old) }
+    }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null) scope.launch {
+            covering = true
+            val place = LiveCover.upload(context, picked)
+            covering = false
+            if (place != null) cover(place) else Notice.show("Couldn't add that cover. Try again.")
+        }
+    }
+    fun chooseCover() = pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     var granted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
@@ -81,8 +106,6 @@ internal fun LiveStudioScreen(
     var countdown by remember { mutableIntStateOf(0) }
     var starting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var rulesOpen by remember { mutableStateOf(false) }
-    val handle = remember { deviceHandle(context) }
 
     BackHandler(onBack = onClose)
     LaunchedEffect(Unit) {
@@ -117,136 +140,69 @@ internal fun LiveStudioScreen(
             }
         }
         LiveFrontFillLight(enabled = granted && draft.cameraOn && draft.frontCamera && draft.torch)
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp)
-                .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = 0.72f), Color.Transparent)))
-        )
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = OrbitSpace.sm, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.42f))
-                    .noRippleClickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            StudioMicPill(
-                level = engine.micLevel,
-                muted = !draft.micOn || !granted,
-                modifier = Modifier.noRippleClickable {
-                    val next = !draft.micOn
-                    draft = draft.copy(micOn = next)
-                    scope.launch { engine.setMic(next) }
-                }
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Watch live",
-                color = OrbitBone,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                    .background(OrbitVoid.copy(alpha = 0.42f))
-                    .border(1.dp, OrbitBone.copy(alpha = 0.16f), RoundedCornerShape(OrbitRadius.pill))
-                    .noRippleClickable(onClick = onWatchLive)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
-        if (granted) Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, OrbitVoid.copy(alpha = 0.55f), OrbitVoid.copy(alpha = 0.92f))
-                    )
-                )
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(OrbitVoid.copy(alpha = 0.62f))
-                    .border(1.dp, OrbitBone.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
-                    .padding(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
-                        Text(handle.firstOrNull()?.uppercase() ?: "?", color = OrbitBone, fontWeight = FontWeight.Bold)
-                        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    BasicTextField(
-                        value = draft.title,
-                        onValueChange = { draft = draft.copy(title = it.take(80)) },
-                        singleLine = true,
-                        cursorBrush = SolidColor(OrbitSignal),
-                        textStyle = TextStyle(color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (draft.title.isEmpty()) Text("Add a title...", color = OrbitBone.copy(alpha = 0.4f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            inner()
-                        }
-                    )
-                }
-                Spacer(Modifier.height(OrbitSpace.md))
-                LiveTypePicker(draft.topic, onSelect = { draft = draft.copy(topic = it) })
-                Text(LiveToolLogic.pitch(draft.topic), color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label, modifier = Modifier.padding(top = OrbitSpace.xs))
-                Spacer(Modifier.height(OrbitSpace.md))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StudioControl(Ph.CameraRotateBold, "Flip") { draft = draft.copy(frontCamera = !draft.frontCamera) }
-                    StudioControl(
-                        Ph.LightningBold,
-                        "Light",
-                        active = draft.torch
-                    ) {
-                        if (engineState.torchReady) draft = draft.copy(torch = !draft.torch) else Notice.show("This camera has no light")
-                    }
-                    StudioControl(
-                        if (draft.micOn) Ph.MicrophoneBold else Ph.MicrophoneSlashBold,
-                        if (draft.micOn) "Mic" else "Muted",
-                        active = draft.micOn
-                    ) {
+            StudioRound(Ph.XBold, "Close", onClose)
+            Spacer(Modifier.width(OrbitSpace.touch + OrbitSpace.xs))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                StudioMicPill(
+                    level = engine.micLevel, muted = !draft.micOn || !granted,
+                    modifier = Modifier.noRippleClickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (draft.micOn) "Mute" else "Unmute") {
                         val next = !draft.micOn
                         draft = draft.copy(micOn = next)
                         scope.launch { engine.setMic(next) }
                     }
-                    StudioControl(
-                        if (draft.cameraOn) Ph.VideoCameraBold else Ph.VideoCameraSlashBold,
-                        "Camera",
-                        active = draft.cameraOn
-                    ) { draft = draft.copy(cameraOn = !draft.cameraOn, torch = if (draft.cameraOn) false else draft.torch) }
+                )
+            }
+            StudioRound(Ph.CameraRotateBold, "Flip camera") { draft = draft.copy(frontCamera = !draft.frontCamera) }
+            Spacer(Modifier.width(OrbitSpace.xs))
+            StudioRound(Ph.GearBold, "Live settings") { panel = StudioPanel.Settings }
+        }
+        if (granted) Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = 0.76f)).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiveCoverTile(draft.cover, covering) { if (draft.cover.isBlank()) chooseCover() else panel = StudioPanel.Cover }
+                    Spacer(Modifier.width(OrbitSpace.sm))
+                    BasicTextField(
+                        value = draft.title, onValueChange = { draft = draft.copy(title = it.take(80)) }, singleLine = true, cursorBrush = SolidColor(OrbitBone),
+                        textStyle = TextStyle(color = OrbitBone, fontSize = 19.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f).heightIn(min = OrbitSpace.touch).wrapContentHeight(),
+                        decorationBox = { inner ->
+                            if (draft.title.isEmpty()) Text("Add a title", color = OrbitBone.copy(alpha = 0.6f), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            inner()
+                        }
+                    )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(OrbitSpace.sm))
+                LiveTypePicker(draft.topic, onSelect = { draft = draft.copy(topic = it) })
+                Spacer(Modifier.height(OrbitSpace.sm))
+                val who = LiveAudience.of(draft.visibility)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StudioControl(Ph.UsersThreeBold, "Guests", active = draft.allowGuests) {
-                        draft = draft.copy(allowGuests = !draft.allowGuests)
-                    }
-                    StudioControl(
-                        Ph.HourglassBold,
-                        if (draft.slowModeSeconds == 0) "Slow mode" else "${draft.slowModeSeconds}s",
-                        active = draft.slowModeSeconds > 0
-                    ) {
-                        val i = LIVE_SLOW_MODES.indexOf(draft.slowModeSeconds).let { if (it < 0) 0 else it }
-                        draft = draft.copy(slowModeSeconds = LIVE_SLOW_MODES[(i + 1) % LIVE_SLOW_MODES.size])
-                    }
-                    StudioControl(
-                        if (draft.visibility == "public") Ph.GlobeBold else Ph.UsersBold,
-                        if (draft.visibility == "public") "Public" else "Followers",
-                        active = draft.visibility == "public"
-                    ) {
-                        draft = draft.copy(visibility = if (draft.visibility == "public") "followers" else "public")
-                    }
-                    StudioControl(Ph.ShieldBold, "Safety") { rulesOpen = true }
+                    StudioControl(Ph.ChartBarBold, "Prepare", active = !draft.plan.empty) { panel = StudioPanel.Plan }
+                    StudioControl(Ph.ShieldCheckBold, "Mods", active = rules.rules?.mods?.isNotEmpty() == true) { panel = StudioPanel.Mods }
+                    StudioControl(Ph.ChatCircleBold, "Comments", active = draft.commentsOn, off = !draft.commentsOn) { panel = StudioPanel.Comments }
+                    StudioControl(Ph.UsersThreeBold, "Guests", active = draft.allowGuests) { draft = draft.copy(allowGuests = !draft.allowGuests) }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StudioControl(if (who == LiveAudience.Public) Ph.GlobeBold else Ph.UsersBold, who.label, active = who == LiveAudience.Public) { panel = StudioPanel.Audience }
+                    StudioControl(if (draft.cameraOn) Ph.VideoCameraBold else Ph.VideoCameraSlashBold, "Camera", active = draft.cameraOn, off = !draft.cameraOn) {
+                        draft = draft.copy(cameraOn = !draft.cameraOn, torch = if (draft.cameraOn) false else draft.torch)
+                    }
+                    StudioControl(Ph.LightningBold, "Light", active = draft.torch) {
+                        if (engineState.torchReady) draft = draft.copy(torch = !draft.torch) else Notice.show("This camera has no light")
+                    }
+                    StudioControl(Ph.DotsThreeBold, "More") { panel = StudioPanel.Settings }
+                }
+                LiveReadyLine(LiveSetupLogic.ready(draft, rules.rules))
             }
             error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.height(12.dp))
             Box(
-                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(OrbitSignal)
+                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitSignal)
                     .noRippleClickable(enabled = !starting && granted) {
                         starting = true
                         error = null
@@ -272,10 +228,28 @@ internal fun LiveStudioScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (starting) "Starting" else "Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                Text(if (starting) "Starting" else "Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
         }
-        if (rulesOpen) LiveRulesSheet { rulesOpen = false }
+        val shut = { panel = StudioPanel.None }
+        val settings = { panel = StudioPanel.Settings }
+        when (panel) {
+            StudioPanel.None -> Unit
+            StudioPanel.Settings -> LiveSettingsSheet(draft, rules.rules, { draft = it }, { panel = it }, shut)
+            StudioPanel.Plan -> LivePlanSheet(draft.plan, onSave = { draft = draft.copy(plan = it); shut() }, onBack = settings, onClose = shut)
+            StudioPanel.Mods -> LiveSheet("Moderators", shut, settings) { ModsEditor(rules) }
+            StudioPanel.Comments -> LiveSheet("Comment safety", shut, settings) {
+                LiveCommentSafety(draft.commentsOn, { draft = draft.copy(commentsOn = it) }, draft.slowModeSeconds, { draft = draft.copy(slowModeSeconds = it) })
+                WordsEditor(rules)
+            }
+            StudioPanel.Audience -> LiveAudienceSheet(draft.visibility, { draft = draft.copy(visibility = it); shut() }, settings, shut)
+            StudioPanel.Rules -> LiveRulesTextSheet(draft.rules, { draft = draft.copy(rules = it); shut() }, settings, shut)
+            StudioPanel.Cover -> LiveSheet("Cover", shut, settings) {
+                Text("Pick a clear picture. It also shows when the camera is off.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
+                LiveSheetRow(Ph.ImageBold, if (draft.cover.isBlank()) "Choose a picture" else "Choose another") { shut(); chooseCover() }
+                if (draft.cover.isNotBlank()) LiveSheetRow(Ph.TrashBold, "Take it off", danger = true) { shut(); cover("") }
+            }
+        }
         if (countdown > 0) {
             Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
                 Box(
@@ -347,17 +321,19 @@ private fun StudioMicPill(level: kotlinx.coroutines.flow.StateFlow<Float>, muted
 }
 
 @Composable
-private fun StudioControl(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp).noRippleClickable(onClick = onClick)) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape)
-                .background(if (active) OrbitBone else OrbitBone.copy(alpha = 0.08f))
-                .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, label, tint = if (active) OrbitVoid else OrbitBone, modifier = Modifier.size(22.dp))
+private fun StudioRound(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.55f)).noRippleClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = OrbitBone, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** On is a Bone disc. Something switched off that people will notice is Clay. */
+@Composable
+internal fun StudioControl(icon: ImageVector, label: String, active: Boolean = false, off: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp).noRippleClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)) {
+        Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (active) OrbitBone else OrbitBone.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (off) OrbitClay else if (active) OrbitVoid else OrbitBone, modifier = Modifier.size(21.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
     }
 }
