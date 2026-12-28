@@ -153,6 +153,10 @@ class NightMergeTest {
         assertTrue(camera.contains("AndroidView({ previewView }, Modifier.fillMaxSize())"))
         assertTrue(camera.contains("CameraQuality.bind("))
         assertFalse(camera.contains(".bindToLifecycle("))
+        // Shading made the live picture far darker than the camera saw it.
+        val shades = Regex("Brush.verticalGradient\\(.*alpha = \\.(\\d+)f").findAll(camera).map { "0.${it.groupValues[1]}".toDouble() }.toList()
+        assertEquals(2, shades.size)
+        assertTrue("$shades", shades.all { it <= 0.35 })
         assertTrue(source("CameraQuality.kt").contains("if (output is ImageCapture && view.width > 0 && view.height > 0) Rational(view.width, view.height) else Rational(9, 16)"))
     }
 }

@@ -53,6 +53,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -63,6 +64,9 @@ internal class SceneLight {
     var dim by mutableStateOf(false)
         private set
     private var streak = 0
+
+    /** How much one step of extra light is worth, so asking for more of it isn't mistaken for a darker room. */
+    @Volatile var step = 0f
 
     /** [effort] is ISO times milliseconds. A sunny street is under 100, a bright room about 3,000, a dim one over 20,000. */
     fun saw(effort: Double) {
@@ -89,6 +93,8 @@ internal class SceneLight {
 internal object CameraQuality {
     /** Shots merged into one photo in dim light. More help less and less, and take longer to hold still for. */
     private const val SHOTS = 5
+    /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
+    private const val DIM_LIFT = 1.4f
     private const val PATIENCE_MS = 3_000L
     private const val MERGED_SIDE = 1440
     private const val NIGHT_SIDE = 2160
@@ -132,7 +138,8 @@ internal object CameraQuality {
         if (steady) builder.setPreviewStabilizationEnabled(true)
         Camera2Interop.Extender(builder).setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
-                effort(result)?.let(light::saw)
+                val lift = (result.get(CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION) ?: 0) * light.step
+                effort(result)?.let { light.saw(it / 2.0.pow(lift.toDouble())) }
             }
         })
         return builder.build()
@@ -171,11 +178,12 @@ internal object CameraQuality {
     }
 
     /** Dim scenes get a little more light. Bright ones are left alone, so skies and faces don't wash out. */
-    fun setBrightness(camera: Camera, dim: Boolean) {
+    fun setBrightness(camera: Camera, light: SceneLight) {
         val exposure = camera.cameraInfo.exposureState
         if (!exposure.isExposureCompensationSupported) return
         val step = exposure.exposureCompensationStep.toFloat()
-        val index = if (dim && step > 0f) (0.8f / step).roundToInt().coerceIn(0, maxOf(0, exposure.exposureCompensationRange.upper)) else 0
+        light.step = step
+        val index = if (light.dim && step > 0f) (DIM_LIFT / step).roundToInt().coerceIn(0, maxOf(0, exposure.exposureCompensationRange.upper)) else 0
         if (index != exposure.exposureCompensationIndex) camera.cameraControl.setExposureCompensationIndex(index)
     }
 
