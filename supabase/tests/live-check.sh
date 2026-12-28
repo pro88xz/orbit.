@@ -122,8 +122,8 @@ sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an accoun
 is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
 IC=
 # Liking over and over is told once.
-url=$(jq -er .post.video_url <<<"$open")
-for on in true false true false true; do rpc "$TB" set_like "{\"p_video_url\":\"$url\",\"p_on\":$on}" >/dev/null; done
+liked=$(jq -er .post.video_url <<<"$open")
+for on in true false true false true; do rpc "$TB" set_like "{\"p_video_url\":\"$liked\",\"p_on\":$on}" >/dev/null; done
 is "$(as "$TA" "$SUPABASE_URL/rest/v1/notifications?kind=eq.like&select=id" | jq length)" 1 "liking three times is told once"
 
 # Deleting a video: the row at once, the file soon after, all by itself. A reported one only leaves the public folder.
