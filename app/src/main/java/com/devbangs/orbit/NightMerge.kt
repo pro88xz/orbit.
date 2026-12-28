@@ -3,6 +3,7 @@ package com.devbangs.orbit
 import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Turns several quick photos of a dim scene into one clean one. Grain is different in every shot and the scene is
@@ -14,6 +15,9 @@ import kotlin.math.roundToInt
 internal object NightMerge {
     private const val TILE = 64
     private const val FULL = 8
+
+    /** A merged picture, and how strong the grain left in it is: known from how the shots differ, so detail can't be mistaken for it. */
+    class Merged(val pixels: IntArray, val grain: Float?)
 
     private class Grey(val w: Int, val h: Int, val v: ByteArray) {
         fun at(x: Int, y: Int): Int = v[y * w + x].toInt() and 0xFF
@@ -30,12 +34,12 @@ internal object NightMerge {
      * [frame] gives the pixels of shot 0 until [count]. It is asked for some more than once, so only two shots need
      * to be in memory at a time.
      */
-    fun merge(w: Int, h: Int, count: Int, frame: (Int) -> IntArray): IntArray {
+    fun merge(w: Int, h: Int, count: Int, frame: (Int) -> IntArray): Merged {
         require(count > 0)
         // Hands shake. The sharpest shot leads and the others follow it.
         val lead = if (count == 1) 0 else (0 until count).maxByOrNull { sharpness(grey(w, h, frame(it))) }!!
         val base = frame(lead)
-        if (count == 1) return base.copyOf()
+        if (count == 1) return Merged(base.copyOf(), null)
         val basePyramid = pyramid(grey(w, h, base))
         val baseSoft = soften(basePyramid[0])
         val baseTint = soften(tint(w, h, base))
@@ -50,6 +54,7 @@ internal object NightMerge {
                 weight[i] = FULL.toByte()
             }
         }
+        var grain = 0.0
         for (n in 0 until count) {
             if (n == lead) continue
             val shot = frame(n)
@@ -57,8 +62,10 @@ internal object NightMerge {
             val shift = align(basePyramid, shotPyramid)
             val shotSoft = soften(shotPyramid[0])
             val shotTint = soften(tint(w, h, shot))
-            val trust = trust(baseSoft, shotSoft, shift)
-            val trustTint = trust(baseTint, shotTint, shift)
+            val apart = apart(baseSoft, shotSoft, shift)
+            grain += apart / (count - 1)
+            val trust = trust(apart)
+            val trustTint = trust(apart(baseTint, shotTint, shift))
             rows(h) { y ->
                 eachMoved(w, h, y, shift) { x, sx, sy ->
                     val i = y * w + x
@@ -81,17 +88,23 @@ internal object NightMerge {
                 out[i] = (255 shl 24) or ((r[i] + half) / k shl 16) or ((g[i] + half) / k shl 8) or ((b[i] + half) / k)
             }
         }
-        return out
+        // Two grainy shots differ by more than either one's grain, and merging has already averaged most of it away.
+        return Merged(out, (grain / sqrt(2.0) / sqrt(count.toDouble())).toFloat())
     }
 
-    /** How much to believe a pixel, by how much it differs from the leading shot. More than the grain explains means something moved. */
-    private fun trust(base: Grey, shot: Grey, shift: Shift): IntArray {
+    /** How far two shots differ where nothing moved, which is their grain. */
+    private fun apart(base: Grey, shot: Grey, shift: Shift): Double {
         val seen = LongArray(256)
         for (y in 2 until base.h step 5) eachMoved(base.w, base.h, y, shift) { x, sx, sy ->
             if (x % 5 == 0) seen[abs(base.at(x, y) - shot.at(sx, sy))]++
         }
-        val grain = (quantile(seen, 0.5) / 0.6745).coerceIn(1.0, 6.0)
-        return IntArray(256) { d -> (FULL * (5 * grain - d) / (3 * grain)).roundToInt().coerceIn(0, FULL) }
+        return (quantile(seen, 0.5) / 0.6745).coerceAtMost(6.0)
+    }
+
+    /** How much to believe a pixel, by how much it differs from the leading shot. More than the [grain] explains means something moved. */
+    private fun trust(grain: Double): IntArray {
+        val g = grain.coerceAtLeast(1.0)
+        return IntArray(256) { d -> (FULL * (5 * g - d) / (3 * g)).roundToInt().coerceIn(0, FULL) }
     }
 
     /** Where every pixel of row [y] sits in the other shot, sliding smoothly from tile to tile. */
@@ -251,12 +264,16 @@ internal object NightMerge {
     private const val FINE = 16 // sixteenths of a brightness step
     private val SPREAD = intArrayOf(1, 4, 6, 4, 1)
 
+    /** How much of the grain measured between shots shows up as fine, medium and coarse detail. */
+    private val SHARE = floatArrayOf(2.0f, 1.0f, 0.5f, 0.3f)
+
     /**
      * Takes the grain that is left out of [p], in place, and makes real edges a little crisper. The picture is split
      * into fine, medium and coarse detail. In each, detail no stronger than the grain is turned down and detail
-     * clearly stronger is kept, so plain walls go smooth and edges stay.
+     * clearly stronger is kept, so plain walls go smooth and edges stay. [grain] is what merging measured. Without
+     * it, grain is guessed from the picture, which costs some fine texture.
      */
-    fun clean(w: Int, h: Int, p: IntArray) {
+    fun clean(w: Int, h: Int, p: IntArray, grain: Float? = null) {
         if (w < 32 || h < 32) return
         val light = ShortArray(w * h)
         val cw = (w + 1) / 2; val ch = (h + 1) / 2
@@ -276,7 +293,7 @@ internal object NightMerge {
                 red[y * cw + x] = (cr * FINE / 4).roundToInt().toShort()
             }
         }
-        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = floatArrayOf(0.35f, 0.25f, 0f, 0f))
+        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.5f, 0.4f, 0.1f, 0f), known = grain)
         val none = FloatArray(4)
         smooth(cw, ch, blue, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
         smooth(cw, ch, red, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
@@ -299,13 +316,13 @@ internal object NightMerge {
     }
 
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
-    private const val LIFT_TO = 0.69f
-    private const val MOST_LIFT = 2.2f
+    private const val LIFT_TO = 0.77f
+    private const val MOST_LIFT = 2.8f
 
     /**
      * Brings a dim photo up to a normal brightness, in place, now that there is no grain to bring up with it. Blacks
-     * stay black, so it doesn't turn to fog, nothing burns out, and each colour keeps its balance. The whole picture
-     * follows one curve. A photo that is bright enough already isn't touched.
+     * stay black, so it doesn't turn to fog, and nothing burns out. Red, green and blue follow the same curve, as in
+     * any camera, so light walls come out cleaner and not yellower. A photo that is bright enough already isn't touched.
      */
     fun brighten(p: IntArray) {
         val seen = LongArray(256)
@@ -313,20 +330,19 @@ internal object NightMerge {
         val light = (quantile(seen, 0.85) / 255).toFloat().coerceIn(0.02f, 0.98f)
         val lift = (LIFT_TO * (1 - light) / (light * (1 - LIFT_TO))).coerceAtMost(MOST_LIFT)
         if (lift <= 1.03f) return
-        // How much to multiply a pixel by, for each brightness it can have.
-        val times = FloatArray(256) { n ->
-            val v = n / 255f
-            val t = (v / 0.5f).coerceAtMost(1f)
-            val g = 1 + (lift - 1) * t * t * (3 - 2 * t)
-            g / (1 + (g - 1) * v)
+        // Dark places are lifted less. How dark a place is comes from its light, not from each colour on its own:
+        // that would leave the blue behind and turn dark skin red.
+        val gain = FloatArray(256) { n ->
+            val t = (n / 255f / 0.38f).coerceAtMost(1f)
+            1 + (lift - 1) * t * t * (3 - 2 * t)
         }
+        fun curve(c: Int, g: Float): Int { val v = c / 255f; return byte(255 * v * g / (1 + (g - 1) * v)) }
         val chunk = 65_536
         rows((p.size + chunk - 1) / chunk) { c ->
             for (i in c * chunk until minOf(p.size, (c + 1) * chunk)) {
-                val r = p[i] shr 16 and 255; val g = p[i] shr 8 and 255; val b = p[i] and 255
-                // Never past white: a channel that hit the top would change the colour.
-                val k = minOf(times[lightOf(p[i]).roundToInt().coerceIn(0, 255)], 255f / maxOf(r, g, b, 1))
-                p[i] = (255 shl 24) or (byte(r * k) shl 16) or (byte(g * k) shl 8) or byte(b * k)
+                val v = p[i]
+                val g = gain[lightOf(v).roundToInt().coerceIn(0, 255)]
+                p[i] = (255 shl 24) or (curve(v shr 16 and 255, g) shl 16) or (curve(v shr 8 and 255, g) shl 8) or curve(v and 255, g)
             }
         }
     }
@@ -334,7 +350,7 @@ internal object NightMerge {
     private fun byte(v: Float) = v.roundToInt().coerceIn(0, 255)
     private fun lightOf(c: Int) = 0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)
 
-    private fun smooth(w: Int, h: Int, v: ShortArray, levels: Int, strength: Float, leave: Float, crisp: FloatArray) {
+    private fun smooth(w: Int, h: Int, v: ShortArray, levels: Int, strength: Float, leave: Float, crisp: FloatArray, known: Float? = null) {
         val sum = IntArray(w * h)
         var now = v.copyOf()
         for (level in 0 until levels) {
@@ -346,7 +362,8 @@ internal object NightMerge {
             // Most of a picture is plain, so its weaker detail is mostly grain. Capped, so a busy one isn't mistaken for a grainy one.
             val seen = LongArray(1024)
             for (y in 0 until h step 3) for (x in y % 5 until w step 5) seen[abs(detail(x, y)).coerceAtMost(1023)]++
-            val grain = (quantile(seen, 0.35) / 0.4538).coerceAtMost(7.0 * FINE / gap.coerceAtMost(2)).toFloat()
+            val most = if (known != null) known * SHARE[level] * FINE.toDouble() else 7.0 * FINE / gap.coerceAtMost(2)
+            val grain = (quantile(seen, 0.35) / 0.4538).coerceAtMost(most).toFloat()
             val limit = (grain * strength).let { it * it }
             val extra = crisp[level]
             rows(h) { y ->

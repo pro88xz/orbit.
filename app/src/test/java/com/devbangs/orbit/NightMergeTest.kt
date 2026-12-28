@@ -51,18 +51,20 @@ class NightMergeTest {
     @Test
     fun mergingShakyShotsRemovesGrainAndKeepsEdges() {
         val shots = listOf(shot(1), shot(2, 5, -3), shot(3, -7, 4), shot(4, 2, 9), shot(5, -4, -6))
-        val merged = NightMerge.merge(w, h, shots.size) { shots[it] }
+        val result = NightMerge.merge(w, h, shots.size) { shots[it] }
+        val merged = result.pixels
         val before = grain(shots[0], 60, 40, 320, 220)
         assertTrue("merge", grain(merged, 60, 40, 320, 220) < before / 1.9)
-        NightMerge.clean(w, h, merged)
+        NightMerge.clean(w, h, merged, result.grain)
         assertTrue("clean", grain(merged, 60, 40, 320, 220) < before / 5)
     }
 
     @Test
     fun stripesStayAsStrongAsTheyWere() {
         val shots = List(5) { shot(it + 10L) }
-        val merged = NightMerge.merge(w, h, 5) { shots[it] }
-        NightMerge.clean(w, h, merged)
+        val result = NightMerge.merge(w, h, 5) { shots[it] }
+        val merged = result.pixels
+        NightMerge.clean(w, h, merged, result.grain)
         assertTrue(error(merged) < error(shots[0]) / 2)
         // The middles of a light and a dark stripe.
         assertEquals(light(0x463028), light(merged[(h / 2 + 60) * w + 186]), 4.0)
@@ -72,7 +74,7 @@ class NightMergeTest {
     @Test
     fun somethingThatMovedLeavesNoGhost() {
         val shots = List(5) { shot(it + 20L, blockAt = 60 + it * 55) }
-        val merged = NightMerge.merge(w, h, 5) { shots[it] }
+        val merged = NightMerge.merge(w, h, 5) { shots[it] }.pixels
         // Red shows in one place, solid, and nowhere else.
         fun red(at: Int): Double = (70 until 100).flatMap { y -> (at + 10 until at + 40).map { x -> merged[y * w + x].let { (it shr 16 and 255) - (it and 255) }.toDouble() } }.average()
         val places = List(5) { red(60 + it * 55) }
@@ -94,10 +96,10 @@ class NightMergeTest {
     @Test
     fun oddSizesAndASinglePhotoAreFine() {
         val p = IntArray(151 * 97) { (255 shl 24) or it }
-        val out = NightMerge.merge(151, 97, 1) { p }
+        val out = NightMerge.merge(151, 97, 1) { p }.pixels
         assertTrue(out.contentEquals(p))
         NightMerge.clean(151, 97, out)
-        val two = NightMerge.merge(151, 97, 2) { p }
+        val two = NightMerge.merge(151, 97, 2) { p }.pixels
         assertEquals(p.size, two.size)
     }
 
@@ -122,12 +124,12 @@ class NightMergeTest {
         val p = dim.copyOf()
         NightMerge.brighten(p)
         assertEquals("black stays black", dim[0], p[0])
-        assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 4.0)
-        assertEquals("the wall comes up", 176.0, light(p[700]), 4.0)
+        assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 8.0)
+        assertEquals("the wall comes up", 196.0, light(p[700]), 4.0)
         assertTrue("white isn't burnt", (p[995] and 255) in 244..254)
-        // The same colour, only brighter.
-        val before = (dim[700] shr 16 and 255).toDouble() / (dim[700] and 255)
-        assertEquals(before, (p[700] shr 16 and 255).toDouble() / (p[700] and 255), 0.02)
+        // Warm stays warm, but brightening must not make it yellower.
+        fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
+        assertTrue(warmth(p[700]) in 1.0..warmth(dim[700]))
         val again = p.copyOf()
         NightMerge.brighten(again)
         assertTrue("bright enough is left alone", again.contentEquals(p))
@@ -142,7 +144,9 @@ class NightMergeTest {
         assertEquals(after.sorted(), after)
         for (i in 4900 until 4905) {
             val was = skins[i % 5]
-            assertEquals((was shr 16 and 255).toDouble() / (was shr 8 and 255), (p[i] shr 16 and 255).toDouble() / (p[i] shr 8 and 255), 0.06)
+            fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c shr 8 and 255)
+            // Still clearly that colour, and never redder than it was.
+            assertTrue("%06X".format(was), warmth(p[i]) in 1.02..warmth(was) + 0.03)
         }
     }
 

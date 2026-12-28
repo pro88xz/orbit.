@@ -132,7 +132,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 ## The camera
 
 - The preview fills the screen. A photo is exactly what fills it, through the `ViewPort` in `CameraQuality.bind`. A video is 9 by 16, and a taller screen trims its sides in the preview as the feed does. No bars around the picture, and only a light shade over it (25% at the top, 35% at the bottom): words use `OverPicture`, which carries its own shadow.
-- Dim photos use the phone's own night mode if it shares one, and `NightMerge` if it doesn't. Grain goes, then the whole photo comes up to normal brightness along one curve. Never brighten faces on their own, and never shift a colour.
+- Dim photos use the phone's own night mode if it shares one, and `NightMerge` if it doesn't. Grain goes, then the whole photo comes up to normal brightness along one curve. Never brighten faces on their own, and never make a photo yellower to do it.
 
 ## The editor
 

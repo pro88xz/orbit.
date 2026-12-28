@@ -270,8 +270,9 @@ internal object CameraQuality {
         val done = withContext(Dispatchers.Default) {
             val w = shots[0].width; val h = shots[0].height
             try {
-                val pixels = NightMerge.merge(w, h, shots.size) { n -> IntArray(w * h).also { shots[n].getPixels(it, 0, w, 0, 0, w, h) } }
-                if (!night) NightMerge.clean(w, h, pixels)
+                val merged = NightMerge.merge(w, h, shots.size) { n -> IntArray(w * h).also { shots[n].getPixels(it, 0, w, 0, 0, w, h) } }
+                val pixels = merged.pixels
+                if (!night) NightMerge.clean(w, h, pixels, merged.grain)
                 NightMerge.brighten(pixels)
                 Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
             } catch (e: OutOfMemoryError) {
