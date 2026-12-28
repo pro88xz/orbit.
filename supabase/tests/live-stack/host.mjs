@@ -24,6 +24,7 @@ try {
   await ben.room.disconnect(); await ben.join(live, "cohost"); await ben.film([40, 120, 116]); await shown("host-side", "and they stand next to each other");
   const rice = await ben.ask("How long does the rice take?");
   await step("one tap puts the next one up", () => cal.doc.asks.on?.id === rice.id);
+  await step("the host takes them off the stage again", () => ben.me?.seat === "removed" && !cal.doc.guests.length);
   await step("the prepared poll starts", () => cal.doc.poll?.question === "Rice or cassava?" && cal.doc.poll.options.length === 2);
   const [{ s }] = await q("select extract(epoch from now() - host_seen_at) s from public.live_streams where id = $1", [live]); if (s > 25) throw new Error(`the server hasn't heard from the host for ${s} seconds`);
   console.log("ok  the server hears from the device again");

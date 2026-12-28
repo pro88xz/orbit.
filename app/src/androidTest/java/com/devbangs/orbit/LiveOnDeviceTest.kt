@@ -88,6 +88,8 @@ class LiveOnDeviceTest {
         until("their name in the picture") { screen().any { it.contentDescription?.toString()?.startsWith("ben, on stage") == true } && see("On stage") == null }; SystemClock.sleep(5_000); shot("host-side")
         until("a question from someone watching") { see("1 question waiting") != null }; shot("host-next"); tap(see("Answer top")!!)
         until("it on the screen") { see("How long does the rice take?") != null && see("Asked by ben") != null }; shot("host-answer"); tap(see("Done")!!)
+        // Someone on stage isn't watching, and a poll is only worth suggesting to more than one.
+        tap(see("Stage")!!); until("who is on it") { see("Remove") != null }; shot("host-on"); tap(see("Remove")!!); until("them off it") { see("On stage") == null && see("Remove") == null }; tap(see("Close")!!)
         until("the poll") { see("Your poll is ready") != null }; tap(see("Start")!!); until("it running") { see("End poll") != null }; shot("host-poll")
         tap(see("Tools")!!); until("the toolbox") { see("Comment safety") != null }; shot("host-tools"); tap(see("Close")!!); until("it to close") { see("Comment safety") == null }
         tap(see("End live")!!); until("being asked") { see("Keep going") != null }; shot("host-end")
