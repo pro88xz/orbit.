@@ -279,6 +279,10 @@ alter table public.posts add column if not exists save_count int not null defaul
 alter table public.posts add column if not exists duration_ms int;
 alter table public.posts add column if not exists width int;
 alter table public.posts add column if not exists height int;
+-- The moment of the video people see before it plays. Null means its opening, as every video had before.
+alter table public.posts add column if not exists cover_ms int;
+alter table public.posts drop constraint if exists posts_cover_ck;
+alter table public.posts add constraint posts_cover_ck check (cover_ms between 0 and 600000);
 alter table public.posts add column if not exists mime_type text;
 alter table public.posts add column if not exists size_bytes bigint;
 alter table public.posts add column if not exists geohash text;
@@ -1246,6 +1250,7 @@ end $$;
 
 -- Called only by the publish-video Edge Function (service role). Clients cannot insert posts.
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text);
+drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text);
 create or replace function public.publish_video(
   p_author uuid,
   p_caption text,
@@ -1259,7 +1264,8 @@ create or replace function public.publish_video(
   p_quality_attested boolean,
   p_geohash text default null,
   p_region text default null,
-  p_visibility text default 'public'
+  p_visibility text default 'public',
+  p_cover_ms int default null
 ) returns public.posts language plpgsql security definer set search_path = public as $$
 declare handle text; row public.posts; geo text; priv public.user_privacy_settings; vis text;
 begin
@@ -1296,10 +1302,12 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    moderation_status, status, visibility, watermark_attested, quality_attested, published_via
+    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
-    'published', 'published', vis, true, true, 'edge'
+    'published', 'published', vis, true, true, 'edge',
+    -- A moment the video doesn't have falls back to its opening. It is never a reason to refuse the video.
+    case when p_cover_ms between 0 and p_duration_ms then p_cover_ms end
   ) returning * into row;
   if geo is not null then
     insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
@@ -1811,7 +1819,7 @@ revoke all on function public.mark_notifications_read(uuid[]) from public;
 revoke all on function public.unread_counts() from public;
 revoke all on function public.profile_counts(text) from public;
 revoke all on function public.profile_stats(text) from public;
-revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) from public;
+revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int) from public;
 revoke all on function public.can_view_visibility(uuid) from public;
 grant execute on function public.can_view_visibility(uuid) to anon, authenticated;
 revoke all on function public.generate_unique_username() from public;
@@ -1842,7 +1850,7 @@ grant execute on function public.profile_counts(text) to anon, authenticated;
 grant execute on function public.profile_stats(text) to anon, authenticated;
 revoke all on function public.public_profile(text) from public;
 grant execute on function public.public_profile(text) to anon, authenticated;
-grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text) to service_role;
+grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int) to service_role;
 
 -- Postgres lets everyone call a new function unless told otherwise. These work inside the server only.
 -- push_notification used to be open, so anyone could write a notification to anyone.

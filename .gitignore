@@ -13,3 +13,4 @@ app/build/
 captures/
 
 history/
+.kotlin/

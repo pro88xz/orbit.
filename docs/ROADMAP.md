@@ -50,7 +50,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Videos over 50 MB are made to fit instead of refused. Phone
 - [x] Looks: eight colour looks with a strength slider, and hold to see the original. Phone
 - [x] Text on video: Orbit's type and colours, with a guide that shows where the name and buttons sit. Phone
-- [ ] Cover: choose the frame people see first. Needs a small database change
+- [x] Cover: choose the moment people see on the profile. One number per video, no extra files. Phone
 - [x] Download mark: the wordmark and the maker's name on saved copies. A switch in Settings covers your own videos. Other people's always carry it. Phone
 
 **2. Sound and words**

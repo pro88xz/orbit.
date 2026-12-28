@@ -31,6 +31,8 @@ type Body = {
   geohash?: string | null;
   region?: string | null;
   visibility?: string | null;
+  /** The moment people see before it plays. Older apps don't send one. */
+  cover_ms?: number | null;
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -184,6 +186,7 @@ Deno.serve(async (req) => {
     p_geohash: body.geohash ?? null,
     p_region: body.region ?? null,
     p_visibility: body.visibility ?? "public",
+    p_cover_ms: Number.isInteger(body.cover_ms) ? body.cover_ms : null,
   });
   if (publishError) {
     return json(400, { error: publishError.message || "Could not publish that video." });

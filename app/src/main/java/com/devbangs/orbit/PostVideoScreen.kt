@@ -77,7 +77,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     var visibility by state::postVisibility
     val edit = state.edit
     // Made while the caption is being written, and thrown away if someone goes back to change something.
-    val made = remember(uri, edit) { MadeVideo(state.scope ?: scope, context.applicationContext, uri, edit) }
+    val made = remember(uri, edit.forFile) { MadeVideo(state.scope ?: scope, context.applicationContext, uri, edit.forFile) }
     DisposableEffect(made) { onDispose { made.discard() } }
     var waiting by remember { mutableStateOf(false) }
     var shareAfter by remember { mutableStateOf(false) }
@@ -184,6 +184,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 val privacy = SupabaseApi.loadPrivacy(context)
                 val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
                 val meta = withContext(Dispatchers.IO) { videoFacts(context, ready) }
+                val cover = edit.coverInPost(withContext(Dispatchers.IO) { videoFacts(context, uri) }.durationMs)
                 val post = SupabaseApi.publishVideo(
                     context = context,
                     resolver = context.contentResolver,
@@ -196,7 +197,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     qualityOk = quality == "",
                     geohash = hash,
                     region = null,
-                    visibility = visibility
+                    visibility = visibility,
+                    coverMs = cover
                 ) { progress = it }
                 if (visibility == "public") {
                     state.posts = listOf(post) + state.posts.filter { it.key != post.key }

@@ -221,8 +221,8 @@ internal fun DraftsPage(drafts: List<Draft>?, onOpen: (Draft) -> Unit, onDelete:
                             .padding(start = OrbitSpace.gutter, end = OrbitSpace.xs, top = OrbitSpace.xs, bottom = OrbitSpace.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
                     ) {
-                        val frame by produceState<Bitmap?>(null, draft.fileName) {
-                            value = withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, "file://" + Drafts.file(context, draft).path) }
+                        val frame by produceState<Bitmap?>(null, draft.fileName, draft.edit.coverMs) {
+                            value = withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, "file://" + Drafts.file(context, draft).path, draft.edit.coverMs?.toInt()) }
                         }
                         Box(Modifier.size(56.dp, 74.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.08f))) {
                             frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

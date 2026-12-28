@@ -149,7 +149,7 @@ internal fun CreateFlow(state: OrbitState) {
         when {
             state.writingPost -> TextPostScreen(state)
             picked != null && state.editing -> EditorScreen(
-                picked, state.edit, onChange = { state.edit = it }, onNext = { state.editing = false },
+                picked, state.edit, still = state.words != null, onChange = { state.edit = it }, onNext = { state.editing = false },
                 onClose = {
                     // A draft goes back to how it was saved, and a text post to its words alone. A new video goes back to the camera.
                     val draft = state.openDraft
