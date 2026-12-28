@@ -192,7 +192,7 @@ internal fun DraftsScreen(onOpen: (Draft) -> Unit, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null }, containerColor = OrbitVoid,
             title = { Text("Delete this draft?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },
-            text = { Text("The copy saved in Orbit goes for good. A video in your gallery stays there.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body) },
+            text = { Text("The copy saved in Orbit goes for good. A video in your gallery stays there.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.body) },
             confirmButton = {
                 TextButton(onClick = { Drafts.delete(context, draft); deleting = null; tick++ }) { Text("Delete", color = OrbitClay, fontWeight = FontWeight.Bold) }
             },
@@ -204,7 +204,7 @@ internal fun DraftsScreen(onOpen: (Draft) -> Unit, onClose: () -> Unit) {
 @Composable
 internal fun DraftsPage(drafts: List<Draft>?, onOpen: (Draft) -> Unit, onDelete: (Draft) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
-    val muted = OrbitBone.copy(alpha = 0.6f)
+    val muted = OrbitBone.copy(alpha = OrbitAlpha.muted)
     Column(Modifier.fillMaxSize().background(OrbitVoid)) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(end = OrbitSpace.touch), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
@@ -228,16 +228,16 @@ internal fun DraftsPage(drafts: List<Draft>?, onOpen: (Draft) -> Unit, onDelete:
                         val frame by produceState<Bitmap?>(null, draft.fileName, draft.edit.coverMs) {
                             value = withContext(Dispatchers.IO) { VideoThumbs.load(context.applicationContext, "file://" + Drafts.file(context, draft).path, draft.edit.coverMs?.toInt()) }
                         }
-                        Box(Modifier.size(56.dp, 74.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.08f))) {
+                        Box(Modifier.size(56.dp, 74.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))) {
                             frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                draft.caption.replace(Regex("\\s+"), " ").trim().ifBlank { "No caption yet" }, color = OrbitBone, fontSize = 16.sp,
+                                draft.caption.replace(Regex("\\s+"), " ").trim().ifBlank { "No caption yet" }, color = OrbitBone, fontSize = OrbitType.name,
                                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             val who = when (draft.visibility) { "friends" -> "For friends"; "orbit" -> "Only you"; else -> "Public" }
-                            Text("$who · ${InboxLogic.threadTime(LiveLogic.utcIso(draft.savedAt), System.currentTimeMillis())}", color = muted, fontSize = 14.sp, maxLines = 1)
+                            Text("$who · ${InboxLogic.threadTime(LiveLogic.utcIso(draft.savedAt), System.currentTimeMillis())}", color = muted, fontSize = OrbitType.body, maxLines = 1)
                         }
                         Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { onDelete(draft) }, contentAlignment = Alignment.Center) {
                             Icon(Ph.TrashBold, "Delete draft", tint = muted, modifier = Modifier.size(20.dp))

@@ -14,6 +14,10 @@ internal object Session {
 
     private val refreshLock = Any()
 
+    /** True when the last try to renew the sign-in never reached the server. That is a bad signal, not being signed out. */
+    @Volatile var unreachable = false
+        private set
+
     fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
 
     fun access(c: Context): String? = prefs(c).getString("auth_access", null)?.takeIf { it.isNotBlank() }
@@ -121,6 +125,7 @@ internal object Session {
             "POST", "auth/v1/token?grant_type=refresh_token", null, "application/json",
             JSONObject().put("refresh_token", refresh).toString().toByteArray()
         )
+        unreachable = code == 0
         if (code !in 200..299) {
             return existing?.takeIf { !needsRefresh(it.token, skewMs = 0L) }
         }

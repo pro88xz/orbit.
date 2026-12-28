@@ -7,11 +7,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -104,21 +107,25 @@ internal object Gravity {
  * connection must never look like somebody who isn't interested.
  */
 @Composable
-internal fun GravityMeter(post: FeedPost?, player: Player?) {
+internal fun GravityMeter(post: () -> FeedPost?, player: () -> Player?) {
     val context = LocalContext.current
-    val now = rememberUpdatedState(player)
-    LaunchedEffect(post?.id) {
-        val id = post?.id ?: return@LaunchedEffect
-        if (post.handle == deviceHandle(context)) return@LaunchedEffect
-        var ms = 0L
-        try {
-            while (true) {
-                delay(TICK)
-                if (now.value?.isPlaying == true) ms += TICK
+    val showing by rememberUpdatedState(post)
+    val playing by rememberUpdatedState(player)
+    LaunchedEffect(Unit) {
+        val me = deviceHandle(context)
+        // Watched here and not while composing, so it never costs a swipe anything.
+        snapshotFlow { showing()?.takeIf { it.handle != me }?.id }.collectLatest { id ->
+            if (id == null) return@collectLatest
+            var ms = 0L
+            try {
+                while (true) {
+                    delay(TICK)
+                    if (playing()?.isPlaying == true) ms += TICK
+                }
+            } finally {
+                // Shorter than this it was only on its way past.
+                if (ms >= 500) Gravity.note(context, Gravity.Seen(id, ms))
             }
-        } finally {
-            // Shorter than this it was only on its way past.
-            if (ms >= 500) Gravity.note(context, Gravity.Seen(id, ms))
         }
     }
 }

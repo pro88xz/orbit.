@@ -2,10 +2,12 @@ package com.devbangs.orbit
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
@@ -16,7 +18,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Tap handler with no grey Material rectangle. Use this on custom chips, rows, icons, and cards. */
+/**
+ * Tap handler with no grey Material rectangle. Use this on custom chips, rows, icons, and cards. It still answers: see
+ * [OrbitIndication] for the press, the mouse and the keyboard.
+ */
 @Composable
 internal fun Modifier.noRippleClickable(
     enabled: Boolean = true,
@@ -24,13 +29,19 @@ internal fun Modifier.noRippleClickable(
     role: Role? = null,
     onClick: () -> Unit
 ): Modifier = clickable(
-    interactionSource = remember { MutableInteractionSource() },
-    indication = null,
+    // Left out on purpose: Compose then builds the parts that watch a press only when there is one.
+    interactionSource = null,
+    indication = OrbitIndication,
     enabled = enabled,
     onClickLabel = onClickLabel,
     role = role,
     onClick = onClick
 )
+
+/** For the empty space around something, where a wash or a ring would have nothing to sit on. */
+@Composable
+internal fun Modifier.noFeedbackClickable(label: String, onClick: () -> Unit): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = label, onClick = onClick)
 
 /** A row that is a switch. Says so to people who listen to the screen. */
 @Composable
@@ -45,14 +56,37 @@ internal fun Modifier.noRippleCombinedClickable(
     onClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
-): Modifier = combinedClickable(
-    interactionSource = remember { MutableInteractionSource() },
-    indication = null,
+): Modifier = rightClick(onLongClick).combinedClickable(
+    // Left out on purpose: Compose then builds the parts that watch a press only when there is one.
+    interactionSource = null,
+    indication = OrbitIndication,
     enabled = enabled,
     onClickLabel = onClickLabel,
     onLongClick = onLongClick,
     onClick = onClick
 )
+
+/**
+ * Says what an icon does when a mouse rests on it. Only built where there is a mouse, because every icon has one of
+ * these. With [always] a finger can hold it down on a phone too.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun OrbitTip(label: String, always: Boolean = false, content: @Composable () -> Unit) {
+    if (!always && !orbitWindow.mouse) return content()
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Below),
+        tooltip = {
+            androidx.compose.material3.Text(
+                label, color = OrbitTheme.colors.onAccent, style = OrbitText.meta,
+                modifier = Modifier.background(OrbitTheme.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)
+            )
+        },
+        state = androidx.compose.material3.rememberTooltipState(),
+        focusable = false,
+        content = content
+    )
+}
 
 /** Width / height of the cropped locked-in wordmark, including the Signal i-dot. */
 internal const val ORBIT_WORDMARK_ASPECT = 2.11063f

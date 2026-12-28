@@ -37,6 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -62,6 +70,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var attempt by remember(handle) { mutableIntStateOf(0) }
     var profile by remember(handle) { mutableStateOf<PublicProfile?>(null) }
     var posts by remember(handle) { mutableStateOf<List<FeedPost>>(emptyList()) }
+    var cover by remember(handle) { mutableStateOf("") }
     var followers by remember(handle) { mutableIntStateOf(0) }
     var likes by remember(handle) { mutableIntStateOf(0) }
     var views by remember(handle) { mutableIntStateOf(0) }
@@ -74,8 +83,6 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     var postsReady by remember(handle) { mutableStateOf(false) }
     val opener = LocalUriHandler.current
     val look = profileLook()
-
-    BackHandler { state.publicProfileHandle = null }
 
     LaunchedEffect(handle, state.reloadTick, signedIn, attempt) {
         loading = true
@@ -104,8 +111,9 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
         }
         profile = remote
         loading = false
+        launch { ProfileData.fetch(remote.username, c = context)?.let { cover = if (it.isNull("cover_url")) "" else it.optString("cover_url") } }
         launch {
-            SupabaseApi.profileStats(handle)?.let { (f, l, v) ->
+            SupabaseApi.profileStats(context, handle)?.let { (f, l, v) ->
                 followers = f; likes = l; views = v
                 statsReady = true
             }
@@ -201,115 +209,77 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
         }, onDismiss = { confirm = null })
     }
 
-    Box(Modifier.fillMaxSize().background(look.canvas)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(look.canvas)) {
         when {
             loading -> ProfileSkeleton { state.publicProfileHandle = null }
             offline -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Box(Modifier.padding(start = 12.dp, top = 8.dp)) { HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null } }
+                OrbitTopBar("", onBack = { state.publicProfileHandle = null })
                 CenteredState { OfflineState(onRetry = { attempt++ }, ink = look.ink, mute = look.mute) }
             }
-            missing -> Column(
-                Modifier.fillMaxSize().statusBarsPadding().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null }
-                Spacer(Modifier.height(24.dp))
-                Text("Couldn't find that account", color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("This profile may have been removed.", color = look.mute, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            missing -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                OrbitTopBar("", onBack = { state.publicProfileHandle = null })
+                CenteredState { EmptyState("Couldn't find that account", "This profile may have been removed.", icon = Ph.UserBold) }
             }
             else -> {
-                val p = profile ?: return@Box
+                val p = profile ?: return@BoxWithConstraints
                 val friends = followingThem && theyFollowMe
                 val shown = posts.sortedBy { it.videoUrl !in p.pinned }
+                val columns = orbitWindow.columns(maxWidth)
+                val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                SideEffect { state.coverUnderStatus = cover.isNotBlank() }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    state = grid,
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxSize().scrollMark(grid),
+                    contentPadding = PaddingValues(bottom = OrbitSpace.xl),
+                    horizontalArrangement = Arrangement.spacedBy(OrbitFrame.gridGap),
+                    verticalArrangement = Arrangement.spacedBy(OrbitFrame.gridGap)
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                         Column(Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                HaloAction(Ph.ArrowLeftBold, "Back") { state.publicProfileHandle = null }
-                                Spacer(Modifier.weight(1f))
-                                HaloAction(Ph.ExportBold, "Share profile") { share() }
-                                if (signedIn && !p.username.equals(me, true)) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Box {
-                                        HaloAction(Ph.DotsThreeBold, "Report or block") { menu = true }
+                            val disc = if (cover.isBlank()) DiscStyle.Bare else DiscStyle.OverVideo
+                            val other = !p.username.equals(me, true)
+                            ProfileHead(
+                                p.username, p.displayName, p.avatarUrl, cover, p.bio.takeIf { it != "Original videos only." }.orEmpty(), p.link, posts, p.pinned,
+                                counts = listOf(
+                                    ProfileCount(SupabaseApi.compact(p.following), "Following"),
+                                    ProfileCount(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers"),
+                                    ProfileCount(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes")
+                                ),
+                                turned = { if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset * 0.08f else 0f },
+                                onPlay = { state.play(it, shown) },
+                                left = { OrbitIconButton(Ph.ArrowLeftBold, "Back", style = disc) { state.publicProfileHandle = null } },
+                                right = {
+                                    if (signedIn && other) Box {
+                                        OrbitIconButton(Ph.DotsThreeBold, "Report or block", style = disc) { menu = true }
                                         androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = OrbitTheme.colors.panel, border = androidx.compose.foundation.BorderStroke(1.dp, OrbitTheme.colors.line)) {
                                             androidx.compose.material3.DropdownMenuItem(
-                                                text = { Text("Report", color = OrbitTheme.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+                                                text = { Text("Report", color = OrbitTheme.colors.ink, style = OrbitText.body) },
                                                 onClick = { menu = false; state.reporting = ReportTarget("person", p.username, p.username) }
                                             )
                                             androidx.compose.material3.DropdownMenuItem(
-                                                text = { Text("Block", color = OrbitTheme.colors.clay, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+                                                text = { Text("Block", color = OrbitTheme.colors.clay, style = OrbitText.body) },
                                                 onClick = { menu = false; confirm = SafetyAction.Block }
                                             )
                                         }
                                     }
+                                },
+                                dock = {
+                                    val follow = when {
+                                        asked -> "Requested"
+                                        friends -> "Friends"
+                                        followingThem -> "Following"
+                                        else -> "Follow"
+                                    }
+                                    if (other) {
+                                        ProfileDock(DockSide(Ph.ChatCircleBold, "Message") { message() }, DockSide(Ph.ShareNetworkBold, "Share") { share() }) {
+                                            FollowRing(follow, on = followingThem || asked) { toggleFollow() }
+                                        }
+                                        Text(follow, color = look.ink, style = OrbitText.label, modifier = Modifier.padding(top = OrbitSpace.xs))
+                                    }
                                 }
-                            }
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                LiftedAvatar(p.username, p.avatarUrl) {}
-                                Spacer(Modifier.height(14.dp))
-                                Text(
-                                    p.displayName.ifBlank { p.username }, color = look.ink, fontSize = 22.sp, lineHeight = 26.sp,
-                                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text("@${p.username}", color = look.mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                                if (p.bio.isNotBlank() && p.bio != "Original videos only.") {
-                                    Box(Modifier.padding(top = 14.dp)) { ProfileBio(p.bio) }
-                                }
-                                if (p.link.isNotBlank()) {
-                                    Text(
-                                        p.link.substringAfter("://").trimEnd('/'),
-                                        color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 10.dp).noRippleClickable { runCatching { opener.openUri(p.link) } }
-                                    )
-                                }
-                            }
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Stat(SupabaseApi.compact(p.following), "Following", Modifier.weight(1f))
-                                Stat(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers", Modifier.weight(1f))
-                                Stat(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes", Modifier.weight(1f))
-                            }
-                            if (!p.username.equals(me, true)) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    FollowPill(
-                                        label = when {
-                                            asked -> "Requested"
-                                            friends -> "Friends"
-                                            followingThem -> "Following"
-                                            else -> "Follow"
-                                        },
-                                        primary = !followingThem && !asked,
-                                        checked = friends,
-                                        modifier = Modifier.weight(1f)
-                                    ) { toggleFollow() }
-                                    FollowPill("Message", primary = false, checked = false, Modifier.weight(1f)) { message() }
-                                }
-                            }
-                            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Ph.SquaresFourBold, null, tint = look.ink, modifier = Modifier.size(16.dp))
-                                    Text("Videos", color = look.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
-                                }
-                                Box(Modifier.padding(top = 6.dp).size(28.dp, 2.dp).background(look.ink))
-                            }
+                            )
+                            OrbitTabs(listOf("Videos"), 0, Modifier.fillMaxWidth(), even = true, icons = listOf(Ph.VideoBold to Ph.VideoFill)) {}
                         }
                     }
                     if (!p.canView) {
@@ -318,16 +288,16 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("This account is private", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("This account is private", color = look.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
                                 Text(
                                     if (asked) "They'll decide whether to accept. Tap Requested to take it back." else "Ask to follow. They choose who sees their videos.",
-                                    color = look.mute, fontSize = 14.sp, textAlign = TextAlign.Center,
+                                    color = look.mute, fontSize = OrbitType.body, textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
                             }
                         }
                     } else if (!postsReady) {
-                        items(3) { Box(Modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(4.dp)).background(look.ink.copy(alpha = .07f))) }
+                        items(3) { Box(Modifier.aspectRatio(OrbitFrame.tile).clip(RoundedCornerShape(OrbitRadius.compact)).background(look.ink.copy(alpha = OrbitAlpha.wash))) }
                     } else if (postsFailed && shown.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             ErrorState("Videos didn't load", "Check your connection and try again.") { attempt++ }
@@ -338,18 +308,13 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("No public videos yet", color = look.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("When they publish, their videos gather here.", color = look.mute, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                                Text("No public videos yet", color = look.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
+                                Text("When they publish, their videos gather here.", color = look.mute, fontSize = OrbitType.body, modifier = Modifier.padding(top = 6.dp))
                             }
                         }
                     } else {
-                        items(shown, key = { it.key }) { post ->
-                            val url = post.videoUrl.orEmpty()
-                            VideoTile(post, pinned = url in p.pinned, onLongClick = null) {
-                                state.startKey = post.key
-                                state.profilePlayerKey = post.key
-                                state.profilePlayerPosts = shown
-                            }
+                        videoMosaic(shown, columns) { post, modifier, lead ->
+                            VideoTile(post, pinned = post.videoUrl.orEmpty() in p.pinned, onLongClick = null, modifier = modifier, lead = lead) { state.play(post, shown) }
                         }
                     }
                 }
@@ -358,78 +323,34 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
     }
 }
 
-/** The page's own shape while it loads, clear of the clock and with Back already working. */
+/** The page's own shape while it loads, with Back already working. */
 @Composable
 private fun ProfileSkeleton(onBack: () -> Unit) {
-    val look = profileLook()
-    val pulse by rememberLoop(.05f, .1f, 900, back = true, rest = .07f, label = "profile")
-    val tone = look.ink.copy(alpha = pulse)
+    val ink = OrbitTheme.colors.ink
+    val pulse by rememberLoop(OrbitAlpha.wash, OrbitAlpha.fill, 900, back = true, rest = OrbitAlpha.wash, label = "profile")
     @Composable
-    fun bone(modifier: Modifier, radius: Int = 8) = Box(modifier.clip(RoundedCornerShape(radius.dp)).background(tone))
-
-    Column(Modifier.fillMaxSize().statusBarsPadding().semantics { contentDescription = "Loading profile" }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
-            HaloAction(Ph.ArrowLeftBold, "Back", onBack)
+    fun bone(modifier: Modifier) = Box(modifier.clip(CircleShape).background(ink.copy(alpha = pulse)))
+    val clock = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading profile" }) {
+        Column(Modifier.fillMaxWidth().padding(top = clock + OrbitWorld.above - OrbitPhoto.profile / 2), horizontalAlignment = Alignment.CenterHorizontally) {
+            bone(Modifier.size(OrbitPhoto.profile))
+            bone(Modifier.padding(top = OrbitWorld.below - OrbitPhoto.profile / 2).size(150.dp, 24.dp))
+            bone(Modifier.padding(top = OrbitSpace.xs).size(96.dp, 12.dp))
+            bone(Modifier.padding(top = OrbitSpace.xl).size(240.dp, 16.dp))
+            bone(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xl).column(OrbitFrame.buttonMax).height(OrbitWorld.dock))
         }
-        bone(Modifier.size(96.dp), 48)
-        bone(Modifier.padding(top = 14.dp).size(170.dp, 22.dp))
-        bone(Modifier.padding(top = 8.dp).size(110.dp, 12.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            repeat(3) { bone(Modifier.size(56.dp, 32.dp)) }
-        }
-        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            repeat(2) { bone(Modifier.weight(1f).height(44.dp), 22) }
-        }
-        Row(Modifier.padding(start = 2.dp, end = 2.dp, top = 56.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(3) { bone(Modifier.weight(1f).aspectRatio(3f / 4f), 4) }
-        }
+        Box(Modifier.statusBarsPadding().padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)) { OrbitIconButton(Ph.ArrowLeftBold, "Back", onClick = onBack) }
     }
 }
 
+/** Full-bleed player for videos opened from a profile, search or the Inbox. */
 @Composable
-private fun FollowPill(
-    label: String,
-    primary: Boolean,
-    checked: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val look = profileLook()
-    val shape = RoundedCornerShape(22.dp)
-    val card = OrbitTheme.colors.panel
-    Row(
-        modifier.height(44.dp)
-            .liftedProfile(shape, 22.dp, 18.dp, 6.dp, 0.14f, fill = if (primary) OrbitSignal else card, hairline = !primary)
-            .noRippleClickable(onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (checked) {
-            Icon(Ph.CheckBold, null, tint = if (primary) OrbitVoid else look.secondaryInk, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            label,
-            color = if (primary) OrbitVoid else look.secondaryInk,
-            fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false
-        )
-    }
-}
-
-/** Full-bleed player for videos opened from a public profile. */
-@Composable
-internal fun ProfilePlayerScreen(state: OrbitState) {
-    BackHandler {
-        state.profilePlayerPosts = emptyList()
-        state.profilePlayerKey = null
-    }
+internal fun ProfilePlayerScreen(state: OrbitState, posts: List<FeedPost>) {
+    val stage = LocalCommentStage.current
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        FeedPager(state, state.profilePlayerPosts, Modifier.fillMaxSize())
-        Box(Modifier.statusBarsPadding().padding(12.dp)) {
-            HaloAction(Ph.ArrowLeftBold, "Back") {
-                state.profilePlayerPosts = emptyList()
-                state.profilePlayerKey = null
-            }
+        FeedPager(state, posts, Modifier.fillMaxSize())
+        Box(Modifier.statusBarsPadding().padding(OrbitSpace.xs).graphicsLayer { alpha = stage.chrome }) {
+            OrbitIconButton(Ph.ArrowLeftBold, "Back", style = DiscStyle.OverVideo) { state.close(Route.Player(posts)) }
         }
     }
 }

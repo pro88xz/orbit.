@@ -29,6 +29,9 @@ internal object VideoThumbs {
         return frame
     }
 
+    /** The picture if this phone already has it. Never asks the network. */
+    fun kept(context: Context, url: String, coverMs: Int?): Bitmap? = readDisk(context, key(url, coverMs)) ?: coverMs?.let { readDisk(context, url) }
+
     /** A video with another cover is another picture. */
     fun key(url: String, coverMs: Int?): String = if (coverMs == null) url else "$url#cover=$coverMs"
 
@@ -36,6 +39,9 @@ internal object VideoThumbs {
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
         return File(dir, sha256(key) + ".jpg")
     }
+
+    /** A grid only shows what is on the phone when there is no connection, so trying to fetch would just make it wait. */
+    private fun reachable(url: String) = !url.startsWith("http") || !Net.offline
 
     private fun readDisk(context: Context, key: String): Bitmap? {
         val file = diskFile(context, key)
@@ -54,6 +60,9 @@ internal object VideoThumbs {
         // A file already on the phone is read where it is. It belongs to someone, so nothing here may delete it.
         if (!url.startsWith("http")) return frameFromRetriever(coverMs) { it.setDataSource(url.removePrefix("file://")) }
         fromFeedCache(context, url, coverMs)?.let { return it }
+        // Its opening is often here from the feed. That beats fetching for a picture, and it is all there is offline.
+        if (coverMs == null || !reachable(url)) Stills.fromKeptVideo(context, url)?.let { return it }
+        if (!reachable(url)) return null
         frameFromRetriever(coverMs) { it.setDataSource(url, HashMap(MediaAccess.headers(context, url))) }?.let { return it }
         val local = downloadTemp(context, url) ?: return null
         return try {

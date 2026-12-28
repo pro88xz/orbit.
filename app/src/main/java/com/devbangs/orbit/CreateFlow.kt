@@ -108,11 +108,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CfMuted = OrbitBone.copy(alpha = 0.60f)
+private val CfMuted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val CfChip = OrbitVoid
 
 /** Words straight on the camera's picture. The shadow keeps them readable without darkening it. */
-private val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = .9f), Offset(0f, 1f), 14f))
+private val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.cover), Offset(0f, 1f), 14f))
 
 internal fun closeCreate(state: OrbitState) {
     state.dropPicked()
@@ -263,7 +263,7 @@ private fun CameraScreen(state: OrbitState) {
                 if (uri != null) state.startEditing(uri)
             }
             Text(
-                "Import a video", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                "Import a video", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                 }.padding(12.dp)
@@ -594,7 +594,7 @@ private fun CameraCapture(state: OrbitState) {
                 .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
         )
         if (gridOn) Canvas(Modifier.fillMaxSize()) {
-            val line = OrbitBone.copy(alpha = .35f)
+            val line = OrbitBone.copy(alpha = OrbitAlpha.off)
             for (i in 1..2) {
                 drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
                 drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
@@ -622,13 +622,13 @@ private fun CameraCapture(state: OrbitState) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = .35f))))
         )
         if (countdown > 0) Text(
-            "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
+            "$countdown", color = OrbitBone, fontSize = OrbitType.countdown, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.Center)
         )
         photoStep?.takeIf { it.isNotEmpty() && isPhoto }?.let {
             Text(
-                it, color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(OrbitVoid.copy(alpha = .72f)).padding(horizontal = 18.dp, vertical = 10.dp)
+                it, color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.panel)).padding(horizontal = 18.dp, vertical = 10.dp)
             )
         }
         val fraction = if (mode.limitMs > 0) (sessionMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
@@ -645,7 +645,7 @@ private fun CameraCapture(state: OrbitState) {
                     Text(
                         formatDuration(sessionMs) + " / " + formatDuration(mode.limitMs),
                         color = OrbitBone,
-                        fontSize = 16.sp,
+                        fontSize = OrbitType.name,
                         fontWeight = FontWeight.SemiBold,
                         style = OverPicture.copy(fontFeatureSettings = "tnum")
                     )
@@ -665,17 +665,17 @@ private fun CameraCapture(state: OrbitState) {
         if (!inSession) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(OrbitVoid.copy(alpha = .4f))
-                    .border(1.dp, OrbitBone.copy(alpha = .12f), RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
+                    .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.fill), RoundedCornerShape(OrbitRadius.sheet))
                     .padding(horizontal = 3.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 RailItem(Ph.TimerBold, if (timerSeconds > 0) "${timerSeconds}s" else "Timer", timerSeconds > 0) {
                     timerSeconds = when (timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }
                 }
-                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
                 RailItem(Ph.GridNineBold, "Grid", gridOn) { gridOn = !gridOn }
-                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = .16f)))
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
                 RailItem(Ph.MagnifyingGlassPlusBold, zoomLabel(zoomRatio), zoomRatio > 1.05f || zoomRatio < 0.95f) {
                     setZoom(nextZoom(zoomRatio, zoomRange))
                 }
@@ -688,14 +688,14 @@ private fun CameraCapture(state: OrbitState) {
         ) {
             if (!inSession) {
                 Row(
-                    Modifier.clip(CircleShape).background(OrbitVoid.copy(alpha = .4f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    Modifier.clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     captureModes.forEachIndexed { i, m ->
                         val selected = i == modeIndex
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.input))
                                 .noRippleClickable {
                                     modeIndex = i
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -703,8 +703,8 @@ private fun CameraCapture(state: OrbitState) {
                                 .padding(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                m.label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .8f),
-                                fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false, style = OverPicture
+                                m.label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.soft),
+                                fontSize = OrbitType.name, fontWeight = FontWeight.Bold, softWrap = false, style = OverPicture
                             )
                             Spacer(Modifier.height(4.dp))
                             Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
@@ -721,8 +721,8 @@ private fun CameraCapture(state: OrbitState) {
                 Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
                     if (inSession) {
                         SessionSideButton(
-                            background = OrbitVoid.copy(alpha = .45f),
-                            border = OrbitBone.copy(alpha = .28f),
+                            background = OrbitVoid.copy(alpha = OrbitAlpha.control),
+                            border = OrbitBone.copy(alpha = OrbitAlpha.edge),
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 discardLastClip()
@@ -735,7 +735,7 @@ private fun CameraCapture(state: OrbitState) {
                             pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("Upload", color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.Medium, style = OverPicture)
+                        Text("Upload", color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, style = OverPicture)
                     }
                 }
                 ShutterRing(
@@ -759,7 +759,7 @@ private fun CameraCapture(state: OrbitState) {
                         ) {
                             Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
                         }
-                    } else CameraButton(Ph.CameraRotateBold, "Flip camera", 56.dp) { flip() }
+                    } else CameraButton(Ph.CameraRotateBold, "Flip camera", OrbitShutter.side) { flip() }
                 }
             }
             if (!inSession) {
@@ -785,14 +785,14 @@ internal fun zoomLabel(ratio: Float): String {
 @Composable
 private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(38.dp).padding(vertical = 7.dp)
+        Modifier.size(OrbitSpace.touch, 52.dp).padding(vertical = 6.dp)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else OrbitBone, fontSize = 11.sp,
+            label, color = if (active) OrbitAccent else OrbitBone, fontSize = OrbitType.micro,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -802,10 +802,10 @@ private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick:
 @Composable
 private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(if (highlight) OrbitBone.copy(alpha = .25f) else OrbitVoid.copy(alpha = .4f))
+        Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (highlight) OrbitBone.copy(alpha = OrbitAlpha.edge) else OrbitVoid.copy(alpha = OrbitAlpha.control))
             .noRippleClickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
+        ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.bar)) }
 }
 
 /** Create - Layout - Text - Live - Drafts. Create is this camera, Layout puts clips on one screen, Text is a post made of words, Live opens its hub, Drafts opens what was saved for later. */
@@ -833,8 +833,8 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = .8f),
-                        fontSize = 17.sp, fontWeight = FontWeight.Bold, softWrap = false, style = OverPicture
+                        label, color = if (selected) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.soft),
+                        fontSize = OrbitType.name, fontWeight = FontWeight.Bold, softWrap = false, style = OverPicture
                     )
                 }
                 Spacer(Modifier.height(4.dp))
@@ -878,28 +878,26 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
     LaunchedEffect(refresh) { thumb = withContext(Dispatchers.IO) { latestOrbitThumb(context) } }
     val bmp = thumb
     if (bmp == null) {
-        CameraButton(Ph.ImageBold, "Gallery", 50.dp, onClick)
+        CameraButton(Ph.ImageBold, "Gallery", OrbitShutter.side, onClick)
     } else {
         Image(
             bmp.asImageBitmap(), "Gallery",
-            Modifier.size(50.dp).clip(RoundedCornerShape(13.dp))
-                .border(1.5.dp, OrbitBone, RoundedCornerShape(13.dp))
+            Modifier.size(OrbitShutter.side).clip(RoundedCornerShape(OrbitRadius.input))
+                .border(2.dp, OrbitBone, RoundedCornerShape(OrbitRadius.input))
                 .noRippleClickable(onClick = onClick),
             contentScale = ContentScale.Crop
         )
     }
 }
 
-// ───────────────────────────── Templates (placeholders) ─────────────────────────────
-
 @Composable
-private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit) {
+private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = OrbitSpace.touch, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = .4f))
+        Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
             .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(size * .5f))
+        Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(OrbitShutter.sideIcon))
     }
 }
 
@@ -911,89 +909,9 @@ private fun SessionSideButton(
     content: @Composable () -> Unit
 ) {
     Box(
-        Modifier.size(52.dp).clip(CircleShape).background(background)
+        Modifier.size(OrbitShutter.side).clip(CircleShape).background(background)
             .border(1.dp, border, CircleShape)
             .noRippleClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
-}
-
-/** Orbit's shutter: a ring that fills in white as you record, instead of a red record dot. */
-@Composable
-private fun ShutterRing(
-    isPhoto: Boolean,
-    recording: Boolean,
-    paused: Boolean = false,
-    progress: Float,
-    onClick: () -> Unit
-) {
-    val session = recording || paused
-    val inner by animateDpAsState(
-        when {
-            recording -> 30.dp
-            paused -> 54.dp
-            isPhoto -> 62.dp
-            else -> 0.dp
-        },
-        label = "shutterInner"
-    )
-    val corner by animateDpAsState(if (recording) 8.dp else 32.dp, label = "shutterCorner")
-    val ringSize by animateDpAsState(if (session) 118.dp else 92.dp, label = "shutterSize")
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) .92f else 1f, label = "shutterPress")
-    Box(
-        Modifier.size(ringSize).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = (if (session) 7.dp else 9.dp).toPx()
-            val inset = 6.dp.toPx()
-            val topLeft = Offset(inset + stroke / 2, inset + stroke / 2)
-            val arcSize = Size(size.width - 2 * inset - stroke, size.height - 2 * inset - stroke)
-            val p = progress.coerceIn(0f, 1f)
-            // A faint disc, so the ring can be found on a white wall.
-            drawCircle(OrbitVoid.copy(alpha = .4f), radius = size.minDimension / 2 - inset + 2.dp.toPx())
-            if (session) {
-                drawArc(
-                    OrbitBone.copy(alpha = 0.14f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                    topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Butt)
-                )
-                val ringR = arcSize.width / 2f
-                val tickOuter = ringR + stroke / 2f
-                val tickInner = ringR - stroke / 2f
-                repeat(48) { i ->
-                    val a = Math.toRadians(-90.0 + i * (360.0 / 48.0))
-                    val c = Math.cos(a).toFloat()
-                    val s = Math.sin(a).toFloat()
-                    drawLine(
-                        OrbitVoid.copy(alpha = .45f),
-                        Offset(center.x + tickInner * c, center.y + tickInner * s),
-                        Offset(center.x + tickOuter * c, center.y + tickOuter * s),
-                        strokeWidth = 1.4.dp.toPx()
-                    )
-                }
-                if (p > 0f) {
-                    drawArc(
-                        OrbitSignal, startAngle = -90f, sweepAngle = 360f * p, useCenter = false,
-                        topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
-                    )
-                }
-                val a = Math.toRadians(-90.0 + 360.0 * p)
-                drawCircle(
-                    OrbitSignal, radius = 7.dp.toPx(),
-                    center = Offset(center.x + ringR * Math.cos(a).toFloat(), center.y + ringR * Math.sin(a).toFloat())
-                )
-            } else {
-                drawArc(
-                    OrbitBone, startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                    topLeft = topLeft, size = arcSize, style = Stroke(stroke)
-                )
-            }
-        }
-        if (inner > 0.dp) {
-            Box(Modifier.size(inner).clip(RoundedCornerShape(corner)).background(OrbitBone))
-        }
-    }
 }

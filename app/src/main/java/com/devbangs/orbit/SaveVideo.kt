@@ -201,7 +201,7 @@ internal object SavedCopies {
 @Composable
 internal fun SavingPill(progress: Float, onStop: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.92f)).border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(OrbitRadius.pill)).padding(start = OrbitSpace.lg),
+        Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = OrbitAlpha.cover)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), RoundedCornerShape(OrbitRadius.pill)).padding(start = OrbitSpace.lg),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("Saving video ${(progress * 100).toInt()}%", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)

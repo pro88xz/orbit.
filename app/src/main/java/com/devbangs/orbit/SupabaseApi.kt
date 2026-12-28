@@ -107,12 +107,38 @@ object SupabaseApi {
 
     private fun ok(pair: Pair<Int, String>) = pair.first in 200..299
 
+    /** The signed-in person. The token is null when it has run out and the server can't be reached to renew it. */
+    private class Me(val id: String, val token: String?)
+
+    private fun me(c: Context): Me? = Session.ensure(c)?.let { Me(it.id, it.token) }
+        ?: Session.userId(c)?.takeIf { Net.offline || Session.unreachable }?.let { Me(it, null) }
+
+    /**
+     * For things that are only shown. The answer is kept, and when the server can't be reached the last one is used, so
+     * a screen looks the way it did and never like an empty account. A "no" from the server is still a "no".
+     *
+     * Never use this for anything that is compared and sent back, such as likes, follows or privacy. Old news there
+     * would undo what somebody chose since.
+     */
+    private fun shown(c: Context?, question: String, reachable: Boolean = true, ask: () -> Pair<Int, String>): Pair<Int, String> {
+        val reply = if (!reachable || Net.offline) 0 to "" else ask()
+        if (c == null) return reply
+        val account = Session.userId(c)
+        if (ok(reply)) Kept.keepAnswer(c, account, question, reply.second)
+        else if (reply.first == 0) Kept.answer(c, account, question)?.let { return 200 to it }
+        return reply
+    }
+
+    private fun shownRpc(c: Context, name: String, body: JSONObject): Pair<Int, String> =
+        shown(c, "$name $body") { rpc(c, name, body) }
+
     private fun <T> answer(reply: Pair<Int, String>, read: (String) -> T): Answer<T> =
         if (ok(reply)) Answer(read(reply.second)) else Answer(null, TrustApi.refusal(reply))
 
     private fun rpc(c: Context, name: String, body: JSONObject, refresh: Boolean = true): Pair<Int, String> {
         if (!refresh) return rest("POST", "rpc/$name", body.toString(), Session.access(c))
-        val session = Session.ensure(c) ?: return 401 to """{"message":"Sign in to continue."}"""
+        val session = Session.ensure(c)
+            ?: return if (Session.unreachable) 0 to "" else 401 to """{"message":"Sign in to continue."}"""
         val first = rest("POST", "rpc/$name", body.toString(), session.token)
         if (!Session.authFailure(first.first, first.second)) return first
         val renewed = Session.refresh(c, force = true) ?: return first
@@ -149,7 +175,8 @@ object SupabaseApi {
         coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms"),
         captions = Captions.fromJson(o.optJSONArray("captions")),
         topic = if (o.isNull("topic")) null else o.optString("topic").ifBlank { null },
-        aiMade = o.optBoolean("ai_made")
+        aiMade = o.optBoolean("ai_made"),
+        createdAt = o.optString("created_at")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -324,13 +351,46 @@ object SupabaseApi {
         }
     }
 
+    private const val FEED = "posts?select=*&status=eq.published&moderation_status=eq.published&visibility=eq.public&order=created_at.desc&limit=50"
+
+    private const val DISCOVER = "discover_feed"
+    private const val DISCOVER_KEPT = 60
+
+    private fun parseDiscover(text: String): List<FeedPost> {
+        val all = JSONArray(text)
+        return List(all.length()) { i -> all.getJSONObject(i).let { parsePost(it.getJSONObject("post")).copy(reason = it.optString("reason")) } }
+    }
+
+    /** What Discover showed this time, page after page, for the next time there is no connection. */
+    private fun keepDiscover(c: Context, text: String, first: Boolean) {
+        val account = Session.userId(c)
+        val all = (if (first) null else Kept.answer(c, account, DISCOVER))?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+        val page = JSONArray(text)
+        for (i in 0 until page.length()) if (all.length() < DISCOVER_KEPT) all.put(page.get(i))
+        if (all.length() > 0) Kept.keepAnswer(c, account, DISCOVER, all.toString())
+    }
+
+    /** Which of these videos can still be watched. Null when the server didn't say, which is not the same as none. */
+    internal suspend fun stillThere(context: Context, ids: List<String>): Set<String>? = withContext(Dispatchers.IO) {
+        if (ids.isEmpty() || Net.offline) return@withContext null
+        val (code, text) = rest("GET", "posts?id=in.(${ids.takeLast(200).joinToString(",") { q(it) }})&status=eq.published&select=id", token = token(context))
+        if (code !in 200..299) return@withContext null
+        val here = rows(text)?.mapTo(HashSet()) { it.getString("id") } ?: return@withContext null
+        // Older than what was asked about. Nothing is known about those, so they stay.
+        here + ids.dropLast(200)
+    }
+
+    /** Discover as it was last time, at once and without the network. Empty the first time Orbit is opened. */
+    suspend fun keptPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        Kept.answer(context, Session.userId(context), DISCOVER)?.let { kept -> runCatching { parseDiscover(kept) }.getOrNull() }
+            ?.distinctBy { it.key }?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+        val text = Kept.answer(context, Session.userId(context), FEED) ?: return@withContext emptyList()
+        runCatching { parsePosts(text).filter { it.status == "published" } }.getOrDefault(emptyList())
+    }
+
     suspend fun fetchPosts(context: Context? = null): List<FeedPost> = withContext(Dispatchers.IO) {
-        val published = rest(
-            "GET",
-            "posts?select=*&status=eq.published&moderation_status=eq.published&visibility=eq.public&order=created_at.desc&limit=50",
-            token = token(context)
-        )
-        val (code, text) = if (published.first in 200..299) published else rest(
+        val published = shown(context, FEED) { rest("GET", FEED, token = token(context)) }
+        val (code, text) = if (published.first in 200..299 || published.first == 0) published else rest(
             "GET",
             "posts?select=*&order=created_at.desc&limit=50",
             token = token(context)
@@ -345,11 +405,10 @@ object SupabaseApi {
         val signedIn = Auth.email(context) != null
         if (!signedIn) body.put("p_choices", choices.toJson())
             .put("p_session", context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("view_session", null) ?: JSONObject.NULL)
-        val (code, text) = if (signedIn) rpc(context, "discover_feed", body) else rest("POST", "rpc/discover_feed", body.toString())
+        val (code, text) = if (Net.offline) 0 to "" else if (signedIn) rpc(context, "discover_feed", body) else rest("POST", "rpc/discover_feed", body.toString())
         if (code == 404) return@withContext null
         if (code !in 200..299) error("HTTP $code")
-        val all = JSONArray(text)
-        List(all.length()) { i -> all.getJSONObject(i).let { parsePost(it.getJSONObject("post")).copy(reason = it.optString("reason")) } }
+        parseDiscover(text).also { keepDiscover(context, text, first = seen.isEmpty()) }
     }
 
     /** What the account chose for Discover, with the answer's code. */
@@ -375,7 +434,7 @@ object SupabaseApi {
     }
 
     suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
-        val rpcResult = rpc(context, "your_orbit_posts", JSONObject().put("p_limit", 50))
+        val rpcResult = shownRpc(context, "your_orbit_posts", JSONObject().put("p_limit", 50))
         if (rpcResult.first in 200..299) return@withContext parsePosts(rpcResult.second)
         // No usable session usually means offline with an expired token. Failing keeps the videos already on screen.
         val s = Session.ensure(context) ?: error("Couldn't load Your Orbit.")
@@ -404,20 +463,21 @@ object SupabaseApi {
     }
 
     suspend fun fetchNearby(context: Context, prefix: String): List<FeedPost> = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "nearby_posts", JSONObject().put("p_prefix", prefix).put("p_limit", 40))
+        val (code, text) = shownRpc(context, "nearby_posts", JSONObject().put("p_prefix", prefix).put("p_limit", 40))
         if (code !in 200..299) error(Session.errorMessage(text, "Couldn't load nearby videos."))
         parsePosts(text).filter { it.status == "published" }
     }
 
     suspend fun fetchMutualFriends(context: Context): List<SocialPerson> = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "get_mutual_friends", JSONObject())
-        if (code !in 200..299) return@withContext emptyList()
+        val (code, text) = shownRpc(context, "get_mutual_friends", JSONObject())
+        // Failing keeps whoever is on screen. An empty list here used to make a weak signal look like having no friends.
+        if (code !in 200..299) error("HTTP $code")
         parsePeople(text)
     }
 
     suspend fun fetchFriendsFeed(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "mutual_friends_feed", JSONObject().put("p_limit", 40))
-        if (code !in 200..299) return@withContext emptyList()
+        val (code, text) = shownRpc(context, "mutual_friends_feed", JSONObject().put("p_limit", 40))
+        if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" }
     }
 
@@ -482,39 +542,36 @@ object SupabaseApi {
     }
 
     private fun fetchJoinedPosts(context: Context, table: String): List<FeedPost> {
-        val s = Session.ensure(context) ?: return emptyList()
-        val (code, text) = rest(
-            "GET",
-            "$table?user_id=eq.${s.id}&select=created_at,posts(*)&order=created_at.desc",
-            token = s.token
-        )
-        if (code !in 200..299) return emptyList()
+        val s = me(context) ?: error("Not signed in")
+        val path = "$table?user_id=eq.${s.id}&select=created_at,posts(*)&order=created_at.desc"
+        val (code, text) = shown(context, path, s.token != null) { rest("GET", path, token = s.token) }
+        if (code !in 200..299) error("HTTP $code")
         val a = JSONArray(text)
         return (0 until a.length()).mapNotNull { i ->
             a.getJSONObject(i).optJSONObject("posts")?.let { parsePost(it) }
         }.filter { it.videoUrl != null }
     }
 
-    suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+    private suspend fun profileCounts(handle: String): Pair<Int, Int>? = withContext(Dispatchers.IO) {
         val (code, text) = rest("POST", "rpc/profile_counts", JSONObject().put("p_handle", handle).toString())
         if (code !in 200..299) return@withContext null
         val o = JSONArray(text).getJSONObject(0)
         o.getInt("followers") to o.getInt("likes")
     }
 
-    suspend fun profileStats(handle: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
-        val (code, text) = rest("POST", "rpc/profile_stats", JSONObject().put("p_handle", handle).toString())
+    suspend fun profileStats(context: Context, handle: String): Triple<Int, Int, Int>? = withContext(Dispatchers.IO) {
+        val (code, text) = shown(context, "profile_stats $handle") { rest("POST", "rpc/profile_stats", JSONObject().put("p_handle", handle).toString()) }
+        if (code == 0) return@withContext null
         if (code !in 200..299) return@withContext profileCounts(handle)?.let { Triple(it.first, it.second, 0) }
         val o = runCatching { JSONArray(text).optJSONObject(0) }.getOrNull() ?: return@withContext null
         Triple(o.optInt("followers"), o.optInt("likes"), o.optInt("views"))
     }
 
     suspend fun fetchPublicProfile(context: Context?, handle: String): PublicProfile? = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
-            "POST", "rpc/public_profile",
-            JSONObject().put("p_handle", handle).toString(),
-            token = token(context)
-        )
+        val (code, text) = shown(context, "public_profile ${handle.lowercase()}") {
+            rest("POST", "rpc/public_profile", JSONObject().put("p_handle", handle).toString(), token = token(context))
+        }
+        if (code == 0) error("HTTP 0")
         if (code in 200..299) {
             val o = JSONArray(text).optJSONObject(0) ?: return@withContext null
             return@withContext PublicProfile(
@@ -531,7 +588,7 @@ object SupabaseApi {
             )
         }
         // Not reaching the server is not the same as nobody having this name.
-        val fallback = ProfileData.fetch(handle, token(context)) ?: error("HTTP $code")
+        val fallback = ProfileData.fetch(handle, token(context), context) ?: error("HTTP $code")
         PublicProfile(
             id = fallback.optString("id"),
             username = fallback.optString("username").ifBlank { handle },
@@ -566,11 +623,8 @@ object SupabaseApi {
     }
 
     suspend fun fetchPublicPosts(context: Context?, handle: String): List<FeedPost> = withContext(Dispatchers.IO) {
-        val (code, text) = rest(
-            "GET",
-            "posts?author_handle=eq.${q(handle)}&status=eq.published&moderation_status=eq.published&select=*&order=created_at.desc",
-            token = token(context)
-        )
+        val path = "posts?author_handle=eq.${q(handle)}&status=eq.published&moderation_status=eq.published&select=*&order=created_at.desc"
+        val (code, text) = shown(context, path) { rest("GET", path, token = token(context)) }
         if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" && it.videoUrl != null }
     }
@@ -597,15 +651,13 @@ object SupabaseApi {
     }
 
     suspend fun fetchComments(context: Context?, videoUrl: String): List<OrbitComment>? = withContext(Dispatchers.IO) {
-        val posts = rest("GET", "posts?video_url=eq.${q(videoUrl)}&select=id", token = token(context))
+        val find = "posts?video_url=eq.${q(videoUrl)}&select=id"
+        val posts = shown(context, find) { rest("GET", find, token = token(context)) }
         if (!ok(posts)) return@withContext null
         val postId = JSONArray(posts.second).optJSONObject(0)?.optString("id") ?: return@withContext emptyList()
-        val (code, text) = rest(
-            "GET",
-            "comments?post_id=eq.$postId&select=id,author_id,parent_id,body,moment_ms,like_count,created_at,orbit_profiles(username)&order=created_at.asc",
-            token = token(context)
-        )
-        val payload = if (code in 200..299) text else {
+        val path = "comments?post_id=eq.$postId&select=id,author_id,parent_id,body,moment_ms,like_count,created_at,orbit_profiles(username)&order=created_at.asc"
+        val (code, text) = shown(context, path) { rest("GET", path, token = token(context)) }
+        val payload = if (code in 200..299) text else if (code == 0) return@withContext null else {
             val fallback = rest(
                 "GET",
                 "comments?post_id=eq.$postId&select=id,author_id,parent_id,body,moment_ms,like_count,created_at&order=created_at.asc",
@@ -635,8 +687,9 @@ object SupabaseApi {
     }
 
     private fun likedCommentIds(context: Context?): Set<String> {
-        val s = context?.let { Session.ensure(it) } ?: return emptySet()
-        val (code, text) = rest("GET", "comment_likes?user_id=eq.${s.id}&select=comment_id", token = s.token)
+        val s = context?.let { me(it) } ?: return emptySet()
+        val path = "comment_likes?user_id=eq.${s.id}&select=comment_id"
+        val (code, text) = shown(context, path, s.token != null) { rest("GET", path, token = s.token) }
         if (code !in 200..299) return emptySet()
         val a = JSONArray(text)
         return (0 until a.length()).map { a.getJSONObject(it).getString("comment_id") }.toSet()
@@ -754,8 +807,9 @@ object SupabaseApi {
      * follows you and since when. What has been seen is remembered on this phone.
      */
     suspend fun fetchFollowers(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
-        val s = Session.ensure(context) ?: return@withContext null
-        val (code, text) = rest("GET", "follows?followed_id=eq.${s.id}&select=follower_handle,created_at&order=created_at.desc&limit=50", token = s.token)
+        val s = me(context) ?: return@withContext null
+        val path = "follows?followed_id=eq.${s.id}&select=follower_handle,created_at&order=created_at.desc&limit=50"
+        val (code, text) = shown(context, path, s.token != null) { rest("GET", path, token = s.token) }
         if (code !in 200..299) return@withContext null
         val seen = followersSeen(context, s.id)
         rows(text)?.map { o ->
@@ -777,18 +831,23 @@ object SupabaseApi {
     suspend fun fetchPostsById(context: Context, ids: Collection<String>): Map<String, FeedPost> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptyMap()
         val token = Session.ensure(context)?.token
-        val (code, text) = rest("GET", "posts?id=in.(${ids.joinToString(",") { q(it) }})&select=*", token = token)
+        val account = Session.userId(context)
+        val (code, text) = if (Net.offline) 0 to "" else rest("GET", "posts?id=in.(${ids.joinToString(",") { q(it) }})&select=*", token = token)
+        // Kept one by one, because the same set is hardly ever asked for twice.
+        if (code == 0) return@withContext ids.mapNotNull { id ->
+            Kept.answer(context, account, "post $id")?.let { runCatching { id to parsePost(JSONObject(it)) }.getOrNull() }
+        }.toMap()
         if (code !in 200..299) return@withContext emptyMap()
-        rows(text).orEmpty().mapNotNull { o -> runCatching { o.getString("id") to parsePost(o) }.getOrNull() }.toMap()
+        rows(text).orEmpty().mapNotNull { o ->
+            runCatching { o.getString("id") to parsePost(o) }.getOrNull()?.also { Kept.keepAnswer(context, account, "post ${it.first}", o.toString()) }
+        }.toMap()
     }
 
     suspend fun fetchNotifications(context: Context): List<OrbitNotice>? = withContext(Dispatchers.IO) {
-        val s = Session.ensure(context) ?: return@withContext null
-        val (code, text) = rest(
-            "GET",
-            "notifications?recipient_id=eq.${s.id}&select=id,kind,body,post_id,conversation_id,created_at,read_at,actor:orbit_profiles!notifications_actor_id_fkey(username)&order=created_at.desc&limit=50",
-            token = s.token
-        )
+        val s = me(context) ?: return@withContext null
+        val path = "notifications?recipient_id=eq.${s.id}&select=id,kind,body,post_id,conversation_id,created_at,read_at,actor:orbit_profiles!notifications_actor_id_fkey(username)&order=created_at.desc&limit=50"
+        val (code, text) = shown(context, path, s.token != null) { rest("GET", path, token = s.token) }
+        if (code == 0) return@withContext null
         if (code !in 200..299) {
             // Embed name can differ; fall back to actor_id only.
             val fallback = rest(
@@ -840,22 +899,16 @@ object SupabaseApi {
     }
 
     suspend fun fetchConversations(context: Context): List<ConversationPreview>? = withContext(Dispatchers.IO) {
-        val s = Session.ensure(context) ?: return@withContext null
-        val mine = rest(
-            "GET",
-            "conversation_participants?user_id=eq.${s.id}&select=conversation_id,last_read_at,conversations(id,last_message_at,last_preview)",
-            token = s.token
-        )
+        val s = me(context) ?: return@withContext null
+        val minePath = "conversation_participants?user_id=eq.${s.id}&select=conversation_id,last_read_at,conversations(id,last_message_at,last_preview)"
+        val mine = shown(context, minePath, s.token != null) { rest("GET", minePath, token = s.token) }
         if (!ok(mine)) return@withContext null
         val own = rows(mine.second) ?: return@withContext null
         if (own.isEmpty()) return@withContext emptyList()
         // One request for everyone's names. One per conversation made a full inbox slow, and a dropped one crashed it.
         val ids = own.joinToString(",") { it.optString("conversation_id") }
-        val others = rest(
-            "GET",
-            "conversation_participants?conversation_id=in.($ids)&user_id=neq.${s.id}&select=conversation_id,user_id,orbit_profiles(username)",
-            token = s.token
-        )
+        val othersPath = "conversation_participants?conversation_id=in.($ids)&user_id=neq.${s.id}&select=conversation_id,user_id,orbit_profiles(username)"
+        val others = shown(context, othersPath, s.token != null) { rest("GET", othersPath, token = s.token) }
         if (!ok(others)) return@withContext null
         val people = (rows(others.second) ?: return@withContext null).associateBy { it.optString("conversation_id") }
         own.map { row ->
@@ -879,12 +932,9 @@ object SupabaseApi {
     }
 
     suspend fun fetchMessages(context: Context, conversationId: String): List<ChatMessage>? = withContext(Dispatchers.IO) {
-        val s = Session.ensure(context) ?: return@withContext null
-        val (code, text) = rest(
-            "GET",
-            "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.desc&limit=200",
-            token = s.token
-        )
+        val s = me(context) ?: return@withContext null
+        val path = "messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.desc&limit=200"
+        val (code, text) = shown(context, path, s.token != null) { rest("GET", path, token = s.token) }
         if (code !in 200..299) return@withContext null
         // The newest 200, oldest first. Asking for the oldest left long chats stuck in the past.
         rows(text)?.asReversed()?.map { o ->

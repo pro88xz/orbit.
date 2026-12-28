@@ -68,7 +68,7 @@ internal fun CropDialog(picture: Bitmap, aspect: Float, round: Boolean, outWidth
 
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(OrbitVoid).systemBarsPadding(), verticalArrangement = Arrangement.Center) {
-            Text("Move and zoom", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp))
+            Text("Move and zoom", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp))
             Canvas(
                 Modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().onSizeChanged { frame = it }
                     .pointerInput(picture) {
@@ -91,7 +91,7 @@ internal fun CropDialog(picture: Bitmap, aspect: Float, round: Boolean, outWidth
                 // A profile photo is shown as a circle, so dim what falls outside it.
                 if (round) {
                     val circle = Path().apply { addOval(Rect(0f, 0f, size.width, size.height)) }
-                    clipPath(circle, ClipOp.Difference) { drawRect(OrbitVoid.copy(alpha = .65f)) }
+                    clipPath(circle, ClipOp.Difference) { drawRect(OrbitVoid.copy(alpha = OrbitAlpha.control)) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {

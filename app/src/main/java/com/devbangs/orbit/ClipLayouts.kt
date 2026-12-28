@@ -186,7 +186,7 @@ internal fun LayoutScreen(state: OrbitState) {
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
         title = { Text("Leave this layout?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },
-        text = { Text("Your clips stay in your gallery.", color = OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.body) },
+        text = { Text("Your clips stay in your gallery.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.body) },
         confirmButton = { TextButton(onClick = { leaving = false; state.dropPicked() }) { Text("Leave", color = OrbitClay, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep it", color = OrbitBone, fontWeight = FontWeight.Bold) } }
     )
@@ -204,7 +204,7 @@ internal fun LayoutPage(
     layout: ClipLayout, step: String?, picture: @Composable (Int, LaidClip, Cell) -> Unit, players: @Composable (@Composable () -> Unit) -> Unit,
     onLayout: (ClipLayout) -> Unit, onPick: (Int) -> Unit, onBack: () -> Unit, onNext: () -> Unit
 ) {
-    val faint = OrbitBone.copy(alpha = 0.6f)
+    val faint = OrbitBone.copy(alpha = OrbitAlpha.muted)
     val now by rememberUpdatedState(layout)
     val change by rememberUpdatedState(onLayout)
     Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding()) {
@@ -213,7 +213,7 @@ internal fun LayoutPage(
             Text("Layout", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             val ready = layout.full && step == null
             Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = 0.16f)).noRippleClickable(enabled = ready, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
+                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.line)).noRippleClickable(enabled = ready, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
                 contentAlignment = Alignment.Center
             ) { Text(step ?: "Next", color = if (ready) OrbitVoid else faint, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, style = OrbitType.tabular) }
         }
@@ -223,7 +223,7 @@ internal fun LayoutPage(
                     layout.split.cells.map { it.inset }.forEachIndexed { i, cell ->
                         val clip = layout.clips.getOrNull(i)
                         Box(
-                            Modifier.offset(maxWidth * cell.x, maxHeight * cell.y).size(maxWidth * cell.w, maxHeight * cell.h).clipToBounds().background(OrbitBone.copy(alpha = 0.08f))
+                            Modifier.offset(maxWidth * cell.x, maxHeight * cell.y).size(maxWidth * cell.w, maxHeight * cell.h).clipToBounds().background(OrbitBone.copy(alpha = OrbitAlpha.fill))
                                 .then(if (clip == null) Modifier.noRippleClickable(role = Role.Button) { onPick(i) } else Modifier.pointerInput(i, cell, clip.uri) {
                                     detectDragGestures { drag, by ->
                                         drag.consume()
@@ -260,7 +260,7 @@ internal fun LayoutPage(
             ScreenSplit.entries.forEach { split ->
                 val on = split == layout.split
                 Column(Modifier.weight(1f).noRippleClickable(enabled = step == null, role = Role.RadioButton) { if (!on) onLayout(layout.arranged(split)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center) {
                         val ink = if (on) OrbitVoid else OrbitBone
                         Canvas(Modifier.size(15.dp, 24.dp)) {
                             val gap = 2.dp.toPx()
@@ -280,7 +280,7 @@ internal fun LayoutPage(
 
 @Composable
 private fun CellButton(icon: ImageVector, says: String, modifier: Modifier, onClick: () -> Unit) = Box(modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-    Box(Modifier.size(30.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(icon, says, tint = OrbitBone, modifier = Modifier.size(16.dp)) }
+    Box(Modifier.size(30.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)), contentAlignment = Alignment.Center) { Icon(icon, says, tint = OrbitBone, modifier = Modifier.size(16.dp)) }
 }
 
 private val LocalLaidPlayers = androidx.compose.runtime.compositionLocalOf<List<ExoPlayer?>> { emptyList() }
