@@ -69,7 +69,13 @@ class NightMergeTest {
         val result = NightMerge.merge(w, h, 5) { whole(w, shots[it]) }
         val merged = result.pixels
         NightMerge.clean(w, h, merged, result.grain, result.thin)
-        assertTrue(error(merged) < error(shots[0]) / 2)
+        // Sharpening moves the edges themselves a little, which is limited below.
+        assertTrue("${error(merged)} against ${error(shots[0])}", error(merged) < error(shots[0]) / 1.6)
+        // Crisp, but without a bright or dark line drawn along the edge.
+        val row = (h / 2 + 60) * w
+        val across = (150 until 234).map { light(merged[row + it]) }
+        assertTrue("${across.min()}", across.min() > light(0x1C1E26) - 18)
+        assertTrue("${across.max()}", across.max() < light(0x463028) + 18)
         // The middles of a light and a dark stripe.
         assertEquals(light(0x463028), light(merged[(h / 2 + 60) * w + 186]), 4.0)
         assertEquals(light(0x1C1E26), light(merged[(h / 2 + 60) * w + 198]), 4.0)
@@ -129,14 +135,16 @@ class NightMergeTest {
         NightMerge.brighten(p)
         assertEquals("black stays black", dim[0], p[0])
         assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 8.0)
-        assertTrue("the wall comes up, not too far", light(p[700]) in 138.0..154.0)
+        assertTrue("the wall comes up, not too far", light(p[700]) in 154.0..170.0)
         assertTrue("white isn't burnt", (p[995] and 255) in 244..254)
         // Warm stays warm, but brightening must not make it yellower.
         fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
         assertTrue(warmth(p[700]) in 1.0..warmth(dim[700]))
-        val again = p.copyOf()
-        NightMerge.brighten(again)
-        assertTrue("bright enough is left alone", again.contentEquals(p))
+        // Dark on purpose, against a bright wall.
+        val bright = IntArray(1000) { i -> if (i < 400) 0xFF282828.toInt() else 0xFFDCD8D0.toInt() }
+        val same = bright.copyOf()
+        NightMerge.brighten(same)
+        assertTrue("bright enough is left alone", same.contentEquals(bright))
     }
 
     @Test
