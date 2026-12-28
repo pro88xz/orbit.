@@ -121,6 +121,11 @@ is "$(status -X POST "$SUPABASE_URL/functions/v1/close-accounts" -d '{}')" 202 "
 sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an account that isn't due is left alone"
 is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
 IC=
+# Liking over and over is told once.
+url=$(jq -er .post.video_url <<<"$open")
+for on in true false true false true; do rpc "$TB" set_like "{\"p_video_url\":\"$url\",\"p_on\":$on}" >/dev/null; done
+is "$(as "$TA" "$SUPABASE_URL/rest/v1/notifications?kind=eq.like&select=id" | jq length)" 1 "liking three times is told once"
+
 # Deleting a video: the row at once, the file soon after, all by itself. A reported one only leaves the public folder.
 put() { curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/$1.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
   as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/$1.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}" | jq -er .post.id; }
