@@ -75,11 +75,11 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 ## Stage 4: A feed that obeys
 
-- [ ] Topics and an AI-made mark on videos, when posting and later
-- [ ] Your Discover: Never, Less, Normal or More for each topic; AI off; new creators
-- [ ] A line under every video saying why you see it, with quick choices and Undo
-- [ ] Never show this creator, this topic or this video, and it lasts
-- [ ] Discover mixes topics, gives new creators a turn, and loads more as you scroll
+- [x] Topics and an AI-made mark on videos, when posting and later
+- [x] Your Discover: Never, Less, Normal or More for each topic; AI off; new creators
+- [x] A line under every video saying why you see it, with quick choices and Undo
+- [x] Never show this creator, this topic or this video, and it lasts
+- [x] Discover mixes topics, gives new creators a turn, and loads more as you scroll
 - [ ] How your video did, with a plain reason when it slowed down
 - [ ] Topics in search
 

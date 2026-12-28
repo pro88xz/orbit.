@@ -226,6 +226,7 @@ internal object Auth {
         // While the sign-in still works, so the server can take this phone off the list.
         Alerts.loggedOut(c)
         Ages.forget(c)
+        Discover.forget(c)
         // The next person to sign in here has their own list.
         prefs(c).edit().remove("blocked").remove("muted").remove("blocks_waiting").apply()
         prefs(c).edit().apply {

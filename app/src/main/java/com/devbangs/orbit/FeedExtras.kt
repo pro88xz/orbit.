@@ -217,6 +217,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                 if (captioned) Item(if (Comfort.Captions.on) "Turn captions off" else "Turn captions on") { Comfort.Captions.set(context, !Comfort.Captions.on) }
                 val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
                 if (mine && post?.id != null) Item(if (post.captions.isEmpty()) "Add captions" else "Change captions") { state.captioning = post }
+                if (mine && post?.id != null) Item("Topic and AI label") { state.discover.aboutFor = post }
                 if (mine && post?.id != null) {
                     if (post.removedByOrbit) Item("Why was this removed?") {
                         state.settingsPage = "standing"
@@ -252,7 +253,12 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                         state.tab = 2
                     }
                 }
-                Item("Not interested") { onHide() }
+                // Everywhere else it is their friends, people nearby or a video they opened, and there is Mute for those.
+                val here = state.posts.firstOrNull { it.videoUrl == videoUrl }
+                if (state.inDiscover && here != null) {
+                    if (!mine && here.id != null) Item("Not interested") { Discover.choose(context, state, "You won't see that video again", Choice.video(here.id, true)) }
+                    Item("Why this video") { state.discover.whyFor = here }
+                }
                 if (!mine) {
                     Item("Report") {
                         if (Auth.email(context) == null) state.promptSignIn("Sign in to report")
