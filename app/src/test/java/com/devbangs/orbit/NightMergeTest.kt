@@ -151,6 +151,27 @@ class NightMergeTest {
     }
 
     @Test
+    fun lampLightIsTakenOutOfPaleWallsOnly() {
+        fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
+        val wall = IntArray(7000) { i -> if (i % 10 < 6) 0xFFBDB59B.toInt() else 0xFF2A2624.toInt() }
+        val before = warmth(wall[0])
+        NightMerge.neutral(wall)
+        assertTrue("less yellow, still warm", warmth(wall[0]) in 1.05..before - 0.05)
+
+        // A face filling the picture says nothing about the light, whatever its tone.
+        for (skin in listOf(0x3B2219, 0x5C3A28, 0x8D5B3E, 0xC68F6B, 0xF0CDB4)) {
+            val p = IntArray(7000) { (255 shl 24) or skin }
+            NightMerge.neutral(p)
+            assertEquals("%06X".format(skin), (255 shl 24) or skin, p[0])
+        }
+        // Even next to a yellow wall, nothing moves by more than a few percent.
+        val both = IntArray(7000) { i -> if (i % 10 < 8) 0xFFC8BC9E.toInt() else 0xFF8D5B3E.toInt() }
+        NightMerge.neutral(both)
+        assertEquals(0x8D.toDouble(), (both[9] shr 16 and 255).toDouble(), 0x8D * 0.085)
+        assertEquals(0x3E.toDouble(), (both[9] and 255).toDouble(), 0x3E * 0.085 + 1)
+    }
+
+    @Test
     fun aPhotoIsWhatFillsTheScreen() {
         fun source(name: String) = listOf("src", "app/src").map { File("$it/main/java/com/devbangs/orbit/$name") }.first { it.isFile }.readText()
         val camera = source("CreateFlow.kt").substringAfter("private fun CameraCapture")

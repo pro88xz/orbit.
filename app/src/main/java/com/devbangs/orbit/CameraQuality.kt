@@ -49,6 +49,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -92,7 +93,7 @@ internal class SceneLight {
 
 internal object CameraQuality {
     /** Shots merged into one photo in dim light. More help less and less, and take longer to hold still for. */
-    private const val SHOTS = 5
+    private const val SHOTS = 6
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 1.4f
     private const val PATIENCE_MS = 3_000L
@@ -187,16 +188,33 @@ internal object CameraQuality {
         if (index != exposure.exposureCompensationIndex) camera.cameraControl.setExposureCompensationIndex(index)
     }
 
-    /** Android 15 lets some cameras brighten video in the dark by themselves. It can't be on with the light. */
-    @OptIn(ExperimentalCamera2Interop::class)
+    /** Some cameras can brighten video in the dark by themselves. It can't be on with the light. */
     fun setLowLightBoost(camera: Camera, on: Boolean) {
-        if (Build.VERSION.SDK_INT < 35) return
-        runCatching {
-            val boost = CameraMetadata.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
-            val modes = Camera2CameraInfo.from(camera.cameraInfo).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES)
-            if (modes?.contains(boost) != true) return
-            val options = CaptureRequestOptions.Builder().apply { if (on) setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, boost) }.build()
-            Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options)
+        if (camera.cameraInfo.isLowLightBoostSupported) camera.cameraControl.enableLowLightBoostAsync(on)
+    }
+
+    /**
+     * Phones smooth each shot to hide its grain, and fine texture goes with it. Merging removes grain by itself, so
+     * for those shots the phone is asked to leave the picture alone.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private suspend fun askForPlainShots(context: Context, camera: Camera, on: Boolean) {
+        try {
+            val options = CaptureRequestOptions.Builder()
+            if (on) {
+                val info = Camera2CameraInfo.from(camera.cameraInfo)
+                val smoothing = info.getCameraCharacteristic(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: IntArray(0)
+                val edges = info.getCameraCharacteristic(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: IntArray(0)
+                listOf(CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL, CameraMetadata.NOISE_REDUCTION_MODE_FAST).firstOrNull { it in smoothing }
+                    ?.let { options.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, it) }
+                // The phone's own sharpening would draw outlines round the grain.
+                if (CameraMetadata.EDGE_MODE_OFF in edges) options.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+            }
+            ready(context, Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build()))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Then the shots come as the phone likes them, which still works.
         }
     }
 
@@ -207,15 +225,24 @@ internal object CameraQuality {
     }
 
     /** Takes several photos quickly, or one in the phone's own [night] mode. Keeps the ones it got if the camera stops partway. */
-    suspend fun takeShots(context: Context, capture: ImageCapture, night: Boolean): List<Bitmap> {
-        val wanted = if (night) 1 else SHOTS
+    suspend fun takeShots(context: Context, camera: Camera?, capture: ImageCapture, night: Boolean): List<Bitmap> {
+        if (night || camera == null) return shots(context, capture, if (night) 1 else SHOTS, if (night) NIGHT_SIDE else MERGED_SIDE)
+        askForPlainShots(context, camera, true)
+        try {
+            return shots(context, capture, SHOTS, MERGED_SIDE)
+        } finally {
+            withContext(NonCancellable) { askForPlainShots(context, camera, false) }
+        }
+    }
+
+    private suspend fun shots(context: Context, capture: ImageCapture, wanted: Int, side: Int): List<Bitmap> {
         val shots = mutableListOf<Bitmap>()
         val started = System.nanoTime()
         while (shots.size < wanted) {
             if (shots.size >= 3 && (System.nanoTime() - started) / 1_000_000 > PATIENCE_MS) break
             try {
                 val image = shoot(context, capture)
-                val shot = withContext(Dispatchers.Default) { image.use { upright(it, if (night) NIGHT_SIDE else MERGED_SIDE) } }
+                val shot = withContext(Dispatchers.Default) { image.use { upright(it, side) } }
                 // The first shot sets the size. One that differs can't be lined up with it.
                 if (shots.isEmpty() || (shot.width == shots[0].width && shot.height == shots[0].height)) shots += shot
                 else break
@@ -273,6 +300,7 @@ internal object CameraQuality {
                 val merged = NightMerge.merge(w, h, shots.size) { n -> IntArray(w * h).also { shots[n].getPixels(it, 0, w, 0, 0, w, h) } }
                 val pixels = merged.pixels
                 if (!night) NightMerge.clean(w, h, pixels, merged.grain)
+                NightMerge.neutral(pixels)
                 NightMerge.brighten(pixels)
                 Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
             } catch (e: OutOfMemoryError) {

@@ -315,6 +315,38 @@ internal object NightMerge {
         }
     }
 
+    /**
+     * Takes some of the lamp's colour out of a dim photo, in place. Pale walls and paper show what colour the light is,
+     * so only light, nearly grey areas are asked, and there have to be plenty of them. Skin is too colourful to count.
+     * It goes part of the way and no further than a few percent: a warm room should still feel warm.
+     */
+    fun neutral(p: IntArray) {
+        val seen = LongArray(256)
+        for (i in p.indices step 7) seen[lightOf(p[i]).roundToInt().coerceIn(0, 255)]++
+        val from = quantile(seen, 0.6)
+        var r = 0L; var g = 0L; var b = 0L; var n = 0; var all = 0
+        for (i in p.indices step 7) {
+            val c = p[i]
+            if (lightOf(c) < from) continue
+            all++
+            val cr = c shr 16 and 255; val cg = c shr 8 and 255; val cb = c and 255
+            val most = maxOf(cr, cg, cb)
+            if (most > 250 || most - minOf(cr, cg, cb) > most * 0.22f) continue
+            r += cr; g += cg; b += cb; n++
+        }
+        if (all == 0 || n < all * 0.25) return
+        val grey = (r + g + b) / 3f
+        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.6f).coerceIn(0.92f, 1.08f)
+        val table = listOf(fix(r), fix(g), fix(b)).map { k -> IntArray(256) { byte(it * k) } }
+        val row = 4096
+        rows((p.size + row - 1) / row) { y ->
+            for (i in y * row until minOf(p.size, (y + 1) * row)) {
+                val c = p[i]
+                p[i] = (255 shl 24) or (table[0][c shr 16 and 255] shl 16) or (table[1][c shr 8 and 255] shl 8) or table[2][c and 255]
+            }
+        }
+    }
+
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
     private const val LIFT_TO = 0.77f
     private const val MOST_LIFT = 2.8f
@@ -372,9 +404,11 @@ internal object NightMerge {
                     val l = maxOf(0, x - gap); val r = minOf(w - 1, x + gap)
                     fun sq(a: Int, b: Int): Float { val d = detail(a, b).toFloat(); return d * d }
                     val here = detail(x, y)
-                    val power = (sq(l, up) + sq(x, up) + sq(r, up) + sq(l, y) + here.toFloat() * here + sq(r, y) + sq(l, dn) + sq(x, dn) + sq(r, dn)) / 9
+                    val power = (sq(l, up) + sq(x, up) + sq(r, up) + sq(l, y) + here.toFloat() * here + sq(r, y) + sq(l, dn) + sq(x, dn) + sq(r, dn) +
+                        sq(maxOf(0, x - 2 * gap), y) + sq(minOf(w - 1, x + 2 * gap), y) + sq(x, maxOf(0, y - 2 * gap)) + sq(x, minOf(h - 1, y + 2 * gap))) / 13
                     val real = if (power <= limit) 0f else (power - limit) / power
-                    val gain = maxOf(leave, real) + extra * real * real
+                    // Only what is surely an edge is made crisper, or leftover grain would turn into specks.
+                    val gain = maxOf(leave, real) + extra * real * real * real * real
                     sum[y * w + x] += (here * gain).roundToInt()
                 }
             }

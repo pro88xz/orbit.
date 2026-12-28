@@ -421,7 +421,7 @@ private fun CameraCapture(state: OrbitState) {
             photoStep = "Hold still"
             PhotoWork.launch {
                 val saved = try {
-                    val shots = CameraQuality.takeShots(app, imageCapture, night)
+                    val shots = CameraQuality.takeShots(app, camera, imageCapture, night)
                     photoStep = "Finishing your photo"
                     CameraQuality.finish(app, shots, stamp(), night) != null
                 } catch (e: CancellationException) {
