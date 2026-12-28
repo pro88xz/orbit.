@@ -397,6 +397,10 @@ internal fun NearbyGate(
                 Text("Nearby is opt-in and only uses a coarse, city-level area.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
                 Button(onClick = onNeedSignIn, colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)) { Text("Log in") }
             }
+            Ages.limited -> {
+                Text("Nearby is for people $GROWN_UP and over", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("It opens by itself when you are old enough. Your own videos never show a place.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            }
             !optedIn -> {
                 Text("Nearby is off", color = OrbitBone, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Turn on Nearby to share a coarse area and see videos from around you. Exact location is never stored.", color = NearbyMuted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))

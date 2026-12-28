@@ -587,6 +587,7 @@ private fun LiveRoomPage(
                             },
                             onSeat = {
                                 if (!signedIn) onNeedSignIn()
+                                else if (Ages.limited) Notice.show("Joining on camera is for people $GROWN_UP and over")
                                 else scope.launch {
                                     if (ui.role == LiveRole.Cohost || mySeat == LiveGuestStatus.Requested) {
                                         val seat = follower.feed.value.me.seatId

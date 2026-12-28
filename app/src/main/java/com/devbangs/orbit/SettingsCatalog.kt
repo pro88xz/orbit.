@@ -22,6 +22,7 @@ internal object SettingsCatalog {
         SettingEntry("standing", "Account", "Account standing", "account standing warnings removed appeal rules paused", "standing"),
         SettingEntry("password", "Account", "Password", "password change", "account"),
         SettingEntry("sign_in_methods", "Account", "Signed in with", "email google sign in", "account"),
+        SettingEntry("birthday", "Account", "Date of birth", "date of birth birthday age under 18", "birthday"),
         SettingEntry("delete", "Account", "Delete account", "delete account", "account"),
         SettingEntry("private_account", "Visibility", "Private account", "private account", "private_account"),
         SettingEntry("blocked", "Visibility", "Blocked accounts", "blocked muted accounts", "blocked"),
@@ -38,8 +39,9 @@ internal object SettingsCatalog {
         SettingEntry("data_saver", "Cache & mobile", "Data Saver", "data saver mobile", "data_saver"),
         SettingEntry("review", "Support & about", "Review reports", "review reports appeals", "review"),
         SettingEntry("help", "Support & about", "Help Centre", "help support", "help"),
-        SettingEntry("privacy_policy", "Support & about", "Privacy Centre", "privacy centre policy", "privacy_policy"),
-        SettingEntry("terms", "Support & about", "Terms and policies", "terms policies", "terms"),
+        SettingEntry("rules", "Support & about", "Community rules", "community rules guidelines allowed not allowed", "rules"),
+        SettingEntry("privacy_policy", "Support & about", "Privacy", "privacy centre policy data what orbit keeps", "privacy_policy"),
+        SettingEntry("terms", "Support & about", "Terms", "terms policies conditions", "terms"),
         SettingEntry("logout", "Login", "Log out", "log out sign out", "logout"),
         SettingEntry("signin", "Login", "Log in", "log in sign in", "signin")
     )
@@ -50,7 +52,7 @@ internal object SettingsCatalog {
         "who_comment", "who_message", "liked_visibility",
         "notifications", "playback", "download_mark", "display", "accessibility", "location",
         "storage", "data_saver",
-        "review", "help", "privacy_policy", "terms",
+        "review", "help", "rules", "privacy_policy", "terms",
         "logout", "signin"
     )
 

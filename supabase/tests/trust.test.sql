@@ -42,6 +42,8 @@ insert into auth.users (email, raw_user_meta_data)
   select u, jsonb_build_object('username', u) from unnest(array['ama', 'ben', 'cal', 'dee', 'rev', 'zed']) u;
 insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
+-- Most of these tests are about grown-ups who were here before anyone asked. The ages section has its own people.
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select date 'infinity' $$;
 
 select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
 \echo '— phone alerts'
@@ -184,6 +186,153 @@ select t.take() \gset x_
 delete from public.live_streams where room_name like 'room-alert-%';
 select public.purge_account(t.id('kai')), public.purge_account(t.id('lea'));
 delete from auth.users where email in ('kai', 'lea', 'moe');
+
+\echo '— ages'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u;
+create function t.years(p int, p_days int default 0) returns date language sql stable as $$ select (current_date - make_interval(years => p) + make_interval(days => p_days))::date $$;
+create function t.born(p text) returns date language sql security definer as $$ select born from public.birth_dates where user_id = t.id(p) $$;
+create function t.live(p text) returns uuid language plpgsql as $$ declare r uuid; begin
+  insert into public.live_streams (host_id, host_handle, room_name, title) values (t.id(p), 'x', 'age-' || p || random(), 'Hi') returning id into r; return r; end $$;
+create function t.nearby(p text) returns boolean language sql security definer as $$ select nearby_opt_in from public.user_privacy_settings where user_id = t.id(p) $$;
+grant execute on all functions in schema t to public;
+
+select t.ok(public.age_group_on(date '2008-02-29', date '2026-02-28') = 'teen' and public.age_group_on(date '2008-02-29', date '2026-03-01') = 'adult', 'a birthday on 29 February');
+select t.ok(public.age_group_on(date '2013-06-10', date '2026-06-09') = 'child' and public.age_group_on(date '2013-06-10', date '2026-06-10') = 'teen', 'thirteen on the day itself');
+select t.ok(public.age_group_on(date '2008-06-10', date '2026-06-09') = 'teen' and public.age_group_on(date '2008-06-10', date '2026-06-10') = 'adult', 'eighteen on the day itself');
+
+select t.be(null);
+select t.refused(format('select public.set_birth_date(%L)', t.years(30)), 'a date of birth while signed out');
+select t.be('old');
+select t.ok(t.count('select * from public.my_age()') = 0, 'not asked yet');
+select t.says(format('select public.set_birth_date(%L)', current_date + 1), 'That date doesn''t look right%', 'born tomorrow');
+select t.says(format('select public.set_birth_date(%L)', t.years(130)), 'That date doesn''t look right%', 'born 130 years ago');
+select t.refused('select public.set_birth_date(null)', 'no date at all');
+select t.ok(public.set_birth_date(t.years(30)) = 'adult' and public.set_birth_date(t.years(30)) = 'adult', 'telling it twice is fine');
+select t.says(format('select public.set_birth_date(%L)', t.years(40)), 'Your date of birth is already saved%', 'a different one the second time');
+select t.refused('select * from public.birth_dates', 'reading the dates');
+select t.refused(format('select public.age_group(%L)', t.id('teen')), 'asking how old someone is');
+select t.refused(format('select public.limited_by_age(%L)', t.id('teen')), 'asking whether someone is limited');
+select t.refused('select * from public.accounts_to_close()', 'seeing whose account is closing');
+select t.refused(format('select public.settle_birth_date(%L, true)', t.id('old')), 'answering your own correction');
+
+-- Set up the way it was before the question: everything open, Nearby on, a video with a place, a live running.
+select t.be('teen');
+update public.user_privacy_settings set nearby_opt_in = true where user_id = t.id('teen');
+select public.set_nearby_location('ebz9k', 'Freetown');
+select t.live('teen') as teen_live \gset
+select t.be('server');
+select t.post('teen', 'dance', 'public', 'ebz9kq') as teen_post \gset
+select t.be('old');
+update public.user_privacy_settings set nearby_opt_in = true where user_id = t.id('old');
+select t.ok(t.count('select * from public.nearby_posts(''ebz'') where caption = ''dance''') = 1, 'their video was nearby');
+select public.open_conversation(t.id('teen')) as chat \gset
+select id is not null as said from public.send_message(:'chat', 'hello') \gset
+select t.live('old') as old_live \gset
+
+select t.be('teen');
+select t.ok(public.set_birth_date(t.years(16)) = 'teen', 'a person of 16');
+select t.ok((select who_can_message = 'friends' and not nearby_opt_in from public.user_privacy_settings where user_id = t.id('teen')), 'their settings follow');
+select t.ok((select status = 'ended' from public.live_streams where id = :'teen_live'), 'and the live they were in is over');
+update public.user_privacy_settings set nearby_opt_in = true, who_can_message = 'everyone', hide_liked = true where user_id = t.id('teen');
+select t.ok((select who_can_message = 'friends' and not nearby_opt_in and hide_liked from public.user_privacy_settings where user_id = t.id('teen')), 'turning them back does nothing, and the rest still saves');
+select t.says('select t.live(''teen'')', 'Being on camera in a live is for people 18%', 'going live at 16');
+select t.says(format('insert into public.live_guests (stream_id, user_id, user_handle, status) values (%L, %L, ''x'', ''requested'')', :'old_live', t.id('teen')), 'Being on camera in a live is for people 18%', 'asking to join a stage at 16');
+select t.says('select public.set_nearby_location(''ebz9k'')', 'Nearby is for people 18%', 'sharing a place at 16');
+select t.says('select * from public.nearby_posts(''ebz'')', 'Nearby is for people 18%', 'browsing Nearby at 16');
+select t.says(format('select public.send_message(%L, ''hi'')', :'chat'), 'This person is not accepting messages%', 'answering a stranger at 16');
+select t.be('old');
+select t.ok(t.count('select * from public.nearby_posts(''ebz'') where caption = ''dance''') = 0, 'their video is nowhere near anymore');
+select t.ok(t.count('select * from public.posts where caption = ''dance''') = 1, 'and still on Orbit');
+select t.says(format('select public.send_message(%L, ''hello?'')', :'chat'), 'This person is not accepting messages%', 'a grown-up stranger writing on in an old chat');
+select t.ok(not public.can_message_user(t.id('teen')), 'and the app is told so');
+select t.be('pal');
+select public.set_birth_date(t.years(17)); select public.set_follow('teen', true);
+select t.refused(format('select public.open_conversation(%L)', t.id('teen')), 'following is not being friends');
+select t.be('teen'); select public.set_follow('pal', true);
+select t.ok((select id is not null from public.send_message(public.open_conversation(t.id('pal')), 'hey')), 'friends can write to each other');
+select t.be('server');
+select public.publish_video(t.id('teen'), 'later', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('teen') || '/later.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, 'ebz9kq', 'Freetown', 'public') is not null as posted \gset
+select t.ok(t.raw('select 1 from public.post_places pl join public.posts p on p.id = pl.post_id where p.author_id = t.id(''teen'')') = 0, 'a new video of theirs has no place either');
+
+-- Under 13
+select t.be('server');
+select t.post('kid', 'toys') as kid_post \gset
+select t.be('kid');
+select public.set_follow('old', true);
+select t.ok((select id is not null from public.post_comment('https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('teen') || '/dance.mp4', 'nice', null, 0)), 'a comment from before');
+select t.ok(public.set_birth_date(t.years(12)) = 'child', 'a person of 12');
+select t.ok((select age_group = 'child' and closes_at::date = current_date + 14 from public.my_age()), 'they see when their account goes');
+select t.says(format('select public.set_follow(%L, true)', 'pal'), 'Orbit accounts are for people aged 13%', 'following at 12');
+select t.refused('select t.live(''kid'')', 'going live at 12');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1, 'they still see their own video');
+select t.be('old');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 0, 'nobody else does');
+select t.ok(t.count('select username from public.orbit_profiles where username = ''kid''') = 0 and t.count('select * from public.public_profile(''kid'')') = 0, 'nor their profile');
+select t.ok(t.count('select id from public.comments where body = ''nice''') = 0, 'nor what they wrote');
+select t.be(null);
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 0, 'signed out neither');
+select t.be('server');
+select t.ok(t.count(format('select * from public.media_to_move(%L) where make_private', t.id('kid'))) = 1, 'the file leaves the public folder');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'nothing is deleted on the first day');
+update public.birth_dates set told_at = now() - interval '13 days' where user_id = t.id('kid');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'nor on the thirteenth');
+update public.birth_dates set told_at = now() - interval '15 days' where user_id = t.id('kid');
+select t.ok((select array_agg(id) = array[t.id('kid')] from public.accounts_to_close()), 'after fourteen it is that account and no other');
+select t.be('kid');
+select t.ok(public.fix_birth_date(t.years(12, 5)) = 'child', 'being a few days younger is taken at their word');
+select t.be('server');
+select t.ok(t.count('select * from public.accounts_to_close()') = 1, 'and buys no time');
+
+-- Corrections
+select t.be('kid');
+select t.says(format('select public.fix_birth_date(%L, ''oops'')', t.years(20)), 'Say in a few words%', 'a correction without a reason');
+select t.ok(public.fix_birth_date(t.years(20), 'I typed the wrong year, sorry') = 'asked', 'asking a person');
+select t.refused(format('select public.fix_birth_date(%L, ''and again, please'')', t.years(21)), 'asking twice at once');
+select t.ok((select age_group = 'child' and wanted = t.years(20) and closes_at is null from public.my_age()), 'nothing changes yet, and nothing is deleted while they wait');
+select t.ok(t.count('select * from public.my_standing()') = 0, 'it is not a penalty');
+select t.be('server');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'the deleting waits too');
+select t.be('rev');
+select id as ask, snapshot from public.review_appeals() where action = 'age' \gset
+select t.ok(:'snapshot' = 'First said 11 years old. Now says 20.', 'a reviewer sees ages, not dates');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1, 'and can look at the account');
+select public.review_answer_appeal(:'ask', false, '');
+select t.be('kid');
+select t.ok((select age_group = 'child' and wanted is null and closes_at > now() + interval '2 days' from public.my_age()), 'turned down: three days left, not none');
+select t.says(format('select public.fix_birth_date(%L, ''please look again'')', t.years(20)), 'A person looked at this in the last week%', 'asking again straight away');
+select t.be('server'); update public.birth_dates set asked_at = now() - interval '8 days' where user_id = t.id('kid');
+select t.be('kid'); select t.ok(public.fix_birth_date(t.years(20), 'please look again') = 'asked', 'a week later is fine');
+select t.be('rev');
+select id as ask from public.review_appeals() where action = 'age' \gset
+select public.review_answer_appeal(:'ask', true, '');
+select t.be('old');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1 and t.count('select * from public.public_profile(''kid'')') = 1, 'accepted: they are back');
+select t.be('kid');
+select t.ok((select age_group = 'adult' from public.my_age()) and t.count('select * from public.notifications where kind = ''age''') = 2, 'and were told both times');
+select t.be('teen');
+select t.ok(public.fix_birth_date(t.years(19), 'I am nineteen really') = 'asked' and (select age_group = 'teen' from public.my_age()), 'lifting a limit always needs a person');
+select t.be('old');
+select t.ok(public.fix_birth_date(t.years(17)) = 'teen' and not t.nearby('old'), 'a stricter one counts at once');
+
+-- Accounts that never answered
+select t.be('late');
+select t.ok(t.live('late') is not null and public.can_message_user(t.id('ben')), 'before the day, nothing changes for them');
+select t.be('server');
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select current_date $$;
+insert into public.birth_dates (user_id, born) values (t.id('ben'), '1990-01-01');
+select t.be('late');
+select t.says('select t.live(''late'')', 'Add your date of birth%', 'from that day, going live without an answer');
+select t.ok(not public.can_message_user(t.id('ben')), 'and strangers have to wait');
+select t.ok(public.set_birth_date(t.years(25)) = 'adult', 'then they answer');
+select t.ok(public.can_message_user(t.id('ben')) and t.live('late') is not null, 'answering opens it all');
+select t.be('server');
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select date 'infinity' $$;
+delete from public.birth_dates where user_id = t.id('ben');
+select public.purge_account(t.id(u)) from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u;
+select t.ok(t.raw('select 1 from public.birth_dates') = 0, 'a deleted account leaves no date behind');
+delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u);
+delete from auth.users where email = any (array['old', 'teen', 'pal', 'kid', 'late']);
 
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
@@ -598,6 +747,13 @@ select public.live_stop_helping(:'sl'); select t.ok(public.live_sync(:'sl')->'de
 select t.be('dee'); select public.live_mod('cal', true); select public.live_mod('ben', true); select public.block_user('ben', true); select t.ok(public.my_live_rules()->'mods' @> '[{"handle": "cal"}]' and jsonb_array_length(public.my_live_rules()->'mods') = 1, 'blocking a moderator takes the job away'); select t.refused($$select public.live_mod('ben', true)$$, 'choosing someone you blocked'); select public.block_user('ben', false);
 select t.be('server'); insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, until_at) values (t.id('cal'), 'person', t.id('cal'), 'suspend', 'scam', now() + interval '1 day');
 select t.be('cal'); select t.ok(public.live_sync(:'sl')->'desk' is null, 'an account that is paused can''t moderate'); select t.be('server'); delete from public.moderation_actions where subject_id = t.id('cal');
+insert into public.birth_dates (user_id, born) values (t.id('cal'), current_date - interval '12 years');
+select t.be('cal'); select t.refused(format('select public.live_mute(%L, t.id(%L), 5)', :'sl', 'ben'), 'moderating from an account that is closed for its age');
+select t.be('dee'); select t.refused($$select public.live_mod('cal', true)$$, 'choosing one as a moderator');
+select t.be('server'); update public.birth_dates set born = current_date - interval '15 years' where user_id = t.id('cal'); delete from public.live_mutes where user_id = t.id('cal'); select t.breathe();
+select t.be('cal'); select public.live_mute(:'sl', t.id('ben'), 5); select public.live_mute(:'sl', t.id('ben'), 0); select t.ok(public.live_say(:'sl', gen_random_uuid(), 'still here')->>'state' = 'shown', 'someone of 15 may watch, comment and moderate');
+select t.refused(format('insert into public.live_guests (stream_id, user_id, user_handle) values (%L, t.id(%L), %L)', :'sl', 'cal', 'x'), 'but not be on camera');
+select t.be('server'); delete from public.birth_dates where user_id = t.id('cal'); select t.breathe();
 do $$ begin for n in 1..30 loop insert into auth.users (email, raw_user_meta_data) values ('mod' || n, jsonb_build_object('username', 'mod' || n)); end loop; end $$;
 select t.be('dee'); do $$ begin for n in 1..29 loop perform public.live_mod('mod' || n, true); end loop; end $$; select t.says($$select public.live_mod('mod30', true)$$, 'You can have up to 30%', 'a 31st moderator'); select t.ok(jsonb_array_length(public.live_mod('mod29', true)->'mods') = 30, 'thirty is fine');
 do $$ begin for n in 1..199 loop perform public.live_word('w' || n || 'x', true); end loop; end $$; select t.says($$select public.live_word('one more', true)$$, 'You can block up to 200%', 'a 201st word');

@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Comfort.load(this)
         Alerts.load(this)
+        Ages.load(this)
         if (savedInstanceState == null) follow(intent)
         // Finished videos and added sounds left by a run that was cut short. Only once, as Orbit starts: later on, this
         // screen can open again while one of them is in use.
@@ -598,6 +599,12 @@ private fun OrbitApp() {
         }
     }
     LaunchedEffect(Unit) { Alerts.keepFresh(context) }
+    var ageAsked by remember { mutableStateOf(Ages.known(context)) }
+    LaunchedEffect(Unit) {
+        launch { kotlinx.coroutines.delay(5000); ageAsked = true }
+        Ages.check(context)
+        ageAsked = true
+    }
     LaunchedEffect(Alerts.tapped) {
         val alert = Alerts.tapped ?: return@LaunchedEffect
         followAlert(context, state, alert)
@@ -653,6 +660,23 @@ private fun OrbitApp() {
             if (showLaunch) {
                 LaunchScreen()
                 return@Surface
+            }
+            if (onboarded && signedIn) {
+                val age = Ages.mine
+                // A new sign-in waits a moment for the server, so the question isn't dropped on top of the feed.
+                if (age == null && !Ages.asking && !ageAsked) { LaunchScreen(); return@Surface }
+                if (age?.group == "child") {
+                    ClosedAccountScreen(age, { Auth.signOut(context); activity.recreate() }, { Auth.forget(context); activity.recreate() })
+                    return@Surface
+                }
+                if (Ages.asking) {
+                    OrbitTheme(true) { AgeSteps({ Ages.tell(context, it) }, null, null, "Log out") { Auth.signOut(context); activity.recreate() } }
+                    return@Surface
+                }
+                if (Ages.tellTeen) {
+                    OrbitTheme(true) { TeenPage { Ages.tellTeen = false } }
+                    return@Surface
+                }
             }
             if (onboarded && needsUsername(activity)) {
                 UsernameScreen { activity.recreate() }
@@ -729,6 +753,7 @@ private fun OrbitApp() {
                             LiveDiscoverySheet(
                                 streams = state.liveCatalog,
                                 signedIn = signedIn,
+                                mayHost = !Ages.limited,
                                 onClose = { state.liveDiscoveryOpen = false },
                                 onGoLive = { state.liveDiscoveryOpen = false; state.liveStudioOpen = true },
                                 onOpen = { stream ->
@@ -784,6 +809,8 @@ private fun OrbitApp() {
         }
     }
     }
+    // Over everything, because people read these before they have an account too.
+    Legal.open?.let { doc -> OrbitTheme(if (signedIn && !Ages.asking) themedDark else true) { LegalScreen(doc) { Legal.open = null } } }
 }
 
 // Design tokens: shape and type used across every screen.
@@ -852,7 +879,7 @@ private fun HomeScreen(state: OrbitState) {
             if (state.feed == FEED_ORBIT && signedIn) {
                 YourOrbitPrivacyChip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
             }
-            if (state.feed == FEED_NEARBY) {
+            if (state.feed == FEED_NEARBY && !Ages.limited) {
                 NearbyLoader(state)
                 NearbyLocationPill(
                     state,

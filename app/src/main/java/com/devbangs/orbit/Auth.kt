@@ -225,6 +225,7 @@ internal object Auth {
     fun signOut(c: Context) {
         // While the sign-in still works, so the server can take this phone off the list.
         Alerts.loggedOut(c)
+        Ages.forget(c)
         // The next person to sign in here has their own list.
         prefs(c).edit().remove("blocked").remove("muted").remove("blocks_waiting").apply()
         prefs(c).edit().apply {
@@ -249,7 +250,12 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     var fieldErrors by remember { mutableStateOf(AuthFieldErrors()) }
     var resetMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var born by remember { mutableStateOf<Birthday?>(null) }
     val mode = create
+    if (mode == true && born == null) {
+        OrbitTheme(true) { AgeSteps({ born = it; null }, { onDone(false) }, { create = null }, "Just watch") {} }
+        return
+    }
     androidx.activity.compose.BackHandler(mode != null || resetMode) {
         if (resetMode) { resetMode = false; message = null } else { create = null; message = null; fieldErrors = AuthFieldErrors() }
     }
@@ -268,6 +274,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         if (errors.any) return
         busy = true; message = null
         scope.launch {
+            born?.takeIf { mode }?.let { Ages.wait(context, email, it) }
             message = Auth.submit(context, mode, email, password, username)
             busy = false
             if (message == null) {
@@ -326,7 +333,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
             horizontalAlignment = if (mode == null) Alignment.CenterHorizontally else Alignment.Start
         ) {
             if (mode == null) {
-                Spacer(Modifier.height(screen * .5f))
+                Spacer(Modifier.height(screen * .4f))
                 OrbitWordmark(height = 44.dp, onDark = true)
                 Spacer(Modifier.height(8.dp))
                 Text("Original videos only.", color = OrbitBone, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -340,6 +347,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 message?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
                 TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
+                OrbitTheme(true) { AgreeLine(Modifier.padding(top = 8.dp), TextAlign.Center) }
             } else if (resetMode) {
                 Text(
                     "\u2190", color = OrbitBone, fontSize = 26.sp,

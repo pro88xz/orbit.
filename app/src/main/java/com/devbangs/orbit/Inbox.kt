@@ -226,6 +226,7 @@ internal fun InboxScreen(state: OrbitState) {
                             n, now, post?.videoUrl, post?.coverMs, following,
                             onOpen = {
                                 if (n.kind == "penalty") { state.settingsPage = "standing"; state.settingsOpen = true }
+                                else if (n.kind == "age") { state.settingsPage = "birthday"; state.settingsOpen = true }
                                 else if (n.kind == "report") Unit
                                 else if (post != null) openVideo(post) else state.openProfile(n.actorHandle, deviceHandle(context))
                             },

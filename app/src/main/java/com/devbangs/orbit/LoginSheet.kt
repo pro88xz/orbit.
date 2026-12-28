@@ -38,8 +38,13 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
     var fieldErrors by remember { mutableStateOf(AuthFieldErrors()) }
     var resetMode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var born by remember { mutableStateOf<Birthday?>(null) }
     val mode = create
     val c = OrbitTheme.colors
+    if (mode == true && born == null) {
+        AgeSteps({ born = it; null }, onClose, { create = null }, "Just watch") {}
+        return
+    }
     fun back() { if (resetMode) { resetMode = false; message = null } else if (mode == null) onClose() else { create = null; message = null; fieldErrors = AuthFieldErrors() } }
     BackHandler { back() }
 
@@ -51,6 +56,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         if (errors.any) return
         busy = true; message = null
         scope.launch {
+            born?.takeIf { mode }?.let { Ages.wait(context, email, it) }
             message = Auth.submit(context, mode, email, password, username)
             busy = false
             if (message == null) {
