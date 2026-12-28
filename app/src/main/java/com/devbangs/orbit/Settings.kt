@@ -745,7 +745,7 @@ private fun InfoDetail(body: String) {
 }
 
 @Composable
-private fun OrbitSwitch(on: Boolean) {
+internal fun OrbitSwitch(on: Boolean) {
     val c = OrbitTheme.colors
     Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) c.ink else c.line).padding(2.dp)) {
         Box(

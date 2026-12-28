@@ -66,6 +66,10 @@ Until the function is deployed, the app shows a clear error instead of publishin
 
 `supabase/tests/run.sh` builds an empty Postgres and tries what people must not be able to do. The Supabase setup workflow runs it first, and only touches the live project if it passes.
 
+### One change to the server at a time
+
+A pull request that touches `supabase/` lays its whole schema over the live database when it opens. `supabase/alone.sh` stops it before that if another open pull request changes the server too and isn't part of this one, or if main has moved on. To carry on, merge one into the other, or finish the first one.
+
 ### Reviewers
 
 Reports are reviewed in the app, under Settings, by people on the reviewers list. To add someone: **Actions → Orbit reviewers → Run workflow**, then type their username.
