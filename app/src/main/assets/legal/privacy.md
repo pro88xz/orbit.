@@ -1,6 +1,6 @@
 # Privacy
 
-What Orbit keeps about you, why, who else is involved, and how to make it go away. Last changed on 28 December 2026.
+What Orbit keeps about you, why, who else is involved, and how to make it go away. MEBS Software runs Orbit and answers for all of it. Last changed on 28 December 2026.
 
 ## The short version
 
@@ -67,7 +67,7 @@ If you are a parent and your child under 13 has an account, write to us or press
 
 ## Reach us
 
-Anything about your data, or a child's account: mebssoftware9@gmail.com
+MEBS Software, for anything about your data or a child's account: mebssoftware9@gmail.com
 
 ## When this page changes
 

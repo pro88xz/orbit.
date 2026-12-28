@@ -1,6 +1,6 @@
 # Terms
 
-These are the rules between you and Orbit. We wrote them to be read. Last changed on 28 December 2026.
+Orbit is made and run by MEBS Software. These are the rules between you and us, and we wrote them to be read. Last changed on 28 December 2026.
 
 ## Who can have an account
 
@@ -47,7 +47,7 @@ Nothing here takes away rights that the law where you live gives you.
 
 ## Reach us
 
-Questions about these terms, or anything else: mebssoftware9@gmail.com
+MEBS Software, for questions about these terms or anything else: mebssoftware9@gmail.com
 
 ## When these terms change
 

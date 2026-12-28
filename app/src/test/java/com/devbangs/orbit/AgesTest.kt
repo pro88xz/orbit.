@@ -62,6 +62,7 @@ class AgesTest {
         assertEquals(1, LegalDoc.entries.map { d -> Regex("[\\w.-]+@[\\w.-]+\\w").findAll(text(d)).map { it.value }.toList().also { assertTrue("${d.name} has no address", it.isNotEmpty()) } }.flatten().distinct().size)
         assertTrue("never longer than 30 days" in text(LegalDoc.Privacy) && "deleted_at > now() - interval '30 days'" in schema)
         assertTrue("up to a day" in text(LegalDoc.Privacy) && "max-age=86400" in file("src/main/java/com/devbangs/orbit/SupabaseApi.kt"))
+        listOf(LegalDoc.Terms, LegalDoc.Privacy).forEach { assertTrue("who runs Orbit", "MEBS Software" in text(it)) }
         assertTrue("13 or older" in text(LegalDoc.Terms)); assertTrue("aged 13 and over" in text(LegalDoc.Rules))
         // Everything a person can report has a rule to go with it.
         val rule = mapOf(
