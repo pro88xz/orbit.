@@ -51,6 +51,24 @@ is "$([ "$(status "$url")" = 200 ] && echo open || echo shut)" shut "the bare ad
 rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":true}"; rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}"
 is "$(status "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Range: bytes=0-99")" 206 "a friend can play it, in pieces"
 curl -s -o /dev/null -D - "$url" "${PUB[@]}" -H "Authorization: Bearer $TB" | grep -i "^cache-control\|^cf-cache" || true
+# An alert, all the way: a message queues it, the database nudges send-alerts, Google is asked, and because this phone is made
+# up Google says so and Orbit forgets it. Only the whole chain working makes the phone disappear.
+have() { curl -fsS "$SUPABASE_URL/rest/v1/$1&limit=5" "${ADMIN[@]}" | jq length; }
+rpc "$TA" register_phone '{"p_token":"ci-this-is-not-a-real-phone-0123456789"}' >/dev/null
+is "$(have "phone_devices?select=token&user_id=eq.$IA")" 1 "a phone can ask for alerts"
+c=$(status "$SUPABASE_URL/rest/v1/phone_devices?select=token" "${PUB[@]}" -H "Authorization: Bearer $TA")
+is "$([ "$c" -ge 400 ] && echo no)" no "nobody can read phone addresses"
+chat=$(rpc "$TB" open_conversation "{\"p_other\":\"$IA\"}" | jq -r .)
+rpc "$TB" send_message "{\"p_conversation\":\"$chat\",\"p_body\":\"automatic check\"}" | jq -e .id >/dev/null
+# Nobody pokes the sender by hand here. The database has to do it by itself.
+if [ "${HAS_ALERT_KEY:-false}" = true ]; then
+  for _ in $(seq 20); do [ "$(have "phone_devices?select=token&user_id=eq.$IA")" = 0 ] && break; sleep 2; done
+  is "$(have "phone_devices?select=token&user_id=eq.$IA") $(have "alerts_due?select=id&recipient_id=eq.$IA")" "0 0" "an alert travels all the way to Google"
+else
+  is "$(have "alerts_due?select=id&recipient_id=eq.$IA")" 1 "an alert waits for the key"
+  echo "::warning title=Phone alerts are not on yet::Everything is ready except the secret FIREBASE_SERVICE_ACCOUNT."
+fi
+is "$(status -X POST "$SUPABASE_URL/functions/v1/send-alerts" -d '{}')" 202 "calling the sender without an account does no harm"
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
 # The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file
