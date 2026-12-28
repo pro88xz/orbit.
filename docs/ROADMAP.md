@@ -21,7 +21,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 - [ ] Age step at sign-up, with limits on Live, Nearby and messages for younger people
 - [ ] Proper terms, privacy and community rules
-- [ ] Limits on how fast an account can comment, message, follow and report
+- [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [ ] Originality checked on the server too, not only by the app
 
 ## Stage 3: Nothing that pretends

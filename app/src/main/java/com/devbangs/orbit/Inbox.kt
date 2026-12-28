@@ -106,9 +106,10 @@ internal fun InboxScreen(state: OrbitState) {
             state.pendingChatHandle = null
             return@LaunchedEffect
         }
-        val cid = SupabaseApi.openConversation(context, otherId)
+        val chat = SupabaseApi.openConversation(context, otherId)
+        val cid = chat.got
         if (cid == null) {
-            Notice.show("This person isn't accepting messages from you")
+            Notice.show(chat.refusal ?: "Couldn't open that chat. Try again.")
             state.pendingChatHandle = null
         } else {
             open = ConversationPreview(cid, otherId, handle, "", "", false)
@@ -421,12 +422,13 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
         failedText = null
         stickToBottom = true
         scope.launch {
-            val sent = SupabaseApi.sendMessage(context, thread.id, text)
+            val answer = SupabaseApi.sendMessage(context, thread.id, text)
+            val sent = answer.got
             sending = false
             if (sent == null) {
                 messages = messages.filter { it.id != local.id }
                 failedText = text
-                Notice.show("Couldn't send that message")
+                Notice.show(answer.refusal ?: "Couldn't send that message")
             } else {
                 messages = messages.map { if (it.id == local.id) sent else it }
             }

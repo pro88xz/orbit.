@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -104,7 +105,7 @@ internal object CameraQuality {
     /** Shots merged into one photo in dim light. More help less and less, and take longer to hold still for. */
     private const val SHOTS = 5
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
-    private const val DIM_LIFT = 1.4f
+    private const val DIM_LIFT = 0.7f
     private const val PATIENCE_MS = 3_000L
     private const val FULL_SIDE = 2160
     private const val SMALL_SIDE = 1440
@@ -166,12 +167,38 @@ internal object CameraQuality {
             ?.filter { it.upper == 30 && it.lower >= 10 }?.minByOrNull { abs(it.lower - 15) }
     }.getOrNull()
 
-    /** Photos at the largest size the camera offers other apps. */
+    /** What this phone's camera offers, for the file names of a test build. */
+    @Volatile private var offered = ""
+    @Volatile private var given = ""
+
+    /** Photos at the largest size the camera offers other apps, up to about 16 megapixels: more would only be shrunk again. */
     fun photoCapture(): ImageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
         .setJpegQuality(95)
-        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build())
+        .setResolutionSelector(
+            ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .setResolutionFilter { sizes, _ ->
+                    val bySize = sizes.sortedByDescending { it.width.toLong() * it.height }
+                    offered = bySize.firstOrNull()?.let { "${it.width}x${it.height}" } ?: "none"
+                    val fits = bySize.filter { it.width.toLong() * it.height <= 17_000_000L }
+                    fits + (bySize - fits.toSet())
+                }.build()
+        )
         .build()
+
+    /** Test builds only: what the camera said, so a photo's details can answer what a screenshot can't. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun facts(camera: Camera?, night: Boolean, capture: ImageCapture): String = runCatching {
+        val info = Camera2CameraInfo.from(camera!!.cameraInfo)
+        val map = info.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val jpeg = map?.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height }
+        val abilities = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+        val raw = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in abilities
+        val level = info.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+        val chosen = capture.resolutionInfo?.resolution
+        "_t5_${Build.MODEL}_jpeg${jpeg?.width}x${jpeg?.height}_offered${offered}_chose${chosen?.width}x${chosen?.height}_got${given}_level${level}_raw${if (raw) 1 else 0}_night${if (night) 1 else 0}"
+            .replace(Regex("[^A-Za-z0-9_-]"), "")
+    }.getOrDefault("_t5_nofacts")
 
     private fun effort(result: TotalCaptureResult): Double? {
         val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
@@ -222,7 +249,7 @@ internal object CameraQuality {
 
     /**
      * Phones smooth each shot to hide its grain, and fine texture goes with it. Merging removes grain by itself, so
-     * for those shots the phone is asked to leave the picture alone.
+     * for those shots the phone is asked to go easy. Asking for less than FAST brought coloured blotches on a real phone.
      */
     @OptIn(ExperimentalCamera2Interop::class)
     private suspend fun askForPlainShots(context: Context, camera: Camera, on: Boolean) {
@@ -232,8 +259,7 @@ internal object CameraQuality {
                 val info = Camera2CameraInfo.from(camera.cameraInfo)
                 val smoothing = info.getCameraCharacteristic(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: IntArray(0)
                 val edges = info.getCameraCharacteristic(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: IntArray(0)
-                listOf(CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL, CameraMetadata.NOISE_REDUCTION_MODE_FAST).firstOrNull { it in smoothing }
-                    ?.let { options.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, it) }
+                if (CameraMetadata.NOISE_REDUCTION_MODE_FAST in smoothing) options.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
                 // The phone's own sharpening would draw outlines round the grain.
                 if (CameraMetadata.EDGE_MODE_OFF in edges) options.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
             }
@@ -276,6 +302,7 @@ internal object CameraQuality {
             try {
                 shots += shoot(context, capture).use { image ->
                     val bytes = image.planes[0].buffer
+                    given = "${image.width}x${image.height}"
                     Shot(ByteArray(bytes.remaining()).also { bytes.get(it) }, Rect(image.cropRect), image.imageInfo.rotationDegrees)
                 }
             } catch (e: CancellationException) {
@@ -371,7 +398,7 @@ internal object CameraQuality {
         } finally {
             opener.shutdown()
         }
-        if (!night) NightMerge.clean(w, h, merged.pixels, merged.grain)
+        if (!night) NightMerge.clean(w, h, merged.pixels, merged.grain, merged.thin)
         NightMerge.neutral(merged.pixels)
         NightMerge.brighten(merged.pixels)
         return Bitmap.createBitmap(merged.pixels, w, h, Bitmap.Config.ARGB_8888)

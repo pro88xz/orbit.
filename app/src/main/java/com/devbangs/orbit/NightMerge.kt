@@ -16,8 +16,12 @@ internal object NightMerge {
     private const val TILE = 64
     private const val FULL = 8
 
-    /** A merged picture, and how strong the grain left in it is: known from how the shots differ, so detail can't be mistaken for it. */
-    class Merged(val pixels: IntArray, val grain: Float?)
+    /**
+     * A merged picture, and how strong the grain left in it is: known from how the shots differ, so detail can't be
+     * mistaken for it. [thin] says, for each 16 by 16 part, how much grainier it is than the rest, because fewer shots
+     * reached it: the edges, and whatever moved.
+     */
+    class Merged(val pixels: IntArray, val grain: Float?, val thin: FloatArray? = null)
 
     /** One shot. Handed out a few rows at a time, so a full size one never has to be copied whole. */
     interface Shot : AutoCloseable {
@@ -26,6 +30,7 @@ internal object NightMerge {
     }
 
     private const val BAND = 32
+    private const val PART = 16
 
     private class Grey(val w: Int, val h: Int, val v: ByteArray) {
         fun at(x: Int, y: Int): Int = v[y * w + x].toInt() and 0xFF
@@ -118,7 +123,16 @@ internal object NightMerge {
             }
         }
         // Two grainy shots differ by more than either one's grain, and merging has already averaged most of it away.
-        return Merged(out, (grain / sqrt(2.0) / sqrt(count.toDouble())).toFloat())
+        val across = (w + PART - 1) / PART; val down = (h + PART - 1) / PART
+        val thin = FloatArray(across * down)
+        rows(down) { py ->
+            for (px in 0 until across) {
+                var sum = 0; var n = 0
+                for (y in py * PART until minOf(h, (py + 1) * PART) step 3) for (x in px * PART until minOf(w, (px + 1) * PART) step 3) { sum += weight[y * w + x]; n++ }
+                thin[py * across + px] = sqrt(count * FULL.toFloat() * n / sum).coerceIn(1f, 2.5f)
+            }
+        }
+        return Merged(out, (grain / sqrt(2.0) / sqrt(count.toDouble())).toFloat(), thin)
     }
 
     private inline fun bands(h: Int, crossinline work: (top: Int, rows: Int) -> Unit) =
@@ -283,7 +297,7 @@ internal object NightMerge {
     private val SPREAD = intArrayOf(1, 4, 6, 4, 1)
 
     /** How much of the grain measured between shots shows up as fine, medium and coarse detail. */
-    private val SHARE = floatArrayOf(2.0f, 1.0f, 0.5f, 0.3f)
+    private val SHARE = floatArrayOf(2.0f, 1.0f, 0.5f, 0.3f, 0.2f)
 
     /**
      * Takes the grain that is left out of [p], in place, and makes real edges a little crisper. The picture is split
@@ -291,7 +305,7 @@ internal object NightMerge {
      * clearly stronger is kept, so plain walls go smooth and edges stay. [grain] is what merging measured. Without
      * it, grain is guessed from the picture, which costs some fine texture.
      */
-    fun clean(w: Int, h: Int, p: IntArray, grain: Float? = null) {
+    fun clean(w: Int, h: Int, p: IntArray, grain: Float? = null, thin: FloatArray? = null) {
         if (w < 32 || h < 32) return
         val light = ShortArray(w * h)
         val cw = (w + 1) / 2; val ch = (h + 1) / 2
@@ -312,10 +326,20 @@ internal object NightMerge {
             }
         }
         for (plane in listOf(blue, red)) dropSpecks(cw, ch, plane)
-        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.7f, 1.1f, 0.5f, 0.1f), known = grain)
-        val none = FloatArray(4)
-        smooth(cw, ch, blue, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
-        smooth(cw, ch, red, levels = 3, strength = 1.8f, leave = 0f, crisp = none)
+        if (grain != null) dropSpecks(w, h, light)
+        // In near black only the grain of colour is seen, so it fades. The darkest skin is well above this.
+        rows(ch) { y ->
+            for (x in 0 until cw) {
+                val l = light[minOf(h - 1, 2 * y) * w + minOf(w - 1, 2 * x)].toFloat() / FINE
+                val keep = 0.4f + 0.6f * ((l - 6) / 18).coerceIn(0f, 1f)
+                blue[y * cw + x] = (blue[y * cw + x] * keep).roundToInt().toShort()
+                red[y * cw + x] = (red[y * cw + x] * keep).roundToInt().toShort()
+            }
+        }
+        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.25f, 0.7f, 0.4f, 0.1f), known = grain, thin = thin, part = PART)
+        val none = FloatArray(5)
+        smooth(cw, ch, blue, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
+        smooth(cw, ch, red, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
         rows(h) { y ->
             val fy = ((y - 0.5f) / 2).coerceIn(0f, ch - 1f)
             val t = fy.toInt(); val b = minOf(ch - 1, t + 1); val ky = fy - t
@@ -355,7 +379,7 @@ internal object NightMerge {
         }
         if (all == 0 || n < all * 0.25) return
         val grey = (r + g + b) / 3f
-        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.6f).coerceIn(0.92f, 1.08f)
+        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.75f).coerceIn(0.92f, 1.08f)
         val table = listOf(fix(r), fix(g), fix(b)).map { k -> IntArray(256) { byte(it * k) } }
         val row = 4096
         rows((p.size + row - 1) / row) { y ->
@@ -367,8 +391,8 @@ internal object NightMerge {
     }
 
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
-    private const val LIFT_TO = 0.68f
-    private const val MOST_LIFT = 2.8f
+    private const val LIFT_TO = 0.62f
+    private const val MOST_LIFT = 1.6f
 
     /**
      * Brings a dim photo up to a normal brightness, in place, now that there is no grain to bring up with it. Blacks
@@ -404,13 +428,12 @@ internal object NightMerge {
     /** Cameras have a few stuck pixels that always show one colour. One that stands out from everything round it is brought back in line. */
     private fun dropSpecks(w: Int, h: Int, v: ShortArray) {
         val was = v.copyOf()
-        rows(h - 2) { row ->
-            val y = row + 1
-            for (x in 1 until w - 1) {
+        rows(h) { y ->
+            for (x in 0 until w) {
                 val i = y * w + x
                 var least = Short.MAX_VALUE; var most = Short.MIN_VALUE
-                for (oy in -w..w step w) for (ox in -1..1) if (oy != 0 || ox != 0) {
-                    val near = was[i + oy + ox]
+                for (ny in maxOf(0, y - 1)..minOf(h - 1, y + 1)) for (nx in maxOf(0, x - 1)..minOf(w - 1, x + 1)) if (ny != y || nx != x) {
+                    val near = was[ny * w + nx]
                     if (near < least) least = near
                     if (near > most) most = near
                 }
@@ -419,7 +442,9 @@ internal object NightMerge {
         }
     }
 
-    private fun smooth(w: Int, h: Int, v: ShortArray, levels: Int, strength: Float, leave: Float, crisp: FloatArray, known: Float? = null) {
+    private fun smooth(w: Int, h: Int, v: ShortArray, levels: Int, strength: Float, leave: Float, crisp: FloatArray, known: Float? = null, thin: FloatArray? = null, part: Int = PART) {
+        val across = (w + part - 1) / part
+
         val sum = IntArray(w * h)
         var now = v
         for (level in 0 until levels) {
@@ -443,7 +468,9 @@ internal object NightMerge {
                     val here = detail(x, y)
                     val power = (sq(l, up) + sq(x, up) + sq(r, up) + sq(l, y) + here.toFloat() * here + sq(r, y) + sq(l, dn) + sq(x, dn) + sq(r, dn) +
                         sq(maxOf(0, x - 2 * gap), y) + sq(minOf(w - 1, x + 2 * gap), y) + sq(x, maxOf(0, y - 2 * gap)) + sq(x, minOf(h - 1, y + 2 * gap))) / 13
-                    val real = if (power <= limit) 0f else (power - limit) / power
+                    // Where fewer shots were merged, more of what looks like detail is grain.
+                    val most = if (thin == null) limit else thin[y / part * across + x / part].let { limit * it * it }
+                    val real = if (power <= most) 0f else (power - most) / power
                     // Only what is surely an edge is made crisper, or leftover grain would turn into specks.
                     val gain = maxOf(leave, real) + extra * real * real * real * real
                     // A little more edge is crisp, a lot is an outline.

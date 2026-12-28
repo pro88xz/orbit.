@@ -427,7 +427,7 @@ private fun CameraCapture(state: OrbitState) {
                 val saved = try {
                     val shots = CameraQuality.takeShots(app, camera, imageCapture, night)
                     photoStep = "Finishing your photo"
-                    CameraQuality.finish(app, shots, stamp(), night) != null
+                    CameraQuality.finish(app, shots, stamp() + CameraQuality.facts(camera, nightMode != null, imageCapture), night) != null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -441,7 +441,7 @@ private fun CameraCapture(state: OrbitState) {
             return
         }
         val options = ImageCapture.OutputFileOptions.Builder(
-            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, CameraQuality.photoValues(stamp())
+            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, CameraQuality.photoValues(stamp() + CameraQuality.facts(camera, nightMode != null, imageCapture))
         ).build()
         photoStep = if (useNight) "Hold still" else ""
         imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {

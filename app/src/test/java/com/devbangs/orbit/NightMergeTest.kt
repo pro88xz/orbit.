@@ -59,7 +59,7 @@ class NightMergeTest {
         val merged = result.pixels
         val before = grain(shots[0], 60, 40, 320, 220)
         assertTrue("merge", grain(merged, 60, 40, 320, 220) < before / 1.9)
-        NightMerge.clean(w, h, merged, result.grain)
+        NightMerge.clean(w, h, merged, result.grain, result.thin)
         assertTrue("clean", grain(merged, 60, 40, 320, 220) < before / 5)
     }
 
@@ -68,7 +68,7 @@ class NightMergeTest {
         val shots = List(5) { shot(it + 10L) }
         val result = NightMerge.merge(w, h, 5) { whole(w, shots[it]) }
         val merged = result.pixels
-        NightMerge.clean(w, h, merged, result.grain)
+        NightMerge.clean(w, h, merged, result.grain, result.thin)
         assertTrue(error(merged) < error(shots[0]) / 2)
         // The middles of a light and a dark stripe.
         assertEquals(light(0x463028), light(merged[(h / 2 + 60) * w + 186]), 4.0)
@@ -129,7 +129,7 @@ class NightMergeTest {
         NightMerge.brighten(p)
         assertEquals("black stays black", dim[0], p[0])
         assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 8.0)
-        assertEquals("the wall comes up", 173.0, light(p[700]), 4.0)
+        assertTrue("the wall comes up, not too far", light(p[700]) in 150.0..166.0)
         assertTrue("white isn't burnt", (p[995] and 255) in 244..254)
         // Warm stays warm, but brightening must not make it yellower.
         fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
