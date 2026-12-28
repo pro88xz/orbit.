@@ -144,16 +144,18 @@ internal fun CreateFlow(state: OrbitState) {
         }
     }
     val videoContext = LocalContext.current
-    LaunchedEffect(picked) { if (picked != null && state.words == null) rememberLastVideo(videoContext, picked) }
-    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost && !state.captionsOpen) OrbitTheme.colors.bg else OrbitVoid)) {
+    LaunchedEffect(picked) { if (picked != null && state.words == null && state.layout == null) rememberLastVideo(videoContext, picked) }
+    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost && !state.captionsOpen && !state.layoutOpen) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             state.writingPost -> TextPostScreen(state)
+            state.layoutOpen -> LayoutScreen(state)
             picked != null && state.editing -> EditorScreen(
                 picked, state.edit, still = state.words != null, onChange = { state.edit = it }, onNext = { state.editing = false },
                 onClose = {
                     // A draft goes back to how it was saved, and a text post to its words alone. A new video goes back to the camera.
                     val draft = state.openDraft
-                    if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
+                    if (draft == null && state.layout != null) state.layoutOpen = true
+                    else if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
                 }
             )
             picked != null && state.captionsOpen -> CaptionsScreen(
@@ -806,17 +808,18 @@ private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean 
     ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(26.dp)) }
 }
 
-/** Create - Text - Live - Drafts. Create is this camera, Text is a post made of words, Live opens its hub, Drafts opens what was saved for later. */
+/** Create - Layout - Text - Live - Drafts. Create is this camera, Layout puts clips on one screen, Text is a post made of words, Live opens its hub, Drafts opens what was saved for later. */
 @Composable
 private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-        listOf("Create", "Text", "Live", "Drafts").forEach { label ->
+    Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        listOf("Create", "Layout", "Text", "Live", "Drafts").forEach { label ->
             val selected = label == "Create"
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     when (label) {
+                        "Layout" -> state.layoutOpen = true
                         "Text" -> state.writingPost = true
                         "Live" -> openCreateLive(state, context)
                         "Drafts" -> state.draftsOpen = true

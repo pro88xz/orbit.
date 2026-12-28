@@ -247,25 +247,44 @@ class OrbitState {
     /** Writing captions for the picked video, or for one that is already posted. */
     var captionsOpen by mutableStateOf(false)
     var captioning by mutableStateOf<FeedPost?>(null)
-    private var madeFromWords: java.io.File? = null
+    /** The clips behind the picked video, when it was put together from several, and whether that screen is open. */
+    internal var layout by mutableStateOf<ClipLayout?>(null)
+    var layoutOpen by mutableStateOf(false)
+    /** The picked video, when Orbit made it here from words or clips. */
+    private var ownFile: java.io.File? = null
 
-    private fun forgetWords() {
-        madeFromWords?.delete()
-        madeFromWords = null
+    private fun forgetOwn() {
+        ownFile?.delete()
+        ownFile = null
         words = null
         writingPost = false
+        layout = null
+        layoutOpen = false
         captionsOpen = false
     }
 
     /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
     internal fun useWords(post: TextPost, video: java.io.File) {
-        val old = madeFromWords
+        val old = ownFile
         edit = if (words == null) VideoEdit() else edit.copy(startMs = 0L, endMs = 0L)
         words = post
-        madeFromWords = video
+        ownFile = video
         pickedVideo = android.net.Uri.fromFile(video)
         editing = false
         writingPost = false
+        old?.delete()
+    }
+
+    /** Clips that became one video open in the editor, like any other video. */
+    internal fun useLayout(from: ClipLayout, video: java.io.File) {
+        val old = ownFile
+        // Words and looks added earlier stay. Times that belonged to the last version don't.
+        edit = if (layout == null) VideoEdit() else edit.copy(startMs = 0L, endMs = 0L, coverMs = null, captions = emptyList(), texts = edit.texts.filter { !it.timed })
+        layout = from
+        ownFile = video
+        pickedVideo = android.net.Uri.fromFile(video)
+        editing = true
+        layoutOpen = false
         old?.delete()
     }
 
@@ -280,7 +299,7 @@ class OrbitState {
 
     /** A new video from the camera or the gallery starts in the editor. */
     fun startEditing(uri: android.net.Uri) {
-        forgetWords()
+        forgetOwn()
         edit = VideoEdit()
         editing = true
         pickedVideo = uri
@@ -288,7 +307,7 @@ class OrbitState {
 
     /** A draft opens where it was saved, ready to post, with its changes in place. */
     internal fun openDraft(draft: Draft, uri: android.net.Uri) {
-        forgetWords()
+        forgetOwn()
         openDraft = draft
         words = draft.words
         edit = draft.edit
@@ -300,7 +319,7 @@ class OrbitState {
 
     /** Back to the camera or the list of drafts. */
     fun dropPicked() {
-        forgetWords()
+        forgetOwn()
         pickedVideo = null
         openDraft = null
         edit = VideoEdit()
