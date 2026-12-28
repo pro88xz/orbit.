@@ -176,6 +176,15 @@ class NightMergeTest {
     }
 
     @Test
+    fun photosAreNotShrunkToKeepUpWithThePreview() {
+        val quality = listOf("src", "app/src").map { File("$it/main/java/com/devbangs/orbit/CameraQuality.kt") }.first { it.isFile }.readText()
+        // Asking CameraX for a frame rate while taking photos cost Orbit nine tenths of every photo.
+        assertEquals(1, Regex("\\.setTargetFrameRate\\(").findAll(quality).count())
+        assertTrue(quality.contains("if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)\n            else builder.setTargetFrameRate(pace)"))
+        assertTrue(quality.contains("ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY"))
+    }
+
+    @Test
     fun aPhotoIsWhatFillsTheScreen() {
         fun source(name: String) = listOf("src", "app/src").map { File("$it/main/java/com/devbangs/orbit/$name") }.first { it.isFile }.readText()
         val camera = source("CreateFlow.kt").substringAfter("private fun CameraCapture")

@@ -39,6 +39,7 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.ViewPort
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -56,6 +57,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -95,7 +97,7 @@ internal class SceneLight {
 
 internal object CameraQuality {
     /** Shots merged into one photo in dim light. More help less and less, and take longer to hold still for. */
-    private const val SHOTS = 6
+    private const val SHOTS = 5
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 1.4f
     private const val PATIENCE_MS = 3_000L
@@ -120,7 +122,7 @@ internal object CameraQuality {
             val shape = if (output is ImageCapture && view.width > 0 && view.height > 0) Rational(view.width, view.height) else Rational(9, 16)
             val group = UseCaseGroup.Builder()
                 .setViewPort(ViewPort.Builder(shape, view.display?.rotation ?: Surface.ROTATION_0).build())
-                .addUseCase(preview(light, steady, plainSession = night == null).also { it.setSurfaceProvider(view.surfaceProvider) })
+                .addUseCase(preview(light, steady, if (night != null) null else if (output is ImageCapture) pace(provider, plain) else Range(15, 30), photo = output is ImageCapture).also { it.setSurfaceProvider(view.surfaceProvider) })
                 .addUseCase(output)
                 .build()
             return provider.bindToLifecycle(owner, selector, group)
@@ -130,14 +132,18 @@ internal object CameraQuality {
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun preview(light: SceneLight, steady: Boolean, plainSession: Boolean): Preview {
+    private fun preview(light: SceneLight, steady: Boolean, pace: Range<Int>?, photo: Boolean): Preview {
         val builder = Preview.Builder()
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy(AspectRatio.RATIO_16_9, AspectRatioStrategy.FALLBACK_RULE_AUTO)).build()
             )
-        // The phone's own night mode sets its own pace.
-        if (plainSession) builder.setTargetFrameRate(Range(15, 30))
+        // The phone's own night mode sets its own pace. Never setTargetFrameRate for photos: CameraX then picks a photo
+        // size that can keep up with 30 frames a second, which on many phones is 1.5 megapixels instead of 12.
+        if (pace != null) {
+            if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)
+            else builder.setTargetFrameRate(pace)
+        }
         if (steady) builder.setPreviewStabilizationEnabled(true)
         Camera2Interop.Extender(builder).setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
@@ -147,6 +153,20 @@ internal object CameraQuality {
         })
         return builder.build()
     }
+
+    /** A preview speed this camera has that may slow down in the dark, which lets in more light. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun pace(provider: ProcessCameraProvider, selector: CameraSelector): Range<Int>? = runCatching {
+        Camera2CameraInfo.from(provider.getCameraInfo(selector)).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.filter { it.upper == 30 && it.lower >= 10 }?.minByOrNull { abs(it.lower - 15) }
+    }.getOrNull()
+
+    /** Photos at the largest size the camera offers other apps. */
+    fun photoCapture(): ImageCapture = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        .setJpegQuality(95)
+        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build())
+        .build()
 
     private fun effort(result: TotalCaptureResult): Double? {
         val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)

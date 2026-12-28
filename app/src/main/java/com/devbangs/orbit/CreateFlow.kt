@@ -321,7 +321,7 @@ private fun CameraCapture(state: OrbitState) {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(95).build() }
+    val imageCapture = remember { CameraQuality.photoCapture() }
     val videoCapture = remember(modeIndex) {
         val recorder = Recorder.Builder()
             .setQualitySelector(
