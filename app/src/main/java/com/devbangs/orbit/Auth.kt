@@ -226,6 +226,7 @@ internal object Auth {
         // While the sign-in still works, so the server can take this phone off the list.
         Alerts.loggedOut(c)
         Ages.forget(c)
+        Discover.forget(c)
         // Messages and the rest that was kept for offline belong to the person leaving.
         Kept.forget(c)
         // The next person to sign in here has their own list.

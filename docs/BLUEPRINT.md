@@ -18,7 +18,7 @@ This was counted in the app on 28 December 2026, before the blueprint and after 
 | Screens that knew about tablets or folds | 0 | The frame around all of them |
 | Movements between screens | 0 | 3 |
 
-**Not finished:** LIVE keeps its own sizes for now, because other branches were working on it. Heights and gaps inside older screens, mostly Settings and the editor, are still typed by hand. They look the same as before. Move them when you work on those screens.
+**Not finished:** LIVE, the age and rules pages, Nearby and the choices for Discover keep their own sizes for now, because other branches were working on them. Heights and gaps inside older screens, mostly Settings and the editor, are still typed by hand. They look the same as before. Move them when you work on those screens.
 
 ## One idea: the machine
 

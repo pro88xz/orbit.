@@ -12,25 +12,20 @@ internal object Pending {
 
 /** The feed keeps its place when new videos arrive. */
 internal object FeedOrder {
-    /** How many the server sends at most. Fewer than this is everything there is. */
-    private const val WINDOW = 50
-
     private fun FeedPost.same(o: FeedPost) = if (id != null && o.id != null) id == o.id else key == o.key
 
     /**
      * What has been watched stays exactly as it was, up to the video on screen, and everything new follows it.
      * With nothing on screen yet the new list is used as it is.
      *
-     * A video is known by its id and not by its address, which changes when somebody makes it private. One that the
-     * server no longer sends has been taken away, so it goes, unless it is playing right now or simply too old for
-     * the list.
+     * A video is known by its id and not by its address, which changes when somebody makes it private. One that is not
+     * in the new list is not gone: Discover sends some videos and not all of them. See [SupabaseApi.stillThere].
      */
     fun merge(shown: List<FeedPost>, fresh: List<FeedPost>, onScreen: String?): List<FeedPost> {
         val at = if (onScreen == null) -1 else shown.indexOfFirst { it.key == onScreen }
         if (at < 0) return fresh
-        val seen = shown.take(at + 1).mapNotNull { old ->
-            fresh.firstOrNull { it.same(old) } ?: old.takeIf { it.key == onScreen || fresh.size >= WINDOW }
-        }
+        // The reason stays the one it was shown with.
+        val seen = shown.take(at + 1).map { old -> fresh.firstOrNull { it.same(old) }?.copy(reason = old.reason) ?: old }
         return seen + fresh.filter { new -> seen.none { it.same(new) } }
     }
 

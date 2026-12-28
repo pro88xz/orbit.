@@ -85,6 +85,8 @@ internal enum class ButtonRole {
     Danger,
     /** Words alone, for the way out. */
     Plain,
+    /** Words only, in Clay. For taking something away, in a list with other choices. */
+    Remove,
 }
 
 /** [lift] gives it a soft shadow. Only light needs one: on Bone a pale shape has nothing else to show where it ends. */
@@ -99,6 +101,7 @@ internal fun buttonPaint(role: ButtonRole, c: OrbitColors): ButtonPaint = when (
     ButtonRole.Outline -> ButtonPaint(Color.Transparent, c.ink, c.ink.copy(alpha = OrbitAlpha.edge))
     ButtonRole.Danger -> ButtonPaint(OrbitClay, OrbitVoid, Color.Transparent)
     ButtonRole.Plain -> ButtonPaint(Color.Transparent, c.ink, Color.Transparent)
+    ButtonRole.Remove -> ButtonPaint(Color.Transparent, c.clay, Color.Transparent)
 }
 
 /** Round photos of people come in these sizes. */

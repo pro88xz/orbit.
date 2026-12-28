@@ -111,6 +111,14 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - Tapping a comment opens what can be done about it. Tapping the host's name opens what can be done about the live. Rows are `LiveSheetRow`, with Clay for what puts someone out.
 - Someone who can't comment is told why, and for how long, where they would have typed.
 
+## Discover
+
+- One line under the caption says why a video is there. Its words are in `Why`, one for each reason the server really used. Never write a reason the picking didn't use.
+- Tapping that line opens what can be changed. Tapping Discover while on Discover opens Your Discover, with everything someone chose.
+- Never is a Clay outline. Less, Normal and More are Bone when chosen.
+- Whatever takes a video away says so with Undo, and nobody is told they were turned off.
+- Topics are in `Topic` and in `known_topic` on the server. Only add to them.
+
 ## Lists of people
 
 Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up under itself all the way down.
@@ -130,7 +138,7 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 
 ## Known drift
 
-LIVE keeps its own corners, text sizes and see-through steps. Heights and gaps inside older screens, mostly Settings and the editor, are still typed by hand.
+LIVE, the age and rules pages, Nearby and the choices for Discover keep their own corners, text sizes and see-through steps. Heights and gaps inside older screens, mostly Settings and the editor, are still typed by hand.
 
 Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
 

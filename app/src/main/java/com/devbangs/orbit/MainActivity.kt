@@ -212,6 +212,12 @@ data class FeedPost(
     val coverMs: Int? = null,
     /** What is said, for people to read or switch off. */
     val captions: List<CaptionLine> = emptyList(),
+    /** What it is about, as its maker said. See [Topic]. */
+    val topic: String? = null,
+    /** Marked by its maker as made with AI. */
+    val aiMade: Boolean = false,
+    /** Why Discover picked it. See [Why]. */
+    val reason: String? = null,
     /** When it was posted, as the server writes it. */
     val createdAt: String = ""
 ) {
@@ -225,7 +231,10 @@ private const val LOAD_READY = 2
 
 /** Open the feed on one specific video (used by the profile grid). */
 internal fun OrbitState.openInFeed(post: FeedPost) {
+    // Discover holds a page at a time, so a video opened by name is often not in it yet.
+    if (posts.none { it.key == post.key }) posts = listOf(post.copy(reason = "opened")) + posts
     startKey = post.key
+    discover.at = post.key
     feed = FEED_DISCOVER
     tab = 0
 }
@@ -236,8 +245,6 @@ class OrbitState {
     var loadState by mutableIntStateOf(LOAD_LOADING)
     var reloadTick by mutableIntStateOf(0)
     fun reload() { reloadTick++ }
-    /** The video on screen in Discover. New posts go in after it. */
-    var watching: String? = null
     var tab by mutableIntStateOf(0)
     var unread by mutableIntStateOf(0)
     /** 0 = Your Orbit (your own published videos, private), 1 = Nearby, 2 = Discover. */
@@ -277,6 +284,8 @@ class OrbitState {
         if (handle in orbit) { orbit.remove(handle); false } else { orbit[handle] = RING_OUTER; true }
     /** Post the feed should open on, set when you tap a video on the Orbit tab. */
     var startKey by mutableStateOf<String?>(null)
+    internal val discover = DiscoverState()
+    internal val discovering: Boolean get() = feed == FEED_DISCOVER
     /** Light / Dark / System, chosen in Settings and kept on this phone. */
     var themeMode by mutableStateOf(ThemeMode.System)
     var searchOpen by mutableStateOf(false)
@@ -325,6 +334,8 @@ class OrbitState {
     /** Kept here so stepping back into the editor doesn't lose the caption. */
     var postCaption by mutableStateOf("")
     var postVisibility by mutableStateOf("public")
+    var postTopic by mutableStateOf<String?>(null)
+    var postAiMade by mutableStateOf(false)
 
     /** The words behind the picked video, when it is a text post, and whether they are being written now. */
     internal var words by mutableStateOf<TextPost?>(null)
@@ -399,6 +410,8 @@ class OrbitState {
         editing = false
         postCaption = draft.caption
         postVisibility = draft.visibility
+        postTopic = draft.topic
+        postAiMade = draft.aiMade
         pickedVideo = uri
     }
 
@@ -411,6 +424,8 @@ class OrbitState {
         editing = false
         postCaption = ""
         postVisibility = "public"
+        postTopic = null
+        postAiMade = false
     }
     /** Handle of another person's public profile, or null when that screen is closed. */
     var publicProfileHandle by mutableStateOf<String?>(null)
@@ -443,12 +458,13 @@ class OrbitState {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
         publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null
         liveRoom = null
+        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null
         dropPicked(); draftsOpen = false; createOpen = false
     }
 
     /** Puts the server's new version of a post everywhere this one is shown. */
     fun replacePost(post: FeedPost) {
-        mapPosts { if (it.id == post.id) post else it }
+        mapPosts { if (it.id == post.id) post.copy(reason = it.reason) else it }
         profilePlayerPosts = profilePlayerPosts.map { if (it.id == post.id) post else it }
     }
 
@@ -489,15 +505,20 @@ private fun OrbitApp() {
         state.loadState = LOAD_LOADING
         // Last time's feed first. It shows at once, and it is all there is without a connection.
         if (state.posts.isEmpty()) {
-            val kept = SupabaseApi.keptPosts(context)
+            Discover.open(context)
+            val kept = SupabaseApi.keptPosts(context).filter(Discover.choices::allows)
             if (kept.isNotEmpty()) {
                 state.posts = if (Net.offline) withContext(Dispatchers.IO) { FeedOrder.playableFirst(kept) { FeedCache.holdsAll(context, it) } } else kept
                 state.loadState = LOAD_READY
             }
         }
         try {
-            val fresh = SupabaseApi.fetchPosts(context)
-            if (!Net.offline || state.posts.isEmpty()) state.posts = FeedOrder.merge(state.posts, fresh, state.watching)
+            val fresh = Discover.first(context, state)
+            state.posts = FeedOrder.merge(state.posts, fresh, state.discover.at)
+            state.loadState = LOAD_READY
+            // Discover sends some videos and not all of them, so a watched one that is missing may still be there. Ask.
+            val unsure = state.posts.mapNotNull { it.id } - fresh.mapNotNull { it.id }.toSet()
+            SupabaseApi.stillThere(context, unsure)?.let { there -> state.posts = state.posts.filter { it.id !in unsure || it.id in there || it.key == state.discover.at } }
             state.loadState = LOAD_READY
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -646,6 +667,7 @@ private fun OrbitApp() {
             while (true) {
                 if (Auth.email(context) != null && !Net.offline) {
                     SafetySync.flush(context)
+                    Discover.sync(context)
                     SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
                 }
                 kotlinx.coroutines.delay(Net.pause(8000))
@@ -727,6 +749,7 @@ private fun OrbitApp() {
                 return@Surface
             }
             OrbitShell(state, signedIn, themedDark) { route -> OrbitScreen(state, route, signedIn) }
+            DiscoverSheets(state)
             if (state.authOpen) LoginSheet(onClose = { state.authOpen = false }) {
                 state.authOpen = false
                 activity.recreate()
@@ -827,7 +850,7 @@ internal fun HomeScreen(state: OrbitState) {
         FEED_ORBIT -> state.yourOrbitPosts
         FEED_NEARBY -> state.nearbyPosts
         else -> state.posts.filter { it.status == "published" }
-    }.filter { !SafetyStore.hiddenFromFeed(context, it.handle) }
+    }.filter { !SafetyStore.hiddenFromFeed(context, it.handle) }.distinctBy { it.key }
     LaunchedEffect(state.feed, state.reloadTick, signedIn) {
         if (state.feed == FEED_ORBIT && signedIn) {
             state.yourOrbitPosts = runCatching { SupabaseApi.fetchYourOrbit(context) }.getOrDefault(state.yourOrbitPosts)
@@ -855,12 +878,15 @@ internal fun HomeScreen(state: OrbitState) {
                 onOpenSettings = { state.settingsOpen = true },
                 modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
+            state.feed == FEED_DISCOVER && state.posts.isEmpty() && state.loadState == LOAD_READY && Discover.choices != DiscoverChoices() -> DiscoverEmpty(
+                state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
+            )
             state.feed == FEED_DISCOVER && state.posts.isEmpty() -> FeedStatus(
                 state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)
             )
             shown.isEmpty() -> FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
             else -> {
-                key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize()) }
+                key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize(), discover = state.feed == FEED_DISCOVER) }
                 Box(
                     Modifier.fillMaxWidth().height(180.dp).graphicsLayer { alpha = stage.chrome }
                         .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = OrbitAlpha.cover), OrbitVoid.copy(alpha = OrbitAlpha.control), Color.Transparent)))
@@ -881,6 +907,7 @@ internal fun HomeScreen(state: OrbitState) {
             }
         }
         if (state.nearbyControlsOpen) NearbyControlsSheet(state)
+        if (state.inDiscover) DiscoverMore(state)
     }
 }
 
@@ -896,15 +923,21 @@ private class FeedPlayback(val pool: FeedPlayerPool) {
 
 /** One video fills the page. Swipe up for the next. Its actions sit in a column on the right. */
 @Composable
-internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier) {
+internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier, discover: Boolean = false) {
     val context = LocalContext.current
     val shown by rememberUpdatedState(posts)
     val pagerState = rememberPagerState(posts.indexOfFirst { it.key == state.startKey }.coerceAtLeast(0)) { shown.size }
-    // The feed remembers its place. A video that was asked for by name still wins.
-    LaunchedEffect(state.startKey) {
-        val at = shown.indexOfFirst { it.key == state.startKey }
-        if (at >= 0 && at != pagerState.currentPage) pagerState.scrollToPage(at)
+    // The feed keeps its place. A video asked for by name still wins, also when the list changes in the same moment.
+    LaunchedEffect(state.startKey, posts) {
+        val key = state.startKey ?: return@LaunchedEffect
+        val at = posts.indexOfFirst { it.key == key }
+        if (at >= 0) pagerState.requestScrollToPage(at)
         state.startKey = null
+    }
+    // Discover goes on from the video on screen, and a choice never moves anyone to another one.
+    if (discover) LaunchedEffect(pagerState) {
+        snapshotFlow { if (state.startKey != null) null else shown.getOrNull(pagerState.currentPage.coerceAtMost(shown.lastIndex))?.key }
+            .collect { if (it != null) state.discover.at = it }
     }
     val pool = rememberFeedPlayerPool()
     val playback = remember(pool) { FeedPlayback(pool) }
@@ -943,7 +976,6 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     }
     LaunchedEffect(pool) {
         snapshotFlow { shown.getOrNull(pagerState.settledPage)?.videoUrl }.distinctUntilChanged().collect {
-            if (state.feed == FEED_DISCOVER && state.tab == 0 && state.profilePlayerPosts.isEmpty()) state.watching = it
             playback.failed = null
             playback.scrubbing = false
         }
@@ -1004,7 +1036,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             // On screen and at rest. The seek bar and captions wait for that, so nothing is built during a swipe.
             val settled by remember(page) { derivedStateOf { pagerState.settledPage == page } }
             val current by remember(page) { derivedStateOf { pagerState.currentPage == page } }
-            FeedPage(state, p, page, playback, settled && current, room, onMenu = { menuFor = p })
+            FeedPage(state, p, page, playback, settled && current, room, discover, onMenu = { menuFor = p })
         }
     }
     }
@@ -1013,7 +1045,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
 private data class FeedMoment(val urls: List<String?>, val page: Int, val visible: IntRange, val play: Boolean)
 
 @Composable
-private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPlayback, current: Boolean, room: androidx.compose.ui.unit.DpSize, onMenu: () -> Unit) {
+private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPlayback, current: Boolean, room: androidx.compose.ui.unit.DpSize, discover: Boolean, onMenu: () -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val pool = playback.pool
@@ -1122,6 +1154,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
             Column(Modifier.align(Alignment.BottomStart).padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
                 // Above the name, so a long description pushes them up and never covers them.
                 if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
+                if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
                 Row(
                     Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openProfile(p.handle, deviceHandle(context)) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
@@ -1145,6 +1178,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                         if (long) Text(if (expanded) "less" else "more", color = White, style = OrbitText.label)
                     }
                 }
+                if (discover) WhyLine(p, Modifier.padding(top = OrbitSpace.xxs)) { state.discover.whyFor = p }
             }
             if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
             if (p.status != "published") {
@@ -1531,7 +1565,7 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 OrbitTabs(
                     OrbitNav.homeFilters, state.feed, text = if (roomy) OrbitText.body else OrbitText.label, gap = if (rail) OrbitSpace.xl else if (roomy) OrbitSpace.sm else OrbitSpace.xxs,
                     overVideo = true
-                ) { state.feed = it }
+                ) { if (it == FEED_DISCOVER && state.feed == it) state.discover.tuning = true else state.feed = it }
             }
             OrbitIconButton(Ph.MagnifyingGlassBold, "Search", tint = White) { state.searchOpen = true }
         }

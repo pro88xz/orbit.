@@ -171,6 +171,8 @@ object SupabaseApi {
         removedByOrbit = o.optString("moderation_status") == "rejected",
         coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms"),
         captions = Captions.fromJson(o.optJSONArray("captions")),
+        topic = if (o.isNull("topic")) null else o.optString("topic").ifBlank { null },
+        aiMade = o.optBoolean("ai_made"),
         createdAt = o.optString("created_at")
     )
 
@@ -211,6 +213,8 @@ object SupabaseApi {
         visibility: String = "public",
         coverMs: Int? = null,
         captions: List<CaptionLine> = emptyList(),
+        topic: String? = null,
+        aiMade: Boolean = false,
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
@@ -313,6 +317,8 @@ object SupabaseApi {
         if (!region.isNullOrBlank()) payload.put("region", region)
         coverMs?.let { payload.put("cover_ms", it) }
         if (captions.isNotEmpty()) payload.put("captions", Captions.toJson(captions))
+        topic?.let { payload.put("topic", it) }
+        if (aiMade) payload.put("ai_made", true)
         payload.put("visibility", when (visibility) {
             "friends", "orbit" -> visibility
             else -> "public"
@@ -344,8 +350,37 @@ object SupabaseApi {
 
     private const val FEED = "posts?select=*&status=eq.published&moderation_status=eq.published&visibility=eq.public&order=created_at.desc&limit=50"
 
-    /** The feed as it was last time, at once and without the network. Empty the first time Orbit is opened. */
+    private const val DISCOVER = "discover_feed"
+    private const val DISCOVER_KEPT = 60
+
+    private fun parseDiscover(text: String): List<FeedPost> {
+        val all = JSONArray(text)
+        return List(all.length()) { i -> all.getJSONObject(i).let { parsePost(it.getJSONObject("post")).copy(reason = it.optString("reason")) } }
+    }
+
+    /** What Discover showed this time, page after page, for the next time there is no connection. */
+    private fun keepDiscover(c: Context, text: String, first: Boolean) {
+        val account = Session.userId(c)
+        val all = (if (first) null else Kept.answer(c, account, DISCOVER))?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+        val page = JSONArray(text)
+        for (i in 0 until page.length()) if (all.length() < DISCOVER_KEPT) all.put(page.get(i))
+        if (all.length() > 0) Kept.keepAnswer(c, account, DISCOVER, all.toString())
+    }
+
+    /** Which of these videos can still be watched. Null when the server didn't say, which is not the same as none. */
+    internal suspend fun stillThere(context: Context, ids: List<String>): Set<String>? = withContext(Dispatchers.IO) {
+        if (ids.isEmpty() || Net.offline) return@withContext null
+        val (code, text) = rest("GET", "posts?id=in.(${ids.takeLast(200).joinToString(",") { q(it) }})&status=eq.published&select=id", token = token(context))
+        if (code !in 200..299) return@withContext null
+        val here = rows(text)?.mapTo(HashSet()) { it.getString("id") } ?: return@withContext null
+        // Older than what was asked about. Nothing is known about those, so they stay.
+        here + ids.dropLast(200)
+    }
+
+    /** Discover as it was last time, at once and without the network. Empty the first time Orbit is opened. */
     suspend fun keptPosts(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {
+        Kept.answer(context, Session.userId(context), DISCOVER)?.let { kept -> runCatching { parseDiscover(kept) }.getOrNull() }
+            ?.distinctBy { it.key }?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         val text = Kept.answer(context, Session.userId(context), FEED) ?: return@withContext emptyList()
         runCatching { parsePosts(text).filter { it.status == "published" } }.getOrDefault(emptyList())
     }
@@ -359,6 +394,35 @@ object SupabaseApi {
         )
         if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" }
+    }
+
+    /** The next videos for Discover, each with its reason. Null when this server can't pick them yet. Works signed out. */
+    internal suspend fun fetchDiscover(context: Context, limit: Int, seen: List<String>, choices: DiscoverChoices): List<FeedPost>? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("p_limit", limit).put("p_seen", JSONArray(seen.takeLast(1000)))
+        val signedIn = Auth.email(context) != null
+        if (!signedIn) body.put("p_choices", choices.toJson())
+            .put("p_session", context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("view_session", null) ?: JSONObject.NULL)
+        val (code, text) = if (Net.offline) 0 to "" else if (signedIn) rpc(context, "discover_feed", body) else rest("POST", "rpc/discover_feed", body.toString())
+        if (code == 404) return@withContext null
+        if (code !in 200..299) error("HTTP $code")
+        parseDiscover(text).also { keepDiscover(context, text, first = seen.isEmpty()) }
+    }
+
+    /** What the account chose for Discover, with the answer's code. */
+    internal suspend fun myDiscover(context: Context): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+        choicesIn(rpc(context, "my_discover", JSONObject()))
+    }
+
+    internal suspend fun discoverChoose(context: Context, made: List<Choice>): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+        choicesIn(rpc(context, "discover_choose", JSONObject().put("p_choices", JSONArray().apply { made.forEach { put(it.toJson()) } })))
+    }
+
+    private fun choicesIn(reply: Pair<Int, String>): Pair<Int, DiscoverChoices?> =
+        reply.first to if (ok(reply)) runCatching { DiscoverChoices.from(JSONObject(reply.second)) }.getOrNull() else null
+
+    /** Says what one of your posted videos is about. */
+    internal suspend fun setPostAbout(context: Context, postId: String, topic: String?, aiMade: Boolean): Answer<FeedPost> = withContext(Dispatchers.IO) {
+        answer(rpc(context, "set_post_about", JSONObject().put("p_post", postId).put("p_topic", topic ?: JSONObject.NULL).put("p_ai_made", aiMade))) { parsePost(JSONObject(it)) }
     }
 
     suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {

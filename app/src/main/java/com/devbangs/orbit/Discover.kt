@@ -1,0 +1,358 @@
+package com.devbangs.orbit
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** What a video can be about. The server keeps the same ids, in `known_topic`. Only add to it. */
+internal enum class Topic(val label: String) {
+    Music("Music"), Football("Football"), Cooking("Cooking"), Comedy("Comedy"), Tech("Tech"),
+    Nature("Nature"), Fashion("Fashion"), Faith("Faith"), Learning("Learning"), News("News");
+
+    val id: String get() = name.lowercase()
+
+    companion object {
+        /** Null for a topic newer than this version of Orbit, which then shows the video as one without a topic. */
+        fun of(id: String?): Topic? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** How much of a topic someone wants. [value] is what the server stores, [weight] how often its turn comes. */
+internal enum class Level(val value: Int, val weight: Int) {
+    Never(0, 0), Less(1, 1), Normal(2, 3), More(3, 7);
+
+    companion object { fun of(value: Int): Level = entries.firstOrNull { it.value == value } ?: Normal }
+}
+
+/** One choice, in the words `discover_choose` understands. */
+internal data class Choice(val kind: String, val id: String, val value: Int) {
+    /** A later choice about the same thing replaces an earlier one. */
+    val about: String get() = "$kind|$id"
+
+    fun toJson(): JSONObject = JSONObject().put("k", kind).put("id", id).put("v", value)
+
+    companion object {
+        fun topic(topic: Topic, level: Level) = Choice("topic", topic.id, level.value)
+        fun creator(handle: String, hidden: Boolean) = Choice("creator", handle.lowercase(), if (hidden) 1 else 0)
+        fun video(id: String, hidden: Boolean) = Choice("video", id, if (hidden) 1 else 0)
+        fun aiMade(on: Boolean) = Choice("ai", "", if (on) 1 else 0)
+        fun newCreators(on: Boolean) = Choice("new", "", if (on) 1 else 0)
+        val reset = Choice("reset", "", 1)
+
+        fun list(raw: String?): List<Choice> = runCatching {
+            val all = JSONArray(raw ?: "[]")
+            List(all.length()) { all.getJSONObject(it).run { Choice(getString("k"), optString("id"), getInt("v")) } }
+        }.getOrDefault(emptyList())
+
+        /** What to send. A reset makes everything chosen before it pointless. */
+        fun queue(waiting: List<Choice>, made: List<Choice>): List<Choice> = made.fold(waiting) { all, one ->
+            if (one.kind == "reset") listOf(one) else all.filter { it.about != one.about } + one
+        }
+    }
+}
+
+/** Everything someone asked Discover for. Topics hold only what differs from Normal, handles are lower case. */
+internal data class DiscoverChoices(
+    val topics: Map<String, Level> = emptyMap(),
+    val aiMade: Boolean = true,
+    val newCreators: Boolean = true,
+    val creators: Set<String> = emptySet(),
+    val videos: Set<String> = emptySet()
+) {
+    fun level(topic: Topic?): Level = topic?.let { topics[it.id] } ?: Level.Normal
+
+    fun allows(post: FeedPost): Boolean = level(Topic.of(post.topic)) != Level.Never && (aiMade || !post.aiMade) &&
+        post.handle.lowercase() !in creators && post.id !in videos
+
+    fun with(c: Choice): DiscoverChoices = when (c.kind) {
+        "topic" -> Level.of(c.value).let { copy(topics = if (it == Level.Normal) topics - c.id else topics + (c.id to it)) }
+        "creator" -> copy(creators = if (c.value > 0) creators + c.id else creators - c.id)
+        "video" -> copy(videos = if (c.value > 0) videos + c.id else videos - c.id)
+        "ai" -> copy(aiMade = c.value > 0)
+        "new" -> copy(newCreators = c.value > 0)
+        "reset" -> DiscoverChoices()
+        else -> this
+    }
+
+    /** The choices that lead from this back to [other]. This is what Undo sends. */
+    fun backTo(other: DiscoverChoices): List<Choice> = buildList {
+        (topics.keys + other.topics.keys).filter { topics[it] != other.topics[it] }.forEach { add(Choice("topic", it, (other.topics[it] ?: Level.Normal).value)) }
+        (creators - other.creators).forEach { add(Choice("creator", it, 0)) }
+        (other.creators - creators).forEach { add(Choice("creator", it, 1)) }
+        (videos - other.videos).forEach { add(Choice("video", it, 0)) }
+        (other.videos - videos).forEach { add(Choice("video", it, 1)) }
+        if (aiMade != other.aiMade) add(Choice.aiMade(other.aiMade))
+        if (newCreators != other.newCreators) add(Choice.newCreators(other.newCreators))
+    }
+
+    fun toJson(): JSONObject = JSONObject().put("ai", aiMade).put("new", newCreators)
+        .put("topics", JSONObject().apply { topics.forEach { (id, level) -> put(id, level.value) } })
+        .put("creators", JSONArray(creators.toList())).put("videos", JSONArray(videos.toList()))
+
+    companion object {
+        fun from(o: JSONObject): DiscoverChoices {
+            fun set(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapTo(LinkedHashSet()) { a.getString(it) } }.orEmpty()
+            val levels = o.optJSONObject("topics") ?: JSONObject()
+            return DiscoverChoices(
+                levels.keys().asSequence().associateWith { Level.of(levels.optInt(it, 2)) }.filterValues { it != Level.Normal },
+                o.optBoolean("ai", true), o.optBoolean("new", true), set("creators").mapTo(LinkedHashSet()) { it.lowercase() }, set("videos")
+            )
+        }
+    }
+}
+
+/** Why a video is in Discover, in plain words. The server says which reason it really used. */
+internal object Why {
+    fun words(post: FeedPost): String {
+        val topic = Topic.of(post.topic)?.label
+        return when (post.reason) {
+            "yours" -> "This is your video"
+            "new" -> "New creator, finding first viewers"
+            "follow" -> "You follow ${post.handle}"
+            "again" -> "Seen before. You're all caught up"
+            "opened" -> "You opened this video"
+            "more" -> topic?.let { "You asked for more $it" }
+            "less" -> topic?.let { "A little $it, as you asked" }
+            "liked" -> topic?.let { "You liked another $it video" }
+            "topic" -> topic?.let { "Recent in $it" }
+            else -> null
+        } ?: "One of the latest videos"
+    }
+}
+
+/**
+ * Shares out videos already on the phone the way the server does: by level, never the same topic twice in a row
+ * while another is waiting. Used without a signal, and until the server answers.
+ */
+internal object DiscoverMix {
+    fun arrange(posts: List<FeedPost>, choices: DiscoverChoices, after: FeedPost? = null, mine: String? = null): List<FeedPost> {
+        val waiting = posts.filter(choices::allows).groupByTo(LinkedHashMap()) { Topic.of(it.topic) }
+        val credit = HashMap<Topic?, Int>()
+        var last = after?.let { Topic.of(it.topic) }
+        return buildList {
+            while (waiting.isNotEmpty()) {
+                waiting.keys.forEach { credit[it] = (credit[it] ?: 0) + choices.level(it).weight }
+                val next = waiting.keys.filter { it == null || it != last || waiting.size == 1 }.maxBy { credit.getValue(it) }
+                credit[next] = credit.getValue(next) - waiting.keys.sumOf { choices.level(it).weight }
+                val group = waiting.getValue(next)
+                val post = group.removeAt(0)
+                if (group.isEmpty()) waiting.remove(next)
+                last = next
+                add(post.copy(reason = reason(post, next, choices.level(next), mine)))
+            }
+        }
+    }
+
+    /** Keeps the server's reason unless a choice made since then has overtaken it. */
+    private fun reason(post: FeedPost, topic: Topic?, level: Level, mine: String?): String = when {
+        mine != null && post.handle.equals(mine, true) -> "yours"
+        level == Level.More -> "more"
+        level == Level.Less -> "less"
+        post.reason != null && post.reason != "more" && post.reason != "less" -> post.reason
+        topic != null -> "topic"
+        else -> "latest"
+    }
+}
+
+/** Where Discover stands on screen. */
+internal class DiscoverState {
+    /** The video being watched, so a choice never moves someone to a different one. */
+    var at by mutableStateOf<String?>(null)
+    /** False once the server has nothing else to give. */
+    var more by mutableStateOf(false)
+    /** What comes after the video on screen was picked before the latest choice, and is about to be replaced. */
+    var stale by mutableStateOf(false)
+    /** Counts choices and reloads, so an answer to an older question is thrown away. */
+    var turn by mutableIntStateOf(0)
+    var tuning by mutableStateOf(false)
+    var whyFor by mutableStateOf<FeedPost?>(null)
+    var aboutFor by mutableStateOf<FeedPost?>(null)
+}
+
+/**
+ * What someone chose, kept on the phone so it works at once, offline and signed out, and on their account so it holds
+ * on every phone. A choice made with no signal waits its turn. Signing in carries up what was chosen before.
+ */
+internal object Discover {
+    private const val CHOICES = "discover_choices"
+    private const val WAITING = "discover_waiting"
+    private const val PAGE = 20
+    private const val AHEAD = 6
+
+    var choices by mutableStateOf(DiscoverChoices())
+        private set
+    private var loaded = false
+    /** The account's own choices have been read since Orbit was opened. */
+    private var pulled = false
+    /** This server doesn't keep choices yet. Asking again every few seconds would only cost data. */
+    private var unsupported = false
+    private val sending = Mutex()
+
+    private fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun open(c: Context) {
+        if (loaded) return
+        choices = prefs(c).getString(CHOICES, null)?.let { raw -> runCatching { DiscoverChoices.from(JSONObject(raw)) }.getOrNull() } ?: DiscoverChoices()
+        loaded = true
+    }
+
+    private fun waiting(c: Context) = Choice.list(prefs(c).getString(WAITING, null))
+    private fun keepWaiting(c: Context, all: List<Choice>) =
+        prefs(c).edit().putString(WAITING, JSONArray().apply { all.forEach { put(it.toJson()) } }.toString()).apply()
+
+    private fun adopt(c: Context, next: DiscoverChoices) {
+        choices = next
+        prefs(c).edit().putString(CHOICES, next.toJson().toString()).apply()
+    }
+
+    @Synchronized
+    private fun record(c: Context, made: List<Choice>) {
+        adopt(c, made.fold(choices) { all, one -> all.with(one) })
+        keepWaiting(c, Choice.queue(waiting(c), made))
+    }
+
+    /** The next person to use this phone starts with a Discover of their own. */
+    @Synchronized
+    fun forget(c: Context) {
+        prefs(c).edit().remove(CHOICES).remove(WAITING).apply()
+        choices = DiscoverChoices()
+        pulled = false
+    }
+
+    /** Sends what is waiting, or reads the account's choices the first time. True when phone and account agree. */
+    suspend fun sync(c: Context): Boolean = sending.withLock {
+        open(c)
+        if (Auth.email(c) == null || unsupported) return false
+        while (true) {
+            val batch = waiting(c).take(200)
+            if (batch.isEmpty() && pulled) return true
+            val (code, answer) = if (batch.isEmpty()) SupabaseApi.myDiscover(c) else SupabaseApi.discoverChoose(c, batch)
+            if (code == 404) unsupported = true
+            // 400 means it will never be accepted. Holding on to it would hold up every later choice too.
+            if (answer == null && code != 400) return false
+            synchronized(this) {
+                // Someone may have logged out, or changed their mind, while this was being sent.
+                if (Auth.email(c) == null) return false
+                val left = waiting(c).filter { it !in batch }
+                keepWaiting(c, left)
+                if (left.isEmpty() && answer != null) { adopt(c, answer); pulled = true }
+            }
+            if (answer == null && waiting(c).isEmpty()) return false
+        }
+        @Suppress("UNREACHABLE_CODE") false
+    }
+
+    /** The first videos. Throws when there is no connection, so an empty Discover always means there is nothing. */
+    suspend fun first(c: Context, state: OrbitState): List<FeedPost> {
+        open(c)
+        state.discover.turn++
+        // Unsent choices go first, or the server would answer without them. Otherwise nobody waits for this.
+        if (waiting(c).isNotEmpty()) sync(c) else if (!pulled) state.scope?.launch { runCatching { sync(c) }; tidy(state) }
+        val found = pick(c, state, emptyList())
+        state.discover.stale = false
+        return found
+    }
+
+    private suspend fun pick(c: Context, state: OrbitState, after: List<FeedPost>): List<FeedPost> {
+        val page = SupabaseApi.fetchDiscover(c, PAGE, after.mapNotNull { it.id }, choices)
+        if (page != null) {
+            state.discover.more = page.size == PAGE
+            val had = after.mapTo(HashSet()) { it.key }
+            return page.filter { it.key !in had && choices.allows(it) }
+        }
+        // A server that can't pick yet: the newest videos, shared out here.
+        state.discover.more = false
+        val had = after.mapTo(HashSet()) { it.key }
+        val newest = SupabaseApi.fetchPosts(c).filter { it.key !in had }
+        return DiscoverMix.arrange(newest, choices, after.lastOrNull(), deviceHandle(c))
+    }
+
+    /** True when there is something to fetch: the end is near, or what follows was picked before the latest choice. */
+    fun wantsMore(state: OrbitState): Boolean {
+        val d = state.discover
+        val left = state.posts.size - 1 - state.posts.indexOfFirst { it.key == d.at }
+        return d.stale || (d.more && left < AHEAD)
+    }
+
+    /** Adds the next videos. False when it should be tried again later. */
+    suspend fun fill(c: Context, state: OrbitState): Boolean {
+        val d = state.discover
+        val turn = d.turn
+        val fresh = d.stale
+        if (waiting(c).isNotEmpty()) sync(c)
+        val asked = if (fresh) watched(state) else state.posts
+        val next = try { pick(c, state, asked) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
+        if (turn != d.turn) return true
+        // They may have swiped on while this was coming.
+        val keep = if (fresh) watched(state) else state.posts
+        val had = keep.mapTo(HashSet()) { it.key }
+        state.posts = keep + next.filter { it.key !in had }
+        d.stale = false
+        return true
+    }
+
+    private fun watched(state: OrbitState) = state.posts.take(state.posts.indexOfFirst { it.key == state.discover.at } + 1)
+
+    /** Takes out what is no longer wanted and stays on the video being watched, or goes to the one after it. */
+    private fun tidy(state: OrbitState) {
+        val posts = state.posts
+        val kept = posts.filter { choices.allows(it) || it.reason == "opened" }
+        if (kept.size == posts.size) return
+        val here = posts.indexOfFirst { it.key == state.discover.at }
+        val stay = posts.drop(here.coerceAtLeast(0)).firstOrNull { it in kept } ?: kept.lastOrNull()
+        state.startKey = stay?.key
+        state.posts = kept
+        state.discover.at = stay?.key
+    }
+
+    /** Applies choices at once and says so, with a way back. */
+    fun choose(c: Context, state: OrbitState, say: String?, vararg made: Choice) {
+        open(c)
+        val before = choices
+        val posts = state.posts
+        val at = state.discover.at
+        record(c, made.toList())
+        if (choices == before) return
+        // Something the person turns off after opening it by hand goes too.
+        state.posts = state.posts.map { if (it.reason == "opened" && before.allows(it) && !choices.allows(it)) it.copy(reason = null) else it }
+        tidy(state)
+        // Turning things off only takes videos away. Anything else changes what should come next.
+        val onlyOff = made.all { (it.kind == "topic" && it.value == 0) || (it.kind in listOf("creator", "video") && it.value == 1) || (it.kind == "ai" && it.value == 0) }
+        state.discover.turn++
+        if (!onlyOff) {
+            val seen = watched(state)
+            state.posts = seen + DiscoverMix.arrange(state.posts.drop(seen.size), choices, seen.lastOrNull(), deviceHandle(c))
+            state.discover.stale = true
+        } else if (state.posts.size < posts.size) state.discover.more = true
+        state.scope?.launch { sync(c) }
+        val back = choices.backTo(before)
+        val turn = state.discover.turn
+        if (say != null) Notice.show(say, "Undo") {
+            // Only this choice. Anything chosen since then stays.
+            record(c, back)
+            if (state.discover.turn == turn && state.posts.none { now -> posts.none { it.key == now.key } }) {
+                state.posts = posts
+                state.startKey = at
+                state.discover.at = at
+                state.discover.stale = false
+            } else state.discover.stale = true
+            state.discover.turn++
+            state.scope?.launch { sync(c) }
+        }
+    }
+}
+
+/** Discover is the feed on screen, not one opened from a profile, an alert or the Inbox. */
+internal val OrbitState.inDiscover: Boolean
+    get() = tab == 0 && discovering && profilePlayerPosts.isEmpty() && publicProfileHandle == null

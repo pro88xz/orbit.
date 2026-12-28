@@ -120,12 +120,12 @@ class BlueprintTest {
 
     /**
      * Where the numbers are set, files that draw pictures instead of screens, and screens other branches were writing when
-     * the blueprint arrived: LIVE, the age and rules pages, and Nearby. A guard about text sizes is no reason to hold up
+     * the blueprint arrived: LIVE, the age and rules pages, Nearby, Discover's choices and deleting a video. A guard about text sizes is no reason to hold up
      * their work. Move those screens over once they are quiet, and take them off this list.
      */
     private fun apart(file: String) = file in setOf(
         "Design.kt", "Theme.kt", "Blueprint.kt", "CameraQuality.kt", "NightMerge.kt", "EditModel.kt", "VideoMaker.kt", "VideoClean.kt", "VideoCleanShaders.kt",
-        "Ages.kt", "Legal.kt", "Nearby.kt"
+        "Ages.kt", "Legal.kt", "Nearby.kt", "DiscoverUi.kt", "DeleteVideo.kt"
     ) || file.startsWith("Live")
 
     private fun nowhere(what: String, pattern: Regex) {

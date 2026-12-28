@@ -78,12 +78,13 @@ internal object Sample {
 internal fun BlueprintSheet() {
     val c = OrbitTheme.colors
     Column(Modifier.fillMaxWidth().padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-        ButtonRole.entries.forEach { role ->
+        // Words only, in two colours, so one row shows both.
+        (ButtonRole.entries - ButtonRole.Remove).forEach { role ->
             Text(role.name, color = c.muted, style = OrbitText.meta)
             Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
                 OrbitButton("Large", Modifier.weight(1f), role, ButtonSize.Large) {}
                 OrbitButton("Medium", Modifier.weight(1f), role, ButtonSize.Medium, icon = Ph.PlusBold) {}
-                OrbitButton("Small", role = role, size = ButtonSize.Small) {}
+                OrbitButton("Small", role = if (role == ButtonRole.Plain) ButtonRole.Remove else role, size = ButtonSize.Small) {}
             }
         }
         Text("Switched off and working", color = c.muted, style = OrbitText.meta)

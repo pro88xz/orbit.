@@ -44,8 +44,9 @@ class OfflineTest {
         // Somebody made video 0 private, so it has another address. Video 1 was deleted, but it is playing.
         val moved = post(0).copy(id = "id0", videoUrl = "https://private/0")
         assertEquals(listOf("https://private/0", "https://v/1", "https://v/9"), FeedOrder.merge(listOf(post(0).copy(id = "id0"), post(1)), listOf(post(9), moved), post(1).key).map { it.videoUrl })
-        assertEquals("deleted, and nobody is watching it", listOf("h1", "h9"), FeedOrder.merge(listOf(post(0), post(1)), listOf(post(9), post(1)), post(1).key).map { it.handle })
-        assertEquals("too old for the list is not the same as deleted", 52, FeedOrder.merge(listOf(post(100), post(101)), (0..49).map(::post), post(101).key).size)
+        assertEquals("Discover sends some and not all, so missing is not deleted", listOf("h0", "h1", "h9"), FeedOrder.merge(listOf(post(0), post(1), post(2)), listOf(post(9)), post(1).key).map { it.handle })
+        val why = FeedOrder.merge(listOf(post(0).copy(reason = "liked")), listOf(post(0).copy(reason = "again", likeCount = 4)), post(0).key).single()
+        assertEquals("liked" to 4, why.reason to why.likeCount)
         assertEquals(listOf("h2", "h0", "h1"), FeedOrder.playableFirst(listOf(post(0), post(1), post(2))) { it.endsWith("/2") }.map { it.handle })
     }
 

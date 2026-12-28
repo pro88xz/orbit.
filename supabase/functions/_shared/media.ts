@@ -29,7 +29,7 @@ type Due = { id: string; media_key: string; make_private: boolean };
  * Copies a file to the other folder, then removes the original. A plain move would keep the old rule about how
  * long copies may live. If a run stops halfway the next one finds the file already there and carries on.
  */
-async function carry(admin: SupabaseClient, from: { bucket: string; path: string }, to: string): Promise<boolean> {
+export async function carry(admin: SupabaseClient, from: { bucket: string; path: string }, to: string): Promise<boolean> {
   const { data: file } = await admin.storage.from(from.bucket).download(from.path);
   if (!file) {
     const at = from.path.lastIndexOf("/");
