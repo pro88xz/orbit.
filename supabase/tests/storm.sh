@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# A busy live, all at once: 30 connections asking, voting, answering, removing, commenting and joining for 20 seconds.
+# Run it after changing anything that locks. Actions taking the same locks in a different order only fail here.
+# Needs psql, pgbench and PG* variables for a throwaway server.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; db="orbit_storm_$$"; bench="$(command -v pgbench || ls /usr/lib/postgresql/*/bin/pgbench | tail -1)"
+export PGOPTIONS='--client-min-messages=warning'
+createdb "$db"; trap 'dropdb --if-exists --force "$db"; rm -f "$act"' EXIT; act="$(mktemp)"; chmod 644 "$act"
+for f in "$here/stub.sql" "$here/live-stack/net.sql" "$here/../schema.sql"; do psql -d "$db" -Xq1 -v ON_ERROR_STOP=1 -f "$f" >/dev/null; done
+psql -d "$db" -XqAt -v ON_ERROR_STOP=1 >/dev/null <<'E'
+create or replace function public.assert_pace(p_user uuid, p_kind text) returns void language sql as 'select';
+insert into auth.users (email, raw_user_meta_data) select 'u' || n, jsonb_build_object('username', 'user' || n) from generate_series(1, 40) n;
+insert into public.live_streams (host_id, host_handle, room_name, asks_open) select id, 'x', 'storm', true from auth.users where email = 'u1';
+insert into public.live_words (host_id, word, fold) select id, 'rotten', 'rotten' from auth.users where email = 'u1';
+create table tally (k int, ok boolean, why text);
+create function public.storm(p int) returns void language plpgsql security definer as $$
+declare s public.live_streams; me uuid := (select id from auth.users where email = 'u' || p); k int := floor(random() * 16); q uuid;
+begin
+  select * into s from public.live_streams limit 1; perform set_config('request.jwt.claim.sub', case when k in (4, 5, 6, 7, 8, 9, 10, 11) then s.host_id::text else me::text end, true);
+  select id into q from public.live_asks where state = (array['waiting', 'waiting', 'held', 'on'])[1 + floor(random() * 4)] order by random() limit 1;
+  if k < 2 then perform public.live_ask(s.id, gen_random_uuid(), (array['Rice', 'Salt', 'Which pot', 'r0tten'])[1 + floor(random() * 4)] || floor(random() * 30));
+  elsif k < 4 then perform public.live_ask_vote(q);
+  elsif k = 4 then perform public.live_ask_set(q, 'show');
+  elsif k = 5 then perform public.live_ask_set(q, 'done');
+  elsif k = 6 then perform public.live_ask_set(q, 'let');
+  elsif k = 7 then perform public.live_ask_set(q, 'drop');
+  elsif k = 8 then perform public.live_sync(s.id, 0, 0, true, p);
+  elsif k = 9 then update public.live_streams set title = 't' || p where id = s.id;
+  elsif k = 10 then perform public.live_remove(s.id, me);
+  elsif k = 11 then perform public.live_remove(s.id, me, false);
+  elsif k = 12 then perform public.live_say(s.id, gen_random_uuid(), (array['x', 'r0tten'])[1 + floor(random() * 2)]);
+  elsif k = 13 then perform public.live_take(s.id, s.id, null);
+  elsif k = 14 then insert into public.live_guests (stream_id, user_id, user_handle) values (s.id, me, 'x') on conflict (stream_id, user_id) do update set status = 'requested';
+  else perform public.live_sync(s.id); end if;
+  insert into tally values (k, true);
+exception when deadlock_detected then raise; when raise_exception then insert into tally values (k, false, sqlerrm); when others then insert into tally values (k, false, sqlstate || ' ' || sqlerrm); end $$;
+E
+printf '\\set p random(2, 40)\nselect public.storm(:p);\n' > "$act"
+"$bench" -n -c 30 -j 4 -T "${1:-20}" -f "$act" "$db" 2>/dev/null | grep -E "tps|failed" || true
+bad="$(psql -d "$db" -XAtF ': ' <<'E'
+select 'deadlocks', deadlocks from pg_stat_database where datname = current_database() and deadlocks > 0;
+select 'on screen at once', n from (select count(*) n from public.live_asks where state = 'on') x where n > 1;
+select 'votes that don''t add up', n from (select count(*) n from public.live_asks a where votes <> (select count(*) from public.live_ask_votes v where v.ask_id = a.id)) x where n > 0;
+select 'the same question twice in line', n from (select count(*) n from (select 1 from public.live_asks where state in ('waiting', 'on') group by stream_id, fold having count(*) > 1) d) x where n > 0;
+select 'unexpected: ' || why, count(*) from tally where not ok and why ~ '^[0-9A-Z]{5} ' group by why;
+select 'nothing worked', 0 where (select count(*) from tally where ok) < 500;
+E
+)"
+[ -z "$bad" ] || { echo "$bad"; echo "THE STORM BROKE SOMETHING"; exit 1; }
+echo "THE STORM CHANGED NOTHING IT SHOULDN'T"

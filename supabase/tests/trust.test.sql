@@ -851,6 +851,89 @@ do $$ begin for n in 1..30 loop insert into auth.users (email, raw_user_meta_dat
 select t.be('dee'); do $$ begin for n in 1..29 loop perform public.live_mod('mod' || n, true); end loop; end $$; select t.says($$select public.live_mod('mod30', true)$$, 'You can have up to 30%', 'a 31st moderator'); select t.ok(jsonb_array_length(public.live_mod('mod29', true)->'mods') = 30, 'thirty is fine');
 do $$ begin for n in 1..199 loop perform public.live_word('w' || n || 'x', true); end loop; end $$; select t.says($$select public.live_word('one more', true)$$, 'You can block up to 200%', 'a 201st word');
 
+\echo '— live, questions'
+select t.be('server'); delete from public.live_mods; select t.breathe(); create function t.askable() returns void language sql security definer as $$ delete from public.action_pace where kind = 'live_ask' $$; grant execute on function t.askable() to public;
+create function t.ask(p uuid) returns public.live_asks language sql security definer as $$ select * from public.live_asks where id = p $$; grant execute on function t.ask(uuid) to public;
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-ask') returning id as aq \gset
+select gen_random_uuid() as q1, gen_random_uuid() as q2, gen_random_uuid() as q3, gen_random_uuid() as q4, gen_random_uuid() as q5, gen_random_uuid() as q6 \gset
+select t.be('ben'); select t.ok(public.live_sync(:'aq')->'room'->'asks' is null, 'a live from an older app keeps its questions on the host''s phone');
+select t.refused(format('select public.live_ask(%L, gen_random_uuid(), %L)', :'aq', 'x?'), 'asking before the host takes questions');
+select t.refused('select * from public.live_asks', 'reading the questions directly'); select t.refused('select * from public.live_ask_votes', 'reading who voted');
+select t.be('dee'); update public.live_streams set asks_open = true where id = :'aq';
+update public.live_streams set cover = t.id('dee') || '/live-11111111-2222-3333-4444-555555555555.jpg' where id = :'aq'; select t.ok((select cover is not null from public.live_streams where id = :'aq'), 'a host chooses a cover');
+select t.refused(format('update public.live_streams set cover = %L where id = %L', c, :'aq'), 'a cover from ' || w) from (values ('https://elsewhere.example/x.jpg', 'another site'), (t.id('ben') || '/live-11111111-2222-3333-4444-555555555555.jpg', 'someone else''s folder'), (t.id('dee') || '/../x/live-1.jpg', 'a strange address')) v(c, w);
+select t.be('ben'); select t.ok(public.live_ask(:'aq', :'q1', '  How long   does the rice take? ')->>'state' = 'waiting' and public.live_ask(:'aq', :'q1', 'x')->>'id' = :'q1', 'a question joins the line, once however often it is sent');
+select t.ok(public.live_sync(:'aq')->'me'->'asks' = jsonb_build_array(jsonb_build_object('id', :'q1', 'body', 'How long does the rice take?', 'state', 'waiting')), 'whoever asked finds it again after a restart');
+select t.be('cal'); select t.ok((public.live_ask(:'aq', :'q2', 'HOW LONG DOES THE RICE TAKE')->>'joined')::boolean and (t.ask(:'q1')).votes = 1 and (t.ask(:'q2')).id is null, 'the same question again is a vote for the first');
+select public.live_ask(:'aq', :'q2', 'how long does the rice take??'); select public.live_ask_vote(:'q1'); select t.ok((t.ask(:'q1')).votes = 1 and public.live_sync(:'aq')->'me'->'asked' = jsonb_build_array(:'q1'), 'one vote each');
+select t.ok(d->'top'->0->>'handle' = 'ben' and d->'line' = jsonb_build_array(left(:'q1', 8)), 'everyone sees the line') from (select public.live_sync(:'aq')->'room'->'asks' d) x;
+select t.be('ben'); select t.refused(format('select public.live_ask_vote(%L)', :'q1'), 'voting for your own question');
+select t.askable(); select t.be('cal'); select public.live_ask(:'aq', :'q3', 'Which pot?'); select public.live_ask(:'aq', :'q4', 'Can I use brown rice?'); select public.live_ask(:'aq', :'q5', 'Salt first?');
+select t.says(format('select public.live_ask(%L, gen_random_uuid(), %L)', :'aq', 'And oil?'), 'You already have 3 questions in line.%', 'a fourth in line');
+select t.be('ben'); select public.live_ask_vote(:'q4'); select public.live_ask_vote(:'q5'); select t.be('dee'); select public.live_ask_vote(:'q5'); select public.live_ask_vote(:'q5');
+select t.ok(public.live_sync(:'aq')->'room'->'asks'->'line' = (select jsonb_agg(left(x::text, 8) order by n) from unnest(array[:'q5', :'q1', :'q4', :'q3']::uuid[]) with ordinality v(x, n)), 'most votes first, then the oldest');
+select t.askable(); select t.be('cal'); select t.refused(format('select public.live_ask_set(%L, %L)', :'q1', 'show'), 'a viewer choosing what is on the screen'); select t.refused(format('select public.live_ask_set(%L, %L)', :'q1', 'drop'), 'a viewer dropping someone else''s');
+select public.live_ask_set(:'q3', 'drop'); select t.ok((t.ask(:'q3')).state = 'removed', 'anyone may take back their own');
+select t.be('dee'); select public.live_ask_set(:'q5', 'show'); select public.live_ask_set(:'q5', 'show');
+select t.ok(d->'on'->>'body' = 'Salt first?' and jsonb_array_length(d->'top') = 2, 'the host puts one on the screen') from (select public.live_sync(:'aq')->'room'->'asks' d) x;
+select t.ok(t.id('cal') = any((t.clock(:'aq')).pull), 'and whoever asked is told');
+select public.live_ask_set(:'q1', 'show'); select t.ok((t.ask(:'q5')).state = 'done' and (t.ask(:'q5')).done_at is not null and (t.ask(:'q1')).shown_at is not null, 'the next one finishes the last, and the times are kept');
+select public.live_ask_set(:'q1', 'done'); select t.ok(public.live_sync(:'aq')->'room'->'asks'->'on' is null, 'and a question can be finished');
+select t.be('ben'); select t.ok(public.live_ask(:'aq', gen_random_uuid(), 'How long does the rice take?')->>'state' = 'waiting', 'an answered question can be asked again later');
+-- Safety holds here as well.
+select t.be('dee'); select public.live_mod('cal', true); select t.be('ben'); select public.live_ask(:'aq', :'q6', 'why is it so r0tten?');
+select t.ok((t.ask(:'q6')).state = 'held' and not public.live_sync(:'aq')::text like '%rotten%' and public.live_sync(:'aq')->'me'->'asks' @> jsonb_build_array(jsonb_build_object('id', :'q6', 'state', 'held')), 'a blocked word holds a question, and its asker is told');
+select t.be('zed'); select t.ok(not public.live_sync(:'aq')::text like '%r0tten%' and not public.live_sync(:'aq')::text like '%' || left(:'q6', 8) || '%', 'and nobody else');
+select t.be('cal'); select t.ok(public.live_sync(:'aq')->'desk'->'asks'->0->>'word' = 'rotten', 'a moderator sees it, and why'); select t.refused(format('select public.live_ask_set(%L, %L)', :'q4', 'show'), 'a moderator choosing what is on the screen');
+select public.live_ask_set(:'q6', 'let'); select t.ok((t.ask(:'q6')).state = 'waiting' and public.live_sync(:'aq')->'desk'->'log'->0->>'what' = 'ask_let', 'lets it through, and it is written down');
+select public.live_ask_set(:'q6', 'drop'); select t.ok(public.live_sync(:'aq')->'desk'->'log'->0->>'what' = 'ask_down', 'or takes one down');
+select public.live_mute(:'aq', t.id('ben'), 5); select t.be('ben'); select t.says(format('select public.live_ask(%L, gen_random_uuid(), %L)', :'aq', 'hey?'), 'You can''t ask for 5 minutes.', 'asking while muted'); select t.be('cal'); select public.live_mute(:'aq', t.id('ben'), 0); select t.askable();
+-- Blocked people never receive each other's words, one by one or all together.
+select t.be('zed'); select gen_random_uuid() as z1 \gset
+select public.live_ask(:'aq', :'z1', 'zed wants to know'); select t.be('ben'); select public.block_user('zed', true);
+select t.ok(not d::text like '%zed wants%' and d->'line' @> jsonb_build_array(left(:'z1', 8)), 'someone you blocked is left out, and your place still counts') from (select public.live_sync(:'aq')->'room'->'asks' d) x; select t.refused(format('select public.live_ask_vote(%L)', :'z1'), 'voting for theirs');
+select t.be('server'); update public.live_clock set present = array[t.id('ben'), t.id('cal')] where stream_id = :'aq'; select t.settle(:'aq'); update public.live_clock set rev = rev + 1 where stream_id = :'aq';
+select t.ok(not d::text like '%zed wants%' and d->'top' @> jsonb_build_array(jsonb_build_object('id', :'z1', 'hush', true)), 'what goes to everyone at once goes without those words') from (select public.live_take(:'aq', gen_random_uuid())->'room'->'asks' d) x;
+update public.live_clock set present = array[t.id('cal')], rev = rev + 1, pump = null where stream_id = :'aq'; select t.ok(public.live_take(:'aq', gen_random_uuid())->'room'->'asks'->'top' @> jsonb_build_array(jsonb_build_object('id', :'z1', 'body', 'zed wants to know')), 'and with them when nobody there minds');
+select t.be('ben'); select public.block_user('zed', false);
+-- Older apps.
+select t.be('dee'); select public.live_ask_relay(:'aq', gen_random_uuid(), 'from an older app'); select t.ok(exists (select 1 from jsonb_array_elements(public.live_sync(:'aq')->'room'->'asks'->'top') x where x->>'body' = 'from an older app' and x->'handle' is null), 'a question from an older app joins without a name');
+select t.be('cal'); select public.live_ask_relay(:'aq', gen_random_uuid(), 'forged'); select t.ok(t.raw($$select 1 from public.live_asks where body = 'forged'$$) = 0, 'only through the host''s phone');
+select t.be('ben'); select t.ok(jsonb_array_length(d->'answered') = 2 and d->'answered'->0->>'body' = 'Salt first?' and (d->'answered'->1->>'mine')::boolean and d->'left' is null, 'what was answered can be read back') from (select public.live_story(:'aq') d) x;
+select t.be('dee'); select t.ok((d->>'left')::int > 0 and d ? 'followers', 'and the host sees what is left and what it brought') from (select public.live_story(:'aq') d) x;
+update public.live_streams set rules = 'Be kind' where id = :'aq'; select t.refused(format('update public.live_streams set rules = repeat(%L, 121) where id = %L', 'x', :'aq'), 'rules nobody would read');
+-- Who can watch.
+update public.live_streams set visibility = 'friends' where id = :'aq'; select t.be('cal'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'aq')) = 0, 'a live for friends is hidden from a follower'); select t.refused(format('select public.live_story(%L)', :'aq'), 'reading what was answered in it');
+select t.be('dee'); select public.set_follow('cal', true); select t.be('cal'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'aq')) = 1, 'and open to a friend'); select t.be('dee'); select public.set_follow('cal', false);
+update public.live_streams set visibility = 'adults' where id = :'aq'; select t.be('ben'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'aq')) = 0, 'adults only is closed to someone who never said how old they are');
+select t.be('server'); insert into public.birth_dates (user_id, born) values (t.id('ben'), current_date - interval '17 years'); select t.be('ben'); select t.refused(format('select public.live_sync(%L)', :'aq'), 'and at 17');
+select t.be('server'); update public.birth_dates set born = current_date - interval '18 years' where user_id = t.id('ben'); select t.be('ben'); select t.ok(public.live_sync(:'aq')->'room' is not null, 'and opens on the 18th birthday'); select t.be(null); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'aq')) = 0, 'nobody signed out sees it');
+select t.be('server'); delete from public.birth_dates where user_id = t.id('ben'); select t.be('dee'); select t.refused(format('update public.live_streams set visibility = %L where id = %L', 'nobody', :'aq'), 'a group that doesn''t exist'); update public.live_streams set visibility = 'public' where id = :'aq';
+-- Who hears about it. Everything it does is undone again.
+select t.be('server'); create function t.told(p_who text, p_vis text, p_tell boolean default true) returns boolean language plpgsql security definer as $$ declare st uuid; told boolean; begin
+  begin
+    update public.live_streams set started_at = now() - interval '1 hour' where host_id = t.id('dee'); insert into public.phone_devices (token, user_id) values (t.phone('told'), t.id(p_who));
+    insert into public.live_streams (host_id, host_handle, room_name, visibility, tell_followers) values (t.id('dee'), 'x', 'r-told', p_vis, p_tell) returning id into st;
+    told := exists (select 1 from public.alerts_due where stream_id = st and recipient_id = t.id(p_who)); raise exception 'undo';
+  exception when others then if sqlerrm <> 'undo' then raise; end if; end;
+  return told; end $$; grant execute on function t.told(text, text, boolean) to authenticated;
+select t.be('dee'); select t.ok(t.told('cal', 'public') and t.told('cal', 'followers'), 'a follower hears about a live'); select t.ok(not t.told('cal', 'public', false), 'unless the host turned that off');
+select t.ok(not t.told('cal', 'friends'), 'and not about one for friends they can''t open'); select public.set_follow('cal', true); select t.ok(t.told('cal', 'friends'), 'a friend does'); select public.set_follow('cal', false);
+select t.ok(not t.told('cal', 'adults'), 'nor about an adults-only one without an age'); select t.be('server'); insert into public.birth_dates (user_id, born) values (t.id('cal'), current_date - interval '17 years'); select t.be('dee'); select t.ok(not t.told('cal', 'adults'), 'or at 17');
+select t.be('server'); update public.birth_dates set born = current_date - interval '18 years' where user_id = t.id('cal'); select t.be('dee'); select t.ok(t.told('cal', 'adults'), 'but at 18'); select t.be('server'); delete from public.birth_dates where user_id = t.id('cal');
+select t.be('dee'); update public.live_streams set asks_open = false where id = :'aq'; select t.be('zed'); select t.says(format('select public.live_ask(%L, gen_random_uuid(), %L)', :'aq', 'too late?'), 'The host isn''t taking questions right now', 'asking when the host stopped');
+select t.be('dee'); select t.ok(public.live_ask(:'aq', gen_random_uuid(), 'What is everyone cooking?')->>'state' = 'waiting', 'the host can still put up their own');
+select t.be('zed'); select public.submit_report('live_ask', :'q4', 'scam'); select t.be('dee'); select public.live_remove(:'aq', t.id('cal')); select t.ok((t.ask(:'q4')).state = 'removed', 'removing someone takes their questions too');
+select t.be('server'); insert into public.staff values (t.id('plain')) on conflict do nothing; select t.be('plain'); select t.ok(exists (select 1 from public.review_queue() where target_kind = 'live_ask' and snapshot = 'Can I use brown rice?'), 'a question can be reported'); select public.review_decide('live_ask', :'q4', 'remove', 'scam', 'No');
+select t.be('server'); delete from public.staff where user_id = t.id('plain'); delete from public.reports where true; delete from public.moderation_actions; delete from public.notifications where kind in ('penalty', 'report'); delete from public.live_bans where stream_id = :'aq';
+do $$ declare st uuid := (select id from public.live_streams where room_name = 'r-ask'); begin
+  delete from public.live_asks where stream_id = st; update public.live_streams set asks_open = true where id = st;
+  insert into public.live_asks (id, stream_id, body, fold, state) select gen_random_uuid(), st, repeat('ɛ', 130) || n, 'f' || n, 'waiting' from generate_series(1, 50) n; end $$;
+select t.ok(jsonb_array_length(d->'top') = 20 and jsonb_array_length(d->'line') = 50, 'a long line is told in short') from (select public.live_asks_doc(:'aq') d) x;
+select t.be('zed'); select t.says(format('select public.live_ask(%L, gen_random_uuid(), %L)', :'aq', 'one more?'), 'The line is full.%', 'a 51st question'); select t.askable();
+select t.be('server'); delete from public.live_streams where id = :'aq' or room_name = 'r-safe'; delete from public.live_mods; select t.ok(not exists (select 1 from public.live_asks), 'a deleted live takes its questions with it');
+select t.be('dee'); select public.live_mod('cal', true); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-safe-1b') returning id as sl \gset
+
 \echo '— reporting a live'
 select t.be('zed'); select public.live_say(:'sl', gen_random_uuid(), 'pay me') ->> 'id' as zm \gset
 select t.be('cal'); select public.submit_report('live', :'sl', 'scam', 'look now'); select public.submit_report('live_comment', :'zm', 'scam');

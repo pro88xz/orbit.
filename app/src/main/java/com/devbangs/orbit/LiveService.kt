@@ -90,19 +90,48 @@ class LiveService : Service() {
 }
 
 /**
- * Remembers which live this phone is hosting until the server confirms it ended. If the app crashes, loses
- * signal or is swiped away mid-live, the next start finishes the job.
+ * Remembers which live this phone is hosting until the server confirms it ended. If the host ended it without a signal,
+ * the next start tells the server. If the app crashed or was swiped away, the next start offers the way back in, with
+ * what was on the live. Nobody has to answer: the server closes a live two minutes after it last heard from its host.
  */
 internal object LiveHosting {
     private const val KEY = "hosting"
+    private const val ENDING = "hosting_ending"
+    private const val TOOLS = "hosting_tools"
     private fun prefs(c: Context) = c.getSharedPreferences("orbit_live", Context.MODE_PRIVATE)
 
-    fun mark(c: Context, streamId: String) { prefs(c).edit().putString(KEY, streamId).commit() }
+    fun mark(c: Context, streamId: String) { prefs(c).edit().putString(KEY, streamId).remove(ENDING).commit() }
+
+    /** The host said it is over. From here on it is only about telling the server. */
+    fun ending(c: Context, streamId: String) { if (leftover(c) == streamId) prefs(c).edit().putBoolean(ENDING, true).commit() }
+
+    /** What the host has put on the live, so that it is still there after a restart. */
+    fun keep(c: Context, streamId: String, tools: LiveToolState) {
+        val now = System.currentTimeMillis()
+        prefs(c).edit().putString(TOOLS, org.json.JSONObject().put("id", streamId).put("at", now).put("tools", LiveToolLogic.encodeTools(tools, now)).toString()).apply()
+    }
+
+    fun tools(c: Context, streamId: String): LiveToolState? = prefs(c).getString(TOOLS, null)?.let { unpack(it, streamId) }
+
+    /** A timer is kept as the time that was left, so it is read as of the moment it was written down. */
+    fun unpack(text: String, streamId: String): LiveToolState? = runCatching {
+        val o = org.json.JSONObject(text)
+        if (o.optString("id") != streamId) null else (LiveToolLogic.decode(o.getString("tools"), o.getLong("at")) as? LiveSignal.Tools)?.state
+    }.getOrNull()
+
+    /** A live this phone was hosting that is still on. Null when there is none, or no signal to find out with. */
+    suspend fun leftBehind(c: Context): LiveStream? {
+        val id = leftover(c) ?: return null
+        if (prefs(c).getBoolean(ENDING, false)) { endLeftover(c); return null }
+        val live = LiveRepository.fetchStream(c, id) ?: return null
+        if (!live.live || live.hostId != Session.userId(c)) { clear(c, id); return null }
+        return live
+    }
 
     fun leftover(c: Context): String? = prefs(c).getString(KEY, null)
 
     fun clear(c: Context, streamId: String) {
-        if (leftover(c) == streamId) prefs(c).edit().remove(KEY).commit()
+        if (leftover(c) == streamId) prefs(c).edit().remove(KEY).remove(ENDING).remove(TOOLS).commit()
     }
 
     /** True when nothing is left to end. */

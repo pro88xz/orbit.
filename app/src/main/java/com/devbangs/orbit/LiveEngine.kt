@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import android.os.SystemClock
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -99,6 +100,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,6 +144,9 @@ internal data class LiveIncoming(val from: String, val signal: LiveSignal)
  * overlapping, and [generation] lets a newer request or a disconnect make an older one give up.
  */
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+/** How long the camera and microphone get to start before the connection counts as broken. */
+private const val START_LIMIT_MS = 30_000L
+
 internal class LiveEngine(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -285,10 +290,18 @@ internal class LiveEngine(context: Context) {
             var problem: String? = null
             if (publishing) {
                 LiveService.start(appContext)
-                problem = publishMic(created)
-                if (mine != generation) return null
-                if (_state.value.cameraOn) problem = publishCamera(created) ?: problem
-                if (mine != generation) return null
+                val at = created
+                // Its own job, because a connection that breaks right here may never answer, and nothing can wake it then.
+                val going = scope.async {
+                    val mic = publishMic(at)
+                    (if (mine == generation && _state.value.cameraOn) publishCamera(at) else null) ?: mic
+                }
+                val end = SystemClock.elapsedRealtime() + START_LIMIT_MS
+                try { while (going.isActive && !droppedWhileOpening && mine == generation && SystemClock.elapsedRealtime() < end) delay(100) }
+                catch (e: CancellationException) { going.cancel(); throw e }
+                if (mine != generation) { going.cancel(); return null }
+                if (going.isActive) { going.cancel(); closeRoom(); return "The connection dropped" }
+                problem = going.await()
             }
             if (droppedWhileOpening) return "The connection dropped"
             refreshTracks(created)
