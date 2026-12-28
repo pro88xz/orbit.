@@ -136,6 +136,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 - Words on a video are Bone, Bone on a Void card, or Void on a Bone card. All three are drawn by `TextPainter`, never anywhere else, so what people see is what gets posted.
 - A text post is always on a Void stage, with the words in Bone or in Void on a Bone card. `PostPainter` keeps them clear of the feed's tabs, buttons, name and caption.
 - Saved copies carry the wordmark and the maker's name in the bottom left corner, drawn by `OrbitMark`. It never moves around the picture.
+- Trim and Cover share the same strip: 8 corners, a Bone outline around what is chosen, Void over what is left out. Nothing sits on top of the picture while a cover is chosen.
 - Next is a Bone button. Post, on the screen after it, is the Signal one.
 
 ## Nothing pretends

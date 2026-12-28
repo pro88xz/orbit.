@@ -130,7 +130,9 @@ data class FeedPost(
     /** public, friends, or orbit for only the author. */
     val visibility: String = "public",
     /** Taken down by a reviewer. Only its author still sees it. */
-    val removedByOrbit: Boolean = false
+    val removedByOrbit: Boolean = false,
+    /** The moment of the video to show before it plays. Null is its opening. */
+    val coverMs: Int? = null
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"

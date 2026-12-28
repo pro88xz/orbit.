@@ -35,6 +35,22 @@ insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
 
 select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
+\echo '— covers'
+do $$
+declare u uuid := t.id('ama'); base text := 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('ama') || '/cover-'; c int;
+begin
+  for c in select unnest(array[0, 3200, 5000]) loop
+    perform t.ok((public.publish_video(u, 'c', base || c || '.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, null, null, 'public', c)).cover_ms = c, 'a cover at ' || c || ' ms is kept');
+  end loop;
+  perform t.ok((public.publish_video(u, 'c', base || 'late.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, null, null, 'public', 5001)).cover_ms is null, 'a cover past the end falls back to the opening');
+  perform t.ok((public.publish_video(u, 'c', base || 'minus.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, null, null, 'public', -1)).cover_ms is null, 'so does one before the start');
+  perform t.ok((public.publish_video(u, 'c', base || 'old.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, null, null, 'public')).cover_ms is null, 'an older app can still post without one');
+  delete from public.posts where author_id = u and caption = 'c';
+end $$;
+select t.ok((select count(*) from pg_proc where proname = 'publish_video') = 1, 'there is only one way to publish');
+select t.ok(not has_function_privilege('authenticated', (select oid from pg_proc where proname = 'publish_video'), 'execute')
+        and not has_function_privilege('anon', (select oid from pg_proc where proname = 'publish_video'), 'execute'), 'people cannot publish around the checks');
+
 select t.ok((select username from public.orbit_profiles where id = t.id('plain')) ~ '^[a-z]{6,}', 'a new account gets a name people can say');
 
 \echo '— internal functions'

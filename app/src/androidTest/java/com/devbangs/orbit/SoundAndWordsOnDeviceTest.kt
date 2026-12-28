@@ -210,13 +210,14 @@ class SoundAndWordsOnDeviceTest {
         val uri = asset("quiet.mp4")
         val audio = app.getSystemService(android.media.AudioManager::class.java)
         fun heard() = audio.activePlaybackConfigurations.size
-        assertEquals("a silent start", 0, heard())
+        fun until(what: String, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + 90_000; while (!ok()) { assertTrue("waited for $what", SystemClock.uptimeMillis() < end); SystemClock.sleep(200) } }
+        // Whatever an earlier screen was playing has to stop by itself once that screen is gone.
+        until("silence from the screen before") { heard() == 0 }
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         // Orbit tidies up as it starts, so the sound is added after that, as it would be by a person.
         SystemClock.sleep(4000)
         val edit = VideoEdit(track = tune.copy(volume = 1f, fromMs = 500))
         tools.runOnMainSync { activity.setContent { OrbitTheme(true) { MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { EditorScreen(uri, edit, {}, {}, {}) } } } }
-        fun until(what: String, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + 90_000; while (!ok()) { assertTrue("waited for $what", SystemClock.uptimeMillis() < end); SystemClock.sleep(200) } }
         until("the added sound") { Log.i("SoundTest", "playing: ${audio.activePlaybackConfigurations}"); heard() == 1 }
         // The quiet video has no sound of its own, so what is playing is the added one. A tap on the video stops both.
         val w = app.resources.displayMetrics.widthPixels; val h = app.resources.displayMetrics.heightPixels; val down = SystemClock.uptimeMillis()

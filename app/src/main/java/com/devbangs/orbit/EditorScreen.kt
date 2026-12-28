@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -108,8 +110,10 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import java.util.UUID
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -206,20 +210,27 @@ internal fun Words(items: List<TextItem>, modifier: Modifier = Modifier) {
     }
 }
 
-/** A few small stills, spread over the video. */
-internal suspend fun stills(context: Context, uri: Uri, count: Int, height: Int): List<Bitmap> = withContext(Dispatchers.IO) {
+/**
+ * A few small stills, spread over the video. Quick ones come from the nearest full frame, and some videos have very few
+ * of those. [exactly] takes longer and shows what is really there.
+ */
+internal suspend fun stills(context: Context, uri: Uri, count: Int, height: Int, exactly: Boolean): List<Bitmap> = withContext(Dispatchers.IO) {
     val r = MediaMetadataRetriever()
     try {
         r.setDataSource(context, uri)
+        val which = if (exactly) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
         val length = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         (0 until count).mapNotNull { i ->
+            ensureActive()
             val at = length * 1000 * (2 * i + 1) / (2 * count)
             runCatching {
-                if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, height, height)
-                else r.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(at, which, height, height)
+                else r.getFrameAtTime(at, which)
                     ?.let { Bitmap.createScaledBitmap(it, (height * it.width / it.height).coerceAtLeast(1), height, true) }
             }.getOrNull()
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: Exception) {
         emptyList()
     } finally {
@@ -227,10 +238,10 @@ internal suspend fun stills(context: Context, uri: Uri, count: Int, height: Int)
     }
 }
 
-internal enum class EditTool(val label: String) { Looks("Looks"), Text("Text"), Trim("Trim"), Sound("Sound") }
+internal enum class EditTool(val label: String) { Looks("Looks"), Text("Text"), Trim("Trim"), Sound("Sound"), Cover("Cover") }
 
 @Composable
-internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> Unit, onNext: () -> Unit, onClose: () -> Unit) {
+internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> Unit, onNext: () -> Unit, onClose: () -> Unit, still: Boolean = false) {
     val context = LocalContext.current
     var edit by remember { mutableStateOf(start) }
     var tool by remember { mutableStateOf<EditTool?>(null) }
@@ -238,7 +249,10 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     var leaving by remember { mutableStateOf(false) }
     var comparing by remember { mutableStateOf(false) }
     val facts by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
-    val frames by produceState(emptyList<Bitmap>(), uri) { value = stills(context, uri, 8, 160) }
+    val frames by produceState(emptyList<Bitmap>(), uri) {
+        value = stills(context, uri, 8, 160, exactly = false)
+        stills(context, uri, 8, 160, exactly = true).let { if (it.size >= value.size) value = it }
+    }
     val player = rememberEditPlayer(uri, edit, silent = false)
     fun change(next: VideoEdit) { edit = next; onChange(next) }
     val scope = rememberCoroutineScope()
@@ -266,12 +280,18 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     LaunchedEffect(player) {
         while (true) { at = player.currentPosition; playing = player.playWhenReady; delay(50) }
     }
-    BackHandler { when { writing != null -> writing = null; tool != null -> tool = null; edit.untouched -> onClose(); else -> leaving = true } }
+    BackHandler { when { writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.untouched -> onClose(); else -> leaving = true } }
 
     EditorPage(
-        edit, facts, frames, tool, at, playing, writing, adding,
+        edit, facts, frames, tool, at, playing, writing, adding, still,
         preview = { modifier -> EditPreview(player, if (comparing) edit.copy(look = Look.Original) else edit, facts?.aspect ?: (9f / 16f), modifier, hidden = writing?.id) },
-        onEdit = ::change, onTool = { tool = it }, onWriting = { writing = it },
+        onEdit = ::change,
+        onTool = { next ->
+            // Choosing a cover holds the video still at that moment. Leaving the panel lets it play again.
+            if (next == EditTool.Cover) { player.pause(); player.seekTo(coverShown(edit, facts?.durationMs ?: 0L)) }
+            else if (tool == EditTool.Cover) { player.seekTo(edit.startMs); player.play() }
+            tool = next
+        }, onWriting = { writing = it },
         onCompare = { comparing = it },
         onPlay = { if (player.playWhenReady) player.pause() else player.play() },
         onAddSound = { pickSound.launch("audio/*") },
@@ -290,7 +310,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
 
 @Composable
 internal fun EditorPage(
-    edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean,
+    edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean, still: Boolean,
     preview: @Composable (Modifier) -> Unit,
     onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit,
     onPlay: () -> Unit, onAddSound: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
@@ -313,15 +333,17 @@ internal fun EditorPage(
                 ) { Text("Next", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
-                Stage(edit, facts?.aspect ?: (9f / 16f), playing, writing != null, preview, onEdit, onWriting, onCompare, onPlay)
+                // A cover is chosen on a still picture, with nothing on top of it.
+                Stage(edit, facts?.aspect ?: (9f / 16f), playing || tool == EditTool.Cover, writing != null, preview, onEdit, onWriting, onCompare, onPlay)
             }
             when (tool) {
                 EditTool.Looks -> LooksPanel(edit, frames.getOrNull(frames.size / 2), onEdit)
                 EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
+                EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
                 EditTool.Sound -> SoundPanel(edit, length, adding, onEdit, onAddSound, onSeekDone)
                 else -> Unit
             }
-            Row(Modifier.fillMaxWidth().alpha(chrome).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth().alpha(chrome).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xs)) {
                 Tool(Ph.CircleHalfBold, if (edit.look == Look.Original) "Looks" else edit.look.label, tool == EditTool.Looks) { onTool(if (tool == EditTool.Looks) null else EditTool.Looks) }
                 Tool(Ph.TextTBold, "Text", false) {
                     onTool(null)
@@ -334,6 +356,8 @@ internal fun EditorPage(
                     when { edit.track != null -> Ph.MusicNotesBold; silent -> Ph.SpeakerSlashBold; else -> Ph.SpeakerHighBold }, if (silent) "Sound off" else "Sound",
                     tool == EditTool.Sound, tint = if (silent) OrbitClay else OrbitBone
                 ) { onTool(if (tool == EditTool.Sound) null else EditTool.Sound) }
+                // Words on a card look the same from start to end.
+                if (!still) Tool(Ph.ImageBold, "Cover", tool == EditTool.Cover) { onTool(if (tool == EditTool.Cover) null else EditTool.Cover) }
             }
         }
         writing?.let { item ->
@@ -433,8 +457,8 @@ private fun FeedGuide(over: Boolean) {
 }
 
 @Composable
-private fun Tool(icon: ImageVector, label: String, on: Boolean, tint: Color = OrbitBone, onClick: () -> Unit) {
-    Column(Modifier.width(76.dp).noRippleClickable(role = Role.Button, onClick = onClick).padding(vertical = OrbitSpace.xxs), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean, tint: Color = OrbitBone, onClick: () -> Unit) {
+    Column(Modifier.weight(1f).noRippleClickable(role = Role.Button, onClick = onClick).padding(vertical = OrbitSpace.xxs), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.08f)), contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = if (on) OrbitVoid else tint, modifier = Modifier.size(22.dp)) }
@@ -523,6 +547,67 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
             ) { Box(Modifier.width(2.dp).height(18.dp).background(OrbitVoid)) }
             Grip(true); Grip(false)
         }
+    }
+}
+
+/** Where the cover is now: the chosen moment, or where Orbit takes it from when nobody chose. Always inside what is kept. */
+internal fun coverShown(edit: VideoEdit, length: Long): Long {
+    val end = edit.startMs + edit.keptMs(length)
+    return (edit.coverMs ?: (edit.startMs + 500L)).coerceIn(edit.startMs, (end - 1).coerceAtLeast(edit.startMs))
+}
+
+/** One finger along the video picks the picture people see before it plays. */
+@Composable
+private fun CoverPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, aspect: Float, onEdit: (VideoEdit) -> Unit, onSeek: (Long) -> Unit) {
+    val now by rememberUpdatedState(edit)
+    val shown = coverShown(edit, length)
+    val end = edit.startMs + edit.keptMs(length)
+    Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("The picture on your profile", color = Faint, fontSize = OrbitType.label, modifier = Modifier.weight(1f))
+            if (edit.coverMs != null) Text(
+                "Reset", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold,
+                modifier = Modifier.noRippleClickable(role = Role.Button) { val next = edit.copy(coverMs = null); onEdit(next); onSeek(coverShown(next, length)) }.padding(start = OrbitSpace.md, top = OrbitSpace.xs, bottom = OrbitSpace.xs)
+            )
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(64.dp)
+                .semantics { contentDescription = "Cover, at ${formatScrubTime(shown)}" }
+                .pointerInput(length) {
+                    fun pick(x: Float) {
+                        val at = (x / size.width * length).toLong()
+                        val next = now.copy(coverMs = at)
+                        val kept = now.copy(coverMs = coverShown(next, length))
+                        onEdit(kept)
+                        onSeek(kept.coverMs ?: 0L)
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        pick(down.position.x)
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (change.positionChanged()) { pick(change.position.x); change.consume() }
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val track = maxWidth
+            fun x(ms: Long): Dp = track * (ms.toFloat() / length).coerceIn(0f, 1f)
+            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.08f))) {
+                frames.forEach { Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
+            }
+            // What was trimmed away can't be the cover.
+            Box(Modifier.width(x(edit.startMs)).height(56.dp).background(OrbitVoid.copy(alpha = 0.72f)))
+            Box(Modifier.offset(x = x(end)).width(track - x(end)).height(56.dp).background(OrbitVoid.copy(alpha = 0.72f)))
+            val wide = (64.dp * aspect).coerceIn(28.dp, 72.dp)
+            Box(
+                Modifier.offset(x = (x(shown) - wide / 2).coerceIn(0.dp, track - wide)).size(wide, 64.dp)
+                    .border(3.dp, OrbitBone, RoundedCornerShape(OrbitRadius.compact))
+            )
+        }
+        Spacer(Modifier.height(OrbitSpace.xs))
     }
 }
 
