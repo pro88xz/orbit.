@@ -17,6 +17,9 @@ import java.util.UUID
 class UploadException(message: String) : Exception(message)
 
 /** What the server gave back. When it said no, [refusal] is its reason in words for people, such as "Try again in 5 minutes." */
+/** What the server keeps about somebody's Discover. */
+internal class DiscoverReply(val choices: DiscoverChoices, val learned: Learned)
+
 class Answer<T>(val got: T?, val refusal: String? = null)
 
 data class PrivacySettings(
@@ -350,16 +353,21 @@ object SupabaseApi {
     }
 
     /** What the account chose for Discover, with the answer's code. */
-    internal suspend fun myDiscover(context: Context): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+    internal suspend fun myDiscover(context: Context): Pair<Int, DiscoverReply?> = withContext(Dispatchers.IO) {
         choicesIn(rpc(context, "my_discover", JSONObject()))
     }
 
-    internal suspend fun discoverChoose(context: Context, made: List<Choice>): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+    internal suspend fun discoverChoose(context: Context, made: List<Choice>): Pair<Int, DiscoverReply?> = withContext(Dispatchers.IO) {
         choicesIn(rpc(context, "discover_choose", JSONObject().put("p_choices", JSONArray().apply { made.forEach { put(it.toJson()) } })))
     }
 
-    private fun choicesIn(reply: Pair<Int, String>): Pair<Int, DiscoverChoices?> =
-        reply.first to if (ok(reply)) runCatching { DiscoverChoices.from(JSONObject(reply.second)) }.getOrNull() else null
+    private fun choicesIn(reply: Pair<Int, String>): Pair<Int, DiscoverReply?> =
+        reply.first to if (ok(reply)) runCatching { JSONObject(reply.second).let { DiscoverReply(DiscoverChoices.from(it), Learned.from(it)) } }.getOrNull() else null
+
+    /** Tells Gravity what was watched and shared. Gives the answer's code. */
+    internal suspend fun gravityLearn(context: Context, seen: String): Int = withContext(Dispatchers.IO) {
+        rpc(context, "gravity_learn", JSONObject().put("p_seen", JSONArray(seen))).first
+    }
 
     /** Says what one of your posted videos is about. */
     internal suspend fun setPostAbout(context: Context, postId: String, topic: String?, aiMade: Boolean): Answer<FeedPost> = withContext(Dispatchers.IO) {

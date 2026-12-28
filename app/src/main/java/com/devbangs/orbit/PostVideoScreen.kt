@@ -75,8 +75,6 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     var error by remember { mutableStateOf<String?>(null) }
     var muted by remember { mutableStateOf(true) }
     var visibility by state::postVisibility
-    var topic by state::postTopic
-    var aiMade by state::postAiMade
     val edit = state.edit
     // Made while the caption is being written, and thrown away if someone goes back to change something.
     val made = remember(uri, edit.forFile) { MadeVideo(state.scope ?: scope, context.applicationContext, uri, edit.forFile) }
@@ -133,7 +131,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         if (saving) return
         saving = true
         scope.launch {
-            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, topic, aiMade)
+            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade)
             saving = false
             if (saved == null) {
                 Notice.show("Couldn't save this draft. Your phone may be out of space.")
@@ -202,8 +200,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     visibility = visibility,
                     coverMs = edit.coverInPost(original),
                     captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original)),
-                    topic = topic,
-                    aiMade = aiMade
+                    topic = state.postTopic,
+                    aiMade = state.postAiMade
                 ) { progress = it }
                 if (visibility == "public") {
                     state.posts = listOf(post) + state.posts.filter { it.key != post.key }
@@ -367,10 +365,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Spacer(Modifier.height(8.dp))
                 SettingsPostRow(Ph.GlobeBold, visTitle, visSub) { sheet = PostSheet.Visibility }
                 Hairline()
-                SettingsPostRow(Ph.SquaresFourBold, "Topic", Topic.of(topic)?.label ?: "Helps the right people find it") { if (!uploading) sheet = PostSheet.Topic }
-                Hairline()
-                SettingsPostRow(Ph.RobotBold, "AI-made", "Made, or mostly changed, with AI", on = aiMade) { if (!uploading) aiMade = !aiMade }
-                Hairline()
+                AboutRows(state, enabled = !uploading) { sheet = PostSheet.Topic }
                 if (!fromWords) {
                     val lines = edit.captions.size
                     SettingsPostRow(Ph.SubtitlesBold, "Captions", when (lines) { 0 -> "For people watching without sound"; 1 -> "1 line"; else -> "$lines lines" }) { if (!uploading && !waiting) state.captionsOpen = true }
@@ -448,9 +443,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 ),
                 visibility
             ) { visibility = it; sheet = null }
-            PostSheet.Topic -> ChoiceSheet(
-                "Topic", listOf("" to "No topic") + Topic.entries.map { it.id to it.label }, topic.orEmpty()
-            ) { topic = it.ifEmpty { null }; sheet = null }
+            PostSheet.Topic -> TopicSheet(state) { sheet = null }
             PostSheet.Share -> ShareSheet(shareAfter, { shareAfter = it }, { shareLocal() }) { sheet = null }
             PostSheet.Original -> MessageSheet(
                 "Original only",
@@ -458,6 +451,32 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             ) { sheet = null }
             null -> Unit
         }
+    }
+}
+
+/** What the video is about. Kept out of the screen above, which is as big as Android lets one function be. */
+@Composable
+private fun AboutRows(state: OrbitState, enabled: Boolean, onTopic: () -> Unit) {
+    val guess = remember(state.postCaption) { Topic.fromTags(state.postCaption) }
+    val about = when {
+        state.postTopic == Topic.NONE -> "No topic"
+        state.postTopic != null -> Topic.of(state.postTopic)?.label
+        guess != null -> "${guess.label}, from your hashtags"
+        else -> null
+    }
+    SettingsPostRow(Ph.SquaresFourBold, "Topic", about ?: "Helps the right people find it") { if (enabled) onTopic() }
+    Hairline()
+    SettingsPostRow(Ph.RobotBold, "AI-made", "Made, or mostly changed, with AI", on = state.postAiMade) { if (enabled) state.postAiMade = !state.postAiMade }
+    Hairline()
+}
+
+@Composable
+private fun TopicSheet(state: OrbitState, onClose: () -> Unit) {
+    val shown = state.postTopic ?: Topic.fromTags(state.postCaption)?.id ?: Topic.NONE
+    ChoiceSheet("Topic", listOf(Topic.NONE to "No topic") + Topic.entries.map { it.id to it.label }, shown) {
+        // Closing the sheet hands back what was already there, and that isn't a choice.
+        if (it != shown) state.postTopic = it
+        onClose()
     }
 }
 

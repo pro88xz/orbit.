@@ -111,7 +111,8 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 - One line under the caption says why a video is there. Its words are in `Why`, one for each reason the server really used. Never write a reason the picking didn't use.
 - Tapping that line opens what can be changed. Tapping Discover while on Discover opens Your Discover, with everything someone chose.
-- Never is a Clay outline. Less, Normal and More are Bone when chosen.
+- **Gravity** is the default: Discover learns from what people do, and topics they leave alone say Gravity. It is always a word, never a mode with its own look. What somebody chose always beats it, and what it learned is shown and can be forgotten.
+- Never is a Clay outline. Less, Gravity or Normal, and More are Bone when chosen.
 - Whatever takes a video away says so with Undo, and nobody is told they were turned off.
 - Topics are in `Topic` and in `known_topic` on the server. Only add to them.
 

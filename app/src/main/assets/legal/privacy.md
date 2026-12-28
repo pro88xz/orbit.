@@ -21,6 +21,7 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 ## What Orbit notes by itself
 
 - Which videos you watched and when, to count views. Without an account it is a random number made on your phone.
+- With Gravity on, how long you watched each video and whether you shared it. Together with your comments, saves and likes this decides what Discover shows you, and nothing else. Nobody else can see it, and we don't use it for ads.
 - Your choices in Settings, and how often you do things like comment or follow, to stop scripts.
 - Your phone's address for alerts, only after you turn alerts on.
 - Your area, about 5 km wide, only after you turn on Nearby. It is never shown on your videos. Your phone's map service turns it into a name.
@@ -44,7 +45,7 @@ Their computers may be in another country than yours. We also share something wh
 
 ## Younger people
 
-Under 13, there is no account. From 13 to 17, only friends can message you, you can't be on camera in a live, and Nearby stays off. Orbit doesn't tell other people that you are under 18.
+Under 13, there is no account. From 13 to 17, only friends can message you, you can't be on camera in a live, and Nearby stays off. Gravity is off until you turn it on. Orbit doesn't tell other people that you are under 18.
 
 If an account says its owner is under 13, nobody else can see it from that moment. It is deleted after 14 days, unless the owner asks us to correct the date.
 
@@ -54,6 +55,7 @@ If you are a parent and your child under 13 has an account, write to us or press
 
 - A video you take off your profile is kept for you alone, until you make it public again or delete it.
 - Videos and comments you delete are gone from Orbit at once. The video's file is removed right after. Copies kept along the way to speed things up can last up to a day, and our storage company's safety copies fade out after that.
+- What Gravity learned is deleted after 180 days, and at once when you turn it off or press Forget in Your Discover.
 - If someone reported a video before you deleted it, only reviewers can still open it, until they have decided and never longer than 30 days.
 - Deleting your account removes your profile, videos, comments, likes, messages and date of birth. Your conversations go for the other person too.
 - If you reported someone, the report stays without your name until it is no longer needed.
@@ -61,6 +63,7 @@ If you are a parent and your child under 13 has an account, write to us or press
 ## Your choices
 
 - See and change your profile, your settings and who sees your videos, in the app.
+- Turn Gravity off, see which topics it has learned, or make it forget: tap Discover twice.
 - Correct your date of birth in Settings, under Account.
 - Delete your account in Settings, under Account. No waiting and no questions.
 - Depending on where you live, you may also have the right to a copy of your data, or to complain to a data protection office. Write to us and we will help.
