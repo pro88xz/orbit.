@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -168,10 +167,6 @@ internal object CameraQuality {
             ?.filter { it.upper == 30 && it.lower >= 10 }?.minByOrNull { abs(it.lower - 15) }
     }.getOrNull()
 
-    /** What this phone's camera offers, for the file names of a test build. */
-    @Volatile private var offered = ""
-    @Volatile private var given = ""
-
     /** Photos at the largest size the camera offers other apps, up to about 16 megapixels: more would only be shrunk again. */
     fun photoCapture(): ImageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -183,27 +178,11 @@ internal object CameraQuality {
                 .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
                 .setResolutionFilter { sizes, _ ->
                     val bySize = sizes.sortedByDescending { it.width.toLong() * it.height }
-                    offered = bySize.firstOrNull()?.let { "${it.width}x${it.height}" } ?: "none"
                     val fits = bySize.filter { it.width.toLong() * it.height <= 17_000_000L }
                     fits + (bySize - fits.toSet())
                 }.build()
         )
         .build()
-
-    /** Test builds only: what the camera said, so a photo's details can answer what a screenshot can't. */
-    @OptIn(ExperimentalCamera2Interop::class)
-    fun facts(camera: Camera?, night: Boolean, capture: ImageCapture): String = runCatching {
-        val info = Camera2CameraInfo.from(camera!!.cameraInfo)
-        val map = info.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val jpeg = map?.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height }
-        val slow = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height }
-        val abilities = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
-        val raw = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in abilities
-        val level = info.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
-        val chosen = capture.resolutionInfo?.resolution
-        "_t6_${Build.MODEL}_jpeg${jpeg?.width}x${jpeg?.height}_large${slow?.width}x${slow?.height}_offered${offered}_chose${chosen?.width}x${chosen?.height}_got${given}_level${level}_raw${if (raw) 1 else 0}_night${if (night) 1 else 0}"
-            .replace(Regex("[^A-Za-z0-9_-]"), "")
-    }.getOrDefault("_t6_nofacts")
 
     private fun effort(result: TotalCaptureResult): Double? {
         val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
@@ -307,7 +286,6 @@ internal object CameraQuality {
             try {
                 shots += shoot(context, capture).use { image ->
                     val bytes = image.planes[0].buffer
-                    given = "${image.width}x${image.height}"
                     Shot(ByteArray(bytes.remaining()).also { bytes.get(it) }, Rect(image.cropRect), image.imageInfo.rotationDegrees)
                 }
             } catch (e: CancellationException) {
