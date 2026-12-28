@@ -86,7 +86,7 @@ Everything sits on a grid of 4.
 | `Medium` | 44 | 20 | 20 | 15 SemiBold |
 | `Small` | 36 | 16 | 16 | 13 SemiBold |
 
-What takes the tap is at least 48, however small the part you see. Inside a comment or beside a photo in the feed it may be 44.
+What takes the tap is at least 48, however small the part you see. Inside a comment or beside a photo in the feed it may be 44. A hashtag or a name inside a caption is as tall as its line.
 
 | Part | Size |
 |---|---|
@@ -104,7 +104,9 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 **See-through** (`OrbitAlpha`): ink on the page is wash 6, fill 10, line 14, edge 24, off 40, muted 60, soft 80. Void over a picture is shade 24, control 55, panel 72, cover 88.
 
-**The top line of Home** (`HeaderLine`). The wordmark, three words and search share one line at the bottom and one at the top: the wordmark's small letters are as tall as the words' capitals. That makes it 20 high beside words of 15. There is one gap, from 14 to 24, and it is the same all the way along. On a wide screen the words stand over the middle of the video. When letters are set large, the words get smaller first and then the wordmark makes room.
+**The top line of Home** (`HeaderLine`). The wordmark, three words and search share one line at the bottom and one at the top: the wordmark's small letters are as tall as the words' capitals. That makes it 20 high beside words of 15. There is one gap, from 14 to 24, and it is the same all the way along. On a wide screen the words stand over the middle of the video. When letters are set large, the words get smaller first and then the wordmark makes room. While somebody is live, `LiveMark` stands in the wordmark's place and nothing else moves.
+
+**The words on a video** stand close: each takes one line of room and 44 of the finger's (`closeSet`). Waiting for the network is a short Bone light that breathes in the middle, never one that starts at the left like progress.
 
 **Over a video** (`Shade`, `overVideoShadow`, `OverVideoIcon`). Nothing with words in it is see-through there, because the shadow behind a letter would show in the letter. Weight and the satellite say which one is on. Words and icons carry one soft shadow. Behind them the video is darkened by what it needs and no more, measured on its own picture: next to nothing on a dark one, half on a white one. The shade belongs to the page, so it moves with the video, and it falls away slowly at both ends so no edge shows.
 

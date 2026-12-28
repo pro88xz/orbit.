@@ -52,6 +52,7 @@ internal object Sample {
         keep("messages?conversation_id=eq.c0&select=id,sender_id,body,created_at&order=created_at.desc&limit=200", org.json.JSONArray(
             listOf("0" to "Are you filming on Saturday?", "me" to "Bring the small light", "me" to "Yes, from five", "0" to "Still on for the beach?").mapIndexed { i, (who, words) -> org.json.JSONObject().put("id", "m$i").put("sender_id", who).put("body", words).put("created_at", now) }).toString())
     }
+    fun live(host: String) = LiveStream("l1", "9", host, "", "room", "Evening set", "music", "public", "live", true, 0, null, null, 12, 12, 0, LiveLogic.utcNowIso(), null)
     val notices = listOf(
         OrbitNotice("1", "like", "", "kofi.films", "p0", null, LiveLogic.utcNowIso(), true), OrbitNotice("2", "comment", "This is the best one yet, how did you light it?", "mariama", "p1", null, LiveLogic.utcNowIso(), true),
         OrbitNotice("3", "follow", "", "lamin_s", null, null, LiveLogic.utcNowIso(), false), OrbitNotice("4", "save", "", "zainab.k", "p2", null, LiveLogic.utcNowIso(), false)

@@ -129,7 +129,8 @@ internal fun SeekBar(
                 },
             contentAlignment = Alignment.CenterStart
         ) {
-            if (showBuffer && !dragging) WaitingLine(Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown))
+            // Before the first picture there is a ring in the middle, and one sign is enough.
+            if (showBuffer && !dragging) { if (frac > 0f) WaitingLine(Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown)) }
             else if (shown > 0.01f) androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (dragging) 16.dp else trackHeight.dp).alpha(shown)) {
                 // Drawn, not laid out: the position changes five times a second and must not measure the page again.
                 val line = trackHeight.dp.toPx()
@@ -143,17 +144,20 @@ internal fun SeekBar(
     }
 }
 
-/** Light running along the line while the video waits for the network. It only exists while it can be seen. */
+/**
+ * The video is waiting for the network. A short light that breathes in the middle, and never one that starts at the left:
+ * that looks like progress. It only exists while it can be seen.
+ */
 @Composable
 private fun WaitingLine(modifier: Modifier) {
-    val run = rememberLoop(0f, 1f, 1100, label = "seekShimmer")
-    Box(
-        modifier.clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.edge)).drawBehind {
-            val band = size.width * 0.38f
-            val x = run.value * (size.width + band) - band
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, OrbitSignal, Color.Transparent), startX = x, endX = x + band), topLeft = Offset(x, 0f), size = Size(band, size.height))
-        }
-    )
+    val breath = rememberLoop(0f, 1f, 900, back = true, rest = 0.5f, label = "seekWait")
+    androidx.compose.foundation.Canvas(modifier) {
+        val wide = size.width * (0.08f + 0.16f * breath.value)
+        drawRoundRect(
+            OrbitBone.copy(alpha = OrbitAlpha.soft), Offset((size.width - wide) / 2f, 0f), Size(wide, size.height),
+            androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+        )
+    }
 }
 
 /** Long-press menu. Blocking and muting ask first and can be undone in Settings. */
