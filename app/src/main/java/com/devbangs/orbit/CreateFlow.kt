@@ -154,7 +154,7 @@ internal fun CreateFlow(state: OrbitState) {
                 onClose = {
                     // A draft goes back to how it was saved, and a text post to its words alone. A new video goes back to the camera.
                     val draft = state.openDraft
-                    if (draft == null && state.layout != null) state.layoutOpen = true
+                    if (draft == null && state.layout != null) { state.edit = VideoEdit(); state.layoutOpen = true }
                     else if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
                 }
             )

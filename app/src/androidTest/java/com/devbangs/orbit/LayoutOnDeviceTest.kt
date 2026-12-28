@@ -25,7 +25,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.abs
 
-/** turned.mp4 is stored sideways and marked to be turned, as phones do. chat.mp4 uses the older colours chat apps use, and has no sound. */
+/** turned.mp4 is stored sideways and marked to be turned, as phones do. chat.mp4 uses the older colours chat apps use, and has no sound.
+ * Both have a fine pattern along two edges, because Orbit turns down a picture with nothing sharp in it. */
 @RunWith(AndroidJUnit4::class)
 class LayoutOnDeviceTest {
     private val tools = InstrumentationRegistry.getInstrumentation()
@@ -86,7 +87,7 @@ class LayoutOnDeviceTest {
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         tools.runOnMainSync {
             state.layout = layout; state.layoutOpen = true
-            activity.setContent { OrbitTheme(true) { MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { CreateFlow(state) } } }
+            activity.setContent { OrbitTheme(true) { MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { CreateFlow(state); Notice.Host() } } }
         }
         until("both clips") { see("Clip 1") != null && see("Clip 2") != null }
         SystemClock.sleep(6000)
@@ -101,8 +102,15 @@ class LayoutOnDeviceTest {
             }
             Log.i("LayoutTest", "preview of $name: $off of 180 off"); assertTrue("$name is framed right: $off of 180 off", off < 24)
         }
+        // A clip with nothing sharp in it is turned down, and the screen says so.
+        tools.runOnMainSync { state.layoutOpen = false }; SystemClock.sleep(800)
+        tools.runOnMainSync { state.layout = layout.copy(clips = listOf(first, clip("tiles.mp4"))); state.layoutOpen = true }
         tap("Next")
-        until("the editor", 700) { state.editing && state.pickedVideo != null }
+        until("the reason", 300) { all(tools.uiAutomation.rootInActiveWindow).any { it.text?.startsWith("Clip 2: ") == true } }
+        tools.runOnMainSync { state.layoutOpen = false }; SystemClock.sleep(800)
+        tools.runOnMainSync { state.layout = layout; state.layoutOpen = true }
+        tap("Next")
+        until("the editor", 500) { state.editing && state.pickedVideo != null }
         until("the editor's tools") { see("Templates") != null }
         SystemClock.sleep(2500); shot("captions-list")
         tools.runOnMainSync { state.layoutOpen = true }
