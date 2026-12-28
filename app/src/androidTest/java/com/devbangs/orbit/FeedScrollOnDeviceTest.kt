@@ -35,6 +35,7 @@ class FeedScrollOnDeviceTest {
     private val reader = HandlerThread("reader").apply { start() }
     private lateinit var activity: MainActivity
     @Volatile private var looks = 0
+    private val state = OrbitState()
 
     private fun page(p: Int): Int? {
         val r = (p shr 16 and 255) > 110; val g = (p shr 8 and 255) > 110; val b = (p and 255) > 110
@@ -81,7 +82,7 @@ class FeedScrollOnDeviceTest {
             FeedPost(n, "", "", "", "0", "0", videoUrl = "file://${f.path}", width = 360, height = 640)
         }
         activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        tools.runOnMainSync { activity.setContent { OrbitTheme(true) { MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { FeedPager(OrbitState(), posts) } } } }
+        tools.runOnMainSync { activity.setContent { OrbitTheme(true) { MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { FeedPager(state, posts) } } } }
         val until = SystemClock.uptimeMillis() + 40_000
         while (look() != listOf(0) && SystemClock.uptimeMillis() < until) SystemClock.sleep(200)
         // Time to read the first video, as a person would take. The pages after it get their pictures meanwhile.
@@ -122,4 +123,15 @@ class FeedScrollOnDeviceTest {
     fun fastSwipesNeverShowAnotherVideo() = check("fast", travel(5, 130, 700))
 
     private companion object { const val BLACK = -1 }
+
+    /** Undo in Discover, an alert and a video opened from a profile all name the video they want. */
+    @Test
+    fun aVideoAskedForByNameComesUp() {
+        for (i in listOf(3, 1, 5, 0)) {
+            tools.runOnMainSync { state.startKey = "file://${File(app.cacheDir, "page_${names[i]}.mp4").path}" }
+            val until = SystemClock.uptimeMillis() + 20_000
+            while (look() != listOf(i) && SystemClock.uptimeMillis() < until) SystemClock.sleep(150)
+            assertTrue("${names[i]} was asked for, and the screen shows ${look().map { names.getOrNull(it) ?: "black" }}", look() == listOf(i))
+        }
+    }
 }

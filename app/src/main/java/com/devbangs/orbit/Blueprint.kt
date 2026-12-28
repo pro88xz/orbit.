@@ -129,8 +129,11 @@ internal object OrbitIcon {
 /** Fixed sizes of the parts that make up a screen. */
 internal object OrbitFrame {
     val topBar = 56.dp
-    /** The wordmark is half the bar. */
+    /** The wordmark where it stands alone. Half the bar. */
     val wordmark = 28.dp
+    /** The wordmark beside words of 15: its small letters are exactly as tall as their capitals, so the line has one top and one bottom. */
+    val wordmarkInLine = 20.dp
+    val wordmarkInSmallLine = 17.dp
     val tab = 48.dp
     /** The satellite under the tab you are on. */
     val tabMark = 4.dp

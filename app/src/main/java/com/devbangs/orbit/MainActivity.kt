@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -780,7 +782,7 @@ private fun OrbitApp() {
 
 /** The screen behind each route. */
 @Composable
-private fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
+internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
     val context = LocalContext.current
     when (route) {
         is Route.Captioning -> PostedCaptionsScreen(state, route.post)
@@ -904,10 +906,6 @@ internal fun HomeScreen(state: OrbitState) {
             shown.isEmpty() -> FeedStatus(state, Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp))
             else -> {
                 key(state.feed) { FeedPager(state, shown, Modifier.fillMaxSize(), discover = state.feed == FEED_DISCOVER) }
-                Box(
-                    Modifier.fillMaxWidth().height(180.dp).graphicsLayer { alpha = stage.chrome }
-                        .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = OrbitAlpha.cover), OrbitVoid.copy(alpha = OrbitAlpha.control), Color.Transparent)))
-                )
             }
         }
         if (!state.floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = stage.chrome }) {
@@ -940,7 +938,7 @@ private class FeedPlayback(val pool: FeedPlayerPool) {
 
 /** One video fills the page. Swipe up for the next. Its actions sit in a column on the right. */
 @Composable
-internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier, discover: Boolean = false) {
+internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modifier = Modifier, discover: Boolean = false, headed: Dp = OrbitFrame.topBar) {
     val context = LocalContext.current
     val shown by rememberUpdatedState(posts)
     val pagerState = rememberPagerState(posts.indexOfFirst { it.key == state.startKey }.coerceAtLeast(0)) { shown.size }
@@ -948,7 +946,12 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
     LaunchedEffect(state.startKey, posts) {
         val key = state.startKey ?: return@LaunchedEffect
         val at = posts.indexOfFirst { it.key == key }
-        if (at >= 0) pagerState.requestScrollToPage(at)
+        if (at >= 0) {
+            pagerState.requestScrollToPage(at)
+            // Asking only counts the next time the feed is laid out. When nothing else makes that happen, go there.
+            androidx.compose.runtime.withFrameNanos {}
+            if (pagerState.currentPage != at) pagerState.scrollToPage(at)
+        }
         state.startKey = null
     }
     // Discover goes on from the video on screen, and a choice never moves anyone to another one.
@@ -1054,7 +1057,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             // On screen and at rest. The seek bar and captions wait for that, so nothing is built during a swipe.
             val settled by remember(page) { derivedStateOf { pagerState.settledPage == page } }
             val current by remember(page) { derivedStateOf { pagerState.currentPage == page } }
-            FeedPage(state, p, page, playback, settled && current, room, discover, onMenu = { menuFor = p })
+            FeedPage(state, p, page, playback, settled && current, room, discover, headed, onMenu = { menuFor = p })
         }
     }
     }
@@ -1063,7 +1066,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
 private data class FeedMoment(val urls: List<String?>, val page: Int, val visible: IntRange, val play: Boolean)
 
 @Composable
-private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPlayback, current: Boolean, room: androidx.compose.ui.unit.DpSize, discover: Boolean, onMenu: () -> Unit) {
+private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPlayback, current: Boolean, room: androidx.compose.ui.unit.DpSize, discover: Boolean, headed: Dp, onMenu: () -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val pool = playback.pool
@@ -1129,6 +1132,8 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
         contentAlignment = Alignment.Center
     ) {
         val stage = LocalCommentStage.current
+        var still by remember(p.key) { mutableStateOf(p.videoUrl?.let(Stills::ready)) }
+        var wordsHigh by remember(p.key) { mutableIntStateOf(0) }
         val clock = WindowInsets.statusBars.getTop(androidx.compose.ui.platform.LocalDensity.current).toFloat()
         val screen = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat()
         // On a wide screen an upright video keeps its shape in the middle, with the actions beside it instead of on it.
@@ -1153,7 +1158,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                 clip = true; shape = RoundedCornerShape(OrbitRadius.sheet)
             },
             contentAlignment = Alignment.Center
-        ) { if (p.videoUrl != null) FeedPicture(p, pool.slotFor(p.videoUrl), waiting = current && !paused && !failed) }
+        ) { if (p.videoUrl != null) FeedPicture(p, pool.slotFor(p.videoUrl), waiting = current && !paused && !failed) { still = it } }
         if (p.videoUrl != null && paused && current) {
             Box(
                 Modifier.size(76.dp).graphicsLayer { alpha = chromeAlpha * stage.chrome }
@@ -1165,11 +1170,8 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
         }
         // Always here, only see-through while comments are open. Taking it away and building it again was part of the jump.
         Box(Modifier.width(frameWidth).fillMaxHeight().graphicsLayer { alpha = chromeAlpha * stage.chrome }) {
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = OrbitAlpha.panel))))
-            )
-            Column(Modifier.align(Alignment.BottomStart).padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
+            VideoShade(still, androidx.compose.ui.unit.DpSize(frameWidth, room.height), with(androidx.compose.ui.platform.LocalDensity.current) { clock.toDp() }, headed) { wordsHigh.toFloat() }
+            Column(Modifier.align(Alignment.BottomStart).onSizeChanged { wordsHigh = it.height }.padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
                 // Above the name, so a long description pushes them up and never covers them.
                 if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
                 if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
@@ -1177,10 +1179,10 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                     Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openProfile(p.handle, deviceHandle(context)) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
                 ) {
-                    Text(p.handle, color = White, style = OrbitText.name.copy(shadow = OverVideoShadow), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(p.handle, color = White, style = OrbitText.name.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (p.viewCount > 0 || (p.views.isNotBlank() && p.views != "0")) {
                         val viewsLabel = if (p.viewCount > 0) SupabaseApi.compact(p.viewCount) else p.views
-                        Text(if (viewsLabel == "1") "1 view" else "$viewsLabel views", color = White.copy(alpha = OrbitAlpha.soft), style = OrbitText.meta.merge(OrbitType.tabular), maxLines = 1, softWrap = false)
+                        Text(if (viewsLabel == "1") "1 view" else "$viewsLabel views", color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(fontWeight = FontWeight.Medium, shadow = overVideoShadow()), maxLines = 1, softWrap = false)
                     }
                 }
                 if (p.description.isNotBlank()) {
@@ -1189,7 +1191,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                     // The whole of it opens and closes, not only the small word at the end.
                     Column(if (long) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
                         Text(
-                            p.description, color = White, style = OrbitText.body.copy(shadow = OverVideoShadow),
+                            p.description, color = White, style = OrbitText.body.copy(shadow = overVideoShadow()),
                             maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
                             onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
                         )
@@ -1244,11 +1246,12 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
 
 /** The video with its own still picture in front until it has drawn. Never black, and never the last video's frame. */
 @Composable
-private fun FeedPicture(p: FeedPost, slot: FeedPlayerPool.Slot?, waiting: Boolean) {
+private fun FeedPicture(p: FeedPost, slot: FeedPlayerPool.Slot?, waiting: Boolean, onStill: (android.graphics.Bitmap) -> Unit) {
     var drawn by remember(p.key) { mutableStateOf(false) }
     // The opening arrives a moment after the player takes the video on, and the picture can be made from it.
     var look by remember(p.key) { mutableIntStateOf(0) }
     val still = rememberStill(p.videoUrl, p.coverMs, look)
+    LaunchedEffect(still) { still?.let(onStill) }
     LaunchedEffect(p.key, still == null, drawn) {
         while (still == null && !drawn && look < 20) { kotlinx.coroutines.delay(600); look++ }
     }
@@ -1270,7 +1273,7 @@ private fun FeedPicture(p: FeedPost, slot: FeedPlayerPool.Slot?, waiting: Boolea
             }
         }
     }
-    if (slow) OrbitBrokenRing(diameter = 40.dp, color = OrbitBone)
+    if (slow) OrbitBrokenRing(diameter = 40.dp, color = OrbitBone, overVideo = true)
 }
 
 /** Why a video isn't playing. Without a connection the way out is another video, not a button that can't work. */
@@ -1313,7 +1316,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // One-way Follow. Friendship is mutual and lives on the Friends tab. The small mark is 24, and what takes the
         // tap for it is 44 and starts just under the middle of the photo.
         Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
-            OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter)) { state.openProfile(post.handle, deviceHandle(context)) }
+            OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openProfile(post.handle, deviceHandle(context)) }
             if (!mine) Box(
                 Modifier.align(Alignment.BottomCenter).size(44.dp).noRippleClickable(
                     onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
@@ -1420,12 +1423,12 @@ private fun DockAction(
         }.semantics { contentDescription = says },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            if (active && fillIcon != null) fillIcon else icon, null, tint = if (active && fillIcon != null) activeTint else tint,
-            modifier = Modifier.size(OrbitIcon.feed).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
+        OverVideoIcon(
+            if (active && fillIcon != null) fillIcon else icon, if (active && fillIcon != null) activeTint else tint,
+            Modifier.size(OrbitIcon.feed).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
         )
         Spacer(Modifier.height(2.dp))
-        Text(label, color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(shadow = OverVideoShadow), maxLines = 1, softWrap = false)
+        Text(label, color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(shadow = overVideoShadow()), maxLines = 1, softWrap = false)
     }
 }
 
@@ -1570,21 +1573,46 @@ private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
 @Composable
 private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val rail = orbitWindow.rail && !orbitWindow.short
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
-        val roomy = maxWidth >= 380.dp
-        Row(Modifier.fillMaxSize().padding(start = OrbitSpace.gutter, end = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-            if (!rail) {
-                OrbitWordmark(height = if (roomy) OrbitFrame.wordmark else 24.dp, onDark = true)
-                Spacer(Modifier.width(if (roomy) OrbitSpace.md else OrbitSpace.xs))
+        val choose = { i: Int -> if (i == FEED_DISCOVER && state.feed == i) state.discover.tuning = true else state.feed = i }
+        if (rail) {
+            // The words stand over the middle of the video, which is the middle of the page.
+            OrbitTabs(OrbitNav.homeFilters, state.feed, Modifier.align(Alignment.Center), text = OrbitText.body, gap = OrbitSpace.xl, overVideo = true, onChoose = choose)
+        } else {
+            // As wide as each word is when it is chosen, which is when it is widest.
+            fun set(text: TextStyle) = OrbitNav.homeFilters.map { measure.measure(it, text.copy(fontWeight = FontWeight.Bold), softWrap = false, maxLines = 1) }
+            val body = remember(density, measure) { set(OrbitText.body) }; val label = remember(density, measure) { set(OrbitText.label) }
+            fun wide(of: List<androidx.compose.ui.text.TextLayoutResult>) = with(density) { of.map { it.size.width.toDp().value } }
+            val line = HeaderLine.fit(
+                (maxWidth - OrbitSpace.gutter * 2).value, wide(body), wide(label),
+                OrbitFrame.wordmarkInLine.value * ORBIT_WORDMARK_ASPECT, OrbitFrame.wordmarkInSmallLine.value * ORBIT_WORDMARK_ASPECT, OrbitIcon.bar.value
+            )
+            val words = if (line.small) label else body
+            val whole = maxWidth
+            Row(Modifier.fillMaxSize().padding(start = OrbitSpace.gutter), verticalAlignment = Alignment.CenterVertically) {
+                if (line.mark) {
+                    val high = if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine
+                    // Its letters stand on the line the words stand on.
+                    val down = with(density) { ((OrbitFrame.topBar.toPx() - words[0].size.height) / 2 + words[0].firstBaseline).toDp() } - high * ORBIT_WORDMARK_BASE
+                    OrbitWordmark(Modifier.align(Alignment.Top).offset(y = down), height = high, onDark = true)
+                }
+                // On a phone lying down the words stand over the middle of the video. Upright, the gaps are what counts.
+                val before = OrbitSpace.gutter + (if (line.mark) (if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine) * ORBIT_WORDMARK_ASPECT else 0.dp)
+                val middle = (whole - (wide(words).sum() + line.between * words.size).dp) / 2 - before
+                Spacer(Modifier.width(if (whole >= 600.dp) middle.coerceAtLeast(0.dp) else if (line.mark) (line.outside - line.between / 2).coerceAtLeast(0f).dp else 0.dp))
+                // Letters set very large can still be wider than the phone, and then the words can be pushed along.
+                Box(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                    OrbitTabs(
+                        OrbitNav.homeFilters, state.feed, text = if (line.small) OrbitText.label else OrbitText.body, gap = 0.dp, overVideo = true,
+                        widths = wide(words).map { it.dp + line.between.dp }, onChoose = choose
+                    )
+                }
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                OrbitTabs(
-                    OrbitNav.homeFilters, state.feed, text = if (roomy) OrbitText.body else OrbitText.label, gap = if (rail) OrbitSpace.xl else if (roomy) OrbitSpace.sm else OrbitSpace.xxs,
-                    overVideo = true
-                ) { if (it == FEED_DISCOVER && state.feed == it) state.discover.tuning = true else state.feed = it }
-            }
-            OrbitIconButton(Ph.MagnifyingGlassBold, "Search", tint = White) { state.searchOpen = true }
         }
+        // Its picture ends where the page's margin starts.
+        OrbitIconButton(Ph.MagnifyingGlassBold, "Search", Modifier.align(Alignment.CenterEnd).padding(end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), DiscStyle.Shadowed) { state.searchOpen = true }
     }
 }
 

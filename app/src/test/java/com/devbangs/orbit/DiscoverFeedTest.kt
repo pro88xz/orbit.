@@ -28,8 +28,9 @@ class DiscoverFeedTest {
     @Before fun alone() { Net.pretend(false); Discover.forget(app); Discover.open(app) }
     @After fun clean() = Discover.forget(app)
 
-    /** In steps, because a list is laid out between two frames and not during one. */
-    private fun settle() = repeat(8) { rule.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+    private fun step() { rule.mainClock.advanceTimeBy(100); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+    /** In steps, because a list is laid out between two frames and not during one. [there] can take a few more on a busy computer, and never arriving is what fails. */
+    private fun settle(there: () -> Boolean = { true }) { repeat(8) { step() }; var more = 0; while (!there() && more++ < 60) { step(); Thread.sleep(5) }; if (more > 0) println("DiscoverFeedTest: $more more steps"); repeat(2) { step() } }
     private fun at() = state.discover.at?.removePrefix("h")?.substringBefore('|')
     private fun show() {
         rule.mainClock.autoAdvance = false
@@ -44,15 +45,15 @@ class DiscoverFeedTest {
     @Test
     fun aChoiceAndItsUndoLeadBackToTheSameVideo() {
         show(); assertEquals("0", at())
-        rule.runOnUiThread { state.startKey = post(3).key }; settle(); assertEquals("asked for by name", "3", at()); assertNull(state.startKey)
+        rule.runOnUiThread { state.startKey = post(3).key }; settle { at() == "3" }; assertEquals("asked for by name", "3", at()); assertNull(state.startKey)
 
         // Two videos before this one go, and this one stays on screen.
         rule.runOnUiThread { Discover.choose(app, state, null, Choice.video("id0", true), Choice.video("id2", true)) }; settle()
         assertEquals(listOf("id1", "id3"), state.posts.take(2).map { it.id }); assertEquals("3", at())
 
         // The one on screen goes, so the next one takes its place. Undo brings it back, and them to it.
-        rule.runOnUiThread { Discover.choose(app, state, "Hidden", Choice.video("id3", true)) }; settle(); assertEquals("4", at())
-        rule.onNodeWithText("Undo").performClick(); settle()
+        rule.runOnUiThread { Discover.choose(app, state, "Hidden", Choice.video("id3", true)) }; settle { at() == "4" }; assertEquals("4", at())
+        rule.onNodeWithText("Undo").performClick(); settle { at() == "3" }
         assertEquals("id3", state.posts[1].id); assertEquals("back on the video it was about", "3", at())
     }
 
@@ -64,7 +65,7 @@ class DiscoverFeedTest {
 
     @Test
     fun newVideosArriveAfterTheOneOnScreen() {
-        show(); rule.runOnUiThread { state.startKey = post(2).key }; settle()
+        show(); rule.runOnUiThread { state.startKey = post(2).key }; settle { at() == "2" }
         rule.runOnUiThread { state.posts = FeedOrder.merge(state.posts, listOf(post(20), post(1), post(21)), state.discover.at) }; settle()
         assertEquals("2", at()); assertEquals(listOf("id0", "id1", "id2", "id20", "id21"), state.posts.map { it.id })
     }

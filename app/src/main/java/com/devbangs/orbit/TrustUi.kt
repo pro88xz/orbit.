@@ -53,46 +53,21 @@ import kotlinx.coroutines.launch
 
 /** Filled for the main step, outlined for the other, Clay for what cannot be undone. */
 @Composable
-internal fun TrustButton(text: String, modifier: Modifier = Modifier, filled: Boolean = true, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    val shape = RoundedCornerShape(OrbitRadius.input)
-    val fill = when { !filled -> Color.Transparent; danger -> c.clay; else -> c.accent }
-    Box(
-        modifier.height(OrbitSpace.touch).clip(shape).background(if (enabled) fill else c.ink.copy(alpha = OrbitAlpha.fill))
-            .border(1.dp, if (filled) Color.Transparent else c.line, shape)
-            .noRippleClickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = OrbitSpace.md),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, maxLines = 1,
-            color = when { !enabled -> c.muted; !filled -> if (danger) c.clay else c.ink; danger -> OrbitBone; else -> c.onAccent }
-        )
-    }
-}
+internal fun TrustButton(text: String, modifier: Modifier = Modifier, filled: Boolean = true, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) = OrbitButton(
+    text, modifier, when { filled -> if (danger) ButtonRole.Danger else ButtonRole.Solid; danger -> ButtonRole.Remove; else -> ButtonRole.Outline }, ButtonSize.Large, enabled = enabled, onClick = onClick
+)
 
 @Composable
-internal fun TrustField(value: String, hint: String, max: Int, modifier: Modifier = Modifier, lines: Int = 1, onValue: (String) -> Unit) {
-    val c = OrbitTheme.colors
-    BasicTextField(
-        value = value, onValueChange = { onValue(it.take(max)) }, singleLine = lines == 1, minLines = lines, cursorBrush = SolidColor(c.ink),
-        textStyle = TextStyle(color = c.ink, fontSize = OrbitType.body),
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = OrbitAlpha.wash)).padding(14.dp),
-        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = c.muted, fontSize = OrbitType.body); inner() } }
-    )
-}
+internal fun TrustField(value: String, hint: String, max: Int, modifier: Modifier = Modifier, lines: Int = 1, onValue: (String) -> Unit) =
+    OrbitField(value, { onValue(it.take(max)) }, hint, modifier.fillMaxWidth(), lines = if (lines == 1) 1 else 8, minLines = lines)
 
 /** The top bar every page here shares. */
 @Composable
 internal fun TrustPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(c.bg)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(end = OrbitSpace.touch), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text(title, color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
-        }
+    Column(Modifier.fillMaxSize().background(c.bg).clearOfEdges()) {
+        OrbitTopBar(title, onBack)
         content()
     }
 }
@@ -571,10 +546,12 @@ internal fun DeleteAccountPage(handle: String, typed: String, busy: Boolean, pro
                     "Your conversations, for the other person too", "Who you follow, and who follows you"
                 ).forEach { Text(it, color = c.ink, fontSize = OrbitType.body) }
             }
-            Text("Type $handle to confirm", color = c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
-            TrustField(typed, handle, 40) { onTyped(it.trim()) }
-            problem?.let { Text(it, color = c.clay, fontSize = OrbitType.body) }
-            TrustButton(if (busy) "Deleting" else "Delete my account", Modifier.fillMaxWidth(), danger = true, enabled = !busy && typed.equals(handle, true), onClick = onDelete)
+            AnswerArea {
+                Text("Type $handle to confirm", color = c.ink, style = OrbitText.label)
+                TrustField(typed, handle, 40) { onTyped(it.trim()) }
+                problem?.let { Text(it, color = c.clay, style = OrbitText.body) }
+                TrustButton(if (busy) "Deleting" else "Delete my account", Modifier.fillMaxWidth(), danger = true, enabled = !busy && typed.equals(handle, true), onClick = onDelete)
+            }
             TrustButton("Keep my account", Modifier.fillMaxWidth(), filled = false, enabled = !busy, onClick = onBack)
         }
     }

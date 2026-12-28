@@ -332,7 +332,7 @@ internal fun StorageParts(kept: KeptHere?, busy: Boolean, onClear: () -> Unit) {
         TellRow("Pictures", formatCacheSize(kept.pictures)); Line()
         TellRow("Other files", formatCacheSize(kept.other), "Copies Orbit made while posting or saving")
     }
-    Box(Modifier.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)) {
+    Box(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
         OrbitButton(if (busy) "Clearing" else "Clear ${formatCacheSize(kept.clearable)}", Modifier.fillMaxWidth(), ButtonRole.Quiet, ButtonSize.Large, enabled = !busy && kept.clearable > 0, onClick = onClear)
     }
     SettingsPart("Only on this phone", "Clearing never touches these. They go if you delete the app, so post or save what matters to you.") {

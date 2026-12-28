@@ -90,7 +90,7 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 | Part | Size |
 |---|---|
-| Top bar | 56, the wordmark is half of it |
+| Top bar | 56. A back arrow, a title at the left, and actions at the right: `OrbitTopBar` on every page |
 | Tab | 48, satellite 4 |
 | Field | 48, grows with the words |
 | Photo of a person | 28 in an answer, 36 in a bar, 44 in a list, 56 in messages, 96 on a profile |
@@ -103,6 +103,12 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 **Words** (`OrbitText`): display 28/32, title 22/28, section 18/24, name 16/20, body 15/20, label 13/16, meta 12/16, micro 11/16. The second number is the line and is part of the role. Weights are Normal, Medium, SemiBold and Bold. The gap between letters is 0 or less: Google's own +0.5 is switched off in `Themed`.
 
 **See-through** (`OrbitAlpha`): ink on the page is wash 6, fill 10, line 14, edge 24, off 40, muted 60, soft 80. Void over a picture is shade 24, control 55, panel 72, cover 88.
+
+**The top line of Home** (`HeaderLine`). The wordmark, three words and search share one line at the bottom and one at the top: the wordmark's small letters are as tall as the words' capitals. That makes it 20 high beside words of 15. There is one gap, from 14 to 24, and it is the same all the way along. On a wide screen the words stand over the middle of the video. When letters are set large, the words get smaller first and then the wordmark makes room.
+
+**Over a video** (`Shade`, `overVideoShadow`, `OverVideoIcon`). Nothing with words in it is see-through there, because the shadow behind a letter would show in the letter. Weight and the satellite say which one is on. Words and icons carry one soft shadow. Behind them the video is darkened by what it needs and no more, measured on its own picture: next to nothing on a dark one, half on a white one. The shade belongs to the page, so it moves with the video, and it falls away slowly at both ends so no edge shows.
+
+**The edges of the phone** (`clearOfEdges`, `AnswerArea`). A page asks for room for the clock, the phone's buttons and the keyboard itself, because not every page opens inside `OrbitShell`. A question, its field and its button stay together above the keyboard. `EdgesTest` opens every page with a clock, buttons and a keyboard, and `KeyboardOnDeviceTest` does it with a real one. Add new pages there.
 
 ## Movement
 

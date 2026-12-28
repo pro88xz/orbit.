@@ -169,15 +169,7 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
     val blocked = remember(tick) { SafetyStore.blocked(context).sorted() }
     val muted = remember(tick) { SafetyStore.muted(context).sorted() }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text("Blocked and muted", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-        }
+        OrbitTopBar("Blocked and muted", onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
             BlockedParts(blocked, muted, onUnblock = { handle ->
                 SafetySync.setBlocked(context, state, handle, false)
