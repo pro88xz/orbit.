@@ -144,7 +144,9 @@ object SupabaseApi {
         visibility = o.optString("visibility").ifBlank { "public" },
         removedByOrbit = o.optString("moderation_status") == "rejected",
         coverMs = if (o.isNull("cover_ms")) null else o.optInt("cover_ms"),
-        captions = Captions.fromJson(o.optJSONArray("captions"))
+        captions = Captions.fromJson(o.optJSONArray("captions")),
+        topic = if (o.isNull("topic")) null else o.optString("topic").ifBlank { null },
+        aiMade = o.optBoolean("ai_made")
     )
 
     private fun parsePeople(text: String): List<SocialPerson> {
@@ -184,6 +186,8 @@ object SupabaseApi {
         visibility: String = "public",
         coverMs: Int? = null,
         captions: List<CaptionLine> = emptyList(),
+        topic: String? = null,
+        aiMade: Boolean = false,
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
@@ -286,6 +290,8 @@ object SupabaseApi {
         if (!region.isNullOrBlank()) payload.put("region", region)
         coverMs?.let { payload.put("cover_ms", it) }
         if (captions.isNotEmpty()) payload.put("captions", Captions.toJson(captions))
+        topic?.let { payload.put("topic", it) }
+        if (aiMade) payload.put("ai_made", true)
         payload.put("visibility", when (visibility) {
             "friends", "orbit" -> visibility
             else -> "public"
@@ -328,6 +334,36 @@ object SupabaseApi {
         )
         if (code !in 200..299) error("HTTP $code")
         parsePosts(text).filter { it.status == "published" }
+    }
+
+    /** The next videos for Discover, each with its reason. Null when this server can't pick them yet. Works signed out. */
+    internal suspend fun fetchDiscover(context: Context, limit: Int, seen: List<String>, choices: DiscoverChoices): List<FeedPost>? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("p_limit", limit).put("p_seen", JSONArray(seen.takeLast(1000)))
+        val signedIn = Auth.email(context) != null
+        if (!signedIn) body.put("p_choices", choices.toJson())
+            .put("p_session", context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("view_session", null) ?: JSONObject.NULL)
+        val (code, text) = if (signedIn) rpc(context, "discover_feed", body) else rest("POST", "rpc/discover_feed", body.toString())
+        if (code == 404) return@withContext null
+        if (code !in 200..299) error("HTTP $code")
+        val all = JSONArray(text)
+        List(all.length()) { i -> all.getJSONObject(i).let { parsePost(it.getJSONObject("post")).copy(reason = it.optString("reason")) } }
+    }
+
+    /** What the account chose for Discover, with the answer's code. */
+    internal suspend fun myDiscover(context: Context): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+        choicesIn(rpc(context, "my_discover", JSONObject()))
+    }
+
+    internal suspend fun discoverChoose(context: Context, made: List<Choice>): Pair<Int, DiscoverChoices?> = withContext(Dispatchers.IO) {
+        choicesIn(rpc(context, "discover_choose", JSONObject().put("p_choices", JSONArray().apply { made.forEach { put(it.toJson()) } })))
+    }
+
+    private fun choicesIn(reply: Pair<Int, String>): Pair<Int, DiscoverChoices?> =
+        reply.first to if (ok(reply)) runCatching { DiscoverChoices.from(JSONObject(reply.second)) }.getOrNull() else null
+
+    /** Says what one of your posted videos is about. */
+    internal suspend fun setPostAbout(context: Context, postId: String, topic: String?, aiMade: Boolean): Answer<FeedPost> = withContext(Dispatchers.IO) {
+        answer(rpc(context, "set_post_about", JSONObject().put("p_post", postId).put("p_topic", topic ?: JSONObject.NULL).put("p_ai_made", aiMade))) { parsePost(JSONObject(it)) }
     }
 
     suspend fun fetchYourOrbit(context: Context): List<FeedPost> = withContext(Dispatchers.IO) {

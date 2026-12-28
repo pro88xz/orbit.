@@ -157,6 +157,8 @@ internal object TrustApi {
 
     suspend fun fixBirthDate(c: Context, born: Birthday, why: String): Problem = act(c, "fix_birth_date", JSONObject().put("p_born", born.iso).put("p_why", why.take(500)))
 
+    suspend fun deleteVideo(c: Context, id: String): Problem = act(c, "delete_post", JSONObject().put("p_post", id))
+
     suspend fun deleteAccount(c: Context, username: String): Problem = withContext(Dispatchers.IO) {
         val reply = Session.authedCall(
             c, "POST", "functions/v1/orbit-delete-account", "application/json",

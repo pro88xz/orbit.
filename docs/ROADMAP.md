@@ -21,8 +21,8 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 - [x] Date of birth at sign-up, and once for everyone already here. Under 13 there is no account. From 13 to 17 only friends can message you, you can't be on camera in a live, and Nearby stays off. Corrections go to a reviewer. Phone
 - [x] Accounts that never answer are treated as under 18 from 18 January 2027 (`ages_needed_from` in the schema)
-- [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch, and they still have to name who runs Orbit
-- [ ] Delete one video for good. Today it can only be taken off the profile
+- [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch
+- [x] Delete one video for good, with everything attached to it. A reported one waits for its reviewer, 30 days at most. Phone
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [ ] A limit on likes, so liking over and over can't fill someone's notifications
 - [ ] Originality checked on the server too, not only by the app
@@ -75,11 +75,11 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 ## Stage 4: A feed that obeys
 
-- [ ] Topics and an AI-made mark on videos, when posting and later
-- [ ] Your Discover: Never, Less, Normal or More for each topic; AI off; new creators
-- [ ] A line under every video saying why you see it, with quick choices and Undo
-- [ ] Never show this creator, this topic or this video, and it lasts
-- [ ] Discover mixes topics, gives new creators a turn, and loads more as you scroll
+- [x] Topics and an AI-made mark on videos, when posting and later
+- [x] Your Discover: Never, Less, Normal or More for each topic; AI off; new creators
+- [x] A line under every video saying why you see it, with quick choices and Undo
+- [x] Never show this creator, this topic or this video, and it lasts
+- [x] Discover mixes topics, gives new creators a turn, and loads more as you scroll
 - [ ] How your video did, with a plain reason when it slowed down
 - [ ] Topics in search
 

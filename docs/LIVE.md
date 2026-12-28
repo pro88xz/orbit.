@@ -159,7 +159,7 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 - `supabase/tests/run.sh` checks the rules in seconds, in an empty Postgres.
 - `supabase/tests/live-stack/run.sh` runs the real streaming server, database API and functions on your machine, with real clients in the room. The pipeline runs it before anything reaches the live project.
 - `supabase/tests/storm.sh` is a very busy live for 20 seconds. Run it after changing anything that locks: it once found 219 deadlocks that every other test missed.
-- On a device or emulator, `live-stack/run.sh device.mjs` watches a live and `host.mjs` goes back into one, both through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, and only a device shows the rest.
+- On a device or emulator, `live-stack/run.sh device.mjs` watches a live and `host.mjs` goes back into one, both through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. Live sound and picture need a real phone: a software one freezes on them.
 - `LiveFeedTest` checks the app against packets recorded from that run. Record them again after changing what is sent: `FIXTURE=$PWD/app/src/test/resources/live.json supabase/tests/live-stack/run.sh`.
 
 ## What comes next, and what it stands on
