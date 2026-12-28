@@ -38,18 +38,14 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The pages people agree to. They are files in the app, so they open without a connection, and the same files are what the web shows. */
-internal enum class LegalDoc(val title: String, val file: String) {
-    Terms("Terms", "terms.md"), Rules("Community rules", "rules.md"), Privacy("Privacy", "privacy.md")
-}
-
+/** The Community rules are a page in the app, so they open without a connection. Privacy and Terms are on the web, see [OrbitWeb]. */
 internal object Legal {
-    /** The page that is open over everything else, signed in or not. */
-    var open by mutableStateOf<LegalDoc?>(null)
+    /** The rules are open over everything else, signed in or not. */
+    var open by mutableStateOf(false)
 
-    fun read(c: Context, doc: LegalDoc): List<LegalLine> = lines(c.assets.open("legal/${doc.file}").bufferedReader().use { it.readText() })
+    fun rules(c: Context): List<LegalLine> = lines(c.assets.open("legal/rules.md").bufferedReader().use { it.readText() })
 
-    /** The three things these files use: headings, points and plain paragraphs. */
+    /** The three things the file uses: headings, points and plain paragraphs. */
     fun lines(text: String): List<LegalLine> = text.trim().split(Regex("\\n\\s*\\n")).flatMap { block ->
         val rows = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
         when {
@@ -64,11 +60,11 @@ internal enum class LegalKind { Title, Heading, Point, Words }
 internal data class LegalLine(val text: String, val kind: LegalKind)
 
 @Composable
-internal fun LegalScreen(doc: LegalDoc, onBack: () -> Unit) {
+internal fun RulesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).noRippleClickable {}.statusBarsPadding().navigationBarsPadding()) {
-        TrustPage(doc.title, onBack) { LegalText(remember(doc) { Legal.read(context, doc) }) }
+        TrustPage("Community rules", onBack) { LegalText(remember { Legal.rules(context) }) }
     }
 }
 
@@ -107,13 +103,14 @@ private fun withAddress(text: String) = buildAnnotatedString {
 @Composable
 internal fun AgreeLine(modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
     val c = OrbitTheme.colors
+    val context = LocalContext.current
     Text(
         buildAnnotatedString {
-            fun to(doc: LegalDoc, words: String) = withLink(
-                LinkAnnotation.Clickable(doc.name, TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))) { Legal.open = doc }
+            fun to(words: String, open: () -> Unit) = withLink(
+                LinkAnnotation.Clickable(words, TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))) { open() }
             ) { append(words) }
-            append("By going on you agree to the "); to(LegalDoc.Terms, "Terms"); append(" and the "); to(LegalDoc.Rules, "Community rules")
-            append(". "); to(LegalDoc.Privacy, "Privacy"); append(" says what Orbit keeps and why.")
+            append("By going on you agree to the "); to("Terms") { OrbitWeb.open(context, OrbitWeb.TERMS) }; append(" and the "); to("Community rules") { Legal.open = true }
+            append(". "); to("Privacy") { OrbitWeb.open(context, OrbitWeb.PRIVACY) }; append(" says what Orbit keeps and why.")
         },
         color = c.muted, fontSize = OrbitType.label, lineHeight = 20.sp, textAlign = align, modifier = modifier
     )

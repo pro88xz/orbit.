@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
+private enum class LegalDoc(val title: String, val path: String) { Terms("Terms", "../docs/legal/terms.md"), Rules("Community rules", "src/main/assets/legal/rules.md"), Privacy("Privacy", "../docs/legal/privacy.md") }
+
 class AgesTest {
     private val today = Birthday(2026, 12, 28)
     private fun file(path: String) = listOf(path, "app/$path").map(::File).first { it.isFile }.readText()
@@ -49,7 +51,8 @@ class AgesTest {
     /** What the pages promise has to be what the code does. */
     @Test
     fun thePagesSayWhatTheCodeDoes() {
-        val pages = LegalDoc.entries.associateWith { Legal.lines(file("src/main/assets/legal/${it.file}")) }
+        // The rules are in the app. The other two are what the web pages have to say, kept here so they are checked against the code.
+        val pages = LegalDoc.entries.associateWith { Legal.lines(file(it.path)) }
         pages.forEach { (doc, lines) ->
             assertEquals(doc.title, lines.first().text); assertEquals(LegalKind.Title, lines.first().kind); assertTrue("${doc.name} has parts", lines.count { it.kind == LegalKind.Heading } >= 6)
             lines.forEach { l -> assertFalse("left over marks in: ${l.text}", Regex("[*_`\\[\\]]|TODO").containsMatchIn(l.text)); assertFalse(l.text, "\u2014" in l.text) }

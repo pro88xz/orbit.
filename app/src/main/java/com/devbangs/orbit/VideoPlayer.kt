@@ -60,6 +60,12 @@ internal object FeedCache {
         ).also { cache = it }
     }
 
+    /** Everything that isn't being played right now. */
+    fun clear(context: Context) {
+        val kept = runCatching { get(context) }.getOrNull() ?: return
+        kept.keys.toList().forEach { runCatching { kept.removeResource(it) } }
+    }
+
     fun evict(context: Context, url: String) {
         if (url.isBlank()) return
         runCatching { get(context).removeResource(url) }

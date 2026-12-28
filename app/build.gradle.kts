@@ -52,6 +52,8 @@ android {
         // -Porbit.server points a debug build at the services on this computer, for LiveOnDeviceTest. Never a release.
         val server = project.findProperty("orbit.server")?.toString()?.takeIf { gradle.startParameter.taskNames.none(::isReleasePackagingTask) }
         buildConfigField("String", "SUPABASE_URL", "\"${server ?: "https://yfdofrwksaimftitgzkb.supabase.co"}\"")
+        // Which build this is, for people to read. The pipeline fills it in, and a build made by hand has none.
+        buildConfigField("String", "BUILD", "\"${(project.findProperty("orbit.build") as String?).orEmpty()}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
         // The "Web application" OAuth client ID from Google Cloud. A public identifier, not a secret.
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -549,6 +550,7 @@ internal fun DeleteAccountPage(handle: String, typed: String, busy: Boolean, pro
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) {
             Text("This removes everything, for good", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
             Text("There is no waiting period and nobody at Orbit can bring it back.", color = c.muted, fontSize = OrbitType.body)
+            LocalContext.current.let { web -> Text("How deleting works", color = c.ink, style = OrbitText.name.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), modifier = Modifier.heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.Button, onClickLabel = "Opens the web page") { OrbitWeb.open(web, OrbitWeb.DELETION) }.wrapContentHeight()) }
             TrustCard {
                 listOf(
                     "Your profile, photo and username", "Every video you posted, and its comments", "Your comments, likes and saves",

@@ -61,8 +61,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import java.io.File
 
-private val audienceOptions = listOf("everyone" to "Everyone", "friends" to "Friends", "none" to "No one")
-
 @Composable
 internal fun SettingsScreen(state: OrbitState) {
     val context = LocalContext.current
@@ -70,7 +68,11 @@ internal fun SettingsScreen(state: OrbitState) {
     val prefs = remember { context.getSharedPreferences("orbit", Context.MODE_PRIVATE) }
     val email = Auth.email(context)
     val scope = rememberCoroutineScope()
-    var page by remember { mutableStateOf(state.settingsPage ?: "main") }
+    // The pages someone went through, so Back returns to the one they came from.
+    var trail by remember { mutableStateOf(listOfNotNull(state.settingsPage)) }
+    val page = trail.lastOrNull() ?: "main"
+    fun go(to: String) { trail = trail + to }
+    fun back() { trail = trail.dropLast(1) }
     var reviewing by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { state.settingsPage = null }
     var query by remember { mutableStateOf("") }
@@ -81,8 +83,8 @@ internal fun SettingsScreen(state: OrbitState) {
     var privacyTry by remember { mutableIntStateOf(0) }
     var passwordOpen by remember { mutableStateOf(false) }
     var signOutAsk by remember { mutableStateOf(false) }
-    var cacheTick by remember { mutableStateOf(0) }
-    val cacheLabel = remember(cacheTick) { formatCacheSize(cacheSize(context.cacheDir) + cacheSize(context.noBackupFilesDir.resolve("kept/pictures"))) }
+    var cacheLabel by remember { mutableStateOf("") }
+    LaunchedEffect(page) { if (page == "main") cacheLabel = formatCacheSize(OrbitStorage.look(context).clearable) }
     val blockedCount = SafetyStore.blocked(context).size + SafetyStore.muted(context).size
     val handle = remember { deviceHandle(context) }
 
@@ -124,24 +126,25 @@ internal fun SettingsScreen(state: OrbitState) {
             "logout" -> signOutAsk = true
             "signin" -> { state.settingsOpen = false; state.authOpen = true }
             "password" -> {
-                page = "account"
+                go("account")
                 if (email == null) {
                     state.settingsOpen = false
                     state.authOpen = true
                 } else passwordOpen = true
             }
-            "sign_in_methods" -> page = "account"
-            "rules" -> Legal.open = LegalDoc.Rules
-            "privacy_policy" -> Legal.open = LegalDoc.Privacy
-            "terms" -> Legal.open = LegalDoc.Terms
-            "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else page = "delete"
-            else -> page = entry.destination
+            "rules" -> Legal.open = true
+            "privacy_policy" -> OrbitWeb.open(context, OrbitWeb.PRIVACY)
+            "terms" -> OrbitWeb.open(context, OrbitWeb.TERMS)
+            "deletion" -> OrbitWeb.open(context, OrbitWeb.DELETION)
+            "discover" -> state.discover.tuning = true
+            "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else go("delete")
+            else -> go(entry.destination)
         }
     }
 
     // From the first page the shell takes over, so the back gesture can carry the screen away.
     BackHandler(page != "main" || searchOpen) {
-        if (page != "main") page = "main" else { searchOpen = false; query = "" }
+        if (page != "main") back() else { searchOpen = false; query = "" }
     }
 
     fun watch(url: String) {
@@ -152,10 +155,10 @@ internal fun SettingsScreen(state: OrbitState) {
     }
 
     when (page) {
-        "standing" -> { StandingScreen(onOpenVideo = ::watch, onBack = { page = "main" }); return }
-        "fix_birthday" -> { FixBirthdayScreen({ page = "birthday" }) { page = "birthday" }; return }
+        "standing" -> { StandingScreen(onOpenVideo = ::watch, onBack = ::back); return }
+        "fix_birthday" -> { FixBirthdayScreen(::back) { back() }; return }
         "review" -> {
-            ReviewScreen(onOpenVideo = ::watch, onOpenLive = { state.settingsPage = page; state.liveAsHost = false; state.liveRoom = it }, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
+            ReviewScreen(onOpenVideo = ::watch, onOpenLive = { state.settingsPage = page; state.liveAsHost = false; state.liveRoom = it }, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = ::back)
             return
         }
         "delete" -> {
@@ -163,7 +166,7 @@ internal fun SettingsScreen(state: OrbitState) {
                 Auth.forget(context)
                 Notice.show("Your account is deleted")
                 (context as ComponentActivity).recreate()
-            }, onBack = { page = "account" })
+            }, onBack = ::back)
             return
         }
     }
@@ -175,8 +178,8 @@ internal fun SettingsScreen(state: OrbitState) {
             email = email,
             privacy = privacy,
             privacyFailed = privacyFailed,
-            cacheLabel = cacheLabel,
-            onBack = { page = "main" },
+            onOpen = ::go,
+            onBack = ::back,
             onRetry = { privacyTry++ },
             onSignIn = { state.settingsOpen = false; state.authOpen = true },
             onPrivacy = ::change,
@@ -186,15 +189,9 @@ internal fun SettingsScreen(state: OrbitState) {
                     state.authOpen = true
                 } else passwordOpen = true
             },
-            onDelete = { page = "delete" },
-            onBirthday = { page = "birthday" },
-            onFixBirthday = { page = "fix_birthday" },
-            onClearCache = {
-                clearOrbitCache(context.cacheDir)
-                context.noBackupFilesDir.resolve("kept/pictures").deleteRecursively()
-                cacheTick++
-                Notice.show("Cache cleared")
-            }
+            onDelete = { go("delete") },
+            onBirthday = { go("birthday") },
+            onFixBirthday = { go("fix_birthday") }
         )
     } else {
         SettingsHome(
@@ -322,7 +319,8 @@ private fun SettingsHome(
                         SettingsNavRow(
                             iconFor(entry.id),
                             entry.title,
-                            valueFor(entry, state, privacy, blockedCount, cacheLabel, email)
+                            valueFor(entry, state, privacy, blockedCount, cacheLabel, email),
+                            web = entry.id in SettingsCatalog.onTheWeb
                         ) { onOpen(entry) }
                         if (index < hits.lastIndex) SettingsDivider()
                     }
@@ -353,7 +351,8 @@ private fun SettingsHome(
                                 iconFor(entry.id),
                                 if (entry.id == "signin") "Log in" else entry.title,
                                 if (entry.id == "review") reviewing?.takeIf { it > 0 }?.toString().orEmpty()
-                                else valueFor(entry, state, privacy, blockedCount, cacheLabel, email)
+                                else valueFor(entry, state, privacy, blockedCount, cacheLabel, email),
+                                web = entry.id in SettingsCatalog.onTheWeb
                             ) { onOpen(entry) }
                             if (index < rows.lastIndex) SettingsDivider()
                         }
@@ -361,7 +360,7 @@ private fun SettingsHome(
                 }
             }
             Text(
-                "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                "Orbit ${BuildConfig.VERSION_NAME}" + BuildConfig.BUILD.let { if (it.isBlank()) "" else ", $it" },
                 color = c.muted,
                 fontSize = OrbitType.meta,
                 textAlign = TextAlign.Center,
@@ -378,7 +377,7 @@ private fun SettingsDetail(
     email: String?,
     privacy: PrivacySettings?,
     privacyFailed: Boolean,
-    cacheLabel: String,
+    onOpen: (String) -> Unit,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
@@ -386,8 +385,7 @@ private fun SettingsDetail(
     onPassword: () -> Unit,
     onDelete: () -> Unit,
     onBirthday: () -> Unit,
-    onFixBirthday: () -> Unit,
-    onClearCache: () -> Unit
+    onFixBirthday: () -> Unit
 ) {
     val context = LocalContext.current
     val c = OrbitTheme.colors
@@ -397,19 +395,12 @@ private fun SettingsDetail(
     }
     val title = when (page) {
         "account" -> "Account"
-        "security" -> "Security and permissions"
-        "private_account" -> "Private account"
-        "who_comment" -> "Comments"
-        "who_message" -> "Direct messages"
-        "liked_visibility" -> "Liked videos"
+        "privacy" -> "Privacy and safety"
+        "permissions" -> "Permissions"
         "notifications" -> "Notifications"
-        "playback" -> "Playback"
-        "download_mark" -> "Videos you save"
-        "display" -> "Display"
-        "accessibility" -> "Accessibility"
-        "location" -> "Location"
-        "storage" -> "Free up space"
-        "data_saver" -> "Data Saver"
+        "watching" -> "Watching"
+        "look" -> "Look and feel"
+        "storage" -> "Storage"
         "birthday" -> "Date of birth"
         "help" -> "Help Centre"
         else -> "Settings"
@@ -426,128 +417,19 @@ private fun SettingsDetail(
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp, top = 8.dp)) {
             when (page) {
-                "account" -> {
-                    SettingsGroupCard {
-                        SettingsValueRow("Email", email ?: "Signed out")
-                        SettingsDivider()
-                        SettingsValueRow("Username", deviceHandle(context))
-                        SettingsDivider()
-                        SettingsNavRow(Ph.KeyBold, "Password", "") { onPassword() }
-                        signInMethod(context)?.let {
-                            SettingsDivider()
-                            SettingsValueRow("Signed in with", it)
-                        }
-                    }
-                    if (email != null) {
-                        Spacer(Modifier.height(16.dp))
-                        SettingsGroupCard { SettingsNavRow(Ph.CakeBold, "Date of birth", "") { onBirthday() } }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    SettingsGroupCard {
-                        SettingsNavRow(Ph.TrashBold, "Delete account", "", danger = true, onClick = onDelete)
-                    }
+                "account" -> AccountPage(email, deviceHandle(context), signInMethod(context), onPassword, onBirthday, { onOpen("standing") }, onDelete, onSignIn)
+                "privacy" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                    PrivacyPage(p, Ages.limited, SafetyStore.blocked(context).size + SafetyStore.muted(context).size, onPrivacy, { onOpen("blocked") }, { onOpen("permissions") })
                 }
-                "security" -> SettingsGroupCard {
-                    SettingsValueRow("Camera", permissionLabel(context, Manifest.permission.CAMERA))
-                    SettingsDivider()
-                    SettingsValueRow("Microphone", permissionLabel(context, Manifest.permission.RECORD_AUDIO))
-                    SettingsDivider()
-                    SettingsValueRow("Location", permissionLabel(context, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    SettingsDivider()
-                    SettingsNavRow(Ph.ShieldBold, "Open system settings", "") {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(Uri.fromParts("package", context.packageName, null))
-                        )
-                    }
-                }
-                "private_account" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ToggleDetail(
-                        "Private account",
-                        "People ask before they can follow you, and only followers see your videos. Your name, photo and bio stay visible. Anyone already following you keeps access until you remove them.",
-                        p.privateAccount
-                    ) { on -> onPrivacy { it.copy(privateAccount = on) } }
-                }
-                "who_comment" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ChoiceDetail("Choose who can comment on your videos.", p.whoCanComment, audienceOptions) { who -> onPrivacy { it.copy(whoCanComment = who) } }
-                }
-                "who_message" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ChoiceDetail(
-                        if (Ages.limited) "Until you are $GROWN_UP, only friends can message you. Friends are people you follow who follow you back." else "Choose who can start a conversation with you.",
-                        p.whoCanMessage, if (Ages.limited) audienceOptions.filter { it.first != "everyone" } else audienceOptions
-                    ) { who -> onPrivacy { it.copy(whoCanMessage = who) } }
-                }
-                "liked_visibility" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ChoiceDetail(
-                        "Choose who can see the videos you liked.",
-                        if (p.hideLiked) "only_you" else "everyone",
-                        listOf("everyone" to "Everyone", "only_you" to "Only you")
-                    ) { who -> onPrivacy { it.copy(hideLiked = who == "only_you") } }
-                }
+                "permissions" -> PermissionsPage()
                 "notifications" -> {
                     NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p -> PhoneAlerts(p, onPrivacy) }
-                    ToggleDetail(
-                        "Unread counts",
-                        "The number on Inbox. Turn it off and Orbit stops counting at you. Everything still waits for you inside.",
-                        Comfort.UnreadCounts.on
-                    ) { Comfort.UnreadCounts.set(context, it) }
+                    InboxCountPart()
                 }
-                "playback" -> {
-                    SettingsGroupCard {
-                        SettingsToggleRow("Autoplay", Comfort.Autoplay.on) { Comfort.Autoplay.set(context, it) }
-                        SettingsDivider()
-                        SettingsToggleRow("Start muted", Comfort.StartMuted.on) { Comfort.StartMuted.set(context, it) }
-                        SettingsDivider()
-                        SettingsToggleRow("Captions", Comfort.Captions.on) { Comfort.Captions.set(context, it) }
-                    }
-                    SettingsNote("With autoplay off, a video waits until you tap it. Captions show on videos whose maker wrote them.")
-                }
-                "download_mark" -> ToggleDetail(
-                    "Orbit mark on my videos",
-                    "Copies you save of your own videos carry the Orbit mark and your name. Turn this off to save them clean. Copies of other people's videos always carry the mark and their name, so they get the credit.",
-                    Comfort.MarkMyCopies.on
-                ) { Comfort.MarkMyCopies.set(context, it) }
-                "display" -> ChoiceDetail(
-                    "Light, Dark, or follow the system.",
-                    state.themeMode.name.lowercase(),
-                    ThemeMode.entries.map { it.name.lowercase() to it.label }
-                ) { picked ->
-                    val mode = ThemeMode.entries.first { it.name.equals(picked, true) }
-                    state.themeMode = mode
-                    ThemeMode.save(context, mode)
-                }
-                "accessibility" -> {
-                    SettingsGroupCard {
-                        SettingsToggleRow("Reduce motion", Comfort.ReduceMotion.on) { Comfort.ReduceMotion.set(context, it) }
-                        SettingsDivider()
-                        SettingsValueRow("Text size", "Follows your phone")
-                    }
-                    SettingsNote("Reduce motion stops things that pulse or loop. The ring that shows Orbit is loading still turns.")
-                }
-                "location" -> if (Ages.limited) SettingsNote("Nearby is for people $GROWN_UP and over. It is off, and your videos never show a place.") else NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ToggleDetail(
-                        "Nearby",
-                        "Off until you turn it on. Orbit uses an area of about 5 km, never your exact place, and doesn't show it on your videos.",
-                        p.nearbyOptIn
-                    ) { on -> onPrivacy { it.copy(nearbyOptIn = on) } }
-                }
-                "storage" -> {
-                    SettingsGroupCard {
-                        SettingsValueRow("Cache", cacheLabel)
-                        SettingsDivider()
-                        SettingsNavRow(Ph.HardDrivesBold, "Clear cache", "", onClick = onClearCache)
-                    }
-                    Text(
-                        "Clearing cache removes thumbnail files stored on this phone. Your videos stay on Orbit.",
-                        color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                    )
-                }
-                "data_saver" -> ToggleDetail(
-                    "Data Saver",
-                    "On mobile data, Orbit loads only the video you're watching and never the next one. Swiping can take a moment longer. On Wi-Fi nothing changes.",
-                    Comfort.DataSaver.on
-                ) { Comfort.DataSaver.set(context, it) }
-                "help" -> InfoDetail("Orbit is for original videos. Use Search to find creators, Create to publish, and Settings to control privacy.")
+                "watching" -> WatchingPage { state.discover.tuning = true }
+                "look" -> LookPage(state.themeMode) { state.themeMode = it; ThemeMode.save(context, it) }
+                "storage" -> StoragePage()
+                "help" -> HelpPage(onOpen)
                 "birthday" -> BirthdayDetail(email, onSignIn, onFixBirthday)
             }
         }
@@ -645,7 +527,7 @@ private fun signInMethod(context: Context): String? =
     }
 
 @Composable
-private fun SettingsGroupCard(content: @Composable () -> Unit) {
+internal fun SettingsGroupCard(content: @Composable () -> Unit) {
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .clip(RoundedCornerShape(OrbitRadius.input))
@@ -659,6 +541,7 @@ private fun SettingsNavRow(
     title: String,
     value: String,
     danger: Boolean = false,
+    web: Boolean = false,
     onClick: () -> Unit
 ) {
     val c = OrbitTheme.colors
@@ -672,7 +555,7 @@ private fun SettingsNavRow(
         if (value.isNotEmpty()) {
             Text(value, color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(end = 4.dp), style = OrbitType.tabular)
         }
-        Icon(Ph.CaretRightBold, null, tint = c.ink.copy(alpha = OrbitAlpha.off), modifier = Modifier.size(16.dp))
+        Icon(if (web) Ph.ArrowSquareOutBold else Ph.CaretRightBold, if (web) "Opens the web page" else null, tint = c.ink.copy(alpha = OrbitAlpha.off), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -707,42 +590,6 @@ private fun SettingsDivider() {
 }
 
 @Composable
-private fun ToggleDetail(title: String, body: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    val c = OrbitTheme.colors
-    SettingsGroupCard { SettingsToggleRow(title, on, onChange) }
-    Text(body, color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-}
-
-@Composable
-private fun ChoiceDetail(
-    body: String,
-    value: String,
-    options: List<Pair<String, String>>,
-    onPick: (String) -> Unit
-) {
-    val c = OrbitTheme.colors
-    val selected = if (options.any { it.first == value }) value else SupabaseApi.normalizeAudience(value)
-    SettingsGroupCard {
-        options.forEachIndexed { index, (option, label) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onPick(option) }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(label, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                if (option == selected) Icon(Ph.CheckBold, "Selected", tint = c.ink, modifier = Modifier.size(18.dp))
-            }
-            if (index < options.lastIndex) SettingsDivider()
-        }
-    }
-    Text(body, color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-}
-
-@Composable
-private fun InfoDetail(body: String) {
-    Text(body, color = OrbitTheme.colors.ink, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-}
-
-@Composable
 internal fun OrbitSwitch(on: Boolean) {
     val c = OrbitTheme.colors
     Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(if (on) c.ink else c.line).padding(2.dp)) {
@@ -758,25 +605,26 @@ internal fun OrbitSwitch(on: Boolean) {
 private fun settingsCardColor(): Color = OrbitTheme.colors.let { it.ink.copy(alpha = OrbitAlpha.wash).compositeOver(it.bg) }
 
 private fun iconFor(id: String): ImageVector = when (id) {
-    "account", "signin" -> Ph.UserBold
     "standing" -> Ph.ScalesBold
     "review" -> Ph.FlagBold
     "edit_profile" -> Ph.PencilSimpleLineBold
     "share_profile" -> Ph.ShareNetworkBold
-    "security" -> Ph.ShieldBold
+    "permissions" -> Ph.ShieldBold
     "password" -> Ph.KeyBold
-    "sign_in_methods" -> Ph.UserBold
-    "delete" -> Ph.TrashBold
-    "private_account" -> Ph.LockBold
+    "delete", "deletion" -> Ph.TrashBold
+    "privacy", "private_account" -> Ph.LockBold
     "blocked" -> Ph.ProhibitBold
     "who_comment" -> Ph.ChatCircleBold
     "who_message" -> Ph.EnvelopeSimpleBold
     "liked_visibility" -> Ph.HeartBold
     "notifications" -> Ph.BellBold
-    "playback" -> Ph.PlayCircleBold
+    "watching", "autoplay" -> Ph.PlayCircleBold
+    "captions" -> Ph.ChatCircleBold
+    "discover" -> Ph.CompassBold
     "download_mark" -> Ph.DownloadSimpleBold
-    "display" -> Ph.SunBold
-    "accessibility" -> Ph.PersonSimpleBold
+    "look" -> Ph.SunBold
+    "reduce_motion" -> Ph.PersonSimpleBold
+    "text_size" -> Ph.TextAaBold
     "location" -> Ph.MapPinBold
     "storage" -> Ph.HardDrivesBold
     "data_saver" -> Ph.GaugeBold
@@ -797,15 +645,19 @@ private fun valueFor(
     cacheLabel: String,
     email: String?
 ): String = when (entry.id) {
+    "privacy" -> if (privacy?.privateAccount == true) "Private" else ""
     "private_account" -> onOff(privacy?.privateAccount)
     "blocked" -> if (blockedCount > 0) "$blockedCount" else ""
     "who_comment" -> privacy?.let { audienceLabel(it.whoCanComment) }.orEmpty()
     "who_message" -> privacy?.let { audienceLabel(it.whoCanMessage) }.orEmpty()
     "liked_visibility" -> privacy?.let { if (it.hideLiked) "Only you" else "Everyone" }.orEmpty()
-    "display" -> state.themeMode.label
     "location" -> onOff(privacy?.nearbyOptIn)
+    "look" -> state.themeMode.label
     "storage" -> cacheLabel
+    "autoplay" -> onOff(Comfort.Autoplay.on)
+    "captions" -> onOff(Comfort.Captions.on)
     "data_saver" -> onOff(Comfort.DataSaver.on)
+    "reduce_motion" -> onOff(Comfort.ReduceMotion.on)
     "account" -> email?.substringBefore("@").orEmpty()
     else -> ""
 }
@@ -819,27 +671,12 @@ private fun audienceLabel(value: String) = when (SupabaseApi.normalizeAudience(v
     else -> "Everyone"
 }
 
-private fun permissionLabel(context: Context, permission: String): String =
-    if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) "Allowed" else "Off"
-
 private fun shareOwnProfile(context: Context, handle: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, "I'm @$handle on Orbit.")
     }
     context.startActivity(Intent.createChooser(send, "Share profile").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
-
-private fun cacheSize(dir: File): Long {
-    if (!dir.exists()) return 0L
-    return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-}
-
-private fun clearOrbitCache(dir: File) {
-    dir.resolve("thumbs").deleteRecursively()
-    dir.listFiles()?.forEach { child ->
-        if (child.name != "feed_video") child.deleteRecursively()
-    }
 }
 
 internal fun formatCacheSize(bytes: Long): String = when {

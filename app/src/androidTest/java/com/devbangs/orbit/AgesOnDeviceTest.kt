@@ -26,7 +26,7 @@ class AgesOnDeviceTest : HandsOn("age") {
         type("31", "2", "2010"); tap("Continue"); until("what is wrong") { see("doesn't look right") != null }; shot("wrong")
         type("1", "1", "${year - 16}"); tap("Continue"); until("what was understood") { see("You're 16.") != null }; shot("sure")
         // The rules open on top, and going back leads to the same place.
-        tools.runOnMainSync { Legal.open = LegalDoc.Rules }; until("the rules") { see("Young people come first") != null }; shot("rules")
+        tools.runOnMainSync { Legal.open = true }; until("the rules") { see("Young people come first") != null }; shot("rules")
         tools.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); until("the question again") { see("You're 16.") != null && see("Young people come first") == null }
         tap("Yes, that's right"); until("what changes") { see("Only friends can message you") != null }; shot("teen")
         tap("Got it"); until("the feed") { see("Discover") != null }; assertEquals("teen", Ages.mine?.group)
