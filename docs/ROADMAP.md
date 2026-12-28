@@ -21,7 +21,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 - [x] Date of birth at sign-up, and once for everyone already here. Under 13 there is no account. From 13 to 17 only friends can message you, you can't be on camera in a live, and Nearby stays off. Corrections go to a reviewer. Phone
 - [x] Accounts that never answer are treated as under 18 from 18 January 2027 (`ages_needed_from` in the schema)
-- [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch
+- [x] Terms, privacy, community guidelines and child safety on mebs.app, opened from sign-up, Settings, Help and Report. A lawyer has to read them before a big launch
 - [x] Delete one video for good, with everything attached to it. A reported one waits for its reviewer, 30 days at most. Phone
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [x] A limit on likes and saves, and one notice for each, so liking over and over can't fill someone's notifications. Phone

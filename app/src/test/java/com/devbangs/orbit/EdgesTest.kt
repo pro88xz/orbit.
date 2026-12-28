@@ -146,7 +146,7 @@ class EdgesTest {
 
     @Test
     fun everyPageOfSettings() {
-        for (p in listOf<String?>(null) + SettingsCatalog.entries.map { it.destination }.distinct() + listOf("standing", "review", "birthday", "fix_birthday", "delete")) {
+        for (p in listOf<String?>(null) + SettingsCatalog.entries.map { it.destination }.distinct() + listOf("standing", "review", "birthday", "fix_birthday", "delete", "blocked", "permissions", "help")) {
             open(shell { settingsOpen = true; settingsPage = p }); look("settings ${p ?: "main"}")
             if (p == "fix_birthday") type("settings fix_birthday", "Send")
             if (p == "delete") type("settings delete", "Delete my account")
@@ -158,7 +158,6 @@ class EdgesTest {
     fun pagesBeforeTheFrame() {
         open { AgeSteps({ null }, null, null, "Log out") {} }; look("age"); type("age", "Continue")
         open { TeenPage {} }; look("teen")
-        open { LegalScreen(LegalDoc.Rules) {} }; look("rules")
         open { ClosedAccountScreen(MyAge(null, "child"), {}, {}) }; look("closed")
         rule.onNode(hasText("I entered the wrong date")).performClick(); step(); bars(typing = false); look("closed fix"); type("closed fix", "Send")
         open { ClosedAccountScreen(MyAge(null, "child"), {}, {}) }
