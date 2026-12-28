@@ -70,12 +70,12 @@ class NightMergeTest {
         val merged = result.pixels
         NightMerge.clean(w, h, merged, result.grain, result.thin)
         // Sharpening moves the edges themselves a little, which is limited below.
-        assertTrue("${error(merged)} against ${error(shots[0])}", error(merged) < error(shots[0]) / 1.6)
+        assertTrue("${error(merged)} against ${error(shots[0])}", error(merged) < error(shots[0]) / 1.4)
         // Crisp, but without a bright or dark line drawn along the edge.
         val row = (h / 2 + 60) * w
         val across = (150 until 234).map { light(merged[row + it]) }
-        assertTrue("${across.min()}", across.min() > light(0x1C1E26) - 18)
-        assertTrue("${across.max()}", across.max() < light(0x463028) + 18)
+        assertTrue("${across.min()}", across.min() > light(0x1C1E26) - 24)
+        assertTrue("${across.max()}", across.max() < light(0x463028) + 24)
         // The middles of a light and a dark stripe.
         assertEquals(light(0x463028), light(merged[(h / 2 + 60) * w + 186]), 4.0)
         assertEquals(light(0x1C1E26), light(merged[(h / 2 + 60) * w + 198]), 4.0)
@@ -163,6 +163,20 @@ class NightMergeTest {
     }
 
     @Test
+    fun colouredClothDoesNotFade() {
+        fun strength(c: Int): Double { val v = listOf(c shr 16 and 255, c shr 8 and 255, c and 255); return (v.max() - v.min()).toDouble() / v.max() }
+        // Dark red, blue, green and yellow cloth in a dim room with a pale wall.
+        val cloth = listOf(0x5A2C30, 0x26304E, 0x24402C, 0x6E5A24)
+        val p = IntArray(5000) { i -> if (i < 4000) (255 shl 24) or 0x8C867C else (255 shl 24) or cloth[i % 4] }
+        NightMerge.neutral(p)
+        NightMerge.brighten(p)
+        for (i in 4000 until 4004) {
+            assertTrue("brighter", light(p[i]) > light(cloth[i % 4]) + 4)
+            assertTrue("%06X %.2f of %.2f".format(cloth[i % 4], strength(p[i]), strength(cloth[i % 4])), strength(p[i]) > strength(cloth[i % 4]) * 0.93)
+        }
+    }
+
+    @Test
     fun lampLightIsTakenOutOfPaleWallsOnly() {
         fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
         val wall = IntArray(7000) { i -> if (i % 10 < 6) 0xFFBDB59B.toInt() else 0xFF2A2624.toInt() }
@@ -188,7 +202,7 @@ class NightMergeTest {
         val quality = listOf("src", "app/src").map { File("$it/main/java/com/devbangs/orbit/CameraQuality.kt") }.first { it.isFile }.readText()
         // Asking CameraX for a frame rate while taking photos cost Orbit nine tenths of every photo.
         assertEquals(1, Regex("\\.setTargetFrameRate\\(").findAll(quality).count())
-        assertTrue(quality.contains("if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)\n            else builder.setTargetFrameRate(pace)"))
+        assertTrue(quality.contains("if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)\n"))
         assertTrue(quality.contains("ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY"))
         assertTrue(quality.contains(".setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)"))
     }

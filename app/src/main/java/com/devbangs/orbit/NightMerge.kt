@@ -293,7 +293,7 @@ internal object NightMerge {
     // ─────────────── Cleaning one picture ───────────────
 
     private const val FINE = 16 // sixteenths of a brightness step
-    private const val OUTLINE = 12f * FINE
+    private const val OUTLINE = 15f * FINE
     private val SPREAD = intArrayOf(1, 4, 6, 4, 1)
 
     /** How much of the grain measured between shots shows up as fine, medium and coarse detail. */
@@ -336,7 +336,7 @@ internal object NightMerge {
                 red[y * cw + x] = (red[y * cw + x] * keep).roundToInt().toShort()
             }
         }
-        smooth(w, h, light, levels = 4, strength = 1.3f, leave = 0.32f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.5f, 1.3f, 0.45f, 0.05f), known = grain, thin = thin, part = PART)
+        smooth(w, h, light, levels = 4, strength = 1.3f, leave = 0.32f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.9f, 1.7f, 0.2f, 0f), known = grain, thin = thin, part = PART)
         val none = FloatArray(5)
         smooth(cw, ch, blue, levels = 5, strength = 2.1f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
         smooth(cw, ch, red, levels = 5, strength = 2.1f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
@@ -379,7 +379,7 @@ internal object NightMerge {
         }
         if (all == 0 || n < all * 0.25) return
         val grey = (r + g + b) / 3f
-        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.5f).coerceIn(0.92f, 1.08f)
+        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.3f).coerceIn(0.92f, 1.08f)
         val kr = fix(r) - 1; val kg = fix(g) - 1; val kb = fix(b) - 1
         // Shadows are lit by what bounces round the room, not by the lamp, and turn blue if they are corrected too.
         val much = FloatArray(256) { ((it - 50) / 100f).coerceIn(0f, 1f) }
@@ -398,12 +398,13 @@ internal object NightMerge {
     private const val MOST_LIFT = 1.6f
 
     /** How much more the shadows of a dim scene come up than its walls. */
-    private const val SHADOWS = 0.35f
+    private const val SHADOWS = 0.27f
+    private const val KEEP_COLOUR = 0.85f
 
     /**
      * Brings a dim photo up to a normal brightness, in place, now that there is no grain to bring up with it. Blacks
-     * stay black, so it doesn't turn to fog, and nothing burns out. Red, green and blue follow the same curve, as in
-     * any camera, so light walls come out cleaner and not yellower. A photo that is bright enough already isn't touched.
+     * stay black, so it doesn't turn to fog, and nothing burns out. Colours keep nearly all of their strength, and a
+     * photo that is bright enough already isn't touched.
      */
     fun brighten(p: IntArray) {
         val seen = LongArray(256)
@@ -426,8 +427,14 @@ internal object NightMerge {
         rows((p.size + chunk - 1) / chunk) { c ->
             for (i in c * chunk until minOf(p.size, (c + 1) * chunk)) {
                 val v = p[i]
-                val g = gain[lightOf(v).roundToInt().coerceIn(0, 255)]
-                p[i] = (255 shl 24) or (curve(v shr 16 and 255, g) shl 16) or (curve(v shr 8 and 255, g) shl 8) or curve(v and 255, g)
+                val l = lightOf(v)
+                val g = gain[l.roundToInt().coerceIn(0, 255)]
+                if (g == 1f) continue
+                val r = v shr 16 and 255; val gr = v shr 8 and 255; val b = v and 255
+                // Lifting each colour alone fades it, as red cloth washed too often. Lifting them together keeps it.
+                val together = minOf(curve(l.roundToInt(), g) / maxOf(l, 1f), 255f / maxOf(r, gr, b, 1))
+                fun both(c: Int) = byte(curve(c, g) * (1 - KEEP_COLOUR) + c * together * KEEP_COLOUR)
+                p[i] = (255 shl 24) or (both(r) shl 16) or (both(gr) shl 8) or both(b)
             }
         }
     }
