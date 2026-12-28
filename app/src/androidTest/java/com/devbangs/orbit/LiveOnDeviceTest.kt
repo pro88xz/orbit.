@@ -32,8 +32,13 @@ class LiveOnDeviceTest {
     private val given: Bundle = InstrumentationRegistry.getArguments()
 
     private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
-    private fun words() = all(tools.uiAutomation.rootInActiveWindow).mapNotNull { (it.text ?: it.contentDescription)?.toString() }
-    private fun see(what: String) = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { it.text?.toString() == what || it.contentDescription?.toString() == what }
+    private fun screen(): List<AccessibilityNodeInfo> {
+        // Android's copy of the screen can be older than the screen, and then a tap lands where a button used to be.
+        if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+        return all(tools.uiAutomation.rootInActiveWindow)
+    }
+    private fun words() = screen().mapNotNull { (it.text ?: it.contentDescription)?.toString() }
+    private fun see(what: String) = screen().firstOrNull { it.text?.toString() == what || it.contentDescription?.toString() == what }
     private fun shot(name: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.cacheDir, "$name.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }
     private fun until(what: String, seconds: Int = 180, ok: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + seconds * 1000
@@ -50,9 +55,9 @@ class LiveOnDeviceTest {
     }
 
     private fun say(text: String) {
-        val box = all(tools.uiAutomation.rootInActiveWindow).first { it.isEditable }
+        val box = screen().first { it.isEditable }
         box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-        until("the words in the box") { all(tools.uiAutomation.rootInActiveWindow).any { it.isEditable && it.text?.toString() == text } }
+        until("the words in the box") { screen().any { it.isEditable && it.text?.toString() == text } }
         tap(see("Send")!!)
     }
 
@@ -70,7 +75,7 @@ class LiveOnDeviceTest {
         }
         until("the room") { see("@ama") != null }
         until("a comment that came by itself") { see("hello from ben") != null }; shot("live-comment")
-        say("hello from Android"); until("it in the chat") { all(tools.uiAutomation.rootInActiveWindow).any { !it.isEditable && it.text?.toString() == "hello from Android" } }
+        say("hello from Android"); until("it in the chat") { screen().any { !it.isEditable && it.text?.toString() == "hello from Android" } }
         until("the poll") { see("Cassava") != null }; tap(see("Cassava")!!); until("the vote to count") { see("100%") != null }; shot("live-poll")
         val waits = "Only you can see this. The host checks it first."
         say("r0tten show"); until("their own words, waiting") { see(waits) != null }; shot("live-held")

@@ -32,7 +32,11 @@ class AgesOnDeviceTest {
     private var activity: MainActivity? = null
 
     private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
-    private fun screen() = all(tools.uiAutomation.rootInActiveWindow)
+    private fun screen(): List<AccessibilityNodeInfo> {
+        // Android's copy of the screen can be older than the screen. A tap by it once pressed the button that had moved there.
+        if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+        return all(tools.uiAutomation.rootInActiveWindow)
+    }
     private fun words() = screen().mapNotNull { (it.text ?: it.contentDescription)?.toString() }
     private fun see(what: String) = screen().firstOrNull { (it.text ?: it.contentDescription)?.toString()?.contains(what) == true }
     private fun shot(name: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.cacheDir, "age-$name.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }
