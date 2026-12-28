@@ -83,6 +83,8 @@ export async function newPeople(names) {
   const people = {};
   for (const name of names) {
     const [{ id }] = await q("insert into auth.users (email, raw_user_meta_data) values ($1, jsonb_build_object('username', $1::text)) returning id", [name]);
+    // Only adults may be on camera, and nobody here ever saw the question.
+    await q("insert into public.birth_dates (user_id, born) values ($1, '1990-05-03')", [id]);
     people[name] = new Phone(name, id);
   }
   return people;

@@ -170,6 +170,9 @@ create table if not exists public.moderation_actions (
   appeal_by      uuid references public.orbit_profiles(id) on delete set null,
   appeal_done_at timestamptz
 );
+-- 'age' is a corrected date of birth waiting for a reviewer. It is not a penalty and never shown as one.
+alter table public.moderation_actions drop constraint if exists moderation_actions_action_check;
+alter table public.moderation_actions add constraint moderation_actions_action_check check (action in ('remove', 'warn', 'suspend', 'age'));
 create index if not exists moderation_subject_idx on public.moderation_actions (subject_id, created_at desc);
 create index if not exists moderation_appeals_idx on public.moderation_actions (appealed_at) where appeal_status = 'open';
 
@@ -203,6 +206,7 @@ create or replace function public.assert_not_suspended(p_user uuid)
 returns void language plpgsql stable security definer set search_path = public as $$
 declare t timestamptz := public.suspended_until(p_user);
 begin
+  if public.age_group(p_user) = 'child' then raise exception 'Orbit accounts are for people aged 13 and over. Open Orbit to see what you can do.'; end if;
   if t is not null then
     raise exception 'Your account is paused until %. See Account standing in Settings.', to_char(t at time zone 'UTC', 'DD Mon YYYY');
   end if;
@@ -253,6 +257,164 @@ begin
   raise exception '% Try again in %.', said,
     case when secs < 60 then secs || ' seconds' when mins = 1 then 'a minute' when mins < 60 then mins || ' minutes' when mins = 60 then 'an hour'
          else ceil(mins / 60.0) || ' hours' end;
+end $$;
+
+-- ───────────── Ages ─────────────
+
+-- Private: only its owner can ask for it back. Everyone else only meets what follows from it, in words that fit other
+-- reasons too, so nobody can find out who is young by trying.
+create table if not exists public.birth_dates (
+  user_id   uuid primary key references public.orbit_profiles(id) on delete cascade,
+  born      date not null,
+  told_at   timestamptz not null default now(),
+  rules     int not null default 1,   -- which version of the terms and community rules they agreed to
+  agreed_at timestamptz not null default now(),
+  wanted    date,                     -- a correction waiting for a reviewer
+  asked_at  timestamptz
+);
+alter table public.birth_dates enable row level security;
+revoke all on public.birth_dates from anon, authenticated, public;
+
+-- Accounts from before the question, and old versions of the app that never ask it, go on as they were until this day.
+-- After it, someone who has not answered is treated as under 18 until they do.
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select date '2027-01-18' $$;
+
+-- 'child' is under 13, 'teen' is 13 to 17, 'adult' is 18 and over. Null is not answered yet.
+-- Counted from the date every time, so birthdays need nobody's help.
+create or replace function public.age_group_on(p_born date, p_day date)
+returns text language sql immutable as $$
+  select case when p_born is null then null
+              when extract(year from age(p_day, p_born)) < 13 then 'child'
+              when extract(year from age(p_day, p_born)) < 18 then 'teen' else 'adult' end;
+$$;
+create or replace function public.age_group(p_user uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select public.age_group_on((select born from public.birth_dates where user_id = p_user), current_date);
+$$;
+create or replace function public.limited_by_age(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_user is not null and coalesce(public.age_group(p_user) <> 'adult', current_date >= public.ages_needed_from());
+$$;
+
+-- An account that says it is under 13 is closed: nobody else sees it. Reviewers can, to decide about a correction.
+create or replace function public.closed_by_age(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.age_group(p_user) = 'child', false) and auth.uid() is distinct from p_user and not public.is_staff();
+$$;
+
+-- What a younger person's account must not keep, whatever it was set to before.
+create or replace function public.keep_to_age()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.age_group(new.user_id) = 'adult' then return new; end if;
+  update public.user_privacy_settings set nearby_opt_in = false, who_can_message = case when who_can_message = 'everyone' then 'friends' else who_can_message end, updated_at = now()
+   where user_id = new.user_id;
+  update public.orbit_profiles set nearby_geohash = null, nearby_region = null where id = new.user_id;
+  delete from public.post_places where post_id in (select id from public.posts where author_id = new.user_id);
+  if to_regclass('public.live_streams') is not null then
+    update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'host' where host_id = new.user_id and status = 'live';
+    update public.live_guests set status = 'removed' where user_id = new.user_id and status in ('requested', 'approved');
+  end if;
+  return new;
+end $$;
+drop trigger if exists birth_dates_apply on public.birth_dates;
+create trigger birth_dates_apply after insert or update of born on public.birth_dates for each row execute function public.keep_to_age();
+
+-- The same two settings stay where they belong when the settings are changed later.
+create or replace function public.keep_settings_to_age()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.age_group(new.user_id) in ('teen', 'child') then
+    new.nearby_opt_in := false;
+    if new.who_can_message = 'everyone' then new.who_can_message := 'friends'; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists privacy_keeps_to_age on public.user_privacy_settings;
+create trigger privacy_keeps_to_age before insert or update on public.user_privacy_settings for each row execute function public.keep_settings_to_age();
+
+create or replace function public.check_birth_date(p_born date)
+returns void language plpgsql stable set search_path = public as $$
+begin
+  if p_born is null or p_born > current_date or p_born < current_date - interval '120 years' then
+    raise exception 'That date doesn''t look right. Check the day, month and year.';
+  end if;
+end $$;
+
+-- Said once. Telling the same date again is fine, because a phone that lost the answer asks again.
+create or replace function public.set_birth_date(p_born date, p_rules int default 1)
+returns text language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); had date;
+begin
+  if me is null then raise exception 'Sign in first'; end if;
+  perform public.check_birth_date(p_born);
+  insert into public.birth_dates (user_id, born, rules) values (me, p_born, greatest(coalesce(p_rules, 1), 1)) on conflict (user_id) do nothing;
+  select born into had from public.birth_dates where user_id = me;
+  if had <> p_born then raise exception 'Your date of birth is already saved. You can ask to correct it in Settings, under Account.'; end if;
+  return public.age_group(me);
+end $$;
+
+create or replace function public.closes_at(b public.birth_dates)
+returns timestamptz language sql stable set search_path = public as $$
+  select case when public.age_group_on(b.born, current_date) = 'child' and b.wanted is null then b.told_at + interval '14 days' end;
+$$;
+
+-- No row means the question is still open.
+create or replace function public.my_age()
+returns table (born date, age_group text, wanted date, closes_at timestamptz, ask_again_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select b.born, public.age_group_on(b.born, current_date), b.wanted, public.closes_at(b), b.asked_at + interval '7 days'
+    from public.birth_dates b where b.user_id = auth.uid();
+$$;
+
+-- A correction that can only make things stricter counts at once. One that lifts a limit, now or sooner, needs a person.
+create or replace function public.fix_birth_date(p_born date, p_why text default '')
+returns text language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); b public.birth_dates; was int; says int;
+begin
+  if me is null then raise exception 'Sign in first'; end if;
+  perform public.check_birth_date(p_born);
+  select * into b from public.birth_dates where user_id = me for update;
+  if not found then raise exception 'Tell Orbit your date of birth first'; end if;
+  if b.wanted is not null then raise exception 'A person is already looking at this'; end if;
+  if p_born = b.born then raise exception 'That is the date Orbit already has'; end if;
+  if p_born > b.born or public.age_group_on(b.born, current_date) = 'adult' then
+    -- Saying it again doesn't buy an account that is closing more time.
+    update public.birth_dates set born = p_born, told_at = case when public.age_group_on(b.born, current_date) = 'child' then b.told_at else now() end where user_id = me;
+    return public.age_group(me);
+  end if;
+  if b.asked_at > now() - interval '7 days' then
+    raise exception 'A person looked at this in the last week. You can ask again on %.', to_char(b.asked_at + interval '7 days', 'FMDD FMMonth');
+  end if;
+  if char_length(trim(coalesce(p_why, ''))) < 10 then raise exception 'Say in a few words what went wrong'; end if;
+  update public.birth_dates set wanted = p_born, asked_at = now() where user_id = me;
+  was := extract(year from age(current_date, b.born)); says := extract(year from age(current_date, p_born));
+  -- The reviewer gets ages, not the dates.
+  insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, snapshot, appeal, appealed_at, appeal_status)
+  values (me, 'age', me, 'age', 'other', format('First said %s years old. Now says %s.', was, says), left(trim(p_why), 1000), now(), 'open');
+  return 'asked';
+end $$;
+
+-- A reviewer's answer to a correction. Someone turned down gets at least three more days before their account goes.
+create or replace function public.settle_birth_date(p_user uuid, p_accept boolean)
+returns void language sql security definer set search_path = public as $$
+  update public.birth_dates
+     set born = case when p_accept then coalesce(wanted, born) else born end, wanted = null,
+         told_at = case when p_accept then now() else greatest(told_at, now() - interval '11 days') end
+   where user_id = p_user;
+$$;
+
+-- Accounts whose time is up. The close-accounts function deletes them, files first.
+create or replace function public.accounts_to_close(p_limit int default 20)
+returns table (id uuid) language sql stable security definer set search_path = public as $$
+  select b.user_id from public.birth_dates b where public.closes_at(b) < now() order by b.told_at limit greatest(1, least(coalesce(p_limit, 20), 50));
+$$;
+create or replace function public.nudge_closing()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.accounts_to_close()) and to_regnamespace('net') is not null then
+    execute $q$ select net.http_post(url := 'https://yfdofrwksaimftitgzkb.supabase.co/functions/v1/close-accounts', body := '{}'::jsonb) $q$;
+  end if;
 end $$;
 
 -- A name people can say out loud: "sunnyotter", then "sunnyotter42" once the plain ones are going.
@@ -501,6 +663,7 @@ begin
   if p_author is null then return true; end if;
   if auth.uid() is not null and auth.uid() = p_author then return true; end if;
   if public.blocked_with_me(p_author) then return false; end if;
+  if public.closed_by_age(p_author) then return false; end if;
   priv := public.privacy_of(p_author);
   if not priv.private_account then return true; end if;
   return public.is_following(auth.uid(), p_author);
@@ -563,6 +726,8 @@ begin
   if not public.can_view_author(p_recipient) then return false; end if;
   priv := public.privacy_of(p_recipient);
   if priv.who_can_message = 'none' then return false; end if;
+  -- Under 18 it is friends only, both ways. The answer is the same as for anyone who only takes messages from friends.
+  if public.limited_by_age(p_recipient) or public.limited_by_age(auth.uid()) then return public.is_mutual_friend(p_recipient, auth.uid()); end if;
   if priv.who_can_message = 'everyone' then return true; end if;
   -- friends, plus leftover orbit / inner_circle values from older clients
   return public.is_mutual_friend(p_recipient, auth.uid());
@@ -572,6 +737,7 @@ end $$;
 create or replace function public.media_is_private(p public.posts)
 returns boolean language sql stable security definer set search_path = public as $$
   select coalesce(p.visibility, 'public') <> 'public' or p.status <> 'published' or p.moderation_status <> 'published'
+      or coalesce(public.age_group(p.author_id) = 'child', false)
       or coalesce((public.privacy_of(p.author_id)).private_account, false);
 $$;
 
@@ -711,7 +877,7 @@ create table if not exists public.notifications (
 alter table public.notifications drop constraint if exists notifications_kind_ck;
 alter table public.notifications add constraint notifications_kind_ck
   check (kind in ('like', 'comment', 'comment_like', 'orbit', 'follow', 'message', 'save',
-                  'follow_request', 'follow_accepted', 'penalty', 'report'));
+                  'follow_request', 'follow_accepted', 'penalty', 'report', 'age'));
 create index if not exists notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
 create index if not exists notifications_unread_idx on public.notifications (recipient_id) where read_at is null;
 
@@ -1185,6 +1351,7 @@ returns setof public.posts language plpgsql stable security definer set search_p
 declare me uuid := auth.uid(); prefix text := lower(trim(p_prefix));
 begin
   if me is null then raise exception 'Sign in to browse Nearby'; end if;
+  if public.limited_by_age(me) then raise exception 'Nearby is for people 18 and over'; end if;
   if not (public.privacy_of(me)).nearby_opt_in then raise exception 'Turn on Nearby in Settings first'; end if;
   if prefix is null or prefix !~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,5}$' then
     raise exception 'Nearby needs a coarse location';
@@ -1195,6 +1362,7 @@ begin
      where p.status = 'published'
        and p.moderation_status = 'published'
        and pl.geohash like prefix || '%'
+       and not public.limited_by_age(p.author_id)
        and coalesce(p.visibility, 'public') = 'public'
        and public.can_view_author(p.author_id)
      order by p.created_at desc
@@ -1301,6 +1469,7 @@ returns void language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); g text := lower(trim(p_geohash));
 begin
   if me is null then raise exception 'Sign in to share a coarse location'; end if;
+  if public.limited_by_age(me) then raise exception 'Nearby is for people 18 and over'; end if;
   if not (public.privacy_of(me)).nearby_opt_in then raise exception 'Turn on Nearby in Settings first'; end if;
   if g is null or g !~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,6}$' then
     raise exception 'Location must be a coarse geohash';
@@ -1345,8 +1514,9 @@ begin
    where conversation_id = p_conversation and user_id <> me limit 1;
   perform public.assert_not_suspended(me);
   if public.blocked_between(me, other) then raise exception 'This person is not accepting messages from you'; end if;
+  -- A chat that has started goes on when privacy tightens later, but not for someone under 18 and a person they aren't friends with.
   if other is not null and not public.can_message_user(other)
-     and not exists (select 1 from public.messages where conversation_id = p_conversation) then
+     and (public.limited_by_age(other) or public.limited_by_age(me) or not exists (select 1 from public.messages where conversation_id = p_conversation)) then
     raise exception 'This person is not accepting messages from you';
   end if;
   perform public.assert_pace(me, 'message');
@@ -1424,7 +1594,7 @@ declare pid uuid; priv public.user_privacy_settings;
 begin
   select p.id into pid from public.orbit_profiles p where lower(p.username) = lower(p_handle) limit 1;
   -- This runs with the server's own rights, so it has to ask about blocks itself.
-  if pid is null or public.blocked_with_me(pid) then return; end if;
+  if pid is null or public.blocked_with_me(pid) or public.closed_by_age(pid) then return; end if;
   priv := public.privacy_of(pid);
   return query
     select p.id, p.username, p.display_name, p.bio, p.link, p.avatar_url, p.pinned,
@@ -1512,7 +1682,7 @@ begin
   if vis not in ('public', 'friends', 'orbit') then vis := 'public'; end if;
   priv := public.privacy_of(p_author);
   geo := null;
-  if priv.nearby_opt_in and p_geohash is not null and lower(p_geohash) ~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$' then
+  if priv.nearby_opt_in and not public.limited_by_age(p_author) and p_geohash is not null and lower(p_geohash) ~ '^[0-9bcdefghjkmnpqrstuvwxyz]{3,8}$' then
     geo := left(lower(p_geohash), 5);
   end if;
   insert into public.posts (
@@ -1672,7 +1842,7 @@ language sql stable security definer set search_path = public as $$
   select m.id, m.target_kind, m.action, m.rule, m.note, m.snapshot, p.video_url,
          m.until_at, m.created_at, m.appeal, m.appeal_status, m.appeal_note
     from public.moderation_actions m left join public.posts p on m.target_kind = 'video' and p.id = m.target_id
-   where m.subject_id = auth.uid() order by m.created_at desc limit 100;
+   where m.subject_id = auth.uid() and m.action <> 'age' order by m.created_at desc limit 100;
 $$;
 
 create or replace function public.appeal_decision(p_action uuid, p_text text)
@@ -1703,7 +1873,7 @@ begin
     select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(p.video_url),
            array_agg(distinct r.reason), array_remove(array_agg(distinct nullif(r.details, '')), null),
            count(*)::int, min(r.created_at),
-           (select count(*)::int from public.moderation_actions m where m.subject_id = r.subject_id and m.appeal_status is distinct from 'overturned')
+           (select count(*)::int from public.moderation_actions m where m.subject_id = r.subject_id and m.action <> 'age' and m.appeal_status is distinct from 'overturned')
       from public.reports r
       left join public.orbit_profiles u on u.id = r.subject_id
       left join public.posts p on r.target_kind = 'video' and p.id = r.target_id
@@ -1780,15 +1950,20 @@ end $$;
 
 create or replace function public.review_answer_appeal(p_action uuid, p_overturn boolean, p_note text default '')
 returns void language plpgsql security definer set search_path = public as $$
-declare who uuid;
+declare who uuid; what text;
 begin
   if not public.is_staff() then raise exception 'Reviewers only'; end if;
   update public.moderation_actions
      set appeal_status = case when p_overturn then 'overturned' else 'upheld' end,
          appeal_note = left(coalesce(p_note, ''), 500), appeal_by = auth.uid(), appeal_done_at = now()
    where id = p_action and appeal_status = 'open' and subject_id <> auth.uid()
-   returning subject_id into who;
+   returning subject_id, action into who, what;
   if who is null then raise exception 'Someone already answered this'; end if;
+  if what = 'age' then
+    perform public.settle_birth_date(who, p_overturn);
+    perform public.notify_system(who, 'age', case when p_overturn then 'Your date of birth is corrected.' else 'We looked at your date of birth and kept the first one.' end);
+    return;
+  end if;
   if p_overturn then perform public.undo_action(p_action); end if;
   perform public.notify_system(who, 'penalty', case when p_overturn then 'We got it wrong. Your appeal was accepted and the decision is undone.'
                                                     else 'We looked at your appeal again and kept the decision. See why in Account standing.' end);
@@ -1887,7 +2062,7 @@ alter table public.action_pace enable row level security;
 drop policy if exists "profiles are public" on public.orbit_profiles;
 drop policy if exists "profiles visible" on public.orbit_profiles;
 create policy "profiles visible" on public.orbit_profiles for select
-  using (auth.uid() = id or not public.blocked_with_me(id));
+  using (auth.uid() = id or not (public.blocked_with_me(id) or public.closed_by_age(id)));
 drop policy if exists "own profile update" on public.orbit_profiles;
 -- Username and nearby fields change only through RPCs. Profile details stay owner-only.
 create policy "own profile update" on public.orbit_profiles for update
@@ -1939,7 +2114,7 @@ create policy "own saves" on public.post_saves for select using (auth.uid() = us
 
 drop policy if exists "comments visible" on public.comments;
 create policy "comments visible" on public.comments for select
-  using (public.can_view_post(post_id) and not public.blocked_with_me(author_id) and (not hidden or author_id = auth.uid()));
+  using (public.can_view_post(post_id) and not public.blocked_with_me(author_id) and not public.closed_by_age(author_id) and (not hidden or author_id = auth.uid()));
 
 drop policy if exists "comment likes visible" on public.comment_likes;
 create policy "comment likes visible" on public.comment_likes for select
@@ -2001,7 +2176,7 @@ grant update (display_name, bio, link, avatar_url, cover_url, pinned)
 grant select, insert, update on public.user_privacy_settings to authenticated;
 
 -- The Edge Functions read these two. New tables on this project start closed to the server's own account as well.
-grant select on public.posts, public.orbit_profiles, public.phone_devices, public.alerts_due to service_role;
+grant select on public.posts, public.birth_dates, public.orbit_profiles, public.phone_devices, public.alerts_due to service_role;
 grant select on public.posts to anon, authenticated;
 grant select on public.videos to anon, authenticated;
 grant select on public.follows to anon, authenticated;
@@ -2086,18 +2261,21 @@ begin
     'push_notification(uuid,uuid,text,text,uuid,uuid,uuid)', 'privacy_of(uuid)', 'orbit_ring_of(uuid,uuid)',
     'blocked_between(uuid,uuid)', 'suspended_until(uuid)', 'assert_not_suspended(uuid)', 'assert_pace(uuid,text)', 'media_is_private(public.posts)',
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
-    'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)'
+    'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
+    'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
+    'accounts_to_close(int)', 'nudge_closing()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)'] loop
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array[
     'block_user(text,boolean)', 'my_blocks()', 'follow_state(uuid)', 'my_follow_requests()', 'follow_requests_inbox()',
     'answer_follow_request(uuid,boolean)', 'remove_follower(uuid)', 'submit_report(text,text,text,text)',
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
-    'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)'
+    'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
+    'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -2354,9 +2532,15 @@ begin
 end $$;
 
 create or replace function public.live_may_act(p_user uuid)
-returns void language sql stable security definer set search_path = public as $$
-  select public.assert_not_suspended(p_user);
-$$;
+returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.assert_not_suspended(p_user);
+  -- Hosting, and joining somebody's stage, both put a person on camera in front of strangers.
+  if public.limited_by_age(p_user) then
+    raise exception '%', case when public.age_group(p_user) is null then 'Add your date of birth to be on camera in a live. If Orbit hasn''t asked, update the app.'
+                              else 'Being on camera in a live is for people 18 and over' end;
+  end if;
+end $$;
 
 create or replace function public.stamp_live_message()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -2395,7 +2579,7 @@ begin
   new.updated_at := now();
   if new.status = 'requested' and (tg_op = 'INSERT' or old.status is distinct from 'requested') then
     select * into s from public.live_streams where id = new.stream_id;
-    perform public.assert_not_suspended(new.user_id);
+    perform public.live_may_act(new.user_id);
     if s.status <> 'live' or not s.allow_guests or not public.can_view_live(s.host_id, s.visibility)
        or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
       raise exception 'You cannot join this stage';
@@ -2829,6 +3013,7 @@ end $$;
 do $$ begin
   create extension if not exists pg_cron;
   perform cron.schedule('orbit-live-sweep', '* * * * *', 'select public.live_sweep()');
+  perform cron.schedule('orbit-close-accounts', '17 3 * * *', 'select public.nudge_closing()');
 exception when others then raise notice 'pg_cron is not available: %', sqlerrm; end $$;
 
 grant select on public.live_clock to service_role;

@@ -6,11 +6,11 @@ ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json"); P
 N="cit$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"; A="${N}a"; B="${N}b"
 mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -er .id; }
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
-IA=$(mk "$A"); IB=$(mk "$B")
+IA=$(mk "$A"); IB=$(mk "$B"); IC=
 cleanup() {
   for b in private_videos videos; do for f in ci open; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
-  for u in "$IA" "$IB"; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
-  for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
+  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
+  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
 }
 trap cleanup EXIT
 TA=$(login "$A"); TB=$(login "$B")
@@ -30,6 +30,11 @@ is "$([ "$c" -ge 400 ] && echo no)" no "a stranger cannot write notifications"
 n=$(curl -s -X POST "$SUPABASE_URL/storage/v1/object/list/videos" "${PUB[@]}" -H "Content-Type: application/json" -d '{"prefix":"uploads","limit":5}' | jq 'if type=="array" then length else 0 end')
 is "$n" 0 "a stranger cannot list video files"
 is "$(status "$SUPABASE_URL/rest/v1/live_streams?select=id&limit=1" "${PUB[@]}")" 200 "Live can still be read"
+
+# Ages. Both are grown-ups, or nothing below would be allowed once everyone has been asked.
+for t in "$TA" "$TB"; do is "$(rpc "$t" set_birth_date '{"p_born":"1990-05-03","p_rules":1}' | jq -r .)" adult "a date of birth is taken"; done
+c=$(status "$SUPABASE_URL/rest/v1/birth_dates?select=born" "${PUB[@]}" -H "Authorization: Bearer $TB")
+is "$([ "$c" -ge 400 ] && echo no)" no "nobody can read a date of birth"
 
 # Live, all the way through on the real project. Nobody is in the streaming room, which it is happy to say.
 rest() { as "$1" "${@:3}" "$SUPABASE_URL/rest/v1/$2"; }
@@ -89,6 +94,16 @@ else
   echo "::warning title=Phone alerts are not on yet::Everything is ready except the secret FIREBASE_SERVICE_ACCOUNT."
 fi
 is "$(status -X POST "$SUPABASE_URL/functions/v1/send-alerts" -d '{}')" 202 "calling the sender without an account does no harm"
+# A third account says it is 12. It disappears for everyone else, and is not deleted on its first day.
+C="${N}c"; IC=$(mk "$C"); TC=$(login "$C")
+sees() { as "$TB" "$SUPABASE_URL/rest/v1/orbit_profiles?username=eq.$C&select=id" | jq length; }
+is "$(sees)" 1 "a new account can be found"
+is "$(rpc "$TC" set_birth_date "{\"p_born\":\"$(date -u -d '12 years ago' +%F)\"}" | jq -r .)" child "an account can say it is 12"
+is "$(sees)" 0 "and nobody sees it after that"
+is "$(status -X POST "$SUPABASE_URL/functions/v1/close-accounts" -d '{}')" 202 "closing accounts can be nudged"
+sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an account that isn't due is left alone"
+is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
+IC=
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
 # The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file
