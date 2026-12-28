@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -27,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlin.math.roundToInt
 
 /** Move and pinch the picture inside the frame; what is in the frame is what gets uploaded. */
@@ -67,6 +71,7 @@ internal fun CropDialog(picture: Bitmap, aspect: Float, round: Boolean, outWidth
     }
 
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LightBarsInDialog()
         Column(Modifier.fillMaxSize().background(OrbitVoid).systemBarsPadding(), verticalArrangement = Arrangement.Center) {
             Text("Move and zoom", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp))
             Canvas(
@@ -99,5 +104,15 @@ internal fun CropDialog(picture: Bitmap, aspect: Float, round: Boolean, outWidth
                 TextButton(onClick = { if (frame.width > 0) onDone(cut()) }) { Text("Use photo", color = OrbitBone, fontWeight = FontWeight.Bold) }
             }
         }
+    }
+}
+
+/** A dialog is a window of its own, with its own clock and buttons. This one is Void, also over a light profile. */
+@Composable
+internal fun LightBarsInDialog() {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        WindowCompat.getInsetsController(window, view).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
     }
 }

@@ -145,7 +145,7 @@ internal fun CreateFlow(state: OrbitState) {
     }
     val videoContext = LocalContext.current
     LaunchedEffect(picked) { if (picked != null && state.words == null && state.layout == null) rememberLastVideo(videoContext, picked) }
-    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost && !state.captionsOpen && !state.layoutOpen) OrbitTheme.colors.bg else OrbitVoid)) {
+    Box(Modifier.fillMaxSize().background(if (state.onPostPage) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             state.writingPost -> TextPostScreen(state)
             state.layoutOpen -> LayoutScreen(state)

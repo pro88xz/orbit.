@@ -711,15 +711,15 @@ private fun OrbitApp() {
     val signedIn = Auth.email(context) != null
     val themedDark = resolveDark(state.themeMode)
     val frame = state.frameOf(state.openRoutes().first(), signedIn, themedDark)
-    val onCover = state.coverUnderStatus && state.openRoutes().first().let { (it is Route.Tab && it.index == 3 && signedIn && !state.editingProfile) || it is Route.Profile }
-    val topDark = frame.dark || showLaunch || !onboarded || state.authOpen || onCover
-    val navDark = if (state.authOpen || (state.commentsFor != null && !orbitWindow.sidePanel)) themedDark else topDark
+    // Pages before the app itself are always Void, whatever is open underneath and whichever theme is on.
+    val gate = showLaunch || !onboarded || (signedIn && (Ages.asking || Ages.tellTeen || (Ages.mine == null && !ageAsked))) || needsUsername(context)
+    val bars = state.barShades(signedIn, themedDark, commentsBeside = orbitWindow.sidePanel, gate = gate)
     val activity = context as ComponentActivity
-    DisposableEffect(topDark, navDark) {
+    DisposableEffect(bars) {
         activity.enableEdgeToEdge(
-            statusBarStyle = if (topDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = if (bars.top) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = if (navDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            navigationBarStyle = if (bars.bottom) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         onDispose {}
@@ -741,7 +741,7 @@ private fun OrbitApp() {
         )
     }
     state.reporting?.let { target -> Themed(themedDark) { ReportSheet(state, target) { state.reporting = null } } }
-    Themed(frame.dark || showLaunch || !onboarded) {
+    Themed(frame.dark || gate) {
         Surface(Modifier.fillMaxSize(), color = OrbitTheme.colors.bg, tonalElevation = 0.dp, shadowElevation = 0.dp) {
             if (showLaunch) {
                 LaunchScreen()
@@ -1669,9 +1669,9 @@ private fun SearchScreen(state: OrbitState) {
 
 @Composable
 internal fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
-    val onVideo = state.tab == 0 || state.tab == 1
-    val barBg = if (onVideo || OrbitTheme.colors.isDark) OrbitVoid else OrbitBone
-    val barInk = if (onVideo || OrbitTheme.colors.isDark) OrbitBone else OrbitVoid
+    // The shell gives the bar the colours of the screen above it, so the two can't disagree.
+    val barBg = OrbitTheme.colors.bg
+    val barInk = OrbitTheme.colors.ink
     Column(modifier.fillMaxWidth().wrapContentHeight().background(barBg)) {
         // Pin the row height so a child cannot expand the bar and collapse the feed.
         Row(
