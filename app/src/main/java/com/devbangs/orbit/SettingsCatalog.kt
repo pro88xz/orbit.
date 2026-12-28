@@ -46,7 +46,8 @@ internal object SettingsCatalog {
         SettingEntry("text_size", "Orbit on this phone", "Text size", "accessibility text size font bigger", "look"),
         SettingEntry("review", "Help and rules", "Review reports", "review reports appeals", "review"),
         SettingEntry("help", "Help and rules", "Help Centre", "help support questions contact write", "help"),
-        SettingEntry("rules", "Help and rules", "Community rules", "community rules guidelines allowed not allowed", "rules"),
+        SettingEntry("guidelines", "Help and rules", "Community guidelines", "community rules guidelines allowed not allowed", "guidelines"),
+        SettingEntry("child_safety", "Help and rules", "Child safety", "child safety young people under 18 report abuse grooming csae", "child_safety"),
         SettingEntry("privacy_policy", "Help and rules", "Privacy policy", "privacy policy data what orbit keeps", "privacy_policy"),
         SettingEntry("terms", "Help and rules", "Terms", "terms policies conditions", "terms"),
         SettingEntry("logout", "Login", "Log out", "log out sign out", "logout"),
@@ -57,12 +58,12 @@ internal object SettingsCatalog {
         "account", "edit_profile", "share_profile", "standing",
         "privacy", "blocked", "permissions",
         "notifications", "watching", "look", "storage",
-        "review", "help", "rules", "privacy_policy", "terms",
+        "review", "help", "guidelines", "child_safety", "privacy_policy", "terms",
         "logout", "signin"
     )
 
     /** These open a page on the web, and their rows say so. */
-    val onTheWeb = setOf("privacy_policy", "terms", "deletion")
+    val onTheWeb = setOf("privacy_policy", "terms", "deletion", "guidelines", "child_safety")
 
     fun search(query: String): List<SettingEntry> {
         val q = query.trim()

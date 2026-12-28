@@ -12,6 +12,8 @@ internal object OrbitWeb {
     const val PRIVACY = "https://mebs.app/orbit/privacy"
     const val TERMS = "https://mebs.app/orbit/terms"
     const val DELETION = "https://mebs.app/orbit/privacy#account-deletion"
+    const val GUIDELINES = "https://mebs.app/orbit/guidelines"
+    const val CHILD_SAFETY = "https://mebs.app/orbit/guidelines#child-safety"
     const val WRITE_TO = "mebssoftware9@gmail.com"
 
     /** Opens over Orbit where the browser can do that, so Back returns to where someone was. Any other browser just opens the page. */

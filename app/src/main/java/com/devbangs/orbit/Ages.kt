@@ -51,7 +51,7 @@ import java.util.Calendar
 
 internal const val MIN_AGE = 13
 internal const val GROWN_UP = 18
-/** Goes up when the terms or the community rules change in a way people have to agree to again. */
+/** Goes up when the terms or the community guidelines change in a way people have to agree to again. */
 internal const val RULES_VERSION = 1
 
 /** A day in a calendar. Not java.time, which Android 7 doesn't have. */

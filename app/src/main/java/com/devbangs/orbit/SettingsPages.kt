@@ -343,7 +343,7 @@ internal fun StorageParts(kept: KeptHere?, busy: Boolean, onClear: () -> Unit) {
 
 // ── Help ──
 
-/** [go] is a page of Settings that the answer talks about. */
+/** [go] is a page of Settings that the answer talks about, or an address in [OrbitWeb], and what its button says. */
 internal data class Help(val ask: String, val answer: String, val go: Pair<String, String>? = null)
 
 internal object HelpCentre {
@@ -366,7 +366,8 @@ internal object HelpCentre {
             Help("Can I choose who watches my live?", "Yes. Before you go live, choose Public, Followers, Friends or Adults only. You can also add moderators and words to block.")
         ),
         "Staying safe" to listOf(
-            Help("How do I report something?", "Choose Report on the video, comment, message, live or person. We never tell them who it was. A person looks at every report, and danger to children or to life goes first."),
+            Help("How do I report something?", "Choose Report on the video, comment, message, live or person. We never tell them who it was. A person looks at every report, and danger to children or to life goes first.", OrbitWeb.GUIDELINES to "Community guidelines"),
+            Help("Someone under 18 is at risk", "Report it and choose Someone under 18 is at risk. A person looks at those before anything else. Don't save it or pass it on, not even to warn others. If a child is in danger right now, call your local emergency number first.", OrbitWeb.CHILD_SAFETY to "Child safety"),
             Help("What happens when I block someone?", "You can't see, follow, message or comment on each other any more, and they aren't told. Muting only hides them from you, on this phone.", "blocked" to "Blocked and muted"),
             Help("My video was removed. What now?", "Account standing shows which rule it was and why. If you think we got it wrong, ask there for another look. We aim to answer within 48 hours.", "standing" to "Account standing")
         ),
@@ -398,7 +399,7 @@ internal fun HelpPage(onGo: (String) -> Unit) {
                     AnimatedVisibility(here) {
                         Column(Modifier.padding(start = OrbitSpace.md, end = OrbitSpace.md, bottom = OrbitSpace.md)) {
                             Text(h.answer, color = c.muted, style = OrbitText.body)
-                            h.go?.let { (page, label) -> OrbitButton(label, Modifier.padding(top = OrbitSpace.sm), ButtonRole.Quiet, ButtonSize.Small) { onGo(page) } }
+                            h.go?.let { (page, label) -> OrbitButton(label, Modifier.padding(top = OrbitSpace.sm), ButtonRole.Quiet, ButtonSize.Small, if (page.startsWith("https://")) Ph.ArrowSquareOutBold else null) { if (page.startsWith("https://")) OrbitWeb.open(context, page) else onGo(page) } }
                         }
                     }
                 }

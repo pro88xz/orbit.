@@ -776,7 +776,6 @@ private fun OrbitApp() {
         }
     }
     // Over everything, because people read these before they have an account too.
-    if (Legal.open) OrbitTheme(if (signedIn && !Ages.asking) themedDark else true) { RulesScreen { Legal.open = false } }
 }
 
 /** The screen behind each route. */

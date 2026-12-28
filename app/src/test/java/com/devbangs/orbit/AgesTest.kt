@@ -9,7 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-private enum class LegalDoc(val title: String, val path: String) { Terms("Terms", "../docs/legal/terms.md"), Rules("Community rules", "src/main/assets/legal/rules.md"), Privacy("Privacy", "../docs/legal/privacy.md") }
+private enum class LegalDoc(val title: String, val path: String) { Terms("Terms", "../docs/legal/terms.md"), Rules("Community rules", "../docs/legal/rules.md"), Privacy("Privacy", "../docs/legal/privacy.md") }
+private enum class LegalKind { Title, Heading, Point, Words }
+private data class LegalLine(val text: String, val kind: LegalKind)
+
+/** The three things these files use: headings, points and plain paragraphs. */
+private fun lines(text: String): List<LegalLine> = text.trim().split(Regex("\\n\\s*\\n")).flatMap { block ->
+    val rows = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    when {
+        rows.firstOrNull()?.startsWith("#") == true -> rows.map { LegalLine(it.trimStart('#').trim(), if (it.startsWith("##")) LegalKind.Heading else LegalKind.Title) }
+        rows.firstOrNull()?.startsWith("- ") == true -> rows.map { LegalLine(it.removePrefix("- "), LegalKind.Point) }
+        else -> listOf(LegalLine(rows.joinToString(" "), LegalKind.Words))
+    }
+}.filter { it.text.isNotEmpty() }
 
 class AgesTest {
     private val today = Birthday(2026, 12, 28)
@@ -51,8 +63,8 @@ class AgesTest {
     /** What the pages promise has to be what the code does. */
     @Test
     fun thePagesSayWhatTheCodeDoes() {
-        // The rules are in the app. The other two are what the web pages have to say, kept here so they are checked against the code.
-        val pages = LegalDoc.entries.associateWith { Legal.lines(file(it.path)) }
+        // What the web pages have to say, kept in the project so that it is checked against the code.
+        val pages = LegalDoc.entries.associateWith { lines(file(it.path)) }
         pages.forEach { (doc, lines) ->
             assertEquals(doc.title, lines.first().text); assertEquals(LegalKind.Title, lines.first().kind); assertTrue("${doc.name} has parts", lines.count { it.kind == LegalKind.Heading } >= 6)
             lines.forEach { l -> assertFalse("left over marks in: ${l.text}", Regex("[*_`\\[\\]]|TODO").containsMatchIn(l.text)); assertFalse(l.text, "\u2014" in l.text) }
@@ -78,10 +90,4 @@ class AgesTest {
         listOf("livekit" to "LiveKit", "firebase-messaging" to "delivers alerts", "mlkit" to "Google tool").forEach { (lib, words) -> assertTrue(lib in build && words in text(LegalDoc.Privacy)) }
         assertFalse(Regex("analytics|play-services-ads|crashlytics|appsflyer|adjust|facebook").containsMatchIn(build.lines().filter { "implementation(" in it }.joinToString("\n")))
     }
-
-    @Test
-    fun aFileIsReadTheWayItIsWritten() = assertEquals(
-        listOf(LegalLine("T", LegalKind.Title), LegalLine("one two", LegalKind.Words), LegalLine("H", LegalKind.Heading), LegalLine("a", LegalKind.Point), LegalLine("b", LegalKind.Point)),
-        Legal.lines("# T\n\none\ntwo\n\n## H\n\n- a\n- b\n")
-    )
 }

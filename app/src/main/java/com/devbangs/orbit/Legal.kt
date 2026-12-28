@@ -1,32 +1,9 @@
 package com.devbangs.orbit
 
-import android.content.Context
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -35,82 +12,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The Community rules are a page in the app, so they open without a connection. Privacy and Terms are on the web, see [OrbitWeb]. */
-internal object Legal {
-    /** The rules are open over everything else, signed in or not. */
-    var open by mutableStateOf(false)
-
-    fun rules(c: Context): List<LegalLine> = lines(c.assets.open("legal/rules.md").bufferedReader().use { it.readText() })
-
-    /** The three things the file uses: headings, points and plain paragraphs. */
-    fun lines(text: String): List<LegalLine> = text.trim().split(Regex("\\n\\s*\\n")).flatMap { block ->
-        val rows = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        when {
-            rows.firstOrNull()?.startsWith("#") == true -> rows.map { LegalLine(it.trimStart('#').trim(), if (it.startsWith("##")) LegalKind.Heading else LegalKind.Title) }
-            rows.firstOrNull()?.startsWith("- ") == true -> rows.map { LegalLine(it.removePrefix("- "), LegalKind.Point) }
-            else -> listOf(LegalLine(rows.joinToString(" "), LegalKind.Words))
-        }
-    }.filter { it.text.isNotEmpty() }
-}
-
-internal enum class LegalKind { Title, Heading, Point, Words }
-internal data class LegalLine(val text: String, val kind: LegalKind)
-
-@Composable
-internal fun RulesScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    BackHandler(onBack = onBack)
-    Box(Modifier.fillMaxSize().background(OrbitTheme.colors.bg).noRippleClickable {}.statusBarsPadding().navigationBarsPadding()) {
-        TrustPage("Community rules", onBack) { LegalText(remember { Legal.rules(context) }) }
-    }
-}
-
-@Composable
-internal fun LegalText(lines: List<LegalLine>) {
-    val c = OrbitTheme.colors
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = OrbitSpace.gutter, end = OrbitSpace.gutter, bottom = OrbitSpace.xxl)) {
-        items(lines) { line ->
-            when (line.kind) {
-                // The page already carries its name.
-                LegalKind.Title -> Unit
-                LegalKind.Heading -> Text(line.text, color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }.padding(top = OrbitSpace.xl, bottom = OrbitSpace.xs))
-                LegalKind.Point -> Row(Modifier.padding(vertical = OrbitSpace.xxs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
-                    Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(c.muted))
-                    Text(withAddress(line.text), color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp)
-                }
-                LegalKind.Words -> Text(withAddress(line.text), color = c.ink, fontSize = OrbitType.body, lineHeight = 22.sp, modifier = Modifier.padding(vertical = OrbitSpace.xxs))
-            }
-        }
-    }
-}
-
-private val ADDRESS = Regex("[A-Za-z0-9._-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+")
-
-/** An email address in a page opens the phone's mail app. */
-@Composable
-private fun withAddress(text: String) = buildAnnotatedString {
-    val c = OrbitTheme.colors
-    val at = ADDRESS.find(text) ?: return@buildAnnotatedString append(text)
-    append(text.substring(0, at.range.first))
-    withLink(LinkAnnotation.Url("mailto:${at.value}", TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)))) { append(at.value) }
-    append(text.substring(at.range.last + 1))
-}
-
-/** What going on means, with each page one tap away. */
+/** What going on means, with each page one tap away. The pages themselves are on the web, see [OrbitWeb]. */
 @Composable
 internal fun AgreeLine(modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
     val c = OrbitTheme.colors
     val context = LocalContext.current
     Text(
         buildAnnotatedString {
-            fun to(words: String, open: () -> Unit) = withLink(
-                LinkAnnotation.Clickable(words, TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))) { open() }
+            fun to(words: String, page: String) = withLink(
+                LinkAnnotation.Clickable(words, TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))) { OrbitWeb.open(context, page) }
             ) { append(words) }
-            append("By going on you agree to the "); to("Terms") { OrbitWeb.open(context, OrbitWeb.TERMS) }; append(" and the "); to("Community rules") { Legal.open = true }
-            append(". "); to("Privacy") { OrbitWeb.open(context, OrbitWeb.PRIVACY) }; append(" says what Orbit keeps and why.")
+            append("By going on you agree to the "); to("Terms", OrbitWeb.TERMS); append(" and the "); to("Community guidelines", OrbitWeb.GUIDELINES)
+            append(". "); to("Privacy", OrbitWeb.PRIVACY); append(" says what Orbit keeps and why.")
         },
         color = c.muted, fontSize = OrbitType.label, lineHeight = 20.sp, textAlign = align, modifier = modifier
     )

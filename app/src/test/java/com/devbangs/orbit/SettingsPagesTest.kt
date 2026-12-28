@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -97,7 +100,7 @@ class SettingsPagesTest {
         signIn(); open { SettingsScreen(OrbitState()) }
         fun tap(row: String): Intent { rule.onNodeWithText(row).performScrollTo().performClick(); rule.waitForIdle(); return shadowOf(rule.activity.application).nextStartedActivity }
         tap("Privacy policy").let { assertEquals(Intent.ACTION_VIEW, it.action); assertEquals("https://mebs.app/orbit/privacy", it.dataString) }
-        assertEquals("https://mebs.app/orbit/terms", tap("Terms").dataString)
+        assertEquals("https://mebs.app/orbit/terms", tap("Terms").dataString); assertEquals("https://mebs.app/orbit/guidelines", tap("Community guidelines").dataString); assertEquals("https://mebs.app/orbit/guidelines#child-safety", tap("Child safety").dataString)
         rule.onNodeWithText("Account").performScrollTo().performClick()
         assertEquals("https://mebs.app/orbit/privacy#account-deletion", tap("How deleting works").dataString)
         rule.onNodeWithText("Delete account").performScrollTo().performClick()
@@ -110,5 +113,15 @@ class SettingsPagesTest {
         rule.onNodeWithText("Write to us").performScrollTo().performClick()
         val sent = shadowOf(rule.activity.application).nextStartedActivity
         assertEquals(Intent.ACTION_SENDTO, sent.action); assertTrue(sent.dataString!!.startsWith("mailto:mebssoftware9@gmail.com?subject=Help%20with%20Orbit&body=")); assertTrue("Orbit%20${BuildConfig.VERSION_NAME}" in sent.dataString!!)
+    }
+
+    /** Someone who reports a child in danger can read what Orbit does about it. Nobody else is sent away from their report. */
+    @Test
+    fun reportingAChildInDangerLinksToChildSafety() {
+        var reason by mutableStateOf<ReportReason?>(ReportReason.MinorSafety)
+        open { ReportSteps(ReportTarget("video", "1", "ama"), reason, "", false, false, false, { reason = it }, {}, {}, {}, {}) }; picture("report-child")
+        rule.onNodeWithText("Send report").assertIsDisplayed(); rule.onNodeWithText("How Orbit protects young people").performClick()
+        assertEquals("https://mebs.app/orbit/guidelines#child-safety", shadowOf(rule.activity.application).nextStartedActivity.dataString)
+        rule.runOnUiThread { reason = ReportReason.Scam }; rule.waitForIdle(); rule.onNodeWithText("How Orbit protects young people").assertDoesNotExist()
     }
 }

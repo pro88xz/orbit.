@@ -141,6 +141,7 @@ internal fun ReportSteps(
     onReason: (ReportReason?) -> Unit, onDetails: (String) -> Unit, onSend: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit
 ) {
     val c = OrbitTheme.colors
+    val context = LocalContext.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(OrbitSpace.gutter)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (reason != null && !sent) {
@@ -179,6 +180,10 @@ internal fun ReportSteps(
                 TrustField(details, "Anything that helps us understand? Optional", 500, lines = 3, onValue = onDetails)
                 Spacer(Modifier.height(OrbitSpace.md))
                 TrustButton(if (sending) "Sending" else "Send report", Modifier.fillMaxWidth(), enabled = !sending, onClick = onSend)
+                if (reason == ReportReason.MinorSafety) {
+                    Spacer(Modifier.height(OrbitSpace.xs))
+                    OrbitButton("How Orbit protects young people", Modifier.fillMaxWidth(), ButtonRole.Plain, icon = Ph.ArrowSquareOutBold) { OrbitWeb.open(context, OrbitWeb.CHILD_SAFETY) }
+                }
             }
         }
     }
@@ -293,6 +298,7 @@ internal fun StandingScreen(onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
 
 @Composable
 internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () -> Unit, onOpenVideo: (String) -> Unit, onAppeal: (Penalty, String) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
     val c = OrbitTheme.colors
     TrustPage("Account standing", onBack) {
         when {
@@ -305,7 +311,7 @@ internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () ->
                     FactRow(Ph.ScalesBold, "You can ask again", "A person looks once more. We aim to answer within 48 hours."); Line()
                     FactRow(Ph.UserBold, "Only you know", "Nobody else on Orbit sees your standing.")
                 }
-                SettingsPart("Good to know") { GoRow("Community rules", "What is welcome on Orbit and what isn't", Ph.UsersThreeBold) { Legal.open = true } }
+                SettingsPart("Good to know") { GoRow("Community guidelines", "What is welcome on Orbit and what isn't", Ph.UsersThreeBold, web = true) { OrbitWeb.open(context, OrbitWeb.GUIDELINES) } }
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(items, key = { it.id }) { p ->

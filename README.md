@@ -133,7 +133,7 @@ Test the sender against a stand-in Google with `npx deno@2 test -A supabase/test
 
 The server decides what someone's age allows, in the "Ages" part of `supabase/schema.sql`. Dates of birth sit in `birth_dates`, which no app can read. An account that says it is under 13 disappears for everyone else at once, and `supabase/functions/close-accounts` deletes it after 14 days unless its owner asked for a correction. The database checks once a day.
 
-Privacy and Terms are on the web: https://mebs.app/orbit/privacy (account deletion is its `#account-deletion` part) and https://mebs.app/orbit/terms. The app opens those pages, and the addresses are only in `OrbitWeb.kt`. The Community rules are in the app, in [`rules.md`](app/src/main/assets/legal/rules.md), so they open without a connection. [`docs/legal`](docs/legal) keeps what the two web pages have to say. `AgesTest` checks those texts against the code, so change them there first and then on the web. When something changes in a way that matters, raise `RULES_VERSION` in `Ages.kt`.
+Everything people agree to is on the web, and the app opens those pages: [Privacy](https://mebs.app/orbit/privacy) with its `#account-deletion` part, [Terms](https://mebs.app/orbit/terms), and the [Community guidelines](https://mebs.app/orbit/guidelines) with their `#child-safety` part. The addresses are only in `OrbitWeb.kt`. Google Play is given the same ones. [`docs/legal`](docs/legal) keeps in short what those pages have to say. `AgesTest` checks it against the code, so when a feature changes, change it there and on the web. When something changes in a way that matters, raise `RULES_VERSION` in `Ages.kt`.
 
 To walk through the age step on an emulator against the real rules, see `AgesOnDeviceTest`.
 

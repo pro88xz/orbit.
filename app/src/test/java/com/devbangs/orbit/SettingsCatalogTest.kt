@@ -43,7 +43,7 @@ class SettingsCatalogTest {
     @Test
     fun noPageHoldsOneSwitch() {
         val pages = code("Settings.kt").substringAfter("when (page) {\n                \"account\" -> AccountPage").substringBefore("/** For settings kept on the account")
-        SettingsCatalog.entries.filter { it.id in SettingsCatalog.topLevelIds }.map { it.destination }.filter { it !in listOf("edit_profile", "share_profile", "standing", "blocked", "review", "rules", "privacy_policy", "terms", "logout", "signin", "account") }
+        SettingsCatalog.entries.filter { it.id in SettingsCatalog.topLevelIds }.map { it.destination }.filter { it !in listOf("edit_profile", "share_profile", "standing", "blocked", "review", "guidelines", "child_safety", "privacy_policy", "terms", "logout", "signin", "account") }
             .forEach { assertTrue("$it has no page", "\"$it\" ->" in pages) }
         // Search finds every switch there is, and opens the page it is on.
         val shown = code("SettingsPages.kt")
@@ -60,7 +60,8 @@ class SettingsCatalogTest {
         assertTrue(all.size >= 15); assertEquals("asked once", all.size, all.map { it.ask }.distinct().size)
         all.forEach { assertTrue(it.ask, it.answer.length in 40..320 && it.answer.endsWith(".")); assertFalse(it.answer, '\u2014' in it.answer) }
         val pages = listOf("account", "privacy", "blocked", "standing", "notifications", "watching", "storage")
-        all.mapNotNull { it.go }.forEach { (page, label) -> assertTrue("$page from $label", page in pages) }
+        all.mapNotNull { it.go }.forEach { (page, label) -> assertTrue("$page from $label", page in pages || page in listOf(OrbitWeb.GUIDELINES, OrbitWeb.CHILD_SAFETY)) }
+        assertTrue("help names the reason as Report does", all.any { ReportReason.MinorSafety.label in it.answer })
         assertEquals("Staying safe", HelpCentre.find("report")[0].first); assertTrue(HelpCentre.find("zzzz").isEmpty()); assertEquals(HelpCentre.parts, HelpCentre.find(" "))
         // The words of buttons it sends people to have to be on those buttons.
         listOf("Remove from public" to "FeedExtras.kt", "Make public again" to "FeedExtras.kt", "Delete video" to "FeedExtras.kt", "Why this video" to "FeedExtras.kt", "Not interested" to "FeedExtras.kt", "Forgot password" to "LoginSheet.kt", "Drafts" to "CreateFlow.kt")
@@ -73,8 +74,9 @@ class SettingsCatalogTest {
     @Test
     fun privacyTermsAndDeletionOpenTheWebPages() {
         assertEquals("https://mebs.app/orbit/privacy", OrbitWeb.PRIVACY); assertEquals("https://mebs.app/orbit/terms", OrbitWeb.TERMS); assertEquals("https://mebs.app/orbit/privacy#account-deletion", OrbitWeb.DELETION)
-        assertEquals(setOf("privacy_policy", "terms", "deletion"), SettingsCatalog.onTheWeb)
+        assertEquals("https://mebs.app/orbit/guidelines", OrbitWeb.GUIDELINES); assertEquals("https://mebs.app/orbit/guidelines#child-safety", OrbitWeb.CHILD_SAFETY)
+        assertEquals(setOf("privacy_policy", "terms", "deletion", "guidelines", "child_safety"), SettingsCatalog.onTheWeb)
         source.listFiles()!!.filter { it.name != "OrbitWeb.kt" }.forEach { assertFalse("${it.name} has an address of its own", "mebs.app" in it.readText()) }
-        assertTrue("signing up links to both", code("Legal.kt").let { "OrbitWeb.TERMS" in it && "OrbitWeb.PRIVACY" in it }); assertTrue("so does deleting", "OrbitWeb.DELETION" in code("TrustUi.kt"))
+        assertTrue("signing up links to all three", code("Legal.kt").let { "OrbitWeb.TERMS" in it && "OrbitWeb.PRIVACY" in it && "OrbitWeb.GUIDELINES" in it }); assertTrue("so does deleting", "OrbitWeb.DELETION" in code("TrustUi.kt"))
     }
 }

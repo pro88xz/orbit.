@@ -132,7 +132,8 @@ internal fun SettingsScreen(state: OrbitState) {
                     state.authOpen = true
                 } else passwordOpen = true
             }
-            "rules" -> Legal.open = true
+            "guidelines" -> OrbitWeb.open(context, OrbitWeb.GUIDELINES)
+            "child_safety" -> OrbitWeb.open(context, OrbitWeb.CHILD_SAFETY)
             "privacy_policy" -> OrbitWeb.open(context, OrbitWeb.PRIVACY)
             "terms" -> OrbitWeb.open(context, OrbitWeb.TERMS)
             "deletion" -> OrbitWeb.open(context, OrbitWeb.DELETION)
@@ -619,7 +620,8 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "storage" -> Ph.HardDrivesBold
     "data_saver" -> Ph.GaugeBold
     "help" -> Ph.QuestionBold
-    "rules" -> Ph.UsersThreeBold
+    "guidelines" -> Ph.UsersThreeBold
+    "child_safety" -> Ph.ShieldBold
     "privacy_policy" -> Ph.ShieldCheckBold
     "terms" -> Ph.FileTextBold
     "birthday" -> Ph.CakeBold
