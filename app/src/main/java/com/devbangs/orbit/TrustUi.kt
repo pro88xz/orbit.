@@ -146,7 +146,7 @@ internal fun ReportSteps(
                 Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.noRippleClickable { onReason(null) }.padding(end = OrbitSpace.sm).size(22.dp))
             }
             Text(
-                when { sent -> "Report sent"; reason != null -> reason.label; target.kind == "person" -> "Report @${target.handle}"; else -> "Report this ${target.kind}" },
+                when { sent -> "Report sent"; reason != null -> reason.label; target.kind == "person" -> "Report @${target.handle}"; else -> "Report this ${TrustWords.thing(target.kind)}" },
                 color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
             )
             Icon(Ph.XBold, "Close", tint = c.ink, modifier = Modifier.noRippleClickable(onClick = onClose).padding(4.dp).size(20.dp))
@@ -250,8 +250,11 @@ private fun PersonPhoto(handle: String) {
 // Decisions about me
 
 internal object TrustWords {
+    /** What people call it. */
+    fun thing(kind: String): String = if (kind == "live_comment") "comment" else kind
+
     fun action(kind: String, action: String): String = when (action) {
-        "remove" -> if (kind == "comment") "Comment removed" else "Video removed"
+        "remove" -> when (thing(kind)) { "comment" -> "Comment removed"; "live" -> "Live ended"; else -> "Video removed" }
         "warn" -> "Warning"
         "suspend" -> "Account paused"
         else -> "Decision"
@@ -305,7 +308,7 @@ internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () ->
                         }
                         Labelled("Rule", p.rule.label)
                         if (p.note.isNotBlank()) Labelled("Why", p.note)
-                        if (p.snapshot.isNotBlank()) Labelled(if (p.kind == "comment") "What you wrote" else "What it was", p.snapshot)
+                        if (p.snapshot.isNotBlank()) Labelled(if (TrustWords.thing(p.kind) == "comment") "What you wrote" else "What it was", p.snapshot)
                         p.until?.let { Labelled("Until", InboxLogic.noticeTime(it, System.currentTimeMillis())) }
                         p.videoUrl?.let { url -> TrustButton("Watch it", Modifier.fillMaxWidth(), filled = false) { onOpenVideo(url) } }
                         val answer = TrustWords.appeal(p)
@@ -345,7 +348,7 @@ private fun Labelled(label: String, text: String) {
 // Reviewing
 
 @Composable
-internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenProfile: (String) -> Unit, onBack: () -> Unit) {
+internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenLive: (LiveStream) -> Unit, onOpenProfile: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
@@ -361,7 +364,14 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenProfile: (String)
         if (a != null) appeals = a
     }
     ReviewPage(
-        tab, queue, appeals, failed, onTab = { tab = it }, onRetry = { failed = false; tick++ }, onOpenVideo, onOpenProfile,
+        tab, queue, appeals, failed, onTab = { tab = it }, onRetry = { failed = false; tick++ }, onOpenVideo,
+        onOpenLive = { id ->
+            scope.launch {
+                val live = LiveRepository.fetchStream(context, id)
+                if (live?.live == true) onOpenLive(live) else Notice.show(if (live == null) "Couldn't open this live. It may be over." else "This live is over")
+            }
+        },
+        onOpenProfile,
         onDecide = { item, action, rule, note, days ->
             scope.launch {
                 val problem = TrustApi.decide(context, item, action, rule, note, days)
@@ -390,7 +400,7 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenProfile: (String)
 @Composable
 internal fun ReviewPage(
     tab: Int, queue: List<ReviewItem>?, appeals: List<AppealItem>?, failed: Boolean, onTab: (Int) -> Unit, onRetry: () -> Unit,
-    onOpenVideo: (String) -> Unit, onOpenProfile: (String) -> Unit,
+    onOpenVideo: (String) -> Unit, onOpenLive: (String) -> Unit, onOpenProfile: (String) -> Unit,
     onDecide: (ReviewItem, String, ReportReason, String, Int?) -> Unit, onAnswer: (AppealItem, Boolean, String) -> Unit, onBack: () -> Unit
 ) {
     val now = System.currentTimeMillis()
@@ -405,7 +415,7 @@ internal fun ReviewPage(
             waiting == null -> SkeletonList("Loading reports")
             waiting.isEmpty() -> EmptyState(if (tab == 0) "Nothing to review" else "No appeals", "You're up to date.")
             tab == 0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
-                items(queue.orEmpty(), key = { it.kind + it.id }) { item -> ReviewCard(item, now, onOpenVideo, onOpenProfile, onDecide) }
+                items(queue.orEmpty(), key = { it.kind + it.id }) { item -> ReviewCard(item, now, onOpenVideo, onOpenLive, onOpenProfile, onDecide) }
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(appeals.orEmpty(), key = { it.id }) { item ->
@@ -444,14 +454,15 @@ private fun CardHead(name: String, what: String, time: String, kind: String, onO
 
 private fun kindIcon(kind: String): ImageVector = when (kind) {
     "video" -> Ph.PlayCircleBold
-    "comment" -> Ph.ChatCircleBold
+    "comment", "live_comment" -> Ph.ChatCircleBold
+    "live" -> Ph.VideoCameraBold
     "message" -> Ph.EnvelopeSimpleBold
     else -> Ph.UserBold
 }
 
 @Composable
 private fun ReviewCard(
-    item: ReviewItem, now: Long, onOpenVideo: (String) -> Unit, onOpenProfile: (String) -> Unit,
+    item: ReviewItem, now: Long, onOpenVideo: (String) -> Unit, onOpenLive: (String) -> Unit, onOpenProfile: (String) -> Unit,
     onDecide: (ReviewItem, String, ReportReason, String, Int?) -> Unit
 ) {
     val c = OrbitTheme.colors
@@ -461,11 +472,12 @@ private fun ReviewCard(
     val urgent = item.reasons.any { it == ReportReason.MinorSafety || it == ReportReason.SelfHarm }
     TrustCard {
         val past = if (item.pastActions == 0) "" else " · ${item.pastActions} before"
-        CardHead("@${item.subject}", "${if (item.reports == 1) "1 report" else "${item.reports} reports"} on a ${item.kind}$past", InboxLogic.threadTime(item.firstAt, now), item.kind) { onOpenProfile(item.subject) }
+        CardHead("@${item.subject}", "${if (item.reports == 1) "1 report" else "${item.reports} reports"} on a ${if (item.kind == "live_comment") "comment in a live" else item.kind}$past", InboxLogic.threadTime(item.firstAt, now), item.kind) { onOpenProfile(item.subject) }
         Text(item.reasons.joinToString(" · ") { it.label }, color = if (urgent) c.clay else c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
-        if (item.snapshot.isNotBlank()) Labelled(if (item.kind == "video") "Caption" else "What it says", item.snapshot)
+        if (item.snapshot.isNotBlank()) Labelled(when (item.kind) { "video" -> "Caption"; "live" -> "What it was"; else -> "What it says" }, item.snapshot)
         if (item.details.isNotEmpty()) Labelled("What people told us", item.details.joinToString("\n"))
         item.videoUrl?.let { url -> TrustButton("Watch the video", Modifier.fillMaxWidth(), filled = false) { onOpenVideo(url) } }
+        if (item.kind == "live") TrustButton("Watch the live", Modifier.fillMaxWidth(), filled = false) { onOpenLive(item.id) }
         if (!acting) {
             Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                 TrustButton("No rule broken", Modifier.weight(1f), filled = false) { onDecide(item, "dismiss", rule, "", null) }
@@ -483,8 +495,9 @@ private fun ReviewCard(
         TrustField(note, "Why, in words they'll understand", 500, lines = 2) { note = it }
         // Everyone gets a reason. That is the point of doing this by hand.
         val ready = note.isNotBlank()
-        if (item.kind == "video" || item.kind == "comment") {
-            TrustButton("Remove the ${item.kind}", Modifier.fillMaxWidth(), danger = true, enabled = ready) { onDecide(item, "remove", rule, note, null) }
+        val thing = TrustWords.thing(item.kind)
+        if (thing == "video" || thing == "comment" || thing == "live") {
+            TrustButton(if (thing == "live") "End the live" else "Remove the $thing", Modifier.fillMaxWidth(), danger = true, enabled = ready) { onDecide(item, "remove", rule, note, null) }
         }
         TrustButton("Warn them", Modifier.fillMaxWidth(), filled = false, enabled = ready) { onDecide(item, "warn", rule, note, null) }
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {

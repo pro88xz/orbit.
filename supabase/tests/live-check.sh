@@ -43,6 +43,17 @@ for _ in $(seq 30); do [ "$(clock "$room")" = "1 1 false" ] && break; sleep 1; d
 health=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/live_health" "${ADMIN[@]}" -d '{}'); echo "::notice title=Live::$health, delivered: $(clock "$room")"
 is "$(clock "$room")" "1 1 false" "a comment is handed to the streaming service by itself"
 is "$(jq -r .key <<<"$health")" true "and signed"
+rpc "$TA" live_word '{"p_word":"rotten","p_on":true}' >/dev/null; held=$(cat /proc/sys/kernel/random/uuid)
+is "$(rpc "$TA" my_live_rules '{}' | jq -c .words)" '["rotten"]' "a host can block a word"
+# Following is what lets the second account in. The live never becomes one that real people could see.
+rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}" >/dev/null
+is "$(rpc "$TB" live_say "{\"p_stream\":\"$room\",\"p_id\":\"$held\",\"p_body\":\"r0tten egg\"}" | jq -r .state)" held "a comment with it waits"
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.held[0].word')" rotten "the host sees it, and why"
+is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -c '[.desk, .chat[-1].state]')" '[null,"held"]' "whoever wrote it only sees that it waits"
+rpc "$TA" live_mute "{\"p_stream\":\"$room\",\"p_user\":\"$IB\",\"p_minutes\":5}" >/dev/null
+is "$(curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/live_say" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"hello\"}" | jq -r .message)" "You can't comment for 5 minutes." "someone muted can't comment"
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.log[0].what')" mute "and it is written down"
+rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":false}" >/dev/null
 if [ "$(jq -r .timer <<<"$health")" = true ]; then
   # Not even the server's key may write to this table, so pretend the host has gone the way the schema itself is applied.
   jq -n --arg id "$room" '{query: "update public.live_streams set host_seen_at = now() - interval \u00273 minutes\u0027 where id = \u0027\($id)\u0027"}' \

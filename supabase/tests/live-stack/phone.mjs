@@ -33,10 +33,11 @@ export class Phone {
     this.take(d.chat); this.seq = Math.max(this.seq ?? 0, d.seq);
     if (d.room && (this.rev ?? -1) <= d.rev) { this.doc = d.room; this.rev = d.rev; }
     if (d.asking) this.asking = d.asking;
+    this.desk = d.desk ?? null;
     this.unpark();
     return r;
   }
-  take(rows) { for (const m of rows) if (m.state === "shown") this.chat.set(m.id, m); else this.chat.delete(m.id); }
+  take(rows) { for (const m of rows) if (m.state !== "removed") this.chat.set(m.id, m); else this.chat.delete(m.id); }
   unpark() {
     this.parked.sort((a, b) => a.f - b.f);
     while (this.parked.length && this.parked[0].f <= this.seq) { const p = this.parked.shift(); if (p.t > this.seq) { this.take(p.c); this.seq = p.t; } }
@@ -52,12 +53,14 @@ export class Phone {
     if (this.deaf) return;
     this.packets.push({ ...p, bytes: bytes.length, at: performance.now(), raw: Buffer.from(bytes).toString() });
     if (p.c) { this.parked.push(p); this.unpark(); if (this.parked.length) setTimeout(() => this.parked.length && this.sync(), 700); }
-    if (p.v > (this.rev ?? -1)) { this.doc = p.d; this.rev = p.v; }
+    if (p.d && p.v > (this.rev ?? -1)) { this.doc = p.d; this.rev = p.v; }
+    if (p.g) this.desk = p.g;
     if (p.a) this.asking = p.a;
     if (p.p) setTimeout(() => this.sync(), Math.random() * p.p);
   }
   async join(live, role = "viewer") {
-    this.live = live;
+    // Every live has its own clock.
+    if (this.live !== live) { Object.assign(this, { live, seq: null, rev: null, doc: null, desk: null, parked: [] }); this.chat.clear(); }
     await this.sync();
     const t = await this.pass(role);
     if (!t.ok) return t;

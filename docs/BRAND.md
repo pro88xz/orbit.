@@ -104,6 +104,8 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - Ending a live is Clay and always asks first.
 - What the host puts on screen goes in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
 - Each live type lists its tools in `LiveToolLogic.toolsFor`.
+- Tapping a comment opens what can be done about it. Tapping the host's name opens what can be done about the live. Rows are `LiveSheetRow`, with Clay for what puts someone out.
+- Someone who can't comment is told why, and for how long, where they would have typed.
 
 ## Lists of people
 

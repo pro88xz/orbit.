@@ -100,7 +100,13 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [x] Updates pushed instead of polled: about 2 requests a minute for each viewer instead of about 118
    - [x] Removing or blocking someone disconnects them on the streaming service, whatever app they use
    - [x] The number watching comes from the streaming service, not from the host's phone
-2. **Safety**: report and block in the room, real removal, moderators, blocked words, timed mutes, comments off, adults-only
+2. **Safety**. Phone
+   - [x] Report a live, a comment or a person from the room, on the review screen. A live that is still on comes first
+   - [x] Block from the room
+   - [x] Up to 30 moderators, and a record of who did what
+   - [x] Blocked words, with comments held for the host and moderators. Tricks with spelling are caught
+   - [x] Timed mutes, comments off, slow mode during a live, letting someone back in
+   - [ ] Adults-only lives. Needs an age step at sign-up first
 3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
 4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
 5. **Bringing people in**: share link, follower alerts, scheduled lives, pictures in the list, friends-only chat, next live with its reason

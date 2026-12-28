@@ -73,6 +73,8 @@ internal fun LiveRoomScreen(
     onOpenProfile: (String) -> Unit,
     onClose: () -> Unit,
     onNeedSignIn: () -> Unit,
+    onReport: (ReportTarget) -> Unit,
+    onBlock: (String) -> Unit,
     hostDraft: LiveStudioDraft = LiveStudioDraft()
 ) {
     // Refreshes add new lives below. Reordering here would throw viewers out of the live they are watching.
@@ -91,6 +93,8 @@ internal fun LiveRoomScreen(
             onOpenProfile = onOpenProfile,
             onClose = onClose,
             onNeedSignIn = onNeedSignIn,
+            onReport = onReport,
+            onBlock = onBlock,
             hostDraft = hostDraft
         )
     }
@@ -100,7 +104,7 @@ private fun can(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 /** Which panel is open over the live. Only one at a time. */
-private enum class LivePanel { None, Tools, Ask, Stage, Poll, Stats, EndLive, Invite }
+private enum class LivePanel { None, Tools, Ask, Stage, Poll, Stats, EndLive, Invite, Person, Safety, About, Block }
 
 @Composable
 private fun LiveRoomPage(
@@ -112,6 +116,8 @@ private fun LiveRoomPage(
     onOpenProfile: (String) -> Unit,
     onClose: () -> Unit,
     onNeedSignIn: () -> Unit,
+    onReport: (ReportTarget) -> Unit,
+    onBlock: (String) -> Unit,
     hostDraft: LiveStudioDraft
 ) {
     val context = LocalContext.current
@@ -137,8 +143,16 @@ private fun LiveRoomPage(
     var peak by remember(stream.id) { mutableIntStateOf(stream.peakViewers) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var voted by remember(stream.id) { mutableStateOf(emptySet<String>()) }
-    val banned = remember(stream.id) { mutableSetOf<String>() }
     val follower = remember(stream.id) { LiveFollower(stream.id, ask = { LiveRepository.catchUp(context, stream.id, it) }) }
+    val feed by follower.feed.collectAsState()
+    val safety = remember(stream.id) { LiveSafetyActions(context, scope, stream.id, follower) }
+    val rules = rememberLiveRules()
+    val power = when { asHost -> LivePower.Host; feed.me.mod -> LivePower.Mod; else -> LivePower.None }
+    /** The comment someone tapped, and who they are about to block. */
+    var about by remember(stream.id) { mutableStateOf<LiveMessage?>(null) }
+    var blocking by remember(stream.id) { mutableStateOf("") }
+    // Blocking reaches the server in a moment. Here it counts straight away.
+    val blocks = remember(feed, panel) { SafetyStore.blocked(context) }
     /** The comment that didn't get an answer, and its id. Sending the same words again must not say them twice. */
     var unsent by remember(stream.id) { mutableStateOf<Pair<String, String>?>(null) }
     var mySeat by remember(stream.id) { mutableStateOf<LiveGuestStatus?>(null) }
@@ -262,11 +276,11 @@ private fun LiveRoomPage(
             when (signal) {
                 // Only the host may change what is on the live. The sender is checked by the server, not by the message.
                 is LiveSignal.Tools -> if (!asHost && from == stream.hostId) tools = LiveToolLogic.accept(tools, signal.state)
-                is LiveSignal.Ask -> if (asHost && from !in banned) launch {
+                is LiveSignal.Ask -> if (asHost && follower.feed.value.desk?.let { d -> d.removed.any { it.userId == from } || d.mutedUntil(from, System.currentTimeMillis()) != null } != true) launch {
                     val handle = handles[from] ?: LiveRepository.handleOf(context, from)?.also { handles[from] = it } ?: "orbit"
                     act(LiveToolAction.Ask(LiveAsk(signal.id, from, handle, signal.text)))
                 }
-                is LiveSignal.Vote -> if (asHost && from !in banned) act(LiveToolAction.Vote(signal.id, from))
+                is LiveSignal.Vote -> if (asHost && follower.feed.value.desk?.removed.orEmpty().none { it.userId == from }) act(LiveToolAction.Vote(signal.id, from))
                 is LiveSignal.Sparks -> { sparkCount += signal.count; showSparks(signal.count) }
             }
         }
@@ -328,6 +342,14 @@ private fun LiveRoomPage(
             }
         }
     }
+
+    var wasMod by remember(stream.id) { mutableStateOf(false) }
+    LaunchedEffect(power) {
+        if (power == LivePower.Mod) Notice.show("You're a moderator for @${stream.hostHandle}")
+        else if (wasMod) { if (panel == LivePanel.Safety) panel = LivePanel.None; Notice.show("You no longer moderate this live") }
+        wasMod = power == LivePower.Mod
+    }
+    val silence = LiveSafetyLogic.silence(feed.me, power, current.commentsOn, now)
 
     val hostHere = asHost || stream.hostId in engineState.present
     LaunchedEffect(connected, hostHere) {
@@ -426,7 +448,7 @@ private fun LiveRoomPage(
                     onOpenStats = { panel = LivePanel.Stats },
                     onFollow = { if (signedIn) onFollow(current.hostHandle, !following) else onNeedSignIn() },
                     onClose = { if (asHost) panel = LivePanel.EndLive else onClose() },
-                    onOpenProfile = { if (!asHost) onOpenProfile(current.hostHandle) }
+                    onOpenProfile = { if (!asHost) panel = LivePanel.About }
                 )
                 val bannerKind = LiveLogic.previewBannerKind(
                     keysConfigured = ui.keysConfigured || ui.error != null || ui.link == LiveLinkState.Failed,
@@ -499,25 +521,17 @@ private fun LiveRoomPage(
                             .imePadding()
                     ) {
                         LiveChatFeed(
-                            messages = ui.messages,
+                            messages = if (blocks.isEmpty()) ui.messages else ui.messages.filter { it.authorHandle.lowercase() !in blocks },
                             pinnedText = current.pinnedMessageText,
-                            isHost = asHost,
-                            onPin = { msg -> scope.launch { if (!LiveRepository.pinMessage(context, current.id, msg)) Notice.show("Couldn't pin that. Try again.") } },
-                            onBan = { msg ->
-                                if (msg.userId != me) scope.launch {
-                                    if (LiveRepository.banUser(context, current.id, msg.userId, "Removed from live")) {
-                                        banned += msg.userId
-                                        Notice.show("@${msg.authorHandle} was removed")
-                                    } else Notice.show("Couldn't remove them. Try again.")
-                                }
-                            }
+                            onOpen = { msg -> about = msg; panel = LivePanel.Person }
                         )
                         Row(Modifier.fillMaxWidth().padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             LiveComposer(
                                 value = draft,
                                 onValue = { draft = it.take(300) },
                                 cooldownMs = cooldown,
-                                enabled = signedIn && !ui.banned && current.live,
+                                enabled = signedIn && !ui.banned && current.live && silence == null,
+                                silence = silence,
                                 onSend = {
                                     val body = draft
                                     if (!LiveLogic.canSendChat(current.slowModeSeconds, ui.lastSentAtMs, System.currentTimeMillis(), body, ui.banned)) return@LiveComposer
@@ -530,6 +544,7 @@ private fun LiveRoomPage(
                                             unsent = null
                                             ui = LiveLogic.reduce(ui, LiveRoomEvent.Sent(System.currentTimeMillis()))
                                             follower.mine { it.copy(messages = LiveFeedLogic.mix(it.messages, listOf(sent))) }
+                                            if (sent.held) Notice.show("The host checks this comment first")
                                         } else {
                                             unsent = body to id
                                             // Give the words back, unless they already started on the next ones.
@@ -551,7 +566,8 @@ private fun LiveRoomPage(
                             torch = ui.torch,
                             listening = engineState.listening,
                             pendingGuests = LiveLogic.requestedGuests(ui.guests).size,
-                            waitingAsks = tools.asks.size,
+                            waitingAsks = tools.asks.size + (feed.desk?.heldCount ?: 0),
+                            held = if (power == LivePower.Mod) feed.desk?.heldCount ?: 0 else null,
                             ask = asksTool.takeIf { !asHost && tools.asksOpen },
                             seat = if (!asHost && current.allowGuests) LiveSeatButton.of(ui.role, mySeat) else null,
                             onFlip = { scope.launch { engine.flipCamera() } },
@@ -564,7 +580,11 @@ private fun LiveRoomPage(
                             onListen = { engine.setListening(!engineState.listening) },
                             onTools = { panel = LivePanel.Tools },
                             onStage = { panel = LivePanel.Stage },
-                            onAsk = { if (signedIn) panel = LivePanel.Ask else onNeedSignIn() },
+                            onAsk = {
+                                if (!signedIn) onNeedSignIn()
+                                else if (feed.me.mutedUntil != null && silence != null) Notice.show(silence)
+                                else panel = LivePanel.Ask
+                            },
                             onSeat = {
                                 if (!signedIn) onNeedSignIn()
                                 else scope.launch {
@@ -585,7 +605,8 @@ private fun LiveRoomPage(
                                     }
                                 }
                             },
-                            onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) }
+                            onSafety = { panel = LivePanel.Safety },
+                            onMore = { panel = LivePanel.About }
                         )
                     }
                 }
@@ -621,13 +642,42 @@ private fun LiveRoomPage(
         when (panel) {
             LivePanel.None -> Unit
             LivePanel.Tools -> LiveToolsSheet(
-                current.topic, tools, sparkCount, viewers, engineState.sharingScreen, ui.poll != null,
+                current.topic, tools, sparkCount, viewers, engineState.sharingScreen, ui.poll != null, feed.desk?.heldCount ?: 0,
+                onSafety = { panel = LivePanel.Safety },
                 onAction = { act(it) },
                 onShare = { toggleScreen() },
                 onPoll = { panel = LivePanel.Poll },
                 onStats = { panel = LivePanel.Stats },
                 onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
                 onClose = { if (panel == LivePanel.Tools) panel = LivePanel.None }
+            )
+            LivePanel.Person -> about?.let { msg ->
+                val who = LivePerson(msg.userId, msg.authorHandle)
+                LivePersonSheet(
+                    msg, mine = msg.userId == me, power = power, canAct = LiveSafetyLogic.canActOn(power, msg.userId, me, stream.hostId, feed.desk),
+                    isMod = feed.desk?.mods.orEmpty().any { it.userId == msg.userId }, mutedUntil = feed.desk?.mutedUntil(msg.userId, now), now = now,
+                    onPin = { scope.launch { if (!LiveRepository.pinMessage(context, current.id, msg)) Notice.show("Couldn't pin that. Try again.") } },
+                    onTakeDown = { safety.takeDown(msg.id) }, onMute = { safety.mute(who, it) }, onUnmute = { safety.unmute(who) }, onRemove = { safety.remove(who) },
+                    onModerator = { safety.moderator(who, it) }, onProfile = { onOpenProfile(msg.authorHandle) },
+                    onReport = { onReport(ReportTarget("live_comment", msg.id, msg.authorHandle)) },
+                    onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }
+                )
+            }
+            LivePanel.Safety -> LiveSafetySheet(power, current, feed.desk ?: LiveDesk(), now, safety, rules.takeIf { asHost }) { panel = LivePanel.None }
+            LivePanel.About -> LiveAboutSheet(
+                current.hostHandle, onProfile = { onOpenProfile(current.hostHandle) }, onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
+                onReport = { if (signedIn) onReport(ReportTarget("live", stream.id, current.hostHandle)) else onNeedSignIn() },
+                onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else onNeedSignIn() }, onClose = { panel = LivePanel.None }
+            )
+            LivePanel.Block -> LiveConfirm(
+                "Block @$blocking?", if (blocking.equals(current.hostHandle, true)) "You leave this live, and you won't see each other anywhere in Orbit." else if (asHost) "They leave your live, and you won't see each other anywhere in Orbit." else "You won't see each other anywhere in Orbit. They aren't told.",
+                yes = "Block", no = "Cancel", destructive = true,
+                onYes = {
+                    panel = LivePanel.None
+                    onBlock(blocking)
+                    if (blocking.equals(current.hostHandle, true)) onClose()
+                },
+                onNo = { panel = LivePanel.None }
             )
             LivePanel.Ask -> LiveAskSheet(
                 asksTool ?: LiveTool.Questions, tools, me, voted,

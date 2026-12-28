@@ -58,8 +58,10 @@ data class LiveStream(
     val totalReactions: Int,
     val startedAt: String,
     val endedAt: String?,
-    /** Why it ended: "host", "quiet" when the host was not heard from for two minutes, "replaced" by a newer one. */
-    val endReason: String? = null
+    /** Why it ended: "host", "quiet" when the host was not heard from for two minutes, "replaced" by a newer one, "orbit" by a reviewer. */
+    val endReason: String? = null,
+    /** Off means only the host and moderators can comment. */
+    val commentsOn: Boolean = true
 ) {
     val live: Boolean get() = status == "live"
 }
@@ -73,7 +75,9 @@ internal data class LiveMessage(
     val body: String,
     val createdAt: String,
     /** False once it was taken down. Then only the id still matters. */
-    val shown: Boolean = true
+    val shown: Boolean = true,
+    /** Waiting for the host. Only whoever wrote it is ever sent one like this. */
+    val held: Boolean = false
 )
 
 internal data class LivePoll(
@@ -215,7 +219,8 @@ internal object LiveLogic {
         totalReactions = o.optInt("total_reactions"),
         startedAt = o.optString("started_at"),
         endedAt = o.optString("ended_at").takeIf { it.isNotBlank() && it != "null" },
-        endReason = o.optString("end_reason").takeIf { it.isNotBlank() && it != "null" }
+        endReason = o.optString("end_reason").takeIf { it.isNotBlank() && it != "null" },
+        commentsOn = o.optString("who_can_comment") != "none"
     )
 
     fun parseMessage(o: JSONObject) = LiveMessage(
@@ -226,7 +231,8 @@ internal object LiveLogic {
         authorRole = o.optString("author_role").ifBlank { "viewer" },
         body = o.optString("body"),
         createdAt = o.optString("created_at"),
-        shown = o.optString("state").let { it.isBlank() || it == "shown" }
+        shown = o.optString("state") != "removed",
+        held = o.optString("state") == "held"
     )
 
     fun parsePoll(o: JSONObject): LivePoll {
@@ -444,6 +450,7 @@ internal object LiveLogic {
     fun endedBecause(reason: String?, host: Boolean): String? = when (reason) {
         "quiet" -> if (host) "Your phone lost its connection for two minutes, so the live closed." else "The host lost their connection."
         "replaced" -> if (host) "You started another live." else "The host started another live."
+        "orbit" -> if (host) "Orbit ended this live. See why, and appeal, in Account standing." else "Orbit ended this live."
         else -> null
     }
 

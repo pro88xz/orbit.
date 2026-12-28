@@ -154,7 +154,7 @@ internal fun SettingsScreen(state: OrbitState) {
     when (page) {
         "standing" -> { StandingScreen(onOpenVideo = ::watch, onBack = { page = "main" }); return }
         "review" -> {
-            ReviewScreen(onOpenVideo = ::watch, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
+            ReviewScreen(onOpenVideo = ::watch, onOpenLive = { state.settingsPage = page; state.liveAsHost = false; state.liveRoom = it }, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
             return
         }
         "delete" -> {

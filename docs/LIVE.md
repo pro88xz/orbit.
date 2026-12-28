@@ -49,6 +49,7 @@ A change and its tick are one transaction, and the clock's row is locked until i
 | `f`, `t`, `c` | Chat from tick `f` up to `t` |
 | `v`, `d` | The room document and its `rev` |
 | `a` | Who is asking to come on stage. Sent to the host only |
+| `g` | The desk: held comments, mutes, removals and the record, with the room's `v`. Sent to the host and moderators only |
 | `p` | Ask the server yourself, within this many milliseconds |
 
 **Why they are signed.** Anyone in a room can send packets into it from a changed app, and the Android library reports a packet from someone it doesn't know yet exactly like one from the server. `live-push` signs with a key that never leaves the server (`server_keys`), phones get the public half from `live_sync`, and anything unsigned is dropped. A phone that has no key yet believes nothing and asks.
@@ -83,6 +84,36 @@ One row in `live_bans` does everything, whichever app version wrote it: their wo
 
 A host who blocks someone from anywhere in Orbit does the same to the live they are hosting. Two people who blocked each other never receive each other's words: when both are in the room, the packet leaves the words out and each phone asks for itself.
 
+## Keeping a live safe
+
+| | Host | Moderator | Viewer |
+|---|---|---|---|
+| Report or block, from any comment or the live itself | yes | yes | yes |
+| Let a held comment through, or take one down | yes | yes | only take back their own |
+| Stop someone commenting for 1, 5 or 30 minutes, or the whole live | yes | yes | |
+| Remove someone, or let them back in | yes | yes | |
+| Slow mode, comments on or off | yes | yes | |
+| Blocked words and choosing moderators | yes | | |
+| End the live, rename it, pin, the stage | yes | | |
+
+A moderator can't act on the host or another moderator. The app only hides buttons. `live_guard` is what refuses.
+
+**Moderators and words belong to the host** (`live_mods`, `live_words`) and hold for every live they do. **Mutes, removals and the record belong to one live** (`live_mutes`, `live_bans`, `live_actions`) and go with it. Nobody can read these tables. Phones get the desk (`live_desk`) if `live_power` says they are the host or a moderator, and are told to look again when that changes.
+
+**A held comment** is saved with `state = 'held'` and gets no tick, so nothing about it travels: not the words, not the name, not that it happened. The desk moves instead. Let through, it gets its tick and a new time, so it lands where people are reading. Whoever wrote it sees it marked as waiting. Orbit doesn't hide things from people behind their back.
+
+**Blocked words** are compared in one plain form (`live_fold`): small letters, no accents, no invisible characters, digits used as letters turned back. `live_caught` also joins up `i d i o t` and `id.iot`, and shortens `idiooot`. Whole words only, so "classic" isn't caught by a word inside it. Emoji, and languages written without spaces, count anywhere. The host's own list decides. Orbit has no list of its own.
+
+**Everything is written down** by `live_record`, once, with who did it. Removing from an older host app is written down too, because that goes through the same trigger.
+
+**Reports** about a live or a comment in one go to the same review screen as the rest. A live that is still on is always first in line, and the reviewer can watch it, even if it is for followers. Ending it, or pausing the account, closes it for everyone with `end_reason = 'orbit'`, and the host sees the reason and can appeal.
+
+**Lock order for comments:** `live_guests`, then `live_clock`, then `live_messages`. Take the clock before changing a comment.
+
+**What a run has in its hands is kept apart from what is waiting** (`pulling`, `kicking`, `demoting`). Someone muted and unmuted within a second is told twice. Before, the second one was ticked off with the first.
+
+Not here yet: questions still live on the host's phone, so moderators can't check those until Step 3. Someone muted can't ask either. Adults-only lives wait for an age step at sign-up.
+
 ## What the free plans allow
 
 | Limit | What it means here |
@@ -104,8 +135,8 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 2. Safety: moderators, held comments, timed mutes, comments off, reporting a live | `state = 'held'` already travels to nobody. Moderators join the host in the list that hears `a`. A mute is a personal `p` |
-| 3. Hosting: questions kept by the server, prepared polls, what to do next, invitations, layouts | Questions become part of the room document. An invitation is a `live_guests` row the host makes |
+| 2. Safety: adults-only lives | Built, apart from this. It needs an age step at sign-up |
+| 3. Hosting: questions kept by the server and checked by moderators, prepared polls, what to do next, invitations, layouts | Questions become part of the room document. An invitation is a `live_guests` row the host makes |
 | 3. Watching: place in line, quiet feedback, lighter data, watch your way | The place in line comes with the question's own ticks |
 | 4. Bringing people in: covers, schedule, share link, alerts | Alerts need a free Firebase project, the link needs a web address |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

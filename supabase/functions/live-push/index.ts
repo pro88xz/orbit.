@@ -56,7 +56,7 @@ async function seal(key: CryptoKey, body: Record<string, unknown>): Promise<stri
 }
 
 type Batch = {
-  room_name: string; from: number; seq: number; rev: number; chat?: { seq: number }[]; ask?: boolean; room?: unknown; crew?: string[]; asking?: unknown[];
+  room_name: string; from: number; seq: number; rev: number; chat?: { seq: number }[]; ask?: boolean; room?: unknown; crew?: string[]; asking?: unknown[]; guards?: string[]; desk?: unknown;
   pull: string[]; kick: string[]; demote: string[]; close: boolean; count: boolean;
 };
 
@@ -117,6 +117,11 @@ async function deliver(kit: LiveKit, db: SupabaseClient, stream: string, b: Batc
   done.kick = gone;
   for (const p of packets(stream, b)) await send(p);
   if (b.crew?.length && b.asking) await send({ r: stream, a: b.asking }, b.crew);
+  if (b.guards?.length && b.desk) {
+    // Held comments and who was muted or removed. For the host and moderators alone.
+    const desk = { r: stream, v: b.rev, g: b.desk };
+    await send(text.encode(JSON.stringify(desk)).length <= MAX_BODY ? desk : { r: stream, p: ONE_ASKS_MS }, b.guards);
+  }
   if (b.pull.length) await send({ r: stream, p: ONE_ASKS_MS }, b.pull);
   Object.assign(done, { seq: b.seq, rev: b.rev, pull: b.pull });
   const lowered: string[] = [];

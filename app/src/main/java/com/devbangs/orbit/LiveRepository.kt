@@ -140,7 +140,7 @@ internal object LiveRepository {
         if (ok(reply)) Answer(runCatching { LiveLogic.parseMessage(JSONObject(reply.second)) }.getOrNull()) else Answer(null, TrustApi.refusal(reply))
     }
 
-    private fun authed(context: Context, name: String, body: JSONObject): Pair<Int, String> = runCatching {
+    internal fun authed(context: Context, name: String, body: JSONObject): Pair<Int, String> = runCatching {
         Session.authedCall(context, "POST", "rest/v1/rpc/$name", "application/json", body.toString().toByteArray())
     }.getOrDefault(0 to "")
 

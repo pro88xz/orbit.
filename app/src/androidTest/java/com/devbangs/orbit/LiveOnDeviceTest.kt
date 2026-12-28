@@ -49,6 +49,13 @@ class LiveOnDeviceTest {
         }
     }
 
+    private fun say(text: String) {
+        val box = all(tools.uiAutomation.rootInActiveWindow).first { it.isEditable }
+        box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+        until("the words in the box") { all(tools.uiAutomation.rootInActiveWindow).any { it.isEditable && it.text?.toString() == text } }
+        tap(see("Send")!!)
+    }
+
     @Test
     fun watchesALive() {
         val live = given.getString("live"); assumeTrue("only with the local services", live != null)
@@ -59,15 +66,19 @@ class LiveOnDeviceTest {
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         SystemClock.sleep(8_000)
         tools.runOnMainSync {
-            activity.setContent { OrbitTheme(true) { LiveRoomScreen(stream!!, listOf(stream), asHost = false, following = emptySet(), onFollow = { _, _ -> }, onOpenProfile = {}, onClose = {}, onNeedSignIn = {}) } }
+            activity.setContent { OrbitTheme(true) { LiveRoomScreen(stream!!, listOf(stream), asHost = false, following = emptySet(), onFollow = { _, _ -> }, onOpenProfile = {}, onClose = {}, onNeedSignIn = {}, onReport = {}, onBlock = {}) } }
         }
         until("the room") { see("@ama") != null }
         until("a comment that came by itself") { see("hello from ben") != null }; shot("live-comment")
-        val box = all(tools.uiAutomation.rootInActiveWindow).first { it.isEditable }
-        box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "hello from Android") })
-        until("the words in the box") { all(tools.uiAutomation.rootInActiveWindow).any { it.isEditable && it.text?.toString() == "hello from Android" } }
-        tap(see("Send")!!); until("it in the chat") { all(tools.uiAutomation.rootInActiveWindow).any { !it.isEditable && it.text?.toString() == "hello from Android" } }
+        say("hello from Android"); until("it in the chat") { all(tools.uiAutomation.rootInActiveWindow).any { !it.isEditable && it.text?.toString() == "hello from Android" } }
         until("the poll") { see("Cassava") != null }; tap(see("Cassava")!!); until("the vote to count") { see("100%") != null }; shot("live-poll")
+        val waits = "Only you can see this. The host checks it first."
+        say("r0tten show"); until("their own words, waiting") { see(waits) != null }; shot("live-held")
+        until("the host to let them through") { see(waits) == null && see("r0tten show") != null }
+        until("a moderator's button") { see("Safety") != null }; tap(see("Safety")!!); until("the panel") { see("Slow mode") != null && see("Who did what") != null }; shot("live-safety")
+        tap(see("Close")!!); until("the room again") { see("Slow mode") == null && see("hello from ben") != null }
+        tap(see("hello from ben")!!); until("what can be done about it") { see("5 min") != null && see("Report comment") != null }; shot("live-person"); tap(see("5 min")!!)
+        until("their own mute") { words().any { it.startsWith("You can comment in 4:") } && see("Safety") == null }; shot("live-muted")
         until("another comment") { see("take this down") != null }
         until("it to go when ben is removed") { see("take this down") == null && see("hello from ben") == null }
         until("the last words") { see("goodbye") != null }; shot("live-later")

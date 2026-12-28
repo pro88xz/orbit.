@@ -698,9 +698,17 @@ private fun OrbitApp() {
                                 onClose = {
                                     state.liveRoom = null
                                     state.liveAsHost = false
-                                    state.liveDiscoveryOpen = true
+                                    // A reviewer goes back to the report they came from.
+                                    state.liveDiscoveryOpen = !state.settingsOpen
                                 },
                                 onNeedSignIn = { state.promptSignIn("Sign in to join live") },
+                                onReport = { state.reporting = it },
+                                onBlock = { handle ->
+                                    SafetySync.setBlocked(context, state, handle, true)
+                                    state.posts = state.posts.filter { !it.handle.equals(handle, true) }
+                                    state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
+                                    Notice.show("Blocked @$handle")
+                                },
                                 hostDraft = state.liveHostDraft
                             )
                         }

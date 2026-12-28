@@ -81,6 +81,7 @@ internal fun LiveStudioScreen(
     var countdown by remember { mutableIntStateOf(0) }
     var starting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var rulesOpen by remember { mutableStateOf(false) }
     val handle = remember { deviceHandle(context) }
 
     BackHandler(onBack = onClose)
@@ -239,8 +240,7 @@ internal fun LiveStudioScreen(
                     ) {
                         draft = draft.copy(visibility = if (draft.visibility == "public") "followers" else "public")
                     }
-                    // Keeps the three lined up under the row above.
-                    Spacer(Modifier.width(72.dp))
+                    StudioControl(Ph.ShieldBold, "Safety") { rulesOpen = true }
                 }
             }
             error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
@@ -275,6 +275,7 @@ internal fun LiveStudioScreen(
                 Text(if (starting) "Starting" else "Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
             }
         }
+        if (rulesOpen) LiveRulesSheet { rulesOpen = false }
         if (countdown > 0) {
             Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
                 Box(

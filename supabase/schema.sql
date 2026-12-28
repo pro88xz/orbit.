@@ -146,6 +146,8 @@ create table if not exists public.reports (
   created_at   timestamptz not null default now(),
   decided_at   timestamptz
 );
+alter table public.reports drop constraint if exists reports_target_kind_check;
+alter table public.reports add constraint reports_target_kind_check check (target_kind in ('person', 'video', 'comment', 'message', 'live', 'live_comment'));
 create index if not exists reports_open_idx on public.reports (created_at) where status = 'open';
 create index if not exists reports_target_idx on public.reports (target_kind, target_id);
 create unique index if not exists reports_once_idx on public.reports (reporter_id, target_kind, target_id) where status = 'open';
@@ -1655,6 +1657,13 @@ begin
   elsif p_kind = 'message' then
     select id, sender_id, body into tid, subject, copy from public.messages
      where id = p_target::uuid and public.is_participant(conversation_id, me);
+  elsif p_kind = 'live' then
+    select id, host_id, coalesce(nullif(title, ''), 'Live') || ' · ' || topic || ' · ' || viewer_count || ' watching' into tid, subject, copy
+      from public.live_streams where id = p_target::uuid and public.can_view_live(host_id, visibility);
+  elsif p_kind = 'live_comment' then
+    -- One that was just taken down can still be reported. One that is held, only by those who can read it.
+    select m.id, m.user_id, m.body into tid, subject, copy from public.live_messages m join public.live_streams s on s.id = m.stream_id
+     where m.id = p_target::uuid and public.can_view_live(s.host_id, s.visibility) and (m.state <> 'held' or public.live_power(s.id, me) is not null);
   end if;
   if tid is null then raise exception 'That can no longer be reported'; end if;
   if subject = me then raise exception 'You cannot report yourself'; end if;
@@ -1709,7 +1718,8 @@ begin
       left join public.posts p on r.target_kind = 'video' and p.id = r.target_id
      where r.status = 'open'
      group by r.target_kind, r.target_id, r.subject_id
-     order by bool_or(r.reason in ('minor_safety', 'self_harm')) desc, count(*) desc, min(r.created_at)
+     order by exists (select 1 from public.live_streams s where r.target_kind = 'live' and s.id = r.target_id and s.status = 'live') desc, -- it can only be seen while it lasts
+              bool_or(r.reason in ('minor_safety', 'self_harm')) desc, count(*) desc, min(r.created_at)
      limit greatest(1, least(coalesce(p_limit, 50), 100));
 end $$;
 
@@ -1723,20 +1733,27 @@ begin
   if r.id is null then raise exception 'Someone already decided this'; end if;
   if r.subject_id = me then raise exception 'You cannot decide a report about yourself'; end if;
   if p_action not in ('dismiss', 'remove', 'warn', 'suspend') then raise exception 'Unknown decision'; end if;
-  if p_action = 'remove' and p_kind not in ('video', 'comment') then raise exception 'Only a video or a comment can be removed'; end if;
+  if p_action = 'remove' and p_kind not in ('video', 'comment', 'live', 'live_comment') then raise exception 'Only a video, a comment or a live can be removed'; end if;
   if p_action = 'suspend' and coalesce(p_days, 0) not between 1 and 365 then raise exception 'Choose how long'; end if;
 
   if p_action = 'remove' and p_kind = 'video' then
     update public.posts set moderation_status = 'rejected' where id = p_target;
+  elsif p_action = 'remove' and p_kind = 'live' then
+    update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'orbit' where id = p_target and status = 'live';
+  elsif p_action = 'remove' and p_kind = 'live_comment' then
+    perform 1 from public.live_clock where stream_id = (select stream_id from public.live_messages where id = p_target) for update;
+    update public.live_messages set state = 'removed' where id = p_target;
   elsif p_action = 'remove' then
     update public.comments set hidden = true where id = p_target and not hidden returning post_id into pid;
     if pid is not null then update public.posts set comment_count = greatest(comment_count - 1, 0) where id = pid; end if;
   end if;
+  -- Someone whose account is paused can't stay on air.
+  if p_action = 'suspend' then update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'orbit' where host_id = r.subject_id and status = 'live'; end if;
   if p_action <> 'dismiss' then
     insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, note, snapshot, until_at, staff_id)
     values (r.subject_id, p_kind, p_target, p_action, p_rule, left(coalesce(p_note, ''), 500), r.snapshot,
             case when p_action = 'suspend' then now() + make_interval(days => p_days) end, me);
-    said := case p_action when 'remove' then 'Your ' || p_kind || ' was removed. See why, and appeal, in Account standing.'
+    said := case p_action when 'remove' then 'Your ' || case p_kind when 'live' then 'live was ended' when 'live_comment' then 'comment was removed' else p_kind || ' was removed' end || '. See why, and appeal, in Account standing.'
                           when 'warn' then 'You have a warning. See why, and appeal, in Account standing.'
                           else 'Your account is paused. See why, and appeal, in Account standing.' end;
     perform public.notify_system(r.subject_id, 'penalty', said);
@@ -1772,6 +1789,10 @@ begin
   if m.target_kind = 'video' then
     -- The setup script files rejected videos under "removed", so both have to be put back.
     update public.posts set moderation_status = 'published', status = case when status = 'removed' then 'published' else status end where id = m.target_id;
+  elsif m.target_kind = 'live' then null; -- An ended live can't be started again. The decision itself is what gets undone.
+  elsif m.target_kind = 'live_comment' then
+    perform 1 from public.live_clock where stream_id = (select stream_id from public.live_messages where id = m.target_id) for update;
+    update public.live_messages set state = 'shown' where id = m.target_id and state = 'removed';
   else
     update public.comments set hidden = false where id = m.target_id and hidden returning post_id into pid;
     if pid is not null then update public.posts set comment_count = comment_count + 1 where id = pid; end if;
@@ -2286,7 +2307,7 @@ create index if not exists live_bans_banned_by_idx ON public.live_bans (banned_b
 alter table public.live_streams add column if not exists host_seen_at timestamptz not null default now();
 alter table public.live_streams add column if not exists end_reason text;
 alter table public.live_streams drop constraint if exists live_streams_end_reason_ck;
-alter table public.live_streams add constraint live_streams_end_reason_ck check (end_reason in ('host', 'quiet', 'replaced'));
+alter table public.live_streams add constraint live_streams_end_reason_ck check (end_reason in ('host', 'quiet', 'replaced', 'orbit'));
 create index if not exists live_streams_quiet_idx on public.live_streams (host_seen_at) where status = 'live';
 
 -- seq is when the message last changed, not only when it was sent, so taking one down reaches phones like a new one.
@@ -2314,6 +2335,71 @@ create table if not exists public.live_clock (
   awake_until   timestamptz
 );
 
+-- Safety in a live ("Keeping a live safe" in docs/LIVE.md).
+--
+-- A host chooses moderators and words once, and both hold for every live they do. Mutes, removals and the record of who
+-- did what belong to one live. Nobody reads these tables directly: phones get what they may know from the functions below.
+alter table public.live_streams add column if not exists who_can_comment text not null default 'everyone';
+alter table public.live_streams drop constraint if exists live_streams_who_can_comment_ck;
+alter table public.live_streams add constraint live_streams_who_can_comment_ck check (who_can_comment in ('everyone', 'none'));
+-- When it was written. created_at moves when a held comment is let through, so it lands where people are reading.
+alter table public.live_messages add column if not exists said_at timestamptz not null default now();
+
+create table if not exists public.live_mods (
+  host_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (host_id, user_id),
+  check (host_id <> user_id)
+);
+create index if not exists live_mods_user_idx on public.live_mods (user_id);
+
+-- word is what the host typed, fold is what comments are compared with (live_fold).
+create table if not exists public.live_words (
+  host_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  word       text not null check (char_length(word) between 1 and 40),
+  fold       text not null,
+  created_at timestamptz not null default now(),
+  primary key (host_id, fold)
+);
+
+-- until_at is null for the rest of the live.
+create table if not exists public.live_mutes (
+  stream_id  uuid not null references public.live_streams(id) on delete cascade,
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  muted_by   uuid references public.orbit_profiles(id) on delete set null,
+  until_at   timestamptz,
+  created_at timestamptz not null default now(),
+  primary key (stream_id, user_id)
+);
+create index if not exists live_mutes_user_idx on public.live_mutes (user_id);
+
+-- Which word a comment is held for. Kept apart from the comment, because everyone can read those once they are let through.
+create table if not exists public.live_held (
+  message_id uuid primary key references public.live_messages(id) on delete cascade deferrable initially deferred,
+  word       text not null
+);
+
+-- Who did what. words is a copy of the comment it was about.
+create table if not exists public.live_actions (
+  id         bigint generated always as identity primary key,
+  stream_id  uuid not null references public.live_streams(id) on delete cascade,
+  by_id      uuid references public.orbit_profiles(id) on delete set null,
+  by_role    text not null check (by_role in ('host', 'mod')),
+  what       text not null check (what in ('let_through', 'turned_down', 'took_down', 'mute', 'unmute', 'remove', 'let_back', 'slow', 'comments_on', 'comments_off', 'mod_on', 'mod_off')),
+  target_id  uuid references public.orbit_profiles(id) on delete cascade,
+  words      text not null default '',
+  amount     int,
+  created_at timestamptz not null default now()
+);
+create index if not exists live_actions_stream_idx on public.live_actions (stream_id, id desc);
+
+-- What a run of live-push has in its hands. Kept apart from what is waiting, so that someone whose place changes again
+-- while the first news is on its way is told again, and not ticked off with it.
+alter table public.live_clock add column if not exists pulling uuid[] not null default '{}';
+alter table public.live_clock add column if not exists kicking uuid[] not null default '{}';
+alter table public.live_clock add column if not exists demoting uuid[] not null default '{}';
+
 -- Only the server's own functions read these. The first holds the key that signs what live-push sends.
 create table if not exists public.server_keys (
   name       text primary key,
@@ -2327,8 +2413,61 @@ insert into public.server_settings values ('live_push_url', 'https://yfdofrwksai
 -- Who may see a live: not blocked, allowed by a private host, and a follower when it is for followers.
 create or replace function public.can_view_live(p_host uuid, p_visibility text)
 returns boolean language sql stable security definer set search_path = public as $$
-  select auth.uid() = p_host or (public.can_view_author(p_host) and (p_visibility = 'public' or public.is_following(auth.uid(), p_host)));
+  select auth.uid() = p_host or (public.can_view_author(p_host) and (p_visibility = 'public' or public.is_following(auth.uid(), p_host)))
+    -- Someone has to look at a live that was reported, and it is gone once it ends.
+    or (public.is_staff() and exists (select 1 from public.reports r where r.subject_id = p_host and r.target_kind = 'live' and r.status = 'open'));
 $$;
+
+-- What someone may do in a live: 'host', 'mod', or nothing.
+create or replace function public.live_power(p_stream uuid, p_user uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select case when s.host_id = p_user then 'host'
+    when exists (select 1 from public.live_mods m where m.host_id = s.host_id and m.user_id = p_user)
+     and not exists (select 1 from public.live_bans b where b.stream_id = s.id and b.user_id = p_user)
+     and not public.blocked_between(s.host_id, p_user) and public.suspended_until(p_user) is null then 'mod' end
+    from public.live_streams s where s.id = p_stream;
+$$;
+
+-- Blocked words. People write round a list with capitals, accents, odd letters, digits, dots, spaces and stretching, so
+-- both sides are brought to one plain form first. Written out by code point, so it works the same in every database.
+create or replace function public.live_plain(p text)
+returns text language sql immutable set search_path = public as $$
+  -- Fancy letters become plain ones, then accents, invisible characters and skin tones go.
+  select regexp_replace(regexp_replace(regexp_replace(
+    regexp_replace(lower(normalize(coalesce(p, ''), NFKD)), '[\u0300-\u036f\u00ad\u200b-\u200f\u2060-\u2064\ufe00-\ufe0f\ufeff\U0001f3fb-\U0001f3ff]', '', 'g'),
+    '(?<=[a-z])@(?=[a-z])', 'a', 'g'), '\$(?=[a-z])', 's', 'g'), '(?<=[a-z])[!|](?=[a-z])', 'i', 'g');
+$$;
+-- One space between words, and digits used as letters turned back: "Y0U  1D10T!!" is "you idiot".
+create or replace function public.live_fold(p text)
+returns text language sql immutable set search_path = public as $$
+  select coalesce(string_agg(case when w ~ '[a-z]' then translate(w, '0134578', 'oieastb') else w end, ' ' order by n), '')
+    from regexp_split_to_table(public.live_plain(p), '[\s\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u3000-\u303f]+') with ordinality x(w, n) where w <> '';
+$$;
+-- The first of this host's words that a comment contains, or null. Whole words only, so a word inside a longer, innocent
+-- one doesn't count. Emoji, and writing that puts no spaces between words, count anywhere.
+create or replace function public.live_caught(p_host uuid, p_body text)
+returns text language plpgsql stable security definer set search_path = public as $$
+declare said text; glued text; pieces text[]; stretched text[]; got text;
+begin
+  if not exists (select 1 from public.live_words where host_id = p_host) then return null; end if;
+  said := public.live_fold(p_body);
+  -- "i d i o t": letters standing alone are joined up.
+  select string_agg(case when char_length(w) = 1 then w else ' ' end, '' order by n) into glued from regexp_split_to_table(said, ' ') with ordinality x(w, n);
+  -- "id.iot": what is left of each piece when the marks inside it go.
+  select array_agg(replace(public.live_fold(w), ' ', '')) into pieces from regexp_split_to_table(public.live_plain(p_body), '\s+') w;
+  -- "idiooot": three or more of a letter in a row.
+  select array_agg(regexp_replace(w, '(.)\1+', '\1', 'g')) into stretched from unnest(pieces || string_to_array(said, ' ')) w where w ~ '(.)\1\1';
+  select l.word into got from public.live_words l
+   where l.host_id = p_host and (
+     position(' ' || l.fold || ' ' in ' ' || said || ' ') > 0
+     or (l.fold ~ '[\u0e00-\u0eff\u1000-\u11ff\u1780-\u17ff\u2190-\u2bff\u3040-\u30ff\u3400-\u9fff\ua960-\ua97f\uac00-\ud7ff\U0001f000-\U0003ffff]'
+         and position(replace(l.fold, ' ', '') in replace(said, ' ', '')) > 0)
+     or (char_length(l.fold) >= 3 and position(' ' in l.fold) = 0
+         and (l.fold = any(pieces) or position(l.fold in glued) > 0 or position(l.fold in translate(glued, '0134578', 'oieastb')) > 0
+              or regexp_replace(l.fold, '(.)\1+', '\1', 'g') = any(stretched))))
+   order by l.created_at, l.fold limit 1;
+  return got;
+end $$;
 
 -- Names, badges and counts are written by the server. The app used to send them, so anyone could speak as anyone.
 create or replace function public.stamp_live_stream()
@@ -2358,9 +2497,16 @@ returns void language sql stable security definer set search_path = public as $$
   select public.assert_not_suspended(p_user);
 $$;
 
+-- "5 minutes", rounded up so that it is never too short.
+create or replace function public.live_wait(p_until timestamptz)
+returns text language sql stable set search_path = public as $$
+  select case when secs < 60 then secs || ' seconds' when mins = 1 then 'a minute' when mins < 60 then mins || ' minutes' else ceil(mins / 60.0) || ' hours' end
+    from (select secs, ceil(secs / 60.0)::int mins from (select greatest(1, ceil(extract(epoch from p_until - now()) / 5))::int * 5 secs) a) b;
+$$;
+
 create or replace function public.stamp_live_message()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare s public.live_streams; last timestamptz;
+declare s public.live_streams; last timestamptz; power text; quiet public.live_mutes; caught text;
 begin
   select * into s from public.live_streams where id = new.stream_id;
   if s.id is null or s.status <> 'live' then raise exception 'This live has ended'; end if;
@@ -2370,18 +2516,27 @@ begin
     raise exception 'You cannot join this live';
   end if;
   new.author_handle := coalesce(public.handle_of(new.user_id), 'orbit');
-  new.author_role := case when new.user_id = s.host_id then 'host'
+  power := public.live_power(s.id, new.user_id);
+  new.author_role := case when power = 'host' then 'host'
     when exists (select 1 from public.live_guests where stream_id = s.id and user_id = new.user_id and status = 'approved') then 'cohost'
-    else 'viewer' end;
-  new.created_at := now();
+    when power = 'mod' then 'mod' else 'viewer' end;
+  new.created_at := now(); new.said_at := now();
+  if power is distinct from 'host' then
+    select * into quiet from public.live_mutes where stream_id = s.id and user_id = new.user_id and (until_at is null or until_at > now());
+    if found then raise exception 'You can''t comment %.', case when quiet.until_at is null then 'in this live' else 'for ' || public.live_wait(quiet.until_at) end; end if;
+  end if;
+  if power is null and s.who_can_comment = 'none' then raise exception 'Comments are off right now.'; end if;
   if s.slow_mode_seconds > 0 and new.author_role = 'viewer' then
-    select max(created_at) into last from public.live_messages where stream_id = s.id and user_id = new.user_id;
+    select max(said_at) into last from public.live_messages where stream_id = s.id and user_id = new.user_id;
     if last > now() - make_interval(secs => s.slow_mode_seconds) then raise exception 'Slow mode is on. Wait a moment.'; end if;
   end if;
   perform public.assert_pace(new.user_id, 'live_say');
-  new.state := 'shown';
+  if power is null then caught := public.live_caught(s.host_id, new.body); end if;
+  new.state := case when caught is null then 'shown' else 'held' end;
+  if caught is not null then insert into public.live_held values (new.id, caught); end if;
   -- Last, because it holds the room's clock until this is saved. That is what keeps messages in one order for everyone.
-  new.seq := public.live_note(new.stream_id, p_chat => true);
+  -- A held comment gets no place in that order. It gets one when it is let through.
+  new.seq := public.live_note(new.stream_id, p_chat => caught is null, p_room => caught is not null);
   return new;
 end $$;
 
@@ -2512,8 +2667,8 @@ begin
     insert into public.live_clock (stream_id) values (new.id) on conflict do nothing;
     -- One live each. A crash can leave an old one behind.
     update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'replaced' where host_id = new.host_id and id <> new.id and status = 'live';
-  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
-     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
+  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.who_can_comment, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
+     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.who_can_comment, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
     perform public.live_note(new.id, p_room => true, p_close => new.status = 'ended' and old.status = 'live');
   end if;
   return null;
@@ -2560,10 +2715,12 @@ drop trigger if exists live_guests_changed on public.live_guests;
 create trigger live_guests_changed after insert or update on public.live_guests for each row execute function public.live_guest_changed();
 
 -- Being removed takes everything with it: the connection, the place on stage and what they said.
+-- Several people can act on the same comments at once now, so the clock is taken before any comment.
 create or replace function public.live_remove_person(p_stream uuid, p_user uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'approved');
+  perform 1 from public.live_clock where stream_id = p_stream for update;
   update public.live_messages set state = 'removed' where stream_id = p_stream and user_id = p_user and state <> 'removed';
   perform public.live_note(p_stream, p_kick => p_user);
 end $$;
@@ -2572,6 +2729,7 @@ create or replace function public.live_ban_added()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   perform public.live_remove_person(new.stream_id, new.user_id);
+  perform public.live_record(new.stream_id, new.banned_by, 'remove', new.user_id);
   return null;
 end $$;
 drop trigger if exists live_bans_added on public.live_bans;
@@ -2583,6 +2741,7 @@ create or replace function public.live_block_added()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare s uuid;
 begin
+  delete from public.live_mods where (host_id, user_id) in ((new.blocker_id, new.blocked_id), (new.blocked_id, new.blocker_id));
   for s in select id from public.live_streams where host_id = new.blocker_id and status = 'live' loop
     perform public.live_remove_person(s, new.blocked_id);
   end loop;
@@ -2639,7 +2798,24 @@ $$;
 
 create or replace function public.live_message_json(m public.live_messages)
 returns jsonb language sql immutable set search_path = public as $$
-  select to_jsonb(m) || case when m.state = 'shown' then '{}'::jsonb else '{"body": ""}'::jsonb end;
+  select to_jsonb(m) - 'said_at' || case when m.state = 'removed' then '{"body": ""}'::jsonb else '{}'::jsonb end;
+$$;
+
+-- What only the host and moderators see: comments that wait for a yes, who can't speak or come in, and who did what.
+create or replace function public.live_desk(p_stream uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'held', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'user_id', m.user_id, 'handle', m.author_handle, 'body', m.body, 'word', m.word) order by m.said_at)
+      from (select m.*, h.word from public.live_messages m left join public.live_held h on h.message_id = m.id where m.stream_id = s.id and m.state = 'held' order by m.said_at limit 20) m), '[]'),
+    'held_count', (select count(*) from public.live_messages m where m.stream_id = s.id and m.state = 'held'),
+    'muted', coalesce((select jsonb_agg(jsonb_build_object('user_id', q.user_id, 'handle', q.username, 'ms', ceil(extract(epoch from q.until_at - now()) * 1000)) order by q.created_at desc)
+      from (select q.*, p.username from public.live_mutes q join public.orbit_profiles p on p.id = q.user_id where q.stream_id = s.id and (q.until_at is null or q.until_at > now()) order by q.created_at desc limit 50) q), '[]'),
+    'removed', coalesce((select jsonb_agg(jsonb_build_object('user_id', b.user_id, 'handle', b.username) order by b.created_at desc)
+      from (select b.*, p.username from public.live_bans b join public.orbit_profiles p on p.id = b.user_id where b.stream_id = s.id order by b.created_at desc limit 50) b), '[]'),
+    'mods', coalesce((select jsonb_agg(jsonb_build_object('user_id', p.id, 'handle', p.username) order by d.created_at) from public.live_mods d join public.orbit_profiles p on p.id = d.user_id where d.host_id = s.host_id), '[]'),
+    'log', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', a.id, 'by', b.username, 'what', a.what, 'who', p.username, 'words', nullif(left(a.words, 80), ''), 'amount', a.amount, 'at', a.created_at)) order by a.id desc)
+      from (select * from public.live_actions a where a.stream_id = s.id order by a.id desc limit 20) a left join public.orbit_profiles b on b.id = a.by_id left join public.orbit_profiles p on p.id = a.target_id), '[]'))
+  from public.live_streams s where s.id = p_stream;
 $$;
 
 -- The one call a phone makes: here is the last I know, what did I miss? It replaces six that ran all the time.
@@ -2650,7 +2826,7 @@ create or replace function public.live_sync(
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid(); s public.live_streams; c public.live_clock; hosting boolean; late boolean; fresh boolean;
-  seat public.live_guests; chat jsonb;
+  seat public.live_guests; chat jsonb; power text; quiet public.live_mutes;
 begin
   if me is null then raise exception 'Sign in to watch live'; end if;
   select * into s from public.live_streams where id = p_stream;
@@ -2681,18 +2857,25 @@ begin
   -- News is stuck. Try to wake live-push again.
   if late and (c.awake_until is null or c.awake_until < clock_timestamp()) then perform public.live_note(s.id); end if;
   fresh := p_seq is null or p_seq > c.seq or c.seq - p_seq > 200;
-  select jsonb_agg(public.live_message_json(q.m) order by (q.m).seq) into chat from (
+  select jsonb_agg(public.live_message_json(q.m) order by (q.m).seq, (q.m).created_at) into chat from (
     select m from public.live_messages m
-     where m.stream_id = s.id and m.seq <= c.seq and (fresh or m.seq > p_seq) and (not fresh or m.state = 'shown') and not public.blocked_with_me(m.user_id)
+     where m.stream_id = s.id and m.seq <= c.seq and (fresh or m.seq > p_seq) and not public.blocked_with_me(m.user_id)
+       -- A comment that waits for the host is shown to whoever wrote it, marked as waiting.
+       and (m.state = 'shown' or (m.state = 'removed' and not fresh) or (m.state = 'held' and m.user_id = me))
      order by m.seq desc limit 100) q;
   select * into seat from public.live_guests where stream_id = s.id and user_id = me;
+  power := public.live_power(s.id, me);
+  select * into quiet from public.live_mutes where stream_id = s.id and user_id = me and (until_at is null or until_at > now());
   return jsonb_strip_nulls(jsonb_build_object(
     'every', case when s.status <> 'live' then 60000 when hosting then 10000 when late then 3000 else 25000 end,
     'key', (select public from public.server_keys where name = 'live'),
     'seq', c.seq, 'rev', c.rev, 'reset', fresh, 'chat', coalesce(chat, '[]'),
     'room', case when p_rev is distinct from c.rev then public.live_room_doc(s.id) end,
     'asking', case when hosting then public.live_asking(s.id) end,
-    'me', jsonb_build_object('banned', false, 'seat', seat.status, 'seat_id', seat.id,
+    'desk', case when power is not null then public.live_desk(s.id) end,
+    -- muted is how many milliseconds are left, or -1 for the rest of the live. A phone's clock can be wrong.
+    'me', jsonb_build_object('banned', false, 'mod', case when power = 'mod' then true end,
+      'muted', case when quiet.user_id is null then null when quiet.until_at is null then -1 else ceil(extract(epoch from quiet.until_at - now()) * 1000) end, 'seat', seat.status, 'seat_id', seat.id,
       'vote', (select v.option_index from public.live_poll_votes v join public.live_polls p on p.id = v.poll_id
                 where p.stream_id = s.id and p.is_active and v.user_id = me order by p.created_at desc limit 1))));
 end $$;
@@ -2712,6 +2895,162 @@ begin
   return public.live_message_json(m);
 end $$;
 
+-- What the host and moderators do. Every one of these checks who is asking, and writes down what was done.
+
+create or replace function public.live_record(p_stream uuid, p_by uuid, p_what text, p_user uuid default null, p_words text default '', p_amount int default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.live_actions (stream_id, by_id, by_role, what, target_id, words, amount)
+  select s.id, p_by, case when s.host_id = p_by then 'host' else 'mod' end, p_what, p_user, left(coalesce(p_words, ''), 300), p_amount from public.live_streams s where s.id = p_stream;
+  -- The record is part of what they see, so it travels like any other change to the room.
+  perform public.live_note(p_stream, p_room => true);
+end $$;
+
+-- Says what the person asking may do here, or refuses. With p_user, also whether they may do it to that person.
+create or replace function public.live_guard(p_stream uuid, p_user uuid default null)
+returns text language plpgsql stable security definer set search_path = public as $$
+declare power text := public.live_power(p_stream, auth.uid());
+begin
+  if power is null then raise exception 'Only the host and moderators can do that'; end if;
+  if (select status from public.live_streams where id = p_stream) <> 'live' then raise exception 'This live has ended'; end if;
+  if p_user = auth.uid() then raise exception 'You can''t do that to yourself'; end if;
+  if public.live_power(p_stream, p_user) = 'host' then raise exception 'You can''t do that to the host'; end if;
+  if power = 'mod' and public.live_power(p_stream, p_user) = 'mod' then raise exception 'Only the host can do that to a moderator'; end if;
+  return power;
+end $$;
+
+-- Lets a held comment through, turns it down, or takes one down that everyone can see. Whoever wrote it may take it back.
+create or replace function public.live_judge(p_message uuid, p_show boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare m public.live_messages; mine boolean;
+begin
+  select * into m from public.live_messages where id = p_message;
+  if m.id is null then raise exception 'That comment is gone'; end if;
+  mine := m.user_id = auth.uid() and not p_show;
+  if not mine then perform public.live_guard(m.stream_id, m.user_id); end if;
+  -- The clock first, then the comment, like everything else that touches both.
+  perform 1 from public.live_clock where stream_id = m.stream_id for update;
+  select * into m from public.live_messages where id = p_message for update;
+  -- Two people can answer at once. The first one counts.
+  if m.state = 'removed' or (p_show and m.state <> 'held') then return; end if;
+  update public.live_messages set state = case when p_show then 'shown' else 'removed' end, created_at = case when p_show then now() else created_at end where id = m.id;
+  if not mine then
+    perform public.live_record(m.stream_id, auth.uid(), case when p_show then 'let_through' when m.state = 'held' then 'turned_down' else 'took_down' end, m.user_id, m.body);
+  elsif m.state = 'held' then perform public.live_note(m.stream_id, p_room => true);
+  end if;
+end $$;
+
+-- p_minutes: null for the rest of the live, 0 to let them speak again.
+create or replace function public.live_mute(p_stream uuid, p_user uuid, p_minutes int default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.live_guard(p_stream, p_user);
+  if p_minutes = 0 then
+    delete from public.live_mutes where stream_id = p_stream and user_id = p_user;
+    if not found then return; end if;
+  else
+    if p_minutes not between 1 and 1440 then raise exception 'Choose how long'; end if;
+    if not exists (select 1 from public.orbit_profiles where id = p_user) then raise exception 'That person is gone'; end if;
+    insert into public.live_mutes (stream_id, user_id, muted_by, until_at) values (p_stream, p_user, auth.uid(), now() + make_interval(mins => p_minutes))
+    on conflict (stream_id, user_id) do update set muted_by = excluded.muted_by, until_at = excluded.until_at, created_at = now();
+  end if;
+  perform public.live_record(p_stream, auth.uid(), case when p_minutes = 0 then 'unmute' else 'mute' end, p_user, p_amount => p_minutes);
+  perform public.live_note(p_stream, p_pull => p_user);
+end $$;
+
+-- Removing goes through live_bans, as it always has, so every way of doing it does the same.
+create or replace function public.live_remove(p_stream uuid, p_user uuid, p_on boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.live_guard(p_stream, p_user);
+  if p_on then
+    if not exists (select 1 from public.orbit_profiles where id = p_user) then raise exception 'That person is gone'; end if;
+    insert into public.live_bans (stream_id, user_id, banned_by) values (p_stream, p_user, auth.uid()) on conflict do nothing;
+    return;
+  end if;
+  delete from public.live_bans where stream_id = p_stream and user_id = p_user;
+  if not found then return; end if;
+  update public.live_clock set kick = array_remove(kick, p_user), kicking = array_remove(kicking, p_user) where stream_id = p_stream;
+  perform public.live_record(p_stream, auth.uid(), 'let_back', p_user);
+end $$;
+
+-- Slow mode, and comments on or off. Null leaves a setting as it is.
+create or replace function public.live_room_set(p_stream uuid, p_slow int default null, p_comments text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare s public.live_streams;
+begin
+  perform public.live_guard(p_stream);
+  if p_slow not between 0 and 60 or p_comments not in ('everyone', 'none') then raise exception 'Couldn''t change that'; end if;
+  -- Not "for update": writing something down holds on to the live too, and the two would wait for each other.
+  select * into s from public.live_streams where id = p_stream for no key update;
+  update public.live_streams set slow_mode_seconds = coalesce(p_slow, slow_mode_seconds), who_can_comment = coalesce(p_comments, who_can_comment) where id = p_stream;
+  if p_slow is distinct from s.slow_mode_seconds and p_slow is not null then perform public.live_record(p_stream, auth.uid(), 'slow', p_amount => p_slow); end if;
+  if p_comments is distinct from s.who_can_comment and p_comments is not null then
+    perform public.live_record(p_stream, auth.uid(), case p_comments when 'none' then 'comments_off' else 'comments_on' end);
+  end if;
+end $$;
+
+-- What a host set up for all their lives. Both functions below answer with it, so a phone always shows what was saved.
+create or replace function public.my_live_rules()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'words', coalesce((select jsonb_agg(word order by created_at, fold) from public.live_words where host_id = auth.uid()), '[]'),
+    'mods', coalesce((select jsonb_agg(jsonb_build_object('user_id', p.id, 'handle', p.username) order by m.created_at) from public.live_mods m join public.orbit_profiles p on p.id = m.user_id where m.host_id = auth.uid()), '[]'));
+$$;
+
+-- One word at a time, so two phones can't undo each other's list.
+create or replace function public.live_word(p_word text, p_on boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); w text := regexp_replace(trim(coalesce(p_word, '')), '\s+', ' ', 'g'); f text := public.live_fold(p_word);
+begin
+  if me is null then raise exception 'Sign in to change this'; end if;
+  if not p_on then
+    delete from public.live_words where host_id = me and fold = f;
+    return public.my_live_rules();
+  end if;
+  if f = '' then raise exception 'Write a word, a phrase or an emoji'; end if;
+  if char_length(w) > 40 then raise exception 'Keep it under 40 letters'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('live_words' || me, 0));
+  if (select count(*) from public.live_words where host_id = me) >= 200 then raise exception 'You can block up to 200 words. Take one off first.'; end if;
+  insert into public.live_words (host_id, word, fold) values (me, w, f) on conflict do nothing;
+  return public.my_live_rules();
+end $$;
+
+create or replace function public.live_mod(p_handle text, p_on boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); who uuid := public.id_of_handle(regexp_replace(trim(coalesce(p_handle, '')), '^@', '')); s uuid;
+begin
+  if me is null then raise exception 'Sign in to change this'; end if;
+  if who is null then raise exception 'Nobody has that username'; end if;
+  if p_on then
+    if who = me then raise exception 'You already run your own lives'; end if;
+    if public.blocked_between(me, who) then raise exception 'Nobody has that username'; end if;
+    if public.suspended_until(who) is not null then raise exception 'That account is paused'; end if;
+    perform pg_advisory_xact_lock(hashtextextended('live_mods' || me, 0));
+    if (select count(*) from public.live_mods where host_id = me and user_id <> who) >= 30 then raise exception 'You can have up to 30 moderators. Take one off first.'; end if;
+    insert into public.live_mods (host_id, user_id) values (me, who) on conflict do nothing;
+  else delete from public.live_mods where host_id = me and user_id = who;
+  end if;
+  if found then
+    for s in select id from public.live_streams where host_id = me and status = 'live' loop
+      perform public.live_record(s, me, case when p_on then 'mod_on' else 'mod_off' end, who);
+      perform public.live_note(s, p_pull => who);
+    end loop;
+  end if;
+  return public.my_live_rules();
+end $$;
+
+-- A moderator can stop whenever they like.
+create or replace function public.live_stop_helping(p_stream uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  delete from public.live_mods where user_id = me and host_id = (select host_id from public.live_streams where id = p_stream);
+  if not found then return; end if;
+  perform public.live_record(p_stream, me, 'mod_off', me);
+  perform public.live_note(p_stream, p_pull => me);
+end $$;
+
 -- What live-push asks for
 
 -- Hands over everything not delivered yet and takes note of what was. p_ack is the batch this run has just delivered, so
@@ -2728,35 +3067,38 @@ begin
   if p_ack is not null then
     c.sent_seq := greatest(c.sent_seq, coalesce((p_ack->>'seq')::bigint, 0));
     c.sent_rev := greatest(c.sent_rev, coalesce((p_ack->>'rev')::bigint, 0));
-    c.pull   := array(select unnest(c.pull)   except select jsonb_array_elements_text(coalesce(p_ack->'pull', '[]'))::uuid);
-    c.kick   := array(select unnest(c.kick)   except select jsonb_array_elements_text(coalesce(p_ack->'kick', '[]'))::uuid);
-    c.demote := array(select unnest(c.demote) except select jsonb_array_elements_text(coalesce(p_ack->'demote', '[]'))::uuid);
+    c.pulling  := array(select unnest(c.pulling)  except select jsonb_array_elements_text(coalesce(p_ack->'pull', '[]'))::uuid);
+    c.kicking  := array(select unnest(c.kicking)  except select jsonb_array_elements_text(coalesce(p_ack->'kick', '[]'))::uuid);
+    c.demoting := array(select unnest(c.demoting) except select jsonb_array_elements_text(coalesce(p_ack->'demote', '[]'))::uuid);
     c.closing := c.closing and not coalesce((p_ack->>'closed')::boolean, false);
     c.count_due := c.count_due and not coalesce((p_ack->>'counted')::boolean, false);
   end if;
   select * into s from public.live_streams where id = p_stream;
+  c.pulling  := array(select unnest(c.pulling)  union select unnest(c.pull));   c.pull := '{}';
+  c.kicking  := array(select unnest(c.kicking)  union select unnest(c.kick));   c.kick := '{}';
+  c.demoting := array(select unnest(c.demoting) union select unnest(c.demote)); c.demote := '{}';
   -- Someone let back on stage in the meantime keeps their camera.
-  c.demote := array(select u from unnest(c.demote) u where not exists (select 1 from public.live_guests g where g.stream_id = p_stream and g.user_id = u and g.status = 'approved'));
+  c.demoting := array(select u from unnest(c.demoting) u where not exists (select 1 from public.live_guests g where g.stream_id = p_stream and g.user_id = u and g.status = 'approved'));
   if s.status <> 'live' then c.count_due := false; end if;
-  clean := c.sent_seq >= c.seq and c.sent_rev >= c.rev and c.pull = '{}' and c.kick = '{}' and c.demote = '{}' and not c.closing and not c.count_due;
+  clean := c.sent_seq >= c.seq and c.sent_rev >= c.rev and c.pulling = '{}' and c.kicking = '{}' and c.demoting = '{}' and not c.closing and not c.count_due;
   c.waiting_since := case when clean then null when p_ack is not null then clock_timestamp() else coalesce(c.waiting_since, clock_timestamp()) end;
   c.pump := case when (clean and p_rest) or p_over then null else p_pump end;
   c.awake_until := case when clean and p_rest then null else clock_timestamp() + interval '5 seconds' end;
-  update public.live_clock set (sent_seq, sent_rev, pull, kick, demote, closing, count_due, waiting_since, pump, awake_until)
-    = (c.sent_seq, c.sent_rev, c.pull, c.kick, c.demote, c.closing, c.count_due, c.waiting_since, c.pump, c.awake_until) where stream_id = p_stream;
+  update public.live_clock set (sent_seq, sent_rev, pull, kick, demote, pulling, kicking, demoting, closing, count_due, waiting_since, pump, awake_until)
+    = (c.sent_seq, c.sent_rev, c.pull, c.kick, c.demote, c.pulling, c.kicking, c.demoting, c.closing, c.count_due, c.waiting_since, c.pump, c.awake_until) where stream_id = p_stream;
   if clean and p_rest then return '{"rest": true}'; end if;
   -- A run can't last for ever. Hand a room that is still busy to a new one.
   if p_over then perform public.live_poke(p_stream); return '{"rest": true}'; end if;
   if clean then return '{"idle": true}'; end if;
 
   select max((q.m).seq), jsonb_agg(public.live_message_json(q.m) order by (q.m).seq) into upto, chat
-    from (select m from public.live_messages m where m.stream_id = p_stream and m.seq > c.sent_seq and m.seq <= c.seq order by m.seq limit 60) q;
+    from (select m from public.live_messages m where m.stream_id = p_stream and m.seq > c.sent_seq and m.seq <= c.seq and m.state <> 'held' order by m.seq limit 60) q;
   if upto is null or jsonb_array_length(chat) < 60 then upto := c.seq; end if;
   -- Two people who blocked each other never see each other here either. When both are in the room, the words stay out of
   -- the packet everyone gets, and each phone asks for itself.
   hidden := exists (
     select 1 from public.live_messages m join public.blocks b on m.user_id in (b.blocker_id, b.blocked_id)
-     where m.stream_id = p_stream and m.seq > c.sent_seq and m.seq <= upto
+     where m.stream_id = p_stream and m.seq > c.sent_seq and m.seq <= upto and m.state <> 'held'
        and (case when m.user_id = b.blocker_id then b.blocked_id else b.blocker_id end) = any(c.present));
   return jsonb_strip_nulls(jsonb_build_object(
     'room_name', s.room_name, 'from', c.sent_seq, 'seq', upto, 'rev', c.rev,
@@ -2764,7 +3106,10 @@ begin
     'room', case when c.rev > c.sent_rev then public.live_room_doc(p_stream) end,
     'crew', case when c.rev > c.sent_rev then jsonb_build_array(s.host_id) end,
     'asking', case when c.rev > c.sent_rev then public.live_asking(p_stream) end,
-    'pull', to_jsonb(c.pull), 'kick', to_jsonb(c.kick), 'demote', to_jsonb(c.demote),
+    -- For the host and the moderators, and nobody else.
+    'guards', case when c.rev > c.sent_rev then (select jsonb_agg(u) from (select s.host_id u union all select m.user_id from public.live_mods m where m.host_id = s.host_id) x where public.live_power(p_stream, u) is not null) end,
+    'desk', case when c.rev > c.sent_rev then public.live_desk(p_stream) end,
+    'pull', to_jsonb(c.pulling), 'kick', to_jsonb(c.kicking), 'demote', to_jsonb(c.demoting),
     'close', c.closing, 'count', c.count_due));
 end $$;
 
@@ -2812,14 +3157,18 @@ begin
   foreach f in array array[
     'live_poke(uuid)', 'live_note(uuid,boolean,boolean,uuid,uuid,uuid,boolean,boolean)', 'live_remove_person(uuid,uuid)', 'live_sweep()',
     'live_room_closed(text)', 'live_room_doc(uuid)', 'live_asking(uuid)', 'live_message_json(public.live_messages)', 'live_take(uuid,uuid,jsonb,boolean,boolean)',
-    'live_counted(uuid,uuid[])', 'live_signing_key(jsonb,text)', 'live_health()', 'live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)'
+    'live_counted(uuid,uuid[])', 'live_signing_key(jsonb,text)', 'live_health()', 'live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)',
+    'live_power(uuid,uuid)', 'live_plain(text)', 'live_fold(text)', 'live_caught(uuid,text)', 'live_wait(timestamptz)', 'live_desk(uuid)', 'live_record(uuid,uuid,text,uuid,text,int)',
+    'live_guard(uuid,uuid)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)', 'live_room_set(uuid,int,text)', 'my_live_rules()',
+    'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['live_room_closed(text)', 'live_take(uuid,uuid,jsonb,boolean,boolean)', 'live_counted(uuid,uuid[])', 'live_signing_key(jsonb,text)', 'live_health()'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
-  foreach f in array array['live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)'] loop
+  foreach f in array array['live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)',
+                           'live_room_set(uuid,int,text)', 'my_live_rules()', 'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
@@ -2833,6 +3182,11 @@ exception when others then raise notice 'pg_cron is not available: %', sqlerrm; 
 
 grant select on public.live_clock to service_role;
 
+alter table public.live_mods enable row level security;
+alter table public.live_words enable row level security;
+alter table public.live_mutes enable row level security;
+alter table public.live_held enable row level security;
+alter table public.live_actions enable row level security;
 alter table public.live_clock enable row level security;
 alter table public.server_keys enable row level security;
 alter table public.server_settings enable row level security;
@@ -2907,6 +3261,7 @@ create policy live_bans_delete on public.live_bans for delete to authenticated
 
 revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
 revoke all on public.live_clock, public.server_keys, public.server_settings from anon, authenticated, public;
+revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions from anon, authenticated, public;
 grant select on public.live_streams to anon, authenticated;
 -- Watching needs an account, so reading the room does too. Otherwise someone removed could sign out and read on.
 grant select on public.live_messages, public.live_polls, public.live_poll_votes to authenticated;
