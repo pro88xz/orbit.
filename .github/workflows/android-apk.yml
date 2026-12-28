@@ -30,7 +30,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '9.9.4'
 
       - name: Require and decode production signing secrets
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

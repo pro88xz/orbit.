@@ -45,7 +45,7 @@ internal fun SeekBar(
     LaunchedEffect(player) {
         while (true) {
             val d = player.duration.coerceAtLeast(0L)
-            durationMs = d
+            if (d != durationMs) durationMs = d
             if (!dragging) frac = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
             playing = player.isPlaying
             kotlinx.coroutines.delay(200)
@@ -79,8 +79,6 @@ internal fun SeekBar(
         frac = (x / width).coerceIn(0f, 1f)
         player.seekTo((frac * d).toLong())
     }
-    val shimmer = rememberLoop(0f, 1f, 1100, label = "seekShimmer")
-    val pulse = rememberLoop(0.42f, 0.92f, 700, back = true, rest = 0.7f, label = "seekPulse")
     val visible = seekBarVisible(playing = playing && !paused, dragging = dragging, stalled = showBuffer)
     val shown by animateFloatAsState(if (visible) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "seekReveal")
     val scrubShown by animateFloatAsState(if (dragging) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "scrubReveal")
@@ -99,21 +97,21 @@ internal fun SeekBar(
                 Text(
                     formatScrubTime(positionMs),
                     color = OrbitBone,
-                    fontSize = 28.sp,
+                    fontSize = OrbitType.display,
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Text(
                     " / ",
-                    color = OrbitBone.copy(alpha = 0.60f),
-                    fontSize = 28.sp,
+                    color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+                    fontSize = OrbitType.display,
                     fontWeight = FontWeight.Medium,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Text(
                     formatScrubTime(durationMs),
-                    color = OrbitBone.copy(alpha = 0.60f),
-                    fontSize = 28.sp,
+                    color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+                    fontSize = OrbitType.display,
                     fontWeight = FontWeight.Medium,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
@@ -131,45 +129,31 @@ internal fun SeekBar(
                 },
             contentAlignment = Alignment.CenterStart
         ) {
-            val bufferingLine = showBuffer && !dragging
-            BoxWithConstraints(
-                Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown)
-                    .clip(CircleShape).background(OrbitBone.copy(alpha = if (dragging) 0.28f else 0.22f))
-                    .then(
-                        if (!bufferingLine) Modifier
-                        else Modifier.drawBehind {
-                            val band = size.width * 0.38f
-                            val x = shimmer.value * (size.width + band) - band
-                            drawRect(OrbitSignal.copy(alpha = 0.18f * pulse.value))
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        OrbitSignal.copy(alpha = pulse.value),
-                                        Color.Transparent
-                                    ),
-                                    startX = x,
-                                    endX = x + band
-                                ),
-                                topLeft = Offset(x, 0f),
-                                size = Size(band, size.height)
-                            )
-                        }
-                    )
-            ) {
-                if (!bufferingLine) {
-                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(OrbitSignal))
-                }
-                if (dragging) {
-                    val thumb = 16.dp
-                    val x = (maxWidth - thumb) * frac
-                    Box(
-                        Modifier.offset(x = x).size(thumb).clip(CircleShape).background(OrbitBone)
-                    )
-                }
+            if (showBuffer && !dragging) WaitingLine(Modifier.fillMaxWidth().height(trackHeight.dp).alpha(shown))
+            else if (shown > 0.01f) androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (dragging) 16.dp else trackHeight.dp).alpha(shown)) {
+                // Drawn, not laid out: the position changes five times a second and must not measure the page again.
+                val line = trackHeight.dp.toPx()
+                val y = (size.height - line) / 2f
+                val round = androidx.compose.ui.geometry.CornerRadius(line / 2f)
+                drawRoundRect(OrbitBone.copy(alpha = OrbitAlpha.edge), Offset(0f, y), Size(size.width, line), round)
+                drawRoundRect(OrbitSignal, Offset(0f, y), Size(size.width * frac, line), round)
+                if (dragging) drawCircle(OrbitBone, 8.dp.toPx(), Offset((size.width * frac).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx()), size.height / 2f))
             }
         }
     }
+}
+
+/** Light running along the line while the video waits for the network. It only exists while it can be seen. */
+@Composable
+private fun WaitingLine(modifier: Modifier) {
+    val run = rememberLoop(0f, 1f, 1100, label = "seekShimmer")
+    Box(
+        modifier.clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.edge)).drawBehind {
+            val band = size.width * 0.38f
+            val x = run.value * (size.width + band) - band
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, OrbitSignal, Color.Transparent), startX = x, endX = x + band), topLeft = Offset(x, 0f), size = Size(band, size.height))
+        }
+    )
 }
 
 /** Long-press menu. Blocking and muting ask first and can be undone in Settings. */
@@ -178,7 +162,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
     var pending by remember { mutableStateOf<SafetyAction?>(null) }
     @Composable
     fun Item(label: String, action: () -> Unit) =
-        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = OrbitBone) }
+        OrbitButton(label, Modifier.fillMaxWidth(), ButtonRole.Plain) { onDismiss(); action() }
     pending?.let { action ->
         val on = when (action) {
             SafetyAction.Block -> SafetyStore.isBlocked(context, handle)
@@ -253,6 +237,11 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                     }
                 }
                 Item("Not interested") { onHide() }
+                (context as? android.app.Activity)?.let { activity ->
+                    if (Windows.canFloat(activity)) Item("Keep playing in a small window") { Windows.float(activity, state.controls?.playing == true) }
+                    if (activity.isInMultiWindowMode && android.os.Build.VERSION.SDK_INT >= 34) Item("Fill the screen") { Windows.fill(activity) }
+                    if (orbitWindow.twoPanes) Item("Open a second window") { Windows.another(activity) }
+                }
                 if (!mine) {
                     Item("Report") {
                         if (Auth.email(context) == null) state.promptSignIn("Sign in to report")

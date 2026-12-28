@@ -82,7 +82,7 @@ internal fun SettingsScreen(state: OrbitState) {
     var passwordOpen by remember { mutableStateOf(false) }
     var signOutAsk by remember { mutableStateOf(false) }
     var cacheTick by remember { mutableStateOf(0) }
-    val cacheLabel = remember(cacheTick) { formatCacheSize(cacheSize(context.cacheDir)) }
+    val cacheLabel = remember(cacheTick) { formatCacheSize(cacheSize(context.cacheDir) + cacheSize(context.noBackupFilesDir.resolve("kept/pictures"))) }
     val blockedCount = SafetyStore.blocked(context).size + SafetyStore.muted(context).size
     val handle = remember { deviceHandle(context) }
 
@@ -139,12 +139,9 @@ internal fun SettingsScreen(state: OrbitState) {
         }
     }
 
-    BackHandler {
-        when {
-            page != "main" -> page = "main"
-            searchOpen -> { searchOpen = false; query = "" }
-            else -> state.settingsOpen = false
-        }
+    // From the first page the shell takes over, so the back gesture can carry the screen away.
+    BackHandler(page != "main" || searchOpen) {
+        if (page != "main") page = "main" else { searchOpen = false; query = "" }
     }
 
     fun watch(url: String) {
@@ -194,6 +191,7 @@ internal fun SettingsScreen(state: OrbitState) {
             onFixBirthday = { page = "fix_birthday" },
             onClearCache = {
                 clearOrbitCache(context.cacheDir)
+                context.noBackupFilesDir.resolve("kept/pictures").deleteRecursively()
                 cacheTick++
                 Notice.show("Cache cleared")
             }
@@ -274,7 +272,7 @@ private fun SettingsHome(
             Text(
                 "Settings and privacy",
                 color = c.ink,
-                fontSize = 17.sp,
+                fontSize = OrbitType.name,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.Center).alpha(titleAlpha)
             )
@@ -289,26 +287,26 @@ private fun SettingsHome(
             Text(
                 "Settings and privacy",
                 color = c.ink,
-                fontSize = 28.sp,
+                fontSize = OrbitType.display,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)
             )
             if (searchOpen) {
                 Row(
                     Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(settingsCardColor()).padding(horizontal = 14.dp),
+                        .clip(RoundedCornerShape(OrbitRadius.input)).background(settingsCardColor()).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Ph.MagnifyingGlassBold, null, tint = c.muted, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         query, onQuery, singleLine = true,
-                        textStyle = TextStyle(color = c.ink, fontSize = 16.sp),
+                        textStyle = TextStyle(color = c.ink, fontSize = OrbitType.name),
                         cursorBrush = SolidColor(c.ink),
                         modifier = Modifier.weight(1f).focusRequester(searchFocus),
                         decorationBox = { field ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) Text("Search settings", color = c.muted, fontSize = 16.sp)
+                                if (query.isEmpty()) Text("Search settings", color = c.muted, fontSize = OrbitType.name)
                                 field()
                             }
                         }
@@ -345,7 +343,7 @@ private fun SettingsHome(
                     Text(
                         group,
                         color = c.muted,
-                        fontSize = 13.sp,
+                        fontSize = OrbitType.label,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)
                     )
@@ -365,7 +363,7 @@ private fun SettingsHome(
             Text(
                 "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 color = c.muted,
-                fontSize = 12.sp,
+                fontSize = OrbitType.meta,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 28.dp)
             )
@@ -424,7 +422,7 @@ private fun SettingsDetail(
             ) {
                 Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
             }
-            Text(title, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+            Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp, top = 8.dp)) {
             when (page) {
@@ -541,7 +539,7 @@ private fun SettingsDetail(
                     }
                     Text(
                         "Clearing cache removes thumbnail files stored on this phone. Your videos stay on Orbit.",
-                        color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                        color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                     )
                 }
                 "data_saver" -> ToggleDetail(
@@ -635,7 +633,7 @@ internal fun PhoneAlerts(p: PrivacySettings, onPrivacy: ((PrivacySettings) -> Pr
 
 @Composable
 private fun SettingsNote(text: String) {
-    Text(text, color = OrbitTheme.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    Text(text, color = OrbitTheme.colors.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 }
 
 /** What the sign-in service told us. Null until it has, and then the row isn't shown. */
@@ -650,7 +648,7 @@ private fun signInMethod(context: Context): String? =
 private fun SettingsGroupCard(content: @Composable () -> Unit) {
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(OrbitRadius.input))
             .background(settingsCardColor())
     ) { content() }
 }
@@ -668,13 +666,13 @@ private fun SettingsNavRow(
         Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable(onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = c.ink.copy(alpha = 0.60f), modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = c.ink.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
-        Text(title, color = if (danger) OrbitClay else c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(title, color = if (danger) OrbitClay else c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) {
-            Text(value, color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(end = 4.dp), style = OrbitType.tabular)
+            Text(value, color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(end = 4.dp), style = OrbitType.tabular)
         }
-        Icon(Ph.CaretRightBold, null, tint = c.ink.copy(alpha = 0.40f), modifier = Modifier.size(16.dp))
+        Icon(Ph.CaretRightBold, null, tint = c.ink.copy(alpha = OrbitAlpha.off), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -685,8 +683,8 @@ private fun SettingsValueRow(title: String, value: String) {
         Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        Text(value, color = c.muted, fontSize = 14.sp, style = OrbitType.tabular)
+        Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(value, color = c.muted, fontSize = OrbitType.body, style = OrbitType.tabular)
     }
 }
 
@@ -697,8 +695,8 @@ private fun SettingsToggleRow(title: String, on: Boolean, onChange: (Boolean) ->
         Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onChange(!on) }.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        Text(if (on) "On" else "Off", color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(end = 10.dp))
+        Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(if (on) "On" else "Off", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(end = 10.dp))
         OrbitSwitch(on)
     }
 }
@@ -712,7 +710,7 @@ private fun SettingsDivider() {
 private fun ToggleDetail(title: String, body: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val c = OrbitTheme.colors
     SettingsGroupCard { SettingsToggleRow(title, on, onChange) }
-    Text(body, color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    Text(body, color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 }
 
 @Composable
@@ -730,24 +728,24 @@ private fun ChoiceDetail(
                 Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onPick(option) }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(label, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(label, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                 if (option == selected) Icon(Ph.CheckBold, "Selected", tint = c.ink, modifier = Modifier.size(18.dp))
             }
             if (index < options.lastIndex) SettingsDivider()
         }
     }
-    Text(body, color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    Text(body, color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 }
 
 @Composable
 private fun InfoDetail(body: String) {
-    Text(body, color = OrbitTheme.colors.ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    Text(body, color = OrbitTheme.colors.ink, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
 }
 
 @Composable
 private fun OrbitSwitch(on: Boolean) {
     val c = OrbitTheme.colors
-    Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) c.ink else c.line).padding(2.dp)) {
+    Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(if (on) c.ink else c.line).padding(2.dp)) {
         Box(
             Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(26.dp)
                 .clip(CircleShape).background(c.bg)
@@ -757,7 +755,7 @@ private fun OrbitSwitch(on: Boolean) {
 
 /** The page colour with a breath of ink, so a card shows without being a new colour. */
 @Composable
-private fun settingsCardColor(): Color = OrbitTheme.colors.let { it.ink.copy(alpha = 0.05f).compositeOver(it.bg) }
+private fun settingsCardColor(): Color = OrbitTheme.colors.let { it.ink.copy(alpha = OrbitAlpha.wash).compositeOver(it.bg) }
 
 private fun iconFor(id: String): ImageVector = when (id) {
     "account", "signin" -> Ph.UserBold
@@ -864,17 +862,17 @@ private fun PasswordDialog(onClose: () -> Unit) {
         title = { Text("Change password", color = c.ink, fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                Text("Use at least 6 characters. Your current session stays signed in.", color = c.muted, fontSize = 14.sp)
+                Text("Use at least 6 characters. Your current session stays signed in.", color = c.muted, fontSize = OrbitType.body)
                 Spacer(Modifier.height(10.dp))
                 BasicTextField(
                     password, { password = it; error = null },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    textStyle = TextStyle(color = c.ink, fontSize = 16.sp),
+                    textStyle = TextStyle(color = c.ink, fontSize = OrbitType.name),
                     cursorBrush = SolidColor(c.ink),
                     modifier = Modifier.fillMaxWidth().padding(12.dp)
                 )
-                error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+                error?.let { Text(it, color = OrbitClay, fontSize = OrbitType.label, modifier = Modifier.padding(top = 6.dp)) }
             }
         },
         confirmButton = {

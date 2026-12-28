@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -32,12 +31,13 @@ fun missingReleaseSigningMessage(): String =
 
 android {
     namespace = "com.devbangs.orbit"
-    compileSdk = 35
+    // Android 17. It ignores locked rotation and fixed sizes on tablets and foldables, so every screen has to fit any window.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.devbangs.orbit"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
         // Temporary: phones are 64-bit ARM, and ML Kit's native OCR library is ~40 MB across four chip types.
@@ -69,6 +69,8 @@ android {
     }
 
     buildTypes {
+        // Android never compiles an app that can be debugged, which makes it many times slower than the one people get.
+        debug { if (project.hasProperty("orbit.emulator")) isDebuggable = false }
         release {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
@@ -99,8 +101,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    // Screens are drawn on the computer at phone, foldable and tablet sizes. See ScreenSizesTest.
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 
 if (gradle.startParameter.taskNames.any(::isReleasePackagingTask) && !hasReleaseSigning) {
     throw GradleException(missingReleaseSigningMessage())
@@ -129,13 +135,15 @@ dependencies {
     implementation("androidx.camera:camera-extensions:1.5.3")
     // Phone alerts. Only the messaging part: no analytics and no advertising id.
     implementation("com.google.firebase:firebase-messaging:24.1.0")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // Where a foldable is folded, and how. Window size comes from Compose.
+    implementation("androidx.window:window:1.5.1")
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-datasource:1.5.0")
     implementation("androidx.media3:media3-database:1.5.0")
@@ -159,4 +167,12 @@ dependencies {
     implementation("io.livekit:livekit-android:2.23.1")
     // Runs the live camera through CameraX, the only way to reach the flash while streaming.
     implementation("io.livekit:livekit-android-camerax:2.23.1")
+
+    // Draws the real screens on this computer, at the size of a phone, a foldable and a tablet. See ScreenSizesTest.
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    // Android 17 needs this one. It wins over the older one above.
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }
