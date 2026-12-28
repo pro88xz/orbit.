@@ -44,8 +44,10 @@ health=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/live_health" "${ADMIN[@]}"
 is "$(clock "$room")" "1 1 false" "a comment is handed to the streaming service by itself"
 is "$(jq -r .key <<<"$health")" true "and signed"
 if [ "$(jq -r .timer <<<"$health")" = true ]; then
-  curl -fsS -o /dev/null -X PATCH "$SUPABASE_URL/rest/v1/live_streams?id=eq.$room" "${ADMIN[@]}" -d "{\"host_seen_at\":\"$(date -u -d '3 minutes ago' +%FT%TZ)\"}"
-  for _ in $(seq 75); do end=$(curl -fsS "$SUPABASE_URL/rest/v1/live_streams?id=eq.$room&select=end_reason" "${ADMIN[@]}" | jq -r '.[0].end_reason'); [ "$end" = quiet ] && break; sleep 1; done
+  # Not even the server's key may write to this table, so pretend the host has gone the way the schema itself is applied.
+  jq -n --arg id "$room" '{query: "update public.live_streams set host_seen_at = now() - interval \u00273 minutes\u0027 where id = \u0027\($id)\u0027"}' \
+    | curl -fsS -o /dev/null -X POST "https://api.supabase.com/v1/projects/$SUPABASE_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d @-
+  for _ in $(seq 75); do end=$(rest "$TA" "live_streams?id=eq.$room&select=end_reason" | jq -r '.[0].end_reason'); [ "$end" = quiet ] && break; sleep 1; done
   is "$end" quiet "a live whose host has gone is closed within a minute of being due"
 else echo "::warning title=No timer::Dead lives close when someone looks at them, not by themselves."; fi
 

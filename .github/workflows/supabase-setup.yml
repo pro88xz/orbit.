@@ -182,6 +182,7 @@ jobs:
       - name: Private videos, blocking, approval, reports and deletion on the live project
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           HAS_ALERT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
         run: ./supabase/tests/live-check.sh
 
