@@ -2968,8 +2968,9 @@ $$;
 create or replace function public.live_remove_person(p_stream uuid, p_user uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'approved');
+  -- The line first. Taking someone off the stage already moves the clock, and whoever has the line is waiting for that.
   perform public.live_asks_lock(p_stream);
+  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'approved');
   update public.live_asks set state = 'removed' where stream_id = p_stream and user_id = p_user and state in ('waiting', 'held', 'on');
   if found then perform public.live_note(p_stream, p_room => true); end if;
   perform 1 from public.live_clock where stream_id = p_stream for update;

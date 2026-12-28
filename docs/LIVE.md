@@ -127,7 +127,7 @@ The line belongs to the server (`live_asks`, `live_ask_votes`), so it is the sam
 
 **Older apps.** `asks_open` is null on a live started by an app from before this, and then questions stay on the host's phone as they were. A question sent by an older viewer to a newer host goes through the host's phone (`live_ask_relay`) and joins without a name, because nothing proves who asked.
 
-**Lock order for questions:** `live_streams`, then `live_guests`, then the lock on the line (`live_asks_lock`), then `live_asks`, then `live_clock`, then `live_messages`.
+**Lock order for questions:** `live_streams`, then the lock on the line (`live_asks_lock`), then `live_guests`, `live_asks`, `live_clock` and `live_messages`. A change to `live_guests` moves the clock by itself, so the line has to come before it.
 
 `live_story` says what was answered and when, for the end screens. Only the host is told how many were left and how many people followed during the live. The times are what chapters in a replay would be made of.
 
@@ -158,6 +158,7 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 - `supabase/tests/run.sh` checks the rules in seconds, in an empty Postgres.
 - `supabase/tests/live-stack/run.sh` runs the real streaming server, database API and functions on your machine, with real clients in the room. The pipeline runs it before anything reaches the live project.
+- `supabase/tests/storm.sh` is a very busy live for 20 seconds. Run it after changing anything that locks: it once found 219 deadlocks that every other test missed.
 - On a device or emulator, `live-stack/run.sh device.mjs` watches a live and `host.mjs` goes back into one, both through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, and only a device shows the rest.
 - `LiveFeedTest` checks the app against packets recorded from that run. Record them again after changing what is sent: `FIXTURE=$PWD/app/src/test/resources/live.json supabase/tests/live-stack/run.sh`.
 

@@ -66,11 +66,13 @@ class LiveOnDeviceTest {
         app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("auth_access", given.getString("token")).putString("auth_uid", given.getString("user"))
             .putString("auth_email", "hana").putString("auth_refresh", "none").putString("handle", "hana").putBoolean("onboarded", true).putBoolean("has_name", true).commit()
         LiveHosting.mark(app, live!!); LiveHosting.keep(app, live, LiveToolState(rev = 5, card = "Back in a minute"))
-        LiveSetup.save(app, LiveStudioDraft(plan = LivePlan("What is everyone cooking?", "Rice or cassava?", listOf("Rice", "Cassava"))))
+        LiveSetup.save(app, LiveStudioDraft(cameraOn = false, plan = LivePlan("What is everyone cooking?", "Rice or cassava?", listOf("Rice", "Cassava"))))
         SystemClock.sleep(1_000)
         tools.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close(); tools.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("the way back in") { see("You're still live") != null }; shot("host-left"); tap(see("Go back in")!!)
+        fun no() = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { it.text?.toString()?.lowercase() in listOf("deny", "don't allow", "don\u2019t allow") }
+        until("the question about the microphone") { no() != null }; tap(no()!!)
         until("their live, with what was on it") { see("End live") != null && see("Back in a minute") != null }
         until("the first suggestion") { see("Your first question is ready") != null }; shot("host-first"); tap(see("Show")!!)
         until("their question on the screen") { see("What is everyone cooking?") != null && see("Done") != null }; tap(see("Done")!!)

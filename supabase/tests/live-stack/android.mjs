@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { until, wait } from "./phone.mjs";
 
 const adb = process.env.ADB, APP = "com.devbangs.orbit";
-const sh = (...a) => new Promise((r) => execFile(adb, ["shell", ...a], (_, out) => r(String(out))));
+export const sh = (...a) => new Promise((r) => execFile(adb, ["shell", ...a], (_, out) => r(String(out))));
 
 export async function onDevice(test, extras) {
   await sh(`run-as ${APP} sh -c 'rm -f cache/live-*.png cache/host-*.png'`);
