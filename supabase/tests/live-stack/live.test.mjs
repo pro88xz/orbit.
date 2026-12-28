@@ -44,7 +44,9 @@ try {
   if (process.env.FIXTURE) {
     // Real answers and real packets, for LiveFeedTest in the app. Run with FIXTURE=app/src/test/resources/live.json.
     const poll = (await ama.call("rest/v1/live_polls", { stream_id: live, host_id: ama.id, question: "Rice?", options: ["Yes", "No"] }, "POST", { Prefer: "return=representation" })).data[0];
-    await cal.call("rest/v1/live_guests", { stream_id: live, user_id: cal.id, user_handle: "x", status: "requested" });
+    // The way the app asks: one call, whether or not there was a row before.
+    const asking = await cal.call("rest/v1/live_guests?on_conflict=stream_id,user_id", { stream_id: live, user_id: cal.id, user_handle: "", status: "requested", about: "my aunt's recipe" }, "POST", { Prefer: "resolution=merge-duplicates,return=representation" });
+    if (!asking.ok || asking.data[0].user_handle !== "cal") throw new Error(JSON.stringify(asking));
     await ben.call("rest/v1/live_poll_votes", { poll_id: poll.id, user_id: ben.id, option_index: 1 }); await wait(1500);
     const from = ben.packets.length; await cal.say("Kushɛ-o 👋🏾 “rice”"); await until("it", () => ben.packets.length > from);
     await ama.call(`rest/v1/live_polls?id=eq.${poll.id}`, { is_active: true, question: "Rice or cassava?" }, "PATCH"); await until("it", () => ben.packets.length > from + 1);
@@ -60,6 +62,10 @@ try {
     await hostBeat(ama, 3); await wait(900); await ben.rpc("block_user", { p_handle: "dee", p_on: true }); await wait(900); const quiet = cal.packets.length;
     const salt = await dee.ask("Salt first?"); const hushed = () => cal.packets.slice(quiet).find((p) => JSON.parse(p.raw).b.includes('"hush":true')); await until("the hush", hushed); seen.hush = hushed().raw;
     seen.line = await fresh(cal); seen.blocked = await fresh(ben); seen.salt = salt.id; seen.pot = pot.id;
+    // The stage: cal is let in, ben is invited, and dee's phone could be invited but only said something that was held back.
+    seen.asked = await fresh(ama); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: "grid" }, "PATCH"); await ama.rpc("live_invite", { p_stream: live, p_user: cal.id });
+    seen.could = (await ama.rpc("live_could_invite", { p_stream: live, p_present: [ben.id, cal.id, dee.id] })).data; await ama.rpc("live_invite", { p_stream: live, p_user: ben.id });
+    seen.invited = await fresh(ben); seen.stage = await fresh(ama); seen.ben = ben.id; seen.cal = cal.id;
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }

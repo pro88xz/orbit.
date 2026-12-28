@@ -3734,6 +3734,8 @@ begin
   new.user_handle := coalesce(public.handle_of(new.user_id), 'orbit');
   select avatar_url into new.user_avatar_url from public.orbit_profiles where id = new.user_id;
   new.updated_at := now();
+  -- The host sees people in the order they asked, so nobody picks their own moment.
+  new.requested_at := case when tg_op = 'INSERT' or (new.status is distinct from was and new.status in ('requested', 'invited')) then now() else old.requested_at end;
   new.about := case when new.status = 'requested' then left(trim(regexp_replace(coalesce(new.about, ''), '\s+', ' ', 'g')), 80) else '' end;
   new.said_no := case when new.status in ('requested', 'invited', 'approved') then false when was = 'invited' then new.status = 'left'
                       when tg_op = 'UPDATE' then old.said_no else false end;

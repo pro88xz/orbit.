@@ -1335,6 +1335,8 @@ select t.be('sol'); select t.says(format('select public.live_invite(%L, %L)', :'
 select t.ok(public.live_could_invite(:'st', array[t.id('tia')])->0->>'no' = 'true', 'and the host can see it');
 select t.be('tia'); insert into public.live_guests (stream_id, user_id, user_handle, about) values (:'st', t.id('tia'), 'x', '  my   aunt''s recipe ')
   on conflict (stream_id, user_id) do update set status = 'requested', about = excluded.about;
+update public.live_guests set requested_at = now() - interval '1 day' where stream_id = :'st' and user_id = t.id('tia');
+select t.ok((select requested_at > now() - interval '1 minute' from public.live_guests where stream_id = :'st' and user_id = t.id('tia')), 'nobody can pretend to have asked earlier');
 select t.be('sol'); select t.ok(public.live_sync(:'st')->'asking'->0->>'about' = 'my aunt''s recipe', 'they can still ask, and say what they want to talk about');
 select t.ok(public.live_invite(:'st', t.id('tia')) = 'approved', 'inviting somebody who is asking lets them in');
 select t.ok(public.live_sync(:'st')->'room'->'guests'->0->>'user_handle' = 'tia' and public.live_sync(:'st')::text not like '%recipe%', 'and what they wrote to the host stays with the host');

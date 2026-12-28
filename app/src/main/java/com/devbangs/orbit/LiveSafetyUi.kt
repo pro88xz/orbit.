@@ -123,21 +123,22 @@ internal fun LivePersonSheet(
     message: LiveMessage, mine: Boolean, power: LivePower, canAct: Boolean, isMod: Boolean, mutedUntil: Long?, now: Long,
     onPin: () -> Unit, onTakeDown: () -> Unit, onMute: (Int?) -> Unit, onUnmute: () -> Unit, onRemove: () -> Unit, onModerator: (Boolean) -> Unit,
     onProfile: () -> Unit, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit,
-    /** It is about a question in the line instead of a comment. */
-    question: Boolean = false
+    about: LiveAbout = LiveAbout.Comment, onInvite: (() -> Unit)? = null
 ) {
+    val question = about == LiveAbout.Question
     val thing = if (question) "question" else "comment"
     fun then(what: () -> Unit) = { onClose(); what() }
     LiveSheet(message.authorHandle, onClose) {
-        Text(
+        if (message.body.isNotBlank()) Text(
             message.body, color = OrbitBone, fontSize = OrbitType.body, maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(Fill).padding(OrbitSpace.sm)
         )
         Spacer(Modifier.height(OrbitSpace.xs))
-        if (power == LivePower.Host && !message.held && !question) LiveSheetRow(Ph.PushPinBold, "Pin for everyone", onClick = then(onPin))
+        if (power == LivePower.Host && !message.held && about == LiveAbout.Comment) LiveSheetRow(Ph.PushPinBold, "Pin for everyone", onClick = then(onPin))
         if (mine) LiveSheetRow(Ph.TrashBold, if (question) "Take back question" else "Delete comment", danger = true, onClick = then(onTakeDown))
+        if (onInvite != null && !mine) LiveSheetRow(Ph.UsersThreeBold, "Invite on stage", "They choose whether to come up", onClick = then(onInvite))
         if (canAct) {
-            LiveSheetRow(Ph.TrashBold, "Take down $thing", onClick = then(onTakeDown))
+            if (about != LiveAbout.Guest) LiveSheetRow(Ph.TrashBold, "Take down $thing", onClick = then(onTakeDown))
             Heading(if (mutedUntil == null) "Stop them commenting" else "They can't comment now")
             if (mutedUntil != null) {
                 LiveButton(if (mutedUntil == LiveSafetyLogic.WHOLE_LIVE) "Allow comments again" else "Allow comments again · ${LiveSafetyLogic.clock(mutedUntil - now)}", quiet = true, onClick = then(onUnmute))
@@ -155,7 +156,7 @@ internal fun LivePersonSheet(
         }
         if (!mine) {
             if (power != LivePower.Host) LiveSheetRow(Ph.UserBold, "Open profile", "You leave this live", onClick = then(onProfile))
-            LiveSheetRow(Ph.FlagBold, "Report $thing", "A person at Orbit looks at every report", onClick = then(onReport))
+            LiveSheetRow(Ph.FlagBold, if (about == LiveAbout.Guest) "Report ${message.authorHandle}" else "Report $thing", "A person at Orbit looks at every report", onClick = then(onReport))
             LiveSheetRow(Ph.ProhibitBold, "Block ${message.authorHandle}", danger = true, onClick = then(onBlock))
         }
     }

@@ -201,38 +201,15 @@ internal object LiveRepository {
         )
     }
 
-    suspend fun requestSeat(context: Context, streamId: String): LiveGuest? = withContext(Dispatchers.IO) {
-        val s = session(context) ?: return@withContext null
-        val profile = runCatching { ProfileData.fetchMine(context) }.getOrNull()
-        val handle = profile?.optString("username")?.takeIf { it.isNotBlank() } ?: deviceHandle(context)
-        val avatar = profile?.optString("avatar_url").orEmpty().takeIf { it.isNotBlank() && it != "null" }
-        val body = JSONObject()
-            .put("stream_id", streamId)
-            .put("user_id", s.id)
-            .put("user_handle", handle)
-            .put("status", "requested")
-        if (avatar != null) body.put("user_avatar_url", avatar)
-        val insert = rest("POST", "live_guests", body.toString(), s.token, "return=representation")
-        if (ok(insert)) return@withContext parseFirst(insert.second, LiveLogic::parseGuest)
-        val patch = rest(
-            "PATCH",
-            "live_guests?stream_id=eq.${q(streamId)}&user_id=eq.${s.id}",
-            JSONObject().put("status", "requested").put("updated_at", LiveLogic.utcNowIso()).toString(),
-            s.token,
-            "return=representation"
-        )
-        if (!ok(patch)) return@withContext null
-        parseFirst(patch.second, LiveLogic::parseGuest)
-    }
+    /** Null when it worked, or what to say when it didn't. */
+    suspend fun setGuestStatus(context: Context, guestId: String, status: LiveGuestStatus): String? =
+        withContext(Dispatchers.IO) { TrustApi.problem(write(context, "PATCH", "live_guests?id=eq.${q(guestId)}", JSONObject().put("status", status.wire), "return=minimal")) }
 
-    suspend fun setGuestStatus(context: Context, guestId: String, status: LiveGuestStatus): Boolean =
-        withContext(Dispatchers.IO) {
-            val s = session(context) ?: return@withContext false
-            val body = JSONObject()
-                .put("status", status.wire)
-                .put("updated_at", LiveLogic.utcNowIso())
-            ok(rest("PATCH", "live_guests?id=eq.${q(guestId)}", body.toString(), s.token, "return=minimal"))
-        }
+    /** Changes a row as this person. The server decides whether they may. */
+    internal fun write(context: Context, method: String, path: String, body: JSONObject, prefer: String): Pair<Int, String> {
+        val s = session(context) ?: return 0 to ""
+        return rest(method, path, body.toString(), s.token, prefer)
+    }
 
     suspend fun banUser(context: Context, streamId: String, userId: String, reason: String?): Boolean =
         withContext(Dispatchers.IO) {

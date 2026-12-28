@@ -19,6 +19,9 @@ try {
   await step("the host is back in the room", () => [...ben.room.remoteParticipants.values()].some((p) => p.identity === hana.id)); clearInterval(alive);
   await step("their first question is on every screen", () => ben.doc.asks.on?.body === "What is everyone cooking?" && ben.doc.asks.on.handle === "hana");
   await step("and finished", () => !ben.doc.asks.on);
+  await ben.call("rest/v1/live_guests", { stream_id: live, user_id: ben.id, user_handle: "", status: "requested", about: "Salt and patience" });
+  await step("the host lets someone up, and picks a layout", () => ben.me?.seat === "approved" && cal.doc.stream.layout === "side");
+  await ben.room.disconnect(); await ben.join(live, "cohost"); await ben.film([40, 120, 116]); await shown("host-side", "and they stand next to each other");
   const rice = await ben.ask("How long does the rice take?");
   await step("one tap puts the next one up", () => cal.doc.asks.on?.id === rice.id);
   await step("the prepared poll starts", () => cal.doc.poll?.question === "Rice or cassava?" && cal.doc.poll.options.length === 2);

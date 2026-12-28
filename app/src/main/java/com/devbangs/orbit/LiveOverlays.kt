@@ -427,18 +427,6 @@ internal fun LiveCard(modifier: Modifier = Modifier, mine: Boolean = false, cont
     )
 }
 
-/** What the stage button offers a viewer, from where they stand with the host. */
-internal enum class LiveSeatButton(val label: String) {
-    Join("Join"), Cancel("Cancel"), Leave("Leave");
-    companion object {
-        fun of(role: LiveRole, seat: LiveGuestStatus?): LiveSeatButton = when {
-            role == LiveRole.Cohost -> Leave
-            seat == LiveGuestStatus.Requested -> Cancel
-            else -> Join
-        }
-    }
-}
-
 @Composable
 internal fun LiveCommandDock(
     performing: Boolean,
@@ -453,7 +441,8 @@ internal fun LiveCommandDock(
     /** How many comments and questions wait for a yes. Null for everyone who has no say. */
     held: Int?,
     ask: LiveTool?,
-    seat: LiveSeatButton?,
+    /** Someone watching can go on stage here, unless the host turned guests off. */
+    guests: Boolean,
     onFlip: () -> Unit,
     onMic: () -> Unit,
     onCamera: () -> Unit,
@@ -462,7 +451,6 @@ internal fun LiveCommandDock(
     onTools: () -> Unit,
     onStage: () -> Unit,
     onAsk: () -> Unit,
-    onSeat: () -> Unit,
     onSafety: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier
@@ -474,24 +462,20 @@ internal fun LiveCommandDock(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (performing) {
+        if (isHost) {
             DockIcon(if (micOn) Ph.MicrophoneBold else Ph.MicrophoneSlashBold, if (micOn) "Mic" else "Muted", onMic, off = !micOn)
             DockIcon(if (cameraOn) Ph.VideoCameraBold else Ph.VideoCameraSlashBold, "Camera", onCamera, off = !cameraOn)
-        }
-        if (isHost) {
             DockIcon(Ph.QuestionBold, asksLabel, onAsk, count = waitingAsks)
             DockIcon(Ph.UsersThreeBold, "Stage", onStage, count = pendingGuests)
             DockIcon(Ph.WrenchBold, "Tools", onTools, count = held ?: 0)
         } else {
+            // A guest's own microphone and camera are in LiveOnStageControls, right above.
             if (ask != null) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
             if (performing) DockIcon(Ph.CameraRotateBold, "Flip", onFlip) else DockIcon(if (listening) Ph.SpeakerHighBold else Ph.SpeakerSlashBold, if (listening) "Sound" else "Muted", onListen, off = !listening)
             if (performing && held == null) DockIcon(Ph.LightningBold, "Light", onTorch, active = torch)
             if (held != null) DockIcon(Ph.ShieldCheckBold, "Safety", onSafety, count = held)
-            if (seat != null) DockIcon(Ph.UserPlusBold, seat.label, onSeat, active = seat == LiveSeatButton.Cancel)
-            if (!performing) {
-                DockIcon(Ph.UsersThreeBold, "Stage", onStage)
-                DockIcon(Ph.DotsThreeBold, "More", onMore)
-            }
+            if (guests || performing) DockIcon(Ph.UsersThreeBold, "Stage", onStage, active = performing)
+            DockIcon(Ph.DotsThreeBold, "More", onMore)
         }
     }
 }
@@ -534,10 +518,10 @@ internal fun LiveTip(text: String, modifier: Modifier = Modifier) {
 
 /** Someone on stage with their camera off. The ring lights up while they talk. */
 @Composable
-internal fun LiveVoiceOnly(handle: String, speaking: Boolean) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+internal fun LiveVoiceOnly(handle: String, speaking: Boolean, size: androidx.compose.ui.unit.Dp = 104.dp, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(104.dp).border(2.dp, if (speaking) OrbitSignal else OrbitBone.copy(alpha = 0.14f), CircleShape).padding(6.dp)
+            Modifier.size(size).border(2.dp, if (speaking) OrbitSignal else OrbitBone.copy(alpha = 0.14f), CircleShape).padding(6.dp)
                 .clip(CircleShape).background(OrbitBone.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
@@ -555,49 +539,6 @@ internal fun formatLiveDuration(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
-@Composable
-internal fun LiveStageGrid(
-    seats: List<LiveSeat>,
-    modifier: Modifier = Modifier,
-    seatContent: @Composable (LiveSeat) -> Unit
-) {
-    val (cols, rows) = LiveLogic.stageLayout(seats.size.coerceAtLeast(1))
-    Column(modifier.fillMaxSize()) {
-        seats.chunked(cols).take(rows).forEach { row ->
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                row.forEach { seat ->
-                    Box(
-                        Modifier.weight(1f).fillMaxSize().padding(if (seats.size == 1) 0.dp else 2.dp)
-                            .then(
-                                if (seat.speaking) Modifier.border(2.dp, OrbitSignal, RoundedCornerShape(if (seats.size == 1) 0.dp else 12.dp))
-                                else Modifier
-                            )
-                    ) {
-                        seatContent(seat)
-                        if (seats.size > 1) {
-                            Row(
-                                Modifier.align(Alignment.TopStart)
-                                    .statusBarsPadding()
-                                    .padding(start = 8.dp, top = 56.dp)
-                                    .clip(RoundedCornerShape(OrbitRadius.pill))
-                                    .background(OrbitVoid.copy(alpha = 0.5f))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("${seat.handle}", color = OrbitBone, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                if (seat.micOff) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(Ph.MicrophoneSlashBold, "Muted", tint = OrbitClay, modifier = Modifier.size(12.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

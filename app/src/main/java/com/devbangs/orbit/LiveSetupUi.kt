@@ -90,7 +90,7 @@ internal fun LiveSettingsSheet(d: LiveStudioDraft, rules: LiveRules?, onChange: 
         LiveSheetRow(Ph.ChatCircleBold, "Comment safety", "Blocked words and slow mode", end = rules?.let { if (it.words.size == 1) "1 word" else "${it.words.size} words" }) { onOpen(StudioPanel.Comments) }
         LiveSheetRow(Ph.GlobeBold, "Who can watch", end = LiveAudience.of(d.visibility).label) { onOpen(StudioPanel.Audience) }
         LiveSheetRow(Ph.ChartBarBold, "Prepared poll and question", end = "${listOf(d.plan.hasPoll, d.plan.question.isNotBlank()).count { it }} ready") { onOpen(StudioPanel.Plan) }
-        LiveToggle("Guests on stage", "People can ask to join you", d.allowGuests) { onChange(d.copy(allowGuests = it)) }
+        LiveToggle("Guests on stage", "People can ask to join, and you can invite", d.allowGuests) { onChange(d.copy(allowGuests = it)) }
         LiveToggle("Tell my followers", "One alert when you go live", d.tellFollowers) { onChange(d.copy(tellFollowers = it)) }
     }
 }

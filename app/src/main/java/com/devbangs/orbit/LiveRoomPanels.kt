@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 
 /** Whatever is open over the live. */
 @Composable
-internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: () -> Unit) {
+internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: () -> Unit, askFor: (Array<String>) -> Unit) {
     val rules = rememberLiveRules()
     when (panel) {
         LivePanel.None -> Unit
@@ -52,7 +52,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
         )
         LivePanel.Asks -> LiveAsksSheet(
             asksTool, shown, plan.takeIf { served && LiveNextKind.FirstQuestion !in usedNext } ?: LivePlan(), story?.answered.orEmpty(), act = { act(it); if (it is LiveToolAction.Answer) panel = LivePanel.None },
-            onOpen = { q -> if (served) { about = q.asMessage(stream.id); aboutQuestion = true; panel = LivePanel.Person } },
+            onOpen = { q -> if (served) { about = q.asMessage(stream.id); aboutKind = LiveAbout.Question; panel = LivePanel.Person } },
             onFirst = { firstQuestion(); panel = LivePanel.None }, onClose = { panel = LivePanel.None }
         )
         LivePanel.Person -> about?.let { msg ->
@@ -61,10 +61,11 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
                 msg, mine = msg.userId == me, power = power, canAct = LiveSafetyLogic.canActOn(power, msg.userId, me, stream.hostId, feed.desk),
                 isMod = feed.desk?.mods.orEmpty().any { it.userId == msg.userId }, mutedUntil = feed.desk?.mutedUntil(msg.userId, now), now = now,
                 onPin = { scope.launch { if (!LiveRepository.pinMessage(context, current.id, msg)) Notice.show("Couldn't pin that. Try again.") } },
-                onTakeDown = { if (aboutQuestion) safety.dropAsk(msg.id) else safety.takeDown(msg.id) }, onMute = { safety.mute(who, it) }, onUnmute = { safety.unmute(who) }, onRemove = { safety.remove(who) },
+                onTakeDown = { if (aboutKind == LiveAbout.Question) safety.dropAsk(msg.id) else safety.takeDown(msg.id) }, onMute = { safety.mute(who, it) }, onUnmute = { safety.unmute(who) }, onRemove = { safety.remove(who) },
                 onModerator = { safety.moderator(who, it) }, onProfile = { go.onOpenProfile(msg.authorHandle) },
-                onReport = { go.onReport(ReportTarget(if (aboutQuestion) "live_ask" else "live_comment", msg.id, msg.authorHandle)) },
-                onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }, question = aboutQuestion
+                onReport = { go.onReport(if (aboutKind == LiveAbout.Guest) ReportTarget("person", msg.authorHandle, msg.authorHandle) else ReportTarget(if (aboutKind == LiveAbout.Question) "live_ask" else "live_comment", msg.id, msg.authorHandle)) },
+                onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }, about = aboutKind,
+                onInvite = if (asHost && current.allowGuests && ui.guests.none { it.userId == msg.userId }) ({ invite(msg.userId, msg.authorHandle) }) else null
             )
         }
         LivePanel.Safety -> LiveSafetySheet(desk, power, current, feed.desk ?: LiveDesk(), now, safety, rules.takeIf { asHost }, onBack = if (asHost) ({ panel = LivePanel.Tools }) else null) { panel = LivePanel.None }
@@ -86,7 +87,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
         LivePanel.Ask -> LiveAskSheet(
             current.hostHandle, asksTool, shown.copy(asks = shown.asks.filter { it.handle.lowercase() !in blocks }), me, if (served) feed.me.asked else voted,
             mine = feed.me.asks, line = line, onTakeBack = { question(it, "drop") },
-            onOpen = if (served) ({ q -> about = q.asMessage(stream.id); aboutQuestion = true; panel = LivePanel.Person }) else null,
+            onOpen = if (served) ({ q -> about = q.asMessage(stream.id); aboutKind = LiveAbout.Question; panel = LivePanel.Person }) else null,
             onSend = { text ->
                 if (served) scope.launch {
                     val id = unasked?.takeIf { it.first == text }?.second ?: UUID.randomUUID().toString()
@@ -116,22 +117,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
             viewers, maxOf(peak, viewers), if (served) story?.answered?.size else null, story?.followers, sparkCount, current.rules,
             LiveLogic.connectionWords(ui.quality, ui.link == LiveLinkState.Reconnecting, ui.error)
         ) { panel = LivePanel.None }
-        LivePanel.Stage -> LiveStageSheet(
-            guests = ui.guests,
-            isHost = asHost,
-            onSet = { g, status ->
-                scope.launch {
-                    if (LiveRepository.setGuestStatus(context, g.id, status)) {
-                        // Shown straight away. The server's own list follows in a moment.
-                        follower.mine { feed ->
-                            val stage = feed.doc?.stage.orEmpty().filter { it.id != g.id } + listOf(g.copy(status = status)).filter { status == LiveGuestStatus.Approved }
-                            feed.copy(asking = feed.asking.filter { it.id != g.id }, doc = feed.doc?.copy(stage = stage))
-                        }
-                    } else Notice.show("Couldn't do that. Try again.")
-                }
-            },
-            onClose = { panel = LivePanel.None }
-        )
+        LivePanel.Stage, LivePanel.Check, LivePanel.Waiting, LivePanel.Next, LivePanel.Leave -> StagePanels(go, askFor)
         LivePanel.Poll -> LivePollComposer(
             question = pollQuestion,
             options = pollOptions,
@@ -149,42 +135,6 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
             ) { Text(if (ending) "Ending" else "End live", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(10.dp))
             LiveButton("Keep going", Modifier.fillMaxWidth(), quiet = true) { panel = LivePanel.None }
-        }
-        LivePanel.Invite -> LiveConfirm(
-            "You're invited on stage", "Everyone watching will see and hear you.",
-            yes = "Join", no = "Not now",
-            onYes = { panel = LivePanel.None; asked = false; ui = ui.copy(role = LiveRole.Cohost) },
-            onNo = {
-                panel = LivePanel.None
-                scope.launch {
-                    follower.feed.value.me.seatId?.let { LiveRepository.setGuestStatus(context, it, LiveGuestStatus.Left) }
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun LiveStageSheet(
-    guests: List<LiveGuest>,
-    isHost: Boolean,
-    onSet: (LiveGuest, LiveGuestStatus) -> Unit,
-    onClose: () -> Unit
-) {
-    LiveSheet("Stage", onClose) {
-        val rows = (if (isHost) LiveLogic.requestedGuests(guests) else emptyList()) + LiveLogic.approvedGuests(guests)
-        val full = LiveLogic.approvedGuests(guests).size >= 3
-        if (rows.isEmpty()) Text(if (isHost) "No requests yet." else "Only the host is on stage.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body)
-        rows.forEach { g ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(g.userHandle, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                if (isHost && g.status == LiveGuestStatus.Requested) {
-                    LiveButton(if (full) "Stage full" else "Let in", enabled = !full) { onSet(g, LiveGuestStatus.Approved) }
-                    LiveButton("Decline", quiet = true) { onSet(g, LiveGuestStatus.Declined) }
-                } else if (isHost) {
-                    Text("Remove", color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable { onSet(g, LiveGuestStatus.Removed) }.padding(12.dp))
-                }
-            }
         }
     }
 }

@@ -96,16 +96,19 @@ export class Phone {
     await this.room.localParticipant.publishTrack(track, options);
     await source.captureFrame(AudioFrame.create(48000, 1, 480));
   }
-  /** A moving picture in one colour, so a screen shows who is where. Small and slow: software phones have to keep up. */
-  async film([r, g, b], width = 180, height = 320) {
+  /** A moving picture in one colour, so a screen shows who is where. Slow, because software phones have to keep up. In more than one size, like the app's: this server reads a single one with its repair data as something else and hangs up. A busy one has snow in it, which takes a lot of data, until [calm]. */
+  async film([r, g, b], busy = false, width = 360, height = 640) {
     const source = new VideoSource(width, height), track = LocalVideoTrack.createVideoTrack("camera", source);
-    const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_CAMERA; options.simulcast = false;
+    const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_CAMERA; options.simulcast = true;
     await this.room.localParticipant.publishTrack(track, options);
-    const data = new Uint8Array(width * height * 4); let n = 0; const room = this.room;
+    const data = new Uint8Array(width * height * 4), ink = new Uint32Array(data.buffer), room = this.room; let n = 0;
+    const colour = (0xff000000 | b << 16 | g << 8 | r) >>> 0;
     const timer = setInterval(() => {
       if (this.room !== room || this.gone) return clearInterval(timer);
-      const bar = (n++ * 8) % height;
-      for (let i = 0; i < width * height; i++) { const lit = Math.abs(((i / width) | 0) - bar) < 10; data.set(lit ? [255, 255, 255, 255] : [r, g, b, 255], i * 4); }
+      if (this.calm) { busy = false; if (n % 5) return n++; }
+      const bar = (n++ * 12) % (height - 20);
+      ink.fill(colour).fill(0xffffffff, bar * width, (bar + 20) * width);
+      if (busy) for (let i = 0; i < ink.length / 4; i++) ink[i] = (0xff000000 | Math.random() * 0xffffff) >>> 0;
       source.captureFrame(new VideoFrame(data, width, height, VideoBufferType.RGBA));
     }, 200);
     timer.unref();

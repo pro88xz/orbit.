@@ -74,13 +74,16 @@ internal fun LiveRoomScreen(
     val pager = rememberPagerState { rooms.size }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = !asHost, onBack = onClose)
-    VerticalPager(state = pager, userScrollEnabled = !asHost, key = { rooms[it].id }, modifier = Modifier.fillMaxSize()) { page ->
+    // A swipe shouldn't take anyone off a stage.
+    var standing by remember { mutableStateOf(false) }
+    VerticalPager(state = pager, userScrollEnabled = !asHost && !standing, key = { rooms[it].id }, modifier = Modifier.fillMaxSize()) { page ->
         val stream = rooms[page]
         LiveRoomPage(
             stream = stream,
             asHost = asHost && stream.id == start.id,
             following = stream.hostHandle in following,
             active = page == pager.settledPage,
+            onStanding = { standing = it },
             onOther = { other -> rooms = LiveLogic.extendRooms(rooms, listOf(other)); scope.launch { pager.animateScrollToPage(rooms.indexOfFirst { it.id == other.id }.coerceAtLeast(0)) } },
             go = LiveDoors(onFollow, onOpenProfile, onClose, onNeedSignIn, onReport, onBlock),
             hostDraft = hostDraft
@@ -91,12 +94,16 @@ internal fun LiveRoomScreen(
 /** One live in the pager. It only puts the parts on top of each other: the picture, what is over it, and the open panel. */
 @Composable
 private fun LiveRoomPage(
-    stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft
+    stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onStanding: (Boolean) -> Unit, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val room = remember(stream.id) { LiveRoom(context, scope, stream, asHost, hostDraft) }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { room.asked = true; room.look(); room.joinTick++ }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        room.asked = true; room.look()
+        // Someone still watching only needed it for a look at themselves. Their connection has nothing to do with it.
+        if (room.onStage) room.joinTick++
+    }
     val share = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val permission = result.data
         if (result.resultCode == Activity.RESULT_OK && permission != null) scope.launch {
@@ -109,7 +116,7 @@ private fun LiveRoomPage(
 
     room.Connection(active) { permissions.launch(it) }
     room.News(active)
-    if (asHost) BackHandler(enabled = room.ui.summary == null) { room.panel = LivePanel.EndLive }
+    if (asHost) BackHandler(enabled = room.ui.summary == null) { room.panel = LivePanel.EndLive } else room.WayOff(onStanding)
     Box(
         Modifier.fillMaxSize().background(OrbitVoid).pointerInput(room) {
             detectHorizontalDragGestures { _, drag ->
@@ -121,7 +128,7 @@ private fun LiveRoomPage(
         room.Picture(active)
         room.Hud(following, blocks, go, shareScreen)
         room.InTheWay(go)
-        room.Panels(blocks, go, shareScreen)
+        room.Panels(blocks, go, shareScreen) { permissions.launch(it) }
         room.TheEnd(following, onOther, go)
     }
 }
@@ -154,7 +161,7 @@ private fun LiveRoom.Connection(active: Boolean, askFor: (Array<String>) -> Unit
             engine.applyHostMedia(s.cameraOn && canCamera, s.micOn && canMic, s.frontCamera, s.torch)
         }
         if (role == LiveRole.Host) LiveHosting.mark(context, stream.id)
-        engine.join(publish = role != LiveRole.Viewer, music = stream.topic == "Music") {
+        engine.join(publish = role != LiveRole.Viewer, music = stream.topic == "Music", guest = role == LiveRole.Cohost) {
             LiveRepository.fetchToken(context, stream.id, role)
         }
     }
@@ -246,6 +253,7 @@ private fun LiveRoom.News(active: Boolean) {
     LaunchedEffect(audience) { if (asHost && connected) { peak = maxOf(peak, audience); follower.soon(2_000) } }
     LaunchedEffect(follower) {
         follower.feed.collect { feed ->
+            val guests = ui.guests
             this@News.feed = feed
             ui = LiveLogic.reduce(ui, LiveRoomEvent.Feed(feed))
             if (ui.banned) { engine.disconnect(); return@collect }
@@ -257,16 +265,7 @@ private fun LiveRoom.News(active: Boolean) {
                 finish(fresh)
                 return@collect
             }
-            if (!asHost) {
-                val seat = feed.me.seat
-                // Being let on stage turns on a camera, so it always needs a yes from the person first.
-                if (seat == LiveGuestStatus.Approved && mySeat != seat && ui.role == LiveRole.Viewer) panel = LivePanel.Invite
-                if (seat != LiveGuestStatus.Approved && ui.role == LiveRole.Cohost) {
-                    ui = ui.copy(role = LiveRole.Viewer)
-                    Notice.show("You left the stage")
-                }
-                mySeat = seat
-            }
+            if (asHost) guestNews(guests, ui.guests) else seatNews(feed.me.seat)
         }
     }
 
@@ -300,11 +299,11 @@ private fun LiveRoom.News(active: Boolean) {
 
 @Composable
 private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
-    val seatVideo: @Composable (LiveSeat) -> Unit = { seat ->
+    val seatVideo: @Composable (LiveSeat, LiveFace) -> Unit = { seat, face ->
         val local = (asHost && seat.host) || (ui.role == LiveRole.Cohost && seat.identity == me)
         // Never fall back to someone else's picture: a guest without video would appear as the host.
         val track = if (local) engineState.localVideo else engineState.remoteVideo[seat.identity]
-        Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = if (face.low) Alignment.TopCenter else Alignment.Center) {
             when {
                 local && ui.cameraOn && track != null && !engineState.localPreview ->
                     LiveKitVideo(engine, track, mirror = ui.frontCamera, modifier = Modifier.fillMaxSize())
@@ -317,14 +316,14 @@ private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
                     )
                 !local && track != null ->
                     LiveKitVideo(engine, track, mirror = false, modifier = Modifier.fillMaxSize())
-                local -> LiveAudioWaveform(engine.micLevel, active = ui.micOn, modifier = Modifier.fillMaxWidth().height(140.dp).padding(32.dp))
+                local && seats.size == 1 -> LiveAudioWaveform(engine.micLevel, active = ui.micOn, modifier = Modifier.fillMaxWidth().height(140.dp).padding(OrbitSpace.xxl))
                 else -> {
                     // Something to look at until the host's picture arrives.
                     if (seat.host && current.cover.isNotBlank()) {
                         RemotePicture(LiveCover.url(current.cover), Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.55f)))
                     }
-                    LiveVoiceOnly(seat.handle, seat.speaking)
+                    LiveVoiceOnly(seat.handle, seat.speaking, face.size, if (face.low) Modifier.padding(top = OrbitSpace.xl) else Modifier)
                 }
             }
         }
@@ -336,9 +335,9 @@ private fun LiveRoom.Picture(active: Boolean) = Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 12.dp)
                     .size(width = 96.dp, height = 136.dp).clip(RoundedCornerShape(OrbitRadius.input))
-            ) { seatVideo(seats.first()) }
+            ) { seatVideo(seats.first(), LiveFace(56.dp, false)) }
         }
-    } else LiveStageGrid(seats, Modifier.fillMaxSize(), seatVideo)
+    } else LiveStage(seats, current.layout, Modifier.fillMaxSize(), seatVideo)
     LiveFrontFillLight(enabled = active && onStage && ui.cameraOn && ui.frontCamera && ui.torch)
     LiveReactionLayer(sparks)
     if (hostAway && !ui.ended) {
@@ -376,13 +375,13 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
         sparks = sparkCount,
         onOpenStats = { panel = if (asHost) LivePanel.Details else LivePanel.About },
         onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() },
-        onClose = { if (asHost) panel = LivePanel.EndLive else go.onClose() },
+        onClose = { if (asHost) panel = LivePanel.EndLive else if (ui.role == LiveRole.Cohost) panel = LivePanel.Leave else go.onClose() },
         onOpenProfile = { if (!asHost) panel = LivePanel.About }
     )
     val side = Modifier.padding(horizontal = OrbitSpace.sm)
     if (asHost && current.live) LiveNextLogic.pick(
         LiveMoment(
-            now, now - LiveLogic.parseTimeMs(current.startedAt), viewers, feed.desk?.waiting ?: 0, LiveLogic.requestedGuests(ui.guests), shown.answering != null,
+            now, now - LiveLogic.parseTimeMs(current.startedAt), viewers, feed.desk?.waiting ?: 0, askingNow, shown.answering != null,
             shown.asks.firstOrNull(), waitingAsks, ui.poll != null, plan.takeIf { served } ?: LivePlan(), usedNext, hiddenNext
         )
     )?.let { next ->
@@ -413,6 +412,7 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
     shown.answering?.let { q ->
         LiveAnswering(q, asHost, answeringMe, first = asHost && q.text == plan.question, onDone = { act(LiveToolAction.Answered) }, modifier = side.padding(top = 9.dp))
     }
+    StageWords(side.padding(top = OrbitSpace.xs))
     Trouble(shareScreen)
     ui.poll?.takeIf { it.id != hiddenPoll }?.let { poll ->
         LivePollCard(
@@ -492,7 +492,11 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
             LiveChatFeed(
                 messages = if (blocks.isEmpty()) ui.messages else ui.messages.filter { it.authorHandle.lowercase() !in blocks },
                 pinnedText = current.pinnedMessageText,
-                onOpen = { msg -> about = msg; aboutQuestion = false; panel = LivePanel.Person }
+                onOpen = { msg -> about = msg; aboutKind = LiveAbout.Comment; panel = LivePanel.Person }
+            )
+            if (ui.role == LiveRole.Cohost) LiveOnStageControls(
+                ui.micOn, ui.cameraOn, onMic = { scope.launch { engine.setMic(!engineState.micOn) } }, onCamera = { scope.launch { engine.setCamera(!engineState.cameraOn) } }, onLeave = { leaveSeat() },
+                modifier = Modifier.padding(horizontal = OrbitSpace.sm).padding(top = OrbitSpace.xs)
             )
             Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                 LiveComposer(
@@ -534,12 +538,12 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
                 micOn = ui.micOn,
                 torch = ui.torch,
                 listening = engineState.listening,
-                pendingGuests = LiveLogic.requestedGuests(ui.guests).size,
+                pendingGuests = askingNow.size,
                 waitingAsks = waitingAsks,
                 asksLabel = asksTool.label,
                 held = if (power == LivePower.None) null else feed.desk?.waiting ?: 0,
                 ask = asksTool.takeIf { !asHost && shown.asksOpen },
-                seat = if (!asHost && current.allowGuests) LiveSeatButton.of(ui.role, mySeat) else null,
+                guests = current.allowGuests || mySeat == LiveGuestStatus.Approved,
                 onFlip = { scope.launch { engine.flipCamera() } },
                 onMic = { scope.launch { engine.setMic(!engineState.micOn) } },
                 onCamera = { scope.launch { engine.setCamera(!engineState.cameraOn) } },
@@ -549,33 +553,12 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
                 },
                 onListen = { engine.setListening(!engineState.listening) },
                 onTools = { panel = LivePanel.Tools },
-                onStage = { panel = LivePanel.Stage },
+                onStage = { if (asHost) panel = LivePanel.Stage else openStage(go) },
                 onAsk = {
                     if (asHost) panel = LivePanel.Asks
                     else if (!signedIn) go.onNeedSignIn()
                     else if (feed.me.mutedUntil != null && silence != null) Notice.show(silence)
                     else panel = LivePanel.Ask
-                },
-                onSeat = {
-                    if (!signedIn) go.onNeedSignIn()
-                    else if (Ages.limited) Notice.show("Joining on camera is for people $GROWN_UP and over")
-                    else scope.launch {
-                        if (ui.role == LiveRole.Cohost || mySeat == LiveGuestStatus.Requested) {
-                            val seat = follower.feed.value.me.seatId
-                            if (seat != null && LiveRepository.setGuestStatus(context, seat, LiveGuestStatus.Left)) {
-                                mySeat = LiveGuestStatus.Left
-                                follower.mine { it.copy(me = it.me.copy(seat = LiveGuestStatus.Left)) }
-                                ui = ui.copy(role = LiveRole.Viewer)
-                            } else Notice.show("Couldn't do that. Try again.")
-                        } else {
-                            val seat = LiveRepository.requestSeat(context, current.id)
-                            if (seat != null) {
-                                mySeat = LiveGuestStatus.Requested
-                                follower.mine { it.copy(me = it.me.copy(seat = seat.status, seatId = seat.id)) }
-                                Notice.show("Asked to join")
-                            } else Notice.show("Couldn't ask. Try again.")
-                        }
-                    }
                 },
                 onSafety = { desk = LiveSafetyPage.All; panel = LivePanel.Safety },
                 onMore = { panel = LivePanel.About }
