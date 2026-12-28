@@ -16,6 +16,9 @@ import java.util.UUID
 /** An upload problem with a message that is safe to show to the person. */
 class UploadException(message: String) : Exception(message)
 
+/** What the server gave back. When it said no, [refusal] is its reason in words for people, such as "Try again in 5 minutes." */
+class Answer<T>(val got: T?, val refusal: String? = null)
+
 data class PrivacySettings(
     val privateAccount: Boolean = false,
     val whoCanMessage: String = "everyone",
@@ -96,6 +99,9 @@ object SupabaseApi {
     }
 
     private fun ok(pair: Pair<Int, String>) = pair.first in 200..299
+
+    private fun <T> answer(reply: Pair<Int, String>, read: (String) -> T): Answer<T> =
+        if (ok(reply)) Answer(read(reply.second)) else Answer(null, TrustApi.refusal(reply))
 
     private fun rpc(c: Context, name: String, body: JSONObject, refresh: Boolean = true): Pair<Int, String> {
         if (!refresh) return rest("POST", "rpc/$name", body.toString(), Session.access(c))
@@ -374,8 +380,8 @@ object SupabaseApi {
         runCatching { parsePeople(text).map { it.username }.filter { it.isNotBlank() }.toSet() }.getOrNull()
     }
 
-    suspend fun setFollow(context: Context, other: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
-        ok(rpc(context, "set_follow", JSONObject().put("p_followed", other).put("p_on", on)))
+    suspend fun setFollow(context: Context, other: String, on: Boolean): Answer<Unit> = withContext(Dispatchers.IO) {
+        answer(rpc(context, "set_follow", JSONObject().put("p_followed", other).put("p_on", on))) { }
     }
 
     suspend fun setLike(context: Context, videoUrl: String, on: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -590,22 +596,22 @@ object SupabaseApi {
 
     suspend fun postComment(
         context: Context, videoUrl: String, body: String, parentId: String?, momentMs: Long?
-    ): OrbitComment? = withContext(Dispatchers.IO) {
+    ): Answer<OrbitComment> = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("p_video_url", videoUrl).put("p_body", body)
         if (parentId != null) payload.put("p_parent", parentId) else payload.put("p_parent", JSONObject.NULL)
         if (momentMs != null) payload.put("p_moment_ms", momentMs) else payload.put("p_moment_ms", JSONObject.NULL)
-        val (code, text) = rpc(context, "post_comment", payload)
-        if (code !in 200..299) return@withContext null
-        val o = JSONObject(text)
-        OrbitComment(
-            id = o.getString("id"),
-            handle = deviceHandle(context),
-            text = o.optString("body"),
-            parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
-            momentMs = if (o.isNull("moment_ms")) null else o.optLong("moment_ms"),
-            createdAt = parseTime(o.optString("created_at")),
-            authorId = o.optString("author_id")
-        )
+        answer(rpc(context, "post_comment", payload)) { text ->
+            val o = JSONObject(text)
+            OrbitComment(
+                id = o.getString("id"),
+                handle = deviceHandle(context),
+                text = o.optString("body"),
+                parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
+                momentMs = if (o.isNull("moment_ms")) null else o.optLong("moment_ms"),
+                createdAt = parseTime(o.optString("created_at")),
+                authorId = o.optString("author_id")
+            )
+        }
     }
 
     suspend fun deleteComment(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
@@ -802,10 +808,8 @@ object SupabaseApi {
         }.sortedByDescending { LiveLogic.parseTimeMs(it.lastAt) }
     }
 
-    suspend fun openConversation(context: Context, otherId: String): String? = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "open_conversation", JSONObject().put("p_other", otherId))
-        if (code !in 200..299) return@withContext null
-        text.trim().trim('"')
+    suspend fun openConversation(context: Context, otherId: String): Answer<String> = withContext(Dispatchers.IO) {
+        answer(rpc(context, "open_conversation", JSONObject().put("p_other", otherId))) { it.trim().trim('"') }
     }
 
     suspend fun fetchMessages(context: Context, conversationId: String): List<ChatMessage>? = withContext(Dispatchers.IO) {
@@ -828,11 +832,11 @@ object SupabaseApi {
         }
     }
 
-    suspend fun sendMessage(context: Context, conversationId: String, body: String): ChatMessage? = withContext(Dispatchers.IO) {
-        val (code, text) = rpc(context, "send_message", JSONObject().put("p_conversation", conversationId).put("p_body", body))
-        if (code !in 200..299) return@withContext null
-        val o = JSONObject(text)
-        ChatMessage(o.getString("id"), o.getString("sender_id"), o.optString("body"), o.optString("created_at"), true)
+    suspend fun sendMessage(context: Context, conversationId: String, body: String): Answer<ChatMessage> = withContext(Dispatchers.IO) {
+        answer(rpc(context, "send_message", JSONObject().put("p_conversation", conversationId).put("p_body", body))) { text ->
+            val o = JSONObject(text)
+            ChatMessage(o.getString("id"), o.getString("sender_id"), o.optString("body"), o.optString("created_at"), true)
+        }
     }
 
     suspend fun markConversationRead(context: Context, conversationId: String): Boolean = withContext(Dispatchers.IO) {

@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /** Another person's public page, in the same signature profile language as Your profile. */
@@ -116,6 +118,16 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
         postsReady = true
     }
 
+    // The button changes at once, but the server can still refuse a follow. Then it changes back.
+    LaunchedEffect(handle) {
+        snapshotFlow { handle in state.following }.drop(1).collect { on ->
+            if (!on && followingThem) {
+                followingThem = false
+                followers = (followers - 1).coerceAtLeast(0)
+            }
+        }
+    }
+
     fun share() {
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -141,10 +153,11 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
             asked = true
             state.requested = state.requested + handle.lowercase()
             state.scope?.launch {
-                if (!SupabaseApi.setFollow(context, handle, true)) {
+                val answer = SupabaseApi.setFollow(context, handle, true)
+                if (answer.got == null) {
                     asked = false
                     state.requested = state.requested - handle.lowercase()
-                    Notice.show("Couldn't send your request. Try again.")
+                    Notice.show(answer.refusal ?: "Couldn't send your request. Try again.")
                 }
             }
             return
@@ -167,9 +180,9 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                 Notice.show("Couldn't find that account")
                 return@launch
             }
-            val cid = SupabaseApi.openConversation(context, otherId)
-            if (cid == null) {
-                Notice.show("This person isn't accepting messages from you")
+            val chat = SupabaseApi.openConversation(context, otherId)
+            if (chat.got == null) {
+                Notice.show(chat.refusal ?: "Couldn't open that chat. Try again.")
             } else {
                 state.publicProfileHandle = null
                 state.pendingChatHandle = handle

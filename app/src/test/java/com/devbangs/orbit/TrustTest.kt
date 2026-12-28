@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,5 +92,32 @@ class TrustTest {
         assertEquals(listOf("penalty", "follow_accepted"), rows.map { it.kind })
         assertTrue(rows.first().fromOrbit)
         assertEquals("accepted your follow request", InboxLogic.phrase(rows.last()))
+    }
+
+    @Test
+    fun aRefusalIsToldApartFromABadConnection() {
+        val slow = 400 to """{"code":"P0001","details":null,"hint":null,"message":"You are commenting too fast. Try again in 5 minutes."}"""
+        assertEquals("You are commenting too fast. Try again in 5 minutes.", TrustApi.refusal(slow))
+        listOf(0 to "", 204 to "", 401 to """{"message":"JWT expired"}""", 500 to """{"code":"42P01","message":"relation"}""").forEach { assertNull("$it", TrustApi.refusal(it)) }
+    }
+
+    @Test
+    fun nobodyLooksFollowedWhenTheServerRefused() = runBlocking {
+        val sent = mutableListOf<String>()
+        val limit: suspend (String) -> Answer<Unit> = { sent += it; if (sent.size > 2) Answer(null, "Too fast.") else Answer(Unit) }
+        assertEquals("Too fast." to setOf("c", "d"), followInTurn(listOf("a", "b", "c", "d"), limit))
+        assertEquals("it stops asking", listOf("a", "b", "c"), sent)
+        // Without a connection they stay, and are sent again later.
+        assertNull(followInTurn(listOf("a", "b")) { Answer(null) })
+        assertNull(followInTurn(emptyList(), limit))
+    }
+
+    /** The app has to say what the server says, or a limit looks like a fault. */
+    @Test
+    fun everyLimitedActionShowsTheReason() {
+        mapOf("Comments.kt" to 1, "Inbox.kt" to 2, "PublicProfile.kt" to 2).forEach { (name, times) ->
+            assertEquals(name, times, Regex("Notice\\.show\\(\\w+\\.refusal \\?: ").findAll(source(name)).count())
+        }
+        assertTrue(source("MainActivity.kt").substringAfter("followInTurn(").substringBefore("for (h in remote - following)").contains("state.following.removeAll(left)"))
     }
 }

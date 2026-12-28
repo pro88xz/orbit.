@@ -16,6 +16,15 @@ begin
   begin execute p_sql; exception when others then raise notice 'ok  % (%)', p_what, left(sqlerrm, 60); return; end;
   raise exception 'FAILED: % was allowed', p_what;
 end $$;
+-- Refused, in words that fit the pattern.
+create function t.says(p_sql text, p_like text, p_what text) returns void language plpgsql as $$
+begin
+  begin execute p_sql; exception when others then
+    if sqlerrm not like p_like then raise exception 'FAILED: % said "%"', p_what, sqlerrm; end if;
+    raise notice 'ok  % (%)', p_what, sqlerrm; return;
+  end;
+  raise exception 'FAILED: % was allowed', p_what;
+end $$;
 create function t.id(p text) returns uuid language sql security definer as $$ select id from auth.users where email = p $$;
 create function t.post(p_who text, p_name text, p_vis text default 'public', p_geo text default null) returns uuid language plpgsql security definer as $$
 declare r public.posts; pub boolean := p_vis = 'public';
@@ -205,6 +214,69 @@ select t.be('zed'); select public.appeal_decision((select id from public.my_stan
 select t.be('rev'); select public.review_answer_appeal((select id from public.review_appeals() limit 1), true);
 select t.be('zed'); select public.set_follow('cal', true); select t.ok(public.follow_state(t.id('cal')) = 'following', 'a won appeal ends a suspension');
 
+\echo '— speed limits'
+-- Moves someone's counters back in time, or sets how many they have used.
+select t.be('server');
+create function t.pace(p_who text, p_kind text, p_ago interval default '0', p_burst int default null, p_day int default null) returns void language sql security definer as $$
+  update public.action_pace set burst_from = burst_from - p_ago, day_from = day_from - p_ago,
+         burst_count = coalesce(p_burst, burst_count), day_count = coalesce(p_day, day_count) where user_id = t.id(p_who) and kind = p_kind $$;
+grant execute on function t.pace(text, text, interval, int, int) to public;
+select video_url as near_url from public.posts where id = :'near' \gset
+select format('select public.post_comment(%L, %L)', :'near_url', 'hi') as say \gset
+select t.be('plain');
+do $$ declare u text := (select video_url from public.posts where caption = 'near'); begin for n in 1..20 loop perform public.post_comment(u, 'hi ' || n); end loop; end $$;
+select t.says(:'say', 'You are commenting too fast. Try again in 5 minutes.', 'a 21st comment in five minutes');
+select public.delete_comment(id) from public.comments where author_id = t.id('plain');
+select t.ok(t.count($$select 1 from public.comments where author_id = t.id('plain')$$) = 0, 'comments can still be deleted');
+select t.says(:'say', 'You are commenting too fast.%', 'deleting them all to post more');
+select t.pace('plain', 'comment', '3 minutes 30 seconds'); select t.says(:'say', '%Try again in 2 minutes.', 'trying early doesn''t make the wait longer, and it');
+select t.be('ben'); select public.post_comment(:'near_url', 'me too'); select t.ok(true, 'one person''s limit never touches another');
+select t.be('plain'); select t.pace('plain', 'comment', '2 minutes');
+select public.post_comment(:'near_url', 'back'); select t.ok(true, 'after the wait it works again');
+select t.pace('plain', 'comment', '10 minutes', null, 300); select t.says(:'say', 'You have posted a lot of comments today. Try again in 24 hours.', 'the 301st comment in a day');
+select t.pace('plain', 'comment', '22 hours 45 minutes'); select t.says(:'say', '%Try again in an hour.', 'a day limit with an hour left');
+select t.pace('plain', 'comment', '2 hours'); select public.post_comment(:'near_url', 'new day'); select t.ok(true, 'the next day starts fresh');
+select t.ok(t.raw($$select 1 from public.action_pace where user_id = t.id('plain') and kind = 'comment' and day_count = 1 and burst_count = 1$$) = 1, 'and counts from one');
+
+select public.open_conversation(t.id('ben')) as chat \gset
+select t.pace('plain', 'new_chat', '0', 20);
+select t.ok(public.open_conversation(t.id('ben')) = :'chat', 'opening a chat you already have is never limited');
+select t.says($$select public.open_conversation(t.id('dee'))$$, 'You are starting new chats too fast. Try again in an hour.', 'a 21st new chat in an hour');
+select t.pace('plain', 'new_chat', '2 hours', null, 50);
+select t.says($$select public.open_conversation(t.id('dee'))$$, 'You have started a lot of new chats today. Try again in 22 hours.', 'a 51st new chat in a day');
+do $$ declare c uuid := public.open_conversation(t.id('ben')); begin for n in 1..30 loop perform public.send_message(c, 'hi ' || n); end loop; end $$;
+select t.says(format('select public.send_message(%L, %L)', :'chat', 'x'), 'You are sending messages too fast. Try again in a minute.', 'a 31st message in a minute');
+select t.be('ben'); select public.send_message(:'chat', 'slow down'); select t.ok(true, 'the other person can still answer');
+select t.be('plain'); select t.pace('plain', 'message', '2 minutes', null, 1000);
+select t.says(format('select public.send_message(%L, %L)', :'chat', 'x'), 'You have sent a lot of messages today.%', 'the 1001st message in a day');
+
+do $$ begin for n in 1..15 loop perform public.set_follow('ben', true); perform public.set_follow('ben', false); perform public.set_orbit('ben', 1, true); perform public.set_orbit('ben', 1, false); end loop; end $$;
+select t.says($$select public.set_follow('ben', true)$$, 'You are following people too fast. Try again in 10 minutes.', 'following and unfollowing over and over');
+select t.says($$select public.set_orbit('ben', 1, true)$$, 'You are following people too fast.%', 'getting around it through Your Orbit');
+select t.ok(t.count('select 1 from public.orbit_rings') = 0, 'and nothing is left half done');
+select t.pace('plain', 'follow', '0', 29); select public.set_follow('ben', true);
+select public.set_follow('ben', true); select public.set_orbit('ben', 1, true); select public.set_orbit('ben', 0, true);
+select t.ok(public.follow_state(t.id('ben')) = 'following', 'sending a follow again, or moving a ring, is never limited');
+select public.set_follow('ben', false); select t.ok(public.follow_state(t.id('ben')) = 'none', 'nor is unfollowing');
+select t.be('dee'); update public.user_privacy_settings set private_account = true where user_id = t.id('dee');
+select t.be('plain');
+select t.says($$select public.set_follow('dee', true)$$, 'You are following people too fast.%', 'asking a private account counts too');
+select t.ok(public.follow_state(t.id('dee')) = 'none', 'and a refused request isn''t left waiting');
+select t.pace('plain', 'follow', '11 minutes', null, 200); select t.says($$select public.set_follow('dee', true)$$, 'You have followed a lot of people today.%', 'the 201st follow in a day');
+select t.pace('plain', 'follow', '1 day', null, null); select public.set_follow('dee', true); select public.set_follow('dee', true);
+select t.ok(t.raw($$select 1 from public.action_pace where user_id = t.id('plain') and kind = 'follow' and burst_count = 1$$) = 1, 'asking twice counts once');
+select public.set_follow('dee', false);
+select t.be('dee'); update public.user_privacy_settings set private_account = false where user_id = t.id('dee');
+
+select t.be('server');
+insert into public.reports (reporter_id, subject_id, target_kind, target_id, reason) select t.id('plain'), t.id('dee'), 'comment', gen_random_uuid(), 'scam' from generate_series(1, 30);
+select t.be('plain'); select t.says($$select public.submit_report('person', 'dee', 'scam')$$, 'You have sent a lot of reports today.%', 'a 31st report in a day');
+select t.refused('select * from public.action_pace', 'reading the counters');
+select t.refused('delete from public.action_pace', 'clearing your own counters');
+select t.refused($$select public.assert_pace(t.id('ben'), 'comment')$$, 'using up someone else''s turns');
+select t.be('server'); select t.refused($$select public.assert_pace(t.id('ben'), 'coment')$$, 'a limit nobody set');
+delete from public.reports where reporter_id = t.id('plain'); delete from public.comments where author_id = t.id('plain'); delete from public.conversations where id = :'chat';
+
 \echo '— live'
 select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name, viewer_count, total_reactions) values (t.id('dee'), 'ama', 'r-dee', 900, 900) returning id as dl \gset
 select t.ok((select host_handle = 'dee' and viewer_count = 0 and total_reactions = 0 from public.live_streams where id = :'dl'), 'a live carries its host''s real name and starts from zero');
@@ -247,6 +319,7 @@ select t.be('server');
 select public.purge_account(t.id('ama')); delete from auth.users where email = 'ama';
 select t.ok(not exists (select 1 from public.posts where author_handle = 'ama') and not exists (select 1 from public.follows where 'ama' in (follower_handle, followed_handle))
         and not exists (select 1 from public.conversations where id = :'conv') and not exists (select 1 from public.live_streams where host_handle = 'ama')
+        and not exists (select 1 from public.action_pace a where not exists (select 1 from auth.users u where u.id = a.user_id))
         and not exists (select 1 from public.orbit_profiles where username = 'ama'), 'deleting an account leaves nothing behind');
 select t.ok((select count(*) = 6 from public.orbit_profiles), 'and touches nobody else');
 select t.be('cal'); select public.record_video_view((select video_url from public.posts where author_handle = 'dee' limit 1));
