@@ -129,7 +129,7 @@ class NightMergeTest {
         NightMerge.brighten(p)
         assertEquals("black stays black", dim[0], p[0])
         assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 8.0)
-        assertTrue("the wall comes up, not too far", light(p[700]) in 150.0..166.0)
+        assertTrue("the wall comes up, not too far", light(p[700]) in 138.0..154.0)
         assertTrue("white isn't burnt", (p[995] and 255) in 244..254)
         // Warm stays warm, but brightening must not make it yellower.
         fun warmth(c: Int) = (c shr 16 and 255).toDouble() / (c and 255)
@@ -182,6 +182,7 @@ class NightMergeTest {
         assertEquals(1, Regex("\\.setTargetFrameRate\\(").findAll(quality).count())
         assertTrue(quality.contains("if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)\n            else builder.setTargetFrameRate(pace)"))
         assertTrue(quality.contains("ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY"))
+        assertTrue(quality.contains(".setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)"))
     }
 
     @Test

@@ -383,7 +383,7 @@ private fun CameraCapture(state: OrbitState) {
     }
     // Not while recording: the picture would jump.
     LaunchedEffect(camera, light.dim, recording) {
-        if (!recording) camera?.let { CameraQuality.setBrightness(it, light) }
+        if (!recording) camera?.let { CameraQuality.setBrightness(it, light, isPhoto) }
     }
     LaunchedEffect(flashOn, camera, isPhoto) {
         imageCapture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF

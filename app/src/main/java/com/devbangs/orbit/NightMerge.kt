@@ -336,7 +336,7 @@ internal object NightMerge {
                 red[y * cw + x] = (red[y * cw + x] * keep).roundToInt().toShort()
             }
         }
-        smooth(w, h, light, levels = 4, strength = 1.45f, leave = 0.18f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.25f, 0.7f, 0.4f, 0.1f), known = grain, thin = thin, part = PART)
+        smooth(w, h, light, levels = 4, strength = 1.3f, leave = 0.32f, crisp = if (grain == null) floatArrayOf(0.35f, 0.25f, 0f, 0f) else floatArrayOf(0.25f, 0.7f, 0.4f, 0.1f), known = grain, thin = thin, part = PART)
         val none = FloatArray(5)
         smooth(cw, ch, blue, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
         smooth(cw, ch, red, levels = 5, strength = 2.6f, leave = 0f, crisp = none, thin = thin, part = PART / 2)
@@ -391,7 +391,7 @@ internal object NightMerge {
     }
 
     /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
-    private const val LIFT_TO = 0.62f
+    private const val LIFT_TO = 0.57f
     private const val MOST_LIFT = 1.6f
 
     /**
@@ -408,7 +408,7 @@ internal object NightMerge {
         // Dark places are lifted less. How dark a place is comes from its light, not from each colour on its own:
         // that would leave the blue behind and turn dark skin red.
         val gain = FloatArray(256) { n ->
-            val t = (n / 255f / 0.38f).coerceAtMost(1f)
+            val t = (n / 255f / 0.5f).coerceAtMost(1f)
             1 + (lift - 1) * t * t * (3 - 2 * t)
         }
         fun curve(c: Int, g: Float): Int { val v = c / 255f; return byte(255 * v * g / (1 + (g - 1) * v)) }
