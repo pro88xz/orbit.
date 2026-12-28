@@ -31,6 +31,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] "Coming soon" buttons, the Templates and Text screens and the cover picker removed until they work
 - [x] Drafts keep their own copy of the video, and can be opened, changed, posted and deleted. Phone
 - [x] Zoom button on the camera. Phone
+- [ ] The camera keeps exactly what its preview shows, takes cleaner photos in dim light and films steadier. Built, needs checking on phones. Phone
 - [x] Unread counts can be switched off
 - [x] Uploading no longer asks for the whole gallery
 - [x] Changing one privacy setting can no longer reset the others on a weak signal
