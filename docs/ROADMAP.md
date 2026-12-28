@@ -24,7 +24,8 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch
 - [x] Delete one video for good, with everything attached to it. A reported one waits for its reviewer, 30 days at most. Phone
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
-- [ ] A limit on likes, so liking over and over can't fill someone's notifications
+- [x] A limit on likes and saves, and one notice for each, so liking over and over can't fill someone's notifications. Phone
+- [ ] Links in Orbit's emails open Orbit. Today they lead nowhere, so "Forgot password" can't work and confirming an email is switched off
 - [ ] Originality checked on the server too, not only by the app
 
 ## Stage 3: Nothing that pretends

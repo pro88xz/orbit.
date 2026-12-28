@@ -240,7 +240,9 @@ begin
     ('live_say',  15,      interval '15 seconds', 3000, 'You are commenting too fast.',         'You have sent a lot of live comments today.'),
     ('live_ask',  5,       interval '1 minute',   100,  'You are asking too fast.',             'You have asked a lot of questions today.'),
     ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
-    ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.')
+    ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.'),
+    ('like',      120,     interval '5 minutes',  2000, 'You are liking too fast.',             'You have liked a lot today.'),
+    ('save',      60,      interval '5 minutes',  1000, 'You are saving videos too fast.',      'You have saved a lot of videos today.')
   ) v(kind, burst, every, day, too_fast, too_many) where v.kind = p_kind;
   if not found then raise exception 'There is no limit called %', p_kind; end if;
   insert into public.action_pace as a (user_id, kind) values (p_user, p_kind)
@@ -943,6 +945,9 @@ alter table public.notifications add constraint notifications_kind_ck
   check (kind in ('like', 'comment', 'comment_like', 'orbit', 'follow', 'message', 'save',
                   'follow_request', 'follow_accepted', 'penalty', 'report', 'age'));
 create index if not exists notifications_recipient_idx on public.notifications (recipient_id, created_at desc);
+-- For asking whether someone was already told.
+create index if not exists notifications_once_idx on public.notifications (actor_id, kind, recipient_id)
+  where kind in ('like', 'follow_request');
 create index if not exists notifications_unread_idx on public.notifications (recipient_id) where read_at is null;
 
 create or replace function public.push_notification(
@@ -952,6 +957,10 @@ create or replace function public.push_notification(
 begin
   if p_recipient is null or p_actor is null or p_recipient = p_actor then return; end if;
   if public.blocked_between(p_recipient, p_actor) then return; end if;
+  -- Said once. Liking, unliking and liking again is still one like, and so is asking to follow again.
+  if p_kind in ('like', 'follow_request') and exists (
+    select 1 from public.notifications where recipient_id = p_recipient and actor_id = p_actor and kind = p_kind
+       and post_id is not distinct from p_post) then return; end if;
   insert into public.notifications (recipient_id, actor_id, kind, body, post_id, comment_id, conversation_id)
   values (p_recipient, p_actor, p_kind, left(coalesce(p_body, ''), 180), p_post, p_comment, p_conversation);
 end $$;
@@ -1252,6 +1261,7 @@ begin
     get diagnostics n = row_count;
     if n > 0 then
       update public.posts set like_count = like_count + 1 where id = pid;
+      perform public.assert_pace(me, 'like');
     else
       update public.post_likes set user_id = me where post_id = pid and liker_handle = my_handle and user_id is null;
     end if;
@@ -1272,7 +1282,10 @@ begin
   if p_on then
     insert into public.post_saves (post_id, user_id) values (pid, me) on conflict do nothing;
     get diagnostics n = row_count;
-    if n > 0 then update public.posts set save_count = save_count + 1 where id = pid; end if;
+    if n > 0 then
+      update public.posts set save_count = save_count + 1 where id = pid;
+      perform public.assert_pace(me, 'save');
+    end if;
   else
     delete from public.post_saves where post_id = pid and user_id = me;
     get diagnostics n = row_count;
@@ -1402,7 +1415,10 @@ begin
   if p_on then
     insert into public.comment_likes (comment_id, user_id) values (p_comment, me) on conflict do nothing;
     get diagnostics n = row_count;
-    if n > 0 then update public.comments set like_count = like_count + 1 where id = p_comment; end if;
+    if n > 0 then
+      update public.comments set like_count = like_count + 1 where id = p_comment;
+      perform public.assert_pace(me, 'like');
+    end if;
   else
     delete from public.comment_likes where comment_id = p_comment and user_id = me;
     get diagnostics n = row_count;

@@ -113,12 +113,9 @@ internal object Auth {
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
                 val ok = conn.responseCode in 200..299
                 val json = JSONObject((if (ok) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() })
-                if (!ok) {
-                    val why = listOf("msg", "error_description", "message").map { json.optString(it) }.firstOrNull { it.isNotBlank() }
-                    return@withContext if (why?.contains("Database error") == true) "Orbit couldn't set up your account. Try another username, or try again later." else why ?: "That didn't work. Try again."
-                }
+                if (!ok) return@withContext AuthWords.refusal(json)
                 if (json.optString("access_token").isBlank()) {
-                    return@withContext "Check your email to confirm your account, then sign in."
+                    return@withContext AuthWords.notSignedIn(json)
                 }
                 val user = json.getJSONObject("user")
                 val token = json.getString("access_token")

@@ -392,6 +392,41 @@ select t.ok(t.raw('select 1 from public.deleted_videos') = 0, 'a deleted account
 delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['mak', 'fan']) u);
 delete from public.reports where status = 'open'; delete from auth.users where email = any (array['mak', 'fan']);
 
+\echo '— likes, over and over'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['star', 'keen']) u;
+select t.post('star', 'song') as vid \gset
+select video_url as v from public.posts where id = :'vid' \gset
+create function t.told(p_kind text) returns bigint language sql security definer as $$ select count(*) from public.notifications where recipient_id = t.id('star') and actor_id = t.id('keen') and kind = p_kind $$;
+create function t.likes(p uuid) returns int language sql security definer as $$ select like_count from public.posts where id = p $$;
+grant execute on all functions in schema t to public;
+select t.be('star'); select id as cid from public.post_comment(:'v', 'first', null, 0) \gset
+select t.be('keen');
+do $$ declare v text := (select video_url from public.posts where caption = 'song'); c uuid := (select id from public.comments where body = 'first'); begin
+  for i in 1..30 loop perform public.set_like(v, true); perform public.set_like(v, false); perform public.set_save(v, true); perform public.set_save(v, false); perform public.set_comment_like(c, true); perform public.set_comment_like(c, false); end loop;
+end $$;
+select public.set_like(:'v', true); select public.set_like(:'v', true); select public.set_comment_like(:'cid', true);
+select t.ok(t.told('like') = 1, 'thirty times over is told once');
+select t.ok(t.likes(:'vid') = 1, 'and the count is right');
+do $$ declare v text := (select video_url from public.posts where caption = 'song'); begin for i in 1..58 loop perform public.set_like(v, false); perform public.set_like(v, true); end loop; end $$;
+select public.set_like(:'v', false);
+select t.says(format('select public.set_like(%L, true)', :'v'), 'You are liking too fast. Try again in 5 minutes.', 'a 121st like in five minutes');
+select t.ok(t.likes(:'vid') = 0, 'a refused like isn''t counted');
+select public.set_like(:'v', false); select public.set_comment_like(:'cid', false);
+select t.ok(true, 'taking a like back is never refused');
+select t.be('ben'); select public.set_like(:'v', true);
+select t.ok(t.likes(:'vid') = 1, 'and nobody else is held up');
+select t.be('star'); update public.user_privacy_settings set private_account = true where user_id = t.id('star');
+select t.be('keen'); select public.set_follow('star', true); select public.set_follow('star', false); select public.set_follow('star', true);
+select t.ok(t.told('follow_request') = 1, 'asking to follow again is told once');
+select t.be('star'); select public.answer_follow_request(t.id('keen'), false);
+select t.be('keen'); select public.set_follow('star', true);
+select t.ok(t.told('follow_request') = 1, 'after an answer, a new question is a new one');
+select t.be('server');
+select public.purge_account(t.id(u)) from unnest(array['star', 'keen']) u;
+delete from public.action_pace where user_id = t.id('ben') and kind = 'like';
+delete from storage.objects where name like 'uploads/' || t.id('star') || '/%'; delete from public.deleted_videos; delete from auth.users where email = any (array['star', 'keen']);
+
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
   = '[{"s":0,"e":900,"t":"We open at seven"},{"s":900,"e":5000,"t":"Come hungry"}]', 'captions are tidied and end with the video');
