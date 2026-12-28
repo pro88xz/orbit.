@@ -205,9 +205,9 @@ internal fun OrbitIconButton(
         DiscStyle.Solid -> c.onAccent
         else -> c.ink
     }
-    OrbitTip(label) {
+    OrbitTip(label, modifier) { place ->
         Box(
-            modifier.size(maxOf(disc, OrbitSpace.touch)).noRippleClickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            place.size(maxOf(disc, OrbitSpace.touch)).noRippleClickable(enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.size(disc).clip(CircleShape).background(behind), contentAlignment = Alignment.Center) {

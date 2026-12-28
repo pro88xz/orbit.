@@ -22,8 +22,8 @@ import androidx.compose.ui.unit.dp
  * to nothing, a white one gets the most, and neither shows where it ends.
  */
 internal object Shade {
-    /** The brightest a video may be behind Bone words, from 0 to 1. Bone reads at 3.5:1 there, and at more with the shadow each word has. */
-    const val READS = 0.50f
+    /** The brightest a video may be behind Bone words, from 0 to 1. Bone reads at 3:1 there, and the shadow each word has does the rest. */
+    const val READS = 0.55f
     const val MOST = 1f - READS
     /** A video goes on after its first picture, so a little is always there. */
     const val LEAST = 0.08f
@@ -47,7 +47,7 @@ internal object Shade {
             found[i * DOWN + j] = (0.2126f * (p shr 16 and 255) + 0.7152f * (p shr 8 and 255) + 0.0722f * (p and 255)) / 255f
         }
         found.sort()
-        return found[(found.size * 0.85f).toInt()]
+        return found[(found.size * 0.8f).toInt()]
     }
 
     private const val ACROSS = 24

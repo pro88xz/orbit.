@@ -72,20 +72,24 @@ internal fun Modifier.noRippleCombinedClickable(
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun OrbitTip(label: String, always: Boolean = false, content: @Composable () -> Unit) {
-    if (!always && !orbitWindow.mouse) return content()
-    androidx.compose.material3.TooltipBox(
-        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Below),
-        tooltip = {
-            androidx.compose.material3.Text(
-                label, color = OrbitTheme.colors.onAccent, style = OrbitText.meta,
-                modifier = Modifier.background(OrbitTheme.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)
-            )
-        },
-        state = androidx.compose.material3.rememberTooltipState(),
-        focusable = false,
-        content = content
-    )
+internal fun OrbitTip(label: String, modifier: Modifier = Modifier, always: Boolean = false, content: @Composable (Modifier) -> Unit) {
+    if (!always && !orbitWindow.mouse) return content(modifier)
+    // Where something stands is for whatever is outermost to know, and Google's label puts boxes of its own around the
+    // button. Without this one the search icon lay on the wordmark on every phone that says it has a mouse.
+    androidx.compose.foundation.layout.Box(modifier, propagateMinConstraints = true) {
+        androidx.compose.material3.TooltipBox(
+            positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Below),
+            tooltip = {
+                androidx.compose.material3.Text(
+                    label, color = OrbitTheme.colors.onAccent, style = OrbitText.meta,
+                    modifier = Modifier.background(OrbitTheme.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)
+                )
+            },
+            state = androidx.compose.material3.rememberTooltipState(),
+            focusable = false,
+            content = { content(Modifier) }
+        )
+    }
 }
 
 /** Width / height of the cropped locked-in wordmark, including the Signal i-dot. */

@@ -39,7 +39,7 @@ class HeaderTest {
         assertEquals("a dark video is left alone", Shade.LEAST, plain(Color.rgb(20, 20, 24)), 0.001f)
         assertEquals("a white one gets the most", Shade.MOST, plain(Color.WHITE), 0.01f)
         // The curtain in the picture that started this lost 63 of every 100 parts of its light behind the tabs.
-        assertTrue("a sunlit curtain keeps its colour: ${plain(Color.rgb(190, 152, 98))}", plain(Color.rgb(190, 152, 98)) < 0.22f)
+        assertTrue("a sunlit curtain keeps its colour: ${plain(Color.rgb(190, 152, 98))}", plain(Color.rgb(190, 152, 98)) < 0.14f)
         for (grey in 0..255) assertTrue(grey / 255f * (1 - plain(Color.rgb(grey, grey, grey))) <= Shade.READS + 0.01f)
         assertEquals("nobody knows yet", Shade.UNKNOWN, Shade.over(null), 0f); assertNull(Shade.light(video(9, 16) { _, _ -> }, 0f, 0f, 0f, 0f))
     }

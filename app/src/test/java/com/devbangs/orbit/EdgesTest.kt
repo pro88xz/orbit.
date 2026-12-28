@@ -64,7 +64,8 @@ class EdgesTest {
         step()
     }
 
-    private fun open(page: @Composable () -> Unit) {
+    private fun open(page: @Composable () -> Unit) = open(false, page)
+    private fun open(mouse: Boolean, page: @Composable () -> Unit) {
         app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit()
             .putString("auth_email", "a@b.c").putString("auth_uid", "me").putString("auth_access", "x").putString("handle", "ama.k").putBoolean("has_name", true).putBoolean("onboarded", true).commit()
         if (first) { Sample.pictures(app); Sample.lastTime(app) }
@@ -75,7 +76,7 @@ class EdgesTest {
             view = androidx.compose.ui.platform.ComposeView(a)
             a.setContentView(view)
             view.setContent {
-                CompositionLocalProvider(LocalOrbitWindow provides rememberOrbitWindow(), LocalCommentStage provides remember { CommentStage() }) { Themed(true) { Box(Modifier.fillMaxSize()) { page() } } }
+                CompositionLocalProvider(LocalOrbitWindow provides rememberOrbitWindow().copy(mouse = mouse), LocalCommentStage provides remember { CommentStage() }) { Themed(true) { Box(Modifier.fillMaxSize()) { page() } } }
             }
         }
         first = false
@@ -95,6 +96,16 @@ class EdgesTest {
         for (n in nodes(words)) {
             if (n.boundsInRoot.top < clock - 1) wrong += "$name: \"${n.says()}\" is under the clock"
             if (!typing && !n.scrolls() && n.boundsInRoot.bottom > high - buttons + 1 && n.boundsInRoot.height < high / 3) wrong += "$name: \"${n.says()}\" is under the phone's buttons"
+        }
+        // Two things to tap never lie on each other. A photo and the small mark on it may touch.
+        val taps = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes().filter { it.boundsInRoot.let { b -> b.width > 0 && b.height > 0 && b.height < high / 3 } }
+        for ((i, a) in taps.withIndex()) for (b in taps.drop(i + 1)) {
+            if (generateSequence(a.parent) { it.parent }.any { it.id == b.id } || generateSequence(b.parent) { it.parent }.any { it.id == a.id }) continue
+            val sizes = listOf(a, b).map { it.boundsInRoot.width * it.boundsInRoot.height }
+            // A photo on a cover, or a mark on a photo: something small that is meant to be on something large.
+            if (sizes.max() > sizes.min() * 4) continue
+            val both = a.boundsInRoot.intersect(b.boundsInRoot); if (both.width <= 0 || both.height <= 0) continue
+            if (both.width * both.height > 0.4f * minOf(a.boundsInRoot.let { it.width * it.height }, b.boundsInRoot.let { it.width * it.height })) wrong += "$name: \"${a.says()}\" lies on \"${b.says()}\""
         }
         val picture = rule.onRoot().captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
         Canvas(picture).apply {
@@ -162,6 +173,23 @@ class EdgesTest {
         rule.onNode(hasText("I entered the wrong date")).performClick(); step(); bars(typing = false); look("closed fix"); type("closed fix", "Send")
         open { ClosedAccountScreen(MyAge(null, "child"), {}, {}) }
         rule.onNode(hasText("Delete it now")).performClick(); step(); bars(typing = false); look("closed delete"); type("closed delete", "Delete my account")
+        settle()
+    }
+
+    /** Many phones say they have a mouse when nobody has seen one. Every icon then has a label around it, and has to stay where it was. */
+    @Test
+    fun aMouseMovesNothing() {
+        // Whole buttons: the name of an icon and what takes its tap are two pieces.
+        fun places() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes().filter { it.boundsInRoot.width > 0 }.map { it.says() to it.boundsInRoot }.sortedBy { it.toString() }
+        for ((name, page) in listOf(
+            "home" to shell { tab = 0 }, "friends" to shell { tab = 1 }, "inbox" to shell { tab = 2 }, "you" to shell { tab = 3 }, "player" to shell { profilePlayerPosts = Sample.posts },
+            "settings" to shell { settingsOpen = true }, "search" to shell { searchOpen = true }, "following" to shell { followingListOpen = true }
+        )) {
+            open(mouse = false, page); step(6); val without = places()
+            open(mouse = true, page); step(6); look("$name with a mouse"); val with = places()
+            if (without.isEmpty()) wrong += "$name: nothing to tap was found"
+            for ((what, at) in without) if (with.none { it.first == what && kotlin.math.abs(it.second.left - at.left) < 2 * dp && kotlin.math.abs(it.second.top - at.top) < 2 * dp }) wrong += "$name: \"$what\" moves from $at to ${with.filter { it.first == what }.map { it.second }}"
+        }
         settle()
     }
 
