@@ -169,6 +169,9 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 
 - A button does its job or isn't there. No "coming soon".
 - A switch in Settings changes something. Device switches live in `Comfort`.
+- A page in Settings holds everything about one subject. Never make a page for one switch: put it where it belongs and let search find it. Every switch has one line that says what follows from it.
+- Parts of a page are `SettingsPart`, `SwitchRow`, `GoRow` and `PageRow`. A row that opens the web shows the arrow out of the square.
+- An answer in `HelpCentre` changes together with the feature it is about.
 - Not knowing is said as not knowing. A failed load is never shown as empty, "no results" or "this account was removed", and a guess is never saved.
 - Nothing is made up: no invented suggestions, counts or trends.
 

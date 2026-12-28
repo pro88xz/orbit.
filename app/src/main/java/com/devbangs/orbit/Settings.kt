@@ -473,7 +473,12 @@ internal fun BirthdayPage(age: MyAge, onFix: () -> Unit) {
         }
     }
     SettingsNote(if (age.wanted != null) "You asked to change this to ${age.wanted.words}. A person is looking at it." else "Nobody else on Orbit can see this.")
-    if (age.group != "adult") Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+    if (age.group == "adult") SettingsPart("What it opens for you", "If the date is wrong, correct it. A person may need to look at the change first.") {
+        FactRow(Ph.VideoCameraBold, "Lives", "You can host one, join one on camera, and watch lives for adults only."); Line()
+        FactRow(Ph.EnvelopeSimpleBold, "Messages", "You choose who can write to you, everyone included."); Line()
+        FactRow(Ph.MapPinBold, "Nearby", "You can turn it on in Privacy and safety.")
+    }
+    else Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text("Until you are $GROWN_UP", color = OrbitTheme.colors.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
         TEEN_LIMITS.forEach { LimitLine(it) }
     }
@@ -489,28 +494,26 @@ internal fun PhoneAlerts(p: PrivacySettings, onPrivacy: ((PrivacySettings) -> Pr
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { allowed = Alerts.allowed(context); onPauseOrDispose { } }
     val turnOn = rememberTurnOnAlerts { busy = it }
     val on = Alerts.on && allowed
-    SettingsGroupCard {
-        SettingsToggleRow(if (busy) "Turning on" else "Alerts on this phone", on || busy) {
+    val blocked = Alerts.on && !allowed
+    SettingsPart("Alerts on this phone", "Google delivers alerts to your phone. It is told that something happened and who did it, never what they wrote.") {
+        SwitchRow(
+            if (busy) "Turning on" else "Alerts",
+            if (blocked) "Orbit is blocked in your phone's own notification settings. Turn it on there first." else if (on) "This phone tells you, also when Orbit is closed." else "Nothing reaches this phone while Orbit is closed.",
+            on || busy
+        ) {
             when {
                 busy -> Unit
-                it && Alerts.on && !allowed -> Alerts.systemSettings(context)
+                it && blocked -> Alerts.systemSettings(context)
                 it -> turnOn()
                 else -> Alerts.turnOff(context)
             }
         }
-        if (on) {
-            SettingsDivider()
-            SettingsToggleRow("Messages", p.alertMessages) { v -> onPrivacy { it.copy(alertMessages = v) } }
-            SettingsDivider()
-            SettingsToggleRow("Comments and replies", p.alertComments) { v -> onPrivacy { it.copy(alertComments = v) } }
-            SettingsDivider()
-            SettingsToggleRow("Lives by people you follow", p.alertLives) { v -> onPrivacy { it.copy(alertLives = v) } }
-        }
     }
-    SettingsNote(
-        if (Alerts.on && !allowed) "Orbit is blocked in your phone's own notification settings. Turn it on there first."
-        else "Google delivers alerts to your phone. It is told that something happened and who did it, never what they wrote."
-    )
+    SettingsPart("What to tell you about", "The same on every phone where you turn alerts on.") {
+        SwitchRow("Messages", "When someone writes to you.", p.alertMessages) { v -> onPrivacy { it.copy(alertMessages = v) } }; Line()
+        SwitchRow("Comments and replies", "On your videos, and answers to what you wrote.", p.alertComments) { v -> onPrivacy { it.copy(alertComments = v) } }; Line()
+        SwitchRow("Lives", "When someone you follow goes live, if you can watch it.", p.alertLives) { v -> onPrivacy { it.copy(alertLives = v) } }
+    }
 }
 
 @Composable
@@ -568,19 +571,6 @@ private fun SettingsValueRow(title: String, value: String) {
     ) {
         Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         Text(value, color = c.muted, fontSize = OrbitType.body, style = OrbitType.tabular)
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    val c = OrbitTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).noRippleClickable { onChange(!on) }.padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        Text(if (on) "On" else "Off", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(end = 10.dp))
-        OrbitSwitch(on)
     }
 }
 
@@ -682,7 +672,8 @@ private fun shareOwnProfile(context: Context, handle: String) {
 internal fun formatCacheSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    else -> "${bytes / (1024 * 1024)} MB"
+    bytes < 1024L * 1024 * 1024 -> "${bytes / (1024 * 1024)} MB"
+    else -> "${bytes * 10 / (1024L * 1024 * 1024) / 10.0} GB"
 }
 
 @Composable

@@ -298,7 +298,15 @@ internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () ->
         when {
             items == null && failed -> CenteredState { ErrorState("Couldn't load this", "Check your connection and try again.", onRetry = onRetry) }
             items == null -> SkeletonList("Loading account standing")
-            items.isEmpty() -> EmptyState("All good", "Nothing has been removed and there are no warnings. If that ever changes, you'll see the exact reason here and can ask a person to look again.")
+            items.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = OrbitSpace.xxl)) {
+                EmptyState("All good", "Nothing of yours has been removed and there are no warnings.", icon = Ph.CheckBold)
+                SettingsPart("If that ever changes") {
+                    FactRow(Ph.FileTextBold, "You see it here", "Which rule it was, the reason, and until when if something is paused."); Line()
+                    FactRow(Ph.ScalesBold, "You can ask again", "A person looks once more. We aim to answer within 48 hours."); Line()
+                    FactRow(Ph.UserBold, "Only you know", "Nobody else on Orbit sees your standing.")
+                }
+                SettingsPart("Good to know") { GoRow("Community rules", "What is welcome on Orbit and what isn't", Ph.UsersThreeBold) { Legal.open = true } }
+            }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(items, key = { it.id }) { p ->
                     var writing by remember(p.id) { mutableStateOf(false) }
