@@ -59,7 +59,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Captions typed by the maker, before or after posting, that viewers can switch off. Phone
 
 **3. On top of the editor**
-- [ ] Templates: our own ready-made mixes of look, text and timing. A few good ones, never a fake wall of them
+- [x] Templates: six of our own mixes of look, words and timing, and every text can now come and go at its own time. Phone
 - [ ] Layout: two or three clips on one screen
 
 **4. Needs something first**
