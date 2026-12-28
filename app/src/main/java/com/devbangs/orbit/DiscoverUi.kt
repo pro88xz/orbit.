@@ -51,8 +51,10 @@ private val Line = OrbitBone.copy(alpha = 0.14f)
 private fun reasonIcon(reason: String?): ImageVector = when (reason) {
     "yours", "follow" -> Ph.UserBold
     "new" -> Ph.UserPlusBold
+    "talk" -> Ph.ChatCircleBold
+    "keep" -> Ph.BookmarkSimpleBold
+    "watch", "creator" -> Ph.PlanetBold
     "more" -> Ph.PlusBold
-    "liked" -> Ph.HeartBold
     "again" -> Ph.CheckBold
     "opened" -> Ph.EyeBold
     else -> Ph.SlidersHorizontalBold
@@ -85,6 +87,12 @@ internal fun AiMadeMark(modifier: Modifier = Modifier) = Text(
 @Composable
 internal fun DiscoverMore(state: OrbitState) {
     val context = LocalContext.current
+    // Once the account has said whether Gravity is on for this person.
+    LaunchedEffect(Discover.pulled) {
+        if (!Discover.pulled) return@LaunchedEffect
+        delay(1_500)
+        Gravity.introduce(context) { state.discover.tuning = true }
+    }
     LaunchedEffect(Unit) {
         snapshotFlow { Discover.wantsMore(state) to state.discover.turn }.collectLatest { (wants, _) ->
             if (!wants) return@collectLatest
@@ -114,17 +122,24 @@ internal fun DiscoverSheets(state: OrbitState) {
     val d = state.discover
     val context = LocalContext.current
     d.whyFor?.let { post ->
-        WhySheet(post, mine = post.handle == deviceHandle(context), choices = Discover.choices, onTune = { d.whyFor = null; d.tuning = true },
+        WhySheet(post, mine = post.handle == deviceHandle(context), choices = Discover.choices.let { it.copy(gravity = it.gravity && Auth.email(context) != null) }, onTune = { d.whyFor = null; d.tuning = true },
             onAbout = { d.whyFor = null; d.aboutFor = post }, onClose = { d.whyFor = null }) { say, choice ->
             d.whyFor = null
             Discover.choose(context, state, say, choice)
         }
     }
     d.aboutFor?.let { post -> AboutSheet(state, post) { d.aboutFor = null } }
-    if (d.tuning) YourDiscoverSheet(Discover.choices, onReset = {
-        d.tuning = false
-        Discover.choose(context, state, "Discover starts again", Choice.reset)
-    }, onClose = { d.tuning = false }) { Discover.choose(context, state, null, *it.toTypedArray()) }
+    if (d.tuning) {
+        LaunchedEffect(Unit) { Discover.refresh(context) }
+        YourDiscoverSheet(Discover.choices, Discover.learned.takeIf { Auth.email(context) != null }, onForget = { d.forgetting = true }, onReset = {
+            d.tuning = false
+            Discover.choose(context, state, "Your choices are cleared", Choice.reset)
+        }, onClose = { d.tuning = false }) { Discover.choose(context, state, null, *it.toTypedArray()) }
+    }
+    if (d.forgetting) LiveConfirm(
+        "Forget what Gravity learned?", "It starts from nothing and learns again. Your own choices stay. This can't be undone.", "Forget", "Keep it", destructive = true,
+        onYes = { d.forgetting = false; Discover.choose(context, state, null, Choice.forget); Notice.show("Gravity starts again") }, onNo = { d.forgetting = false }
+    )
 }
 
 @Composable
@@ -134,7 +149,7 @@ internal fun WhySheet(
     val topic = Topic.of(post.topic)
     val level = choices.level(topic)
     Fact(reasonIcon(post.reason), Why.words(post))
-    if (topic != null) Fact(Ph.SquaresFourBold, "${topic.label} is set to ${level.name}")
+    if (topic != null) Fact(Ph.SquaresFourBold, if (level == Level.Normal && choices.gravity) "Gravity decides how much ${topic.label} you see" else "${topic.label} is set to ${level.name}")
     else Fact(Ph.SquaresFourBold, if (mine) "You haven't given it a topic" else "Its maker hasn't given it a topic")
     if (post.aiMade) Fact(Ph.RobotBold, "Its maker marked it as AI-made")
     Rule()
@@ -155,13 +170,27 @@ internal fun WhySheet(
     LiveSheetRow(Ph.SlidersHorizontalBold, "Your Discover", "Every topic in one place", more = true, onClick = onTune)
 }
 
-/** Everything someone chose for Discover, in one place, and the way to take each of it back. */
+/**
+ * Gravity first, for everyone who would rather not set anything up. Under it, everything someone chose and the way to
+ * take each of it back. [learned] is null signed out.
+ */
 @Composable
-internal fun YourDiscoverSheet(choices: DiscoverChoices, onReset: () -> Unit, onClose: () -> Unit, onChoose: (List<Choice>) -> Unit) = LiveSheet("Your Discover", onClose) {
-    Text("Changes start with the next video.", color = Quiet, fontSize = OrbitType.label)
+internal fun YourDiscoverSheet(
+    choices: DiscoverChoices, learned: Learned?, onForget: () -> Unit, onReset: () -> Unit, onClose: () -> Unit, onChoose: (List<Choice>) -> Unit
+) = LiveSheet("Your Discover", onClose) {
+    val gravity = choices.gravity && learned != null
+    var open by remember { mutableStateOf<Topic?>(null) }
+    if (learned == null) {
+        Text("Gravity", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
+        Text("Learns what you like from what you watch. Sign in and it starts.", color = Quiet, fontSize = OrbitType.label)
+    } else {
+        SwitchRow("Gravity", "Learns what you like from what you watch", choices.gravity) { onChoose(listOf(Choice.gravity(it))) }
+        if (gravity) GravityStatus(learned)
+    }
+    Rule()
+    Text(if (gravity) "Or choose yourself. That always wins." else "Choose what you see.", color = Quiet, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
     Topic.entries.forEach { topic ->
-        Text(topic.label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = OrbitSpace.md, bottom = OrbitSpace.xs))
-        LevelRow(topic, choices.level(topic)) { onChoose(listOf(Choice.topic(topic, it))) }
+        TopicRow(topic, choices.level(topic), gravity, open == topic, onOpen = { open = if (open == topic) null else topic }) { onChoose(listOf(Choice.topic(topic, it))) }
     }
     Rule()
     SwitchRow("New creators", "Gives people with few views a regular turn", choices.newCreators) { onChoose(listOf(Choice.newCreators(it))) }
@@ -176,11 +205,46 @@ internal fun YourDiscoverSheet(choices: DiscoverChoices, onReset: () -> Unit, on
         BackRow(if (choices.videos.size == 1) "1 video you hid" else "${choices.videos.size} videos you hid") { onChoose(choices.videos.map { Choice.video(it, false) }) }
     }
     Spacer(Modifier.height(OrbitSpace.lg))
-    if (choices != DiscoverChoices()) LiveButton("Start Discover again", Modifier.fillMaxWidth(), quiet = true, onClick = onReset)
+    if (choices.copy(gravity = true) != DiscoverChoices()) LiveButton("Clear my choices", Modifier.fillMaxWidth(), quiet = true, onClick = onReset)
+    if (gravity) {
+        Spacer(Modifier.height(OrbitSpace.xs))
+        LiveButton("Forget what Gravity learned", Modifier.fillMaxWidth(), quiet = true, onClick = onForget)
+    }
 }
 
+/** What it has learned, said openly. Signal, because it is progress. */
 @Composable
-private fun LevelRow(topic: Topic, chosen: Level, onPick: (Level) -> Unit) {
+private fun GravityStatus(learned: Learned) {
+    val words = when {
+        learned.ready < 100 && learned.pull.isEmpty() -> "Getting to know you. Just watch, comment and share."
+        learned.pull.isEmpty() -> "Nothing stands out yet."
+        else -> "Closest to you: " + learned.pull.map { it.label }.let { if (it.size == 1) it[0] else it.dropLast(1).joinToString(", ") + " and " + it.last() }
+    }
+    if (learned.ready < 100) Box(Modifier.padding(vertical = OrbitSpace.xs).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(Line)) {
+        Box(Modifier.fillMaxWidth(learned.ready.coerceAtLeast(3) / 100f).height(3.dp).background(OrbitSignal))
+    }
+    Text(words, color = OrbitBone, fontSize = OrbitType.label)
+    Text("Comments and shares count most, likes least.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(top = OrbitSpace.xxs))
+}
+
+/** One line for each topic, so a long list stays quick to read. Tapping it opens the four choices. */
+@Composable
+private fun TopicRow(topic: Topic, level: Level, gravity: Boolean, open: Boolean, onOpen: () -> Unit, onPick: (Level) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.Button, onClickLabel = if (open) "Close" else "Change", onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(topic.label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(word(level, gravity), color = when (level) { Level.Never -> OrbitClay; Level.Normal -> Quiet; else -> OrbitBone }, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
+    }
+    if (open) Box(Modifier.padding(bottom = OrbitSpace.sm)) { LevelRow(topic, level, gravity, onPick) }
+}
+
+/** With Gravity on, leaving a topic alone means Gravity looks after it. */
+private fun word(level: Level, gravity: Boolean) = if (level == Level.Normal && gravity) "Gravity" else level.name
+
+@Composable
+private fun LevelRow(topic: Topic, chosen: Level, gravity: Boolean, onPick: (Level) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
         Level.entries.forEach { level ->
             val on = level == chosen
@@ -191,10 +255,10 @@ private fun LevelRow(topic: Topic, chosen: Level, onPick: (Level) -> Unit) {
                     .background(if (on && !off) OrbitBone else Color.Transparent)
                     .border(if (off) 1.5.dp else 1.dp, if (off) OrbitClay else if (on) OrbitBone else Line, RoundedCornerShape(OrbitRadius.pill))
                     .selectable(on, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { if (!on) onPick(level) }
-                    .semantics { contentDescription = "${topic.label}: ${level.name}" },
+                    .semantics { contentDescription = "${topic.label}: ${word(level, gravity)}" },
                 contentAlignment = Alignment.Center
             ) {
-                Text(level.name, color = if (off) OrbitClay else if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(word(level, gravity), color = if (off) OrbitClay else if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }

@@ -14,16 +14,59 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** What a video can be about. The server keeps the same ids, in `known_topic`. Only add to it. */
-internal enum class Topic(val label: String) {
-    Music("Music"), Football("Football"), Cooking("Cooking"), Comedy("Comedy"), Tech("Tech"),
-    Nature("Nature"), Fashion("Fashion"), Faith("Faith"), Learning("Learning"), News("News");
+/**
+ * What a video can be about, and the hashtags that say so. The server keeps the same list, in `known_topic` and
+ * `topic_from_tags`, and DiscoverTest fails when they differ. Only add to it.
+ */
+internal enum class Topic(val label: String, private val tags: String) {
+    Music("Music", "music,musica,song,songs,singer,singing,rap,hiphop,afrobeats,afrobeat,amapiano,gospelmusic,guitar,piano,drums,dj,cover,newmusic"),
+    Football("Football", "football,soccer,futbol,footballer,goal,worldcup,afcon,premierleague,championsleague,freestylefootball,futsal"),
+    Cooking("Food", "cooking,food,foodie,recipe,recipes,cook,chef,baking,kitchen,jollof,streetfood,foodtok"),
+    Comedy("Comedy", "comedy,funny,joke,jokes,skit,skits,prank,standup,laugh,memes,meme"),
+    Tech("Tech", "tech,technology,coding,programming,developer,software,gadgets,android,ai,computer,phones"),
+    Nature("Nature", "nature,ocean,beach,mountains,sunset,sunrise,rain,forest,garden,gardening,farming"),
+    Fashion("Fashion", "fashion,style,outfit,ootd,ankara,streetwear,model,sneakers,tailor,tailoring"),
+    Faith("Faith", "faith,god,jesus,church,christian,gospel,bible,islam,muslim,quran,ramadan,prayer,worship"),
+    Learning("Learning", "learning,learn,education,study,studytips,school,student,teacher,tutorial,howto,math,maths,physics,english,language"),
+    News("News", "news,breaking,breakingnews,politics,currentaffairs"),
+    Sports("Sports", "sports,sport,basketball,boxing,athletics,running,tennis,cricket,rugby,volleyball,wrestling,swimming"),
+    Dance("Dance", "dance,dancer,dancing,choreography,breakdance,dancechallenge,ballet"),
+    Fitness("Fitness", "fitness,gym,workout,training,calisthenics,bodybuilding,yoga,abs"),
+    Gaming("Gaming", "gaming,gamer,games,game,gameplay,fifa,pubg,freefire,cod,codm,fortnite,minecraft,roblox,esports"),
+    Beauty("Beauty", "beauty,makeup,skincare,hair,hairstyle,braids,nails,barber,wig"),
+    Film("Film and TV", "film,movie,movies,cinema,series,anime,nollywood,acting,actor,tv"),
+    Art("Art", "art,artist,drawing,painting,sketch,design,photography,digitalart,animation,sculpture"),
+    Travel("Travel", "travel,traveling,travelling,trip,tourism,explore,adventure,vacation,holiday"),
+    Animals("Animals", "animals,animal,pets,pet,dog,dogs,puppy,cat,cats,kitten,wildlife,birds"),
+    Family("Family", "family,mom,mum,dad,baby,kids,parenting,marriage,wedding,couple,love,relationship,relationships"),
+    Health("Health", "health,wellness,mentalhealth,nutrition,doctor,nurse,healthy"),
+    Business("Business", "business,entrepreneur,smallbusiness,money,finance,hustle,marketing,sidehustle,investing,market"),
+    Cars("Cars", "cars,car,bike,bikes,motorcycle,motorbike,okada,driving,racing,mechanic"),
+    Science("Science", "science,stem,space,astronomy,chemistry,biology,engineering,experiment"),
+    Diy("DIY", "diy,craft,crafts,handmade,woodwork,repair,lifehack,lifehacks,build"),
+    Daily("Daily life", "dailylife,vlog,dayinmylife,lifestyle,minivlog,routine,life"),
+    Motivation("Motivation", "motivation,inspiration,mindset,success,selfimprovement,discipline,quotes,girlpower"),
+    Culture("Culture", "culture,tradition,traditional,heritage,history,africa,african,sierraleone,salone,festival,masquerade");
 
     val id: String get() = name.lowercase()
 
     companion object {
+        /** What a maker chooses to say a video has no topic. */
+        const val NONE = "none"
+        /** These say less than any other hashtag beside them. */
+        const val BROAD = "sports,sport,stem,life,love,africa,african,cover,explore"
+        private val byTag = entries.flatMap { t -> t.tags.split(",").map { it to t } }.toMap()
+        private val broad = BROAD.split(",").toSet()
+        private val hashtag = Regex("#([\\p{L}\\p{N}_]+)")
+
         /** Null for a topic newer than this version of Orbit, which then shows the video as one without a topic. */
         fun of(id: String?): Topic? = entries.firstOrNull { it.id == id }
+
+        /** What a caption's hashtags point to. The server decides in the end, in the same way. */
+        fun fromTags(caption: String): Topic? {
+            val found = hashtag.findAll(caption.lowercase()).map { it.groupValues[1] }.filter { it in byTag }.toList()
+            return (found.firstOrNull { it !in broad } ?: found.firstOrNull())?.let(byTag::get)
+        }
     }
 }
 
@@ -47,16 +90,19 @@ internal data class Choice(val kind: String, val id: String, val value: Int) {
         fun video(id: String, hidden: Boolean) = Choice("video", id, if (hidden) 1 else 0)
         fun aiMade(on: Boolean) = Choice("ai", "", if (on) 1 else 0)
         fun newCreators(on: Boolean) = Choice("new", "", if (on) 1 else 0)
+        fun gravity(on: Boolean) = Choice("gravity", "", if (on) 1 else 0)
         val reset = Choice("reset", "", 1)
+        /** Drops what Gravity learned, and nothing anybody chose. */
+        val forget = Choice("forget", "", 1)
 
         fun list(raw: String?): List<Choice> = runCatching {
             val all = JSONArray(raw ?: "[]")
             List(all.length()) { all.getJSONObject(it).run { Choice(getString("k"), optString("id"), getInt("v")) } }
         }.getOrDefault(emptyList())
 
-        /** What to send. A reset makes everything chosen before it pointless. */
+        /** What to send. A reset makes what was chosen before it pointless, except asking for something to be deleted. */
         fun queue(waiting: List<Choice>, made: List<Choice>): List<Choice> = made.fold(waiting) { all, one ->
-            if (one.kind == "reset") listOf(one) else all.filter { it.about != one.about } + one
+            if (one.kind == "reset") all.filter { it.kind == "forget" || it.kind == "gravity" } + one else all.filter { it.about != one.about } + one
         }
     }
 }
@@ -66,6 +112,8 @@ internal data class DiscoverChoices(
     val topics: Map<String, Level> = emptyMap(),
     val aiMade: Boolean = true,
     val newCreators: Boolean = true,
+    /** Whether Discover learns from what somebody does. Under 18 the server starts it off. */
+    val gravity: Boolean = true,
     val creators: Set<String> = emptySet(),
     val videos: Set<String> = emptySet()
 ) {
@@ -80,6 +128,7 @@ internal data class DiscoverChoices(
         "video" -> copy(videos = if (c.value > 0) videos + c.id else videos - c.id)
         "ai" -> copy(aiMade = c.value > 0)
         "new" -> copy(newCreators = c.value > 0)
+        "gravity" -> copy(gravity = c.value > 0)
         "reset" -> DiscoverChoices()
         else -> this
     }
@@ -93,9 +142,10 @@ internal data class DiscoverChoices(
         (other.videos - videos).forEach { add(Choice("video", it, 1)) }
         if (aiMade != other.aiMade) add(Choice.aiMade(other.aiMade))
         if (newCreators != other.newCreators) add(Choice.newCreators(other.newCreators))
+        if (gravity != other.gravity) add(Choice.gravity(other.gravity))
     }
 
-    fun toJson(): JSONObject = JSONObject().put("ai", aiMade).put("new", newCreators)
+    fun toJson(): JSONObject = JSONObject().put("ai", aiMade).put("new", newCreators).put("gravity", gravity)
         .put("topics", JSONObject().apply { topics.forEach { (id, level) -> put(id, level.value) } })
         .put("creators", JSONArray(creators.toList())).put("videos", JSONArray(videos.toList()))
 
@@ -105,9 +155,16 @@ internal data class DiscoverChoices(
             val levels = o.optJSONObject("topics") ?: JSONObject()
             return DiscoverChoices(
                 levels.keys().asSequence().associateWith { Level.of(levels.optInt(it, 2)) }.filterValues { it != Level.Normal },
-                o.optBoolean("ai", true), o.optBoolean("new", true), set("creators").mapTo(LinkedHashSet()) { it.lowercase() }, set("videos")
+                o.optBoolean("ai", true), o.optBoolean("new", true), o.optBoolean("gravity", true), set("creators").mapTo(LinkedHashSet()) { it.lowercase() }, set("videos")
             )
         }
+    }
+}
+
+/** What Gravity knows so far: how ready it is, from 0 to 100, and the topics that pull most. */
+internal data class Learned(val ready: Int = 0, val pull: List<Topic> = emptyList()) {
+    companion object {
+        fun from(o: JSONObject) = Learned(o.optInt("ready"), o.optJSONArray("pull")?.let { a -> (0 until a.length()).mapNotNull { Topic.of(a.optString(it)) } }.orEmpty())
     }
 }
 
@@ -123,7 +180,10 @@ internal object Why {
             "opened" -> "You opened this video"
             "more" -> topic?.let { "You asked for more $it" }
             "less" -> topic?.let { "A little $it, as you asked" }
-            "liked" -> topic?.let { "You liked another $it video" }
+            "talk" -> topic?.let { "You comment on $it" }
+            "keep" -> topic?.let { "You save or share $it" }
+            "watch" -> topic?.let { "You keep watching $it" }
+            "creator" -> "You keep watching ${post.handle}"
             "topic" -> topic?.let { "Recent in $it" }
             else -> null
         } ?: "One of the latest videos"
@@ -177,6 +237,7 @@ internal class DiscoverState {
     var tuning by mutableStateOf(false)
     var whyFor by mutableStateOf<FeedPost?>(null)
     var aboutFor by mutableStateOf<FeedPost?>(null)
+    var forgetting by mutableStateOf(false)
 }
 
 /**
@@ -191,9 +252,12 @@ internal object Discover {
 
     var choices by mutableStateOf(DiscoverChoices())
         private set
+    var learned by mutableStateOf(Learned())
+        private set
     private var loaded = false
     /** The account's own choices have been read since Orbit was opened. */
-    private var pulled = false
+    var pulled by mutableStateOf(false)
+        private set
     /** This server doesn't keep choices yet. Asking again every few seconds would only cost data. */
     private var unsupported = false
     private val sending = Mutex()
@@ -227,7 +291,9 @@ internal object Discover {
     fun forget(c: Context) {
         prefs(c).edit().remove(CHOICES).remove(WAITING).apply()
         choices = DiscoverChoices()
+        learned = Learned()
         pulled = false
+        Gravity.signedOut(c)
     }
 
     /** Sends what is waiting, or reads the account's choices the first time. True when phone and account agree. */
@@ -246,12 +312,16 @@ internal object Discover {
                 if (Auth.email(c) == null) return false
                 val left = waiting(c).filter { it !in batch }
                 keepWaiting(c, left)
-                if (left.isEmpty() && answer != null) { adopt(c, answer); pulled = true }
+                if (answer != null) learned = answer.learned
+                if (left.isEmpty() && answer != null) { adopt(c, answer.choices); pulled = true }
             }
             if (answer == null && waiting(c).isEmpty()) return false
         }
         @Suppress("UNREACHABLE_CODE") false
     }
+
+    /** Reads the account again, for someone who wants to see what Gravity has learned. */
+    suspend fun refresh(c: Context) { Gravity.flush(c); pulled = false; sync(c) }
 
     /** The first videos. Throws when there is no connection, so an empty Discover always means there is nothing. */
     suspend fun first(c: Context, state: OrbitState): List<FeedPost> {
@@ -323,7 +393,12 @@ internal object Discover {
         val posts = state.posts
         val at = state.discover.at
         record(c, made.toList())
-        if (choices == before) return
+        if (made.any { it.kind == "forget" || (it.kind == "gravity" && it.value == 0) }) { Gravity.forget(c); learned = Learned() }
+        if (choices == before) {
+            // Nothing on this phone changes, but the server still has to be told.
+            state.scope?.launch { sync(c); state.discover.turn++; state.discover.stale = state.discover.more }
+            return
+        }
         // Something the person turns off after opening it by hand goes too.
         state.posts = state.posts.map { if (it.reason == "opened" && before.allows(it) && !choices.allows(it)) it.copy(reason = null) else it }
         tidy(state)

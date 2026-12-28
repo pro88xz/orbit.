@@ -460,7 +460,7 @@ class OrbitState {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
         publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null
         liveRoom = null
-        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null
+        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.forgetting = false
         dropPicked(); draftsOpen = false; createOpen = false
     }
 
@@ -670,6 +670,7 @@ private fun OrbitApp() {
                 if (Auth.email(context) != null && !Net.offline) {
                     SafetySync.flush(context)
                     Discover.sync(context)
+                    Gravity.flush(context)
                     SupabaseApi.unreadCounts(context)?.let { (n, m) -> state.unread = n + m }
                 }
                 kotlinx.coroutines.delay(Net.pause(8000))
@@ -1033,6 +1034,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             SupabaseApi.recordView(context, url, sessionKey)?.let { state.setViews(url, it) }
         }
     }
+    GravityMeter({ shown.getOrNull(pagerState.settledPage).takeIf { pagerState.currentPage == pagerState.settledPage } }, { state.player })
     var menuFor by remember { mutableStateOf<FeedPost?>(null) }
     menuFor?.let { post ->
         PostMenu(context, post.videoUrl, post.id, post.handle, state, captioned = post.captions.isNotEmpty(), onHide = { playback.touch = FeedTouch(); state.posts = state.posts.filter { it.key != post.key } }) { menuFor = null }
@@ -1367,9 +1369,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, text)
             }
-            context.startActivity(
-                android.content.Intent.createChooser(send, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            Gravity.share(context, send, "Share", post.id)
         }
         DockAction(
             icon = Ph.BookmarkSimpleBold,
