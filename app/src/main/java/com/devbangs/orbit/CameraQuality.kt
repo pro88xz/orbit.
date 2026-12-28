@@ -106,6 +106,7 @@ internal object CameraQuality {
     private const val SHOTS = 5
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 0.7f
+    private const val DIM_LIFT_PHOTO = 0.35f
     private const val PATIENCE_MS = 3_000L
     private const val FULL_SIDE = 2160
     private const val SMALL_SIDE = 1440
@@ -177,6 +178,9 @@ internal object CameraQuality {
         .setJpegQuality(95)
         .setResolutionSelector(
             ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                // Many phones keep their full size photos on a second list, because they can't take them 20 times a
+                // second. A Galaxy A17 offers 2.5 megapixels without this.
+                .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
                 .setResolutionFilter { sizes, _ ->
                     val bySize = sizes.sortedByDescending { it.width.toLong() * it.height }
                     offered = bySize.firstOrNull()?.let { "${it.width}x${it.height}" } ?: "none"
@@ -192,13 +196,14 @@ internal object CameraQuality {
         val info = Camera2CameraInfo.from(camera!!.cameraInfo)
         val map = info.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val jpeg = map?.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height }
+        val slow = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height }
         val abilities = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
         val raw = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW in abilities
         val level = info.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
         val chosen = capture.resolutionInfo?.resolution
-        "_t5_${Build.MODEL}_jpeg${jpeg?.width}x${jpeg?.height}_offered${offered}_chose${chosen?.width}x${chosen?.height}_got${given}_level${level}_raw${if (raw) 1 else 0}_night${if (night) 1 else 0}"
+        "_t6_${Build.MODEL}_jpeg${jpeg?.width}x${jpeg?.height}_large${slow?.width}x${slow?.height}_offered${offered}_chose${chosen?.width}x${chosen?.height}_got${given}_level${level}_raw${if (raw) 1 else 0}_night${if (night) 1 else 0}"
             .replace(Regex("[^A-Za-z0-9_-]"), "")
-    }.getOrDefault("_t5_nofacts")
+    }.getOrDefault("_t6_nofacts")
 
     private fun effort(result: TotalCaptureResult): Double? {
         val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
@@ -233,12 +238,12 @@ internal object CameraQuality {
     }
 
     /** Dim scenes get a little more light. Bright ones are left alone, so skies and faces don't wash out. */
-    fun setBrightness(camera: Camera, light: SceneLight) {
+    fun setBrightness(camera: Camera, light: SceneLight, photo: Boolean) {
         val exposure = camera.cameraInfo.exposureState
         if (!exposure.isExposureCompensationSupported) return
         val step = exposure.exposureCompensationStep.toFloat()
         light.step = step
-        val index = if (light.dim && step > 0f) (DIM_LIFT / step).roundToInt().coerceIn(0, maxOf(0, exposure.exposureCompensationRange.upper)) else 0
+        val index = if (light.dim && step > 0f) ((if (photo) DIM_LIFT_PHOTO else DIM_LIFT) / step).roundToInt().coerceIn(0, maxOf(0, exposure.exposureCompensationRange.upper)) else 0
         if (index != exposure.exposureCompensationIndex) camera.cameraControl.setExposureCompensationIndex(index)
     }
 
