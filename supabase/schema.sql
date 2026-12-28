@@ -504,6 +504,16 @@ alter table public.posts add constraint posts_cover_ck check (cover_ms between 0
 -- What is said in the video, with its times, for people to read or switch off: [{"s": from ms, "e": to ms, "t": "words"}, ...].
 -- Only publish_video and set_captions write it, and both go through clean_captions.
 alter table public.posts add column if not exists captions jsonb;
+-- What the video is about, chosen by its maker, and whether they marked it as made with AI. Null means nobody said.
+alter table public.posts add column if not exists topic text;
+alter table public.posts add column if not exists ai_made boolean not null default false;
+-- The topic as Orbit knows it, or null. The app keeps the same list, in Discover.kt. Only add to it: videos and
+-- people's choices use these names.
+create or replace function public.known_topic(p_topic text)
+returns text language sql immutable set search_path = public as $$
+  select t from unnest(array['music', 'football', 'cooking', 'comedy', 'tech', 'nature', 'fashion', 'faith', 'learning', 'news']) t
+   where t = lower(trim(p_topic));
+$$;
 alter table public.posts add column if not exists mime_type text;
 alter table public.posts add column if not exists size_bytes bigint;
 alter table public.posts add column if not exists geohash text;
@@ -751,8 +761,11 @@ begin
   if auth.uid() is null then return false; end if;
   if split_part(p_name, '/', 1) = 'uploads' and split_part(p_name, '/', 2) = auth.uid()::text then return true; end if;
   select id into pid from public.posts where media_key = 'private_videos/' || p_name limit 1;
-  if pid is null then return false; end if;
-  if public.can_view_post(pid) then return true; end if;
+  if pid is null then
+    -- Deleted by its maker while a report was open. Only a reviewer still gets to it.
+    select id into pid from public.deleted_videos where media_key = 'private_videos/' || p_name limit 1;
+    if pid is null then return false; end if;
+  elsif public.can_view_post(pid) then return true; end if;
   -- A reviewer may open a video someone has reported, or whose removal is being appealed, and no other.
   return public.is_staff() and (
     exists (select 1 from public.reports where target_kind = 'video' and target_id = pid)
@@ -1371,6 +1384,21 @@ begin
      limit greatest(1, least(coalesce(p_limit, 40), 50));
 end $$;
 
+-- Says what a video is about after it was posted, and whether it is AI-made. Its maker's only.
+create or replace function public.set_post_about(p_post uuid, p_topic text, p_ai_made boolean)
+returns public.posts language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); row public.posts;
+begin
+  if me is null then raise exception 'Sign in to manage your videos'; end if;
+  perform public.assert_not_suspended(me);
+  if p_topic is not null and public.known_topic(p_topic) is null then raise exception 'That topic isn''t on Orbit'; end if;
+  update public.posts set topic = public.known_topic(p_topic), ai_made = coalesce(p_ai_made, ai_made)
+   where id = p_post and author_id = me
+   returning * into row;
+  if row.id is null then raise exception 'You can only change your own videos'; end if;
+  return row;
+end $$;
+
 -- Owner-only publishing history. Includes draft, processing, published and removed.
 create or replace function public.your_orbit_posts(p_limit int default 50)
 returns setof public.posts language plpgsql stable security definer set search_path = public as $$
@@ -1637,6 +1665,7 @@ end $$;
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text);
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text);
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int);
+drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb);
 create or replace function public.publish_video(
   p_author uuid,
   p_caption text,
@@ -1652,7 +1681,9 @@ create or replace function public.publish_video(
   p_region text default null,
   p_visibility text default 'public',
   p_cover_ms int default null,
-  p_captions jsonb default null
+  p_captions jsonb default null,
+  p_topic text default null,
+  p_ai_made boolean default false
 ) returns public.posts language plpgsql security definer set search_path = public as $$
 declare handle text; row public.posts; geo text; priv public.user_privacy_settings; vis text;
 begin
@@ -1689,18 +1720,252 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms, captions
+    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms, captions, topic, ai_made
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
     'published', 'published', vis, true, true, 'edge',
     -- A moment the video doesn't have falls back to its opening. It is never a reason to refuse the video.
     case when p_cover_ms between 0 and p_duration_ms then p_cover_ms end,
-    public.clean_captions(p_captions, p_duration_ms)
+    public.clean_captions(p_captions, p_duration_ms),
+    -- The same goes for a topic this server doesn't know, from an app newer than it.
+    public.known_topic(p_topic), coalesce(p_ai_made, false)
   ) returning * into row;
   if geo is not null then
     insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
   end if;
   return row;
+end $$;
+
+-- ───────────── Discover ─────────────
+-- What each person asked Discover for. Nobody else can read it, not even the creators they turned off.
+
+create table if not exists public.discover_settings (
+  user_id      uuid primary key references public.orbit_profiles(id) on delete cascade,
+  ai_made      boolean not null default true,
+  new_creators boolean not null default true
+);
+-- Only what differs from Normal. 0 Never, 1 Less, 3 More.
+create table if not exists public.discover_topics (
+  user_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  topic   text not null,
+  level   smallint not null check (level in (0, 1, 3)),
+  primary key (user_id, topic)
+);
+create table if not exists public.discover_hidden_creators (
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  creator_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (user_id, creator_id)
+);
+create index if not exists discover_hidden_creators_creator_idx on public.discover_hidden_creators (creator_id);
+create table if not exists public.discover_hidden_videos (
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  post_id    uuid not null references public.posts(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (user_id, post_id)
+);
+create index if not exists discover_hidden_videos_post_idx on public.discover_hidden_videos (post_id);
+
+-- An id sent by a phone, or null when it isn't one.
+create or replace function public.uuid_or_null(p text)
+returns uuid language sql immutable set search_path = public as $$
+  select case when p ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then p::uuid end;
+$$;
+
+-- Everything the caller chose, in the shape the app keeps on the phone. A name is only given for people still here.
+create or replace function public.my_discover()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid(); s public.discover_settings;
+begin
+  if me is null then raise exception 'Sign in to keep your Discover choices'; end if;
+  select * into s from public.discover_settings where user_id = me;
+  return jsonb_build_object(
+    'ai', coalesce(s.ai_made, true),
+    'new', coalesce(s.new_creators, true),
+    'topics', coalesce((select jsonb_object_agg(topic, level) from public.discover_topics where user_id = me), '{}'),
+    'creators', coalesce((select jsonb_agg(p.username order by h.created_at desc) from public.discover_hidden_creators h
+                           join public.orbit_profiles p on p.id = h.creator_id where h.user_id = me), '[]'),
+    'videos', coalesce((select jsonb_agg(post_id order by created_at desc) from public.discover_hidden_videos where user_id = me), '[]'));
+end $$;
+
+-- Applies choices in the order they were made, so a phone that was offline can send all of them at once, and sending
+-- them twice changes nothing. One that no longer means anything, such as a deleted video, is passed over: it must
+-- never hold up the ones behind it.
+--   {"k":"topic","id":"music","v":0..3}  {"k":"creator","id":"name","v":0|1}  {"k":"video","id":"…","v":0|1}
+--   {"k":"ai","v":0|1}  {"k":"new","v":0|1}  {"k":"reset"}
+create or replace function public.discover_choose(p_choices jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); c jsonb; kind text; key text; v int; who uuid;
+begin
+  if me is null then raise exception 'Sign in to keep your Discover choices'; end if;
+  if jsonb_typeof(p_choices) is distinct from 'array' or jsonb_array_length(p_choices) > 200 then raise exception 'Those choices could not be read'; end if;
+  -- One phone at a time, so two phones never leave half of each.
+  insert into public.discover_settings (user_id) values (me) on conflict do nothing;
+  perform 1 from public.discover_settings where user_id = me for update;
+  for c in select value from jsonb_array_elements(p_choices) loop
+    kind := c->>'k'; key := c->>'id';
+    v := case when c->>'v' ~ '^[0-3]$' then (c->>'v')::int end;
+    if kind = 'reset' then
+      delete from public.discover_topics where user_id = me;
+      delete from public.discover_hidden_creators where user_id = me;
+      delete from public.discover_hidden_videos where user_id = me;
+      update public.discover_settings set ai_made = true, new_creators = true where user_id = me;
+    elsif v is null then continue;
+    elsif kind = 'ai' then update public.discover_settings set ai_made = v > 0 where user_id = me;
+    elsif kind = 'new' then update public.discover_settings set new_creators = v > 0 where user_id = me;
+    elsif kind = 'topic' and public.known_topic(key) is not null then
+      if v = 2 then delete from public.discover_topics where user_id = me and topic = key;
+      else insert into public.discover_topics values (me, key, v) on conflict (user_id, topic) do update set level = excluded.level;
+      end if;
+    elsif kind = 'creator' then
+      who := public.id_of_handle(key);
+      if who is null or who = me then continue; end if;
+      if v = 0 then delete from public.discover_hidden_creators where user_id = me and creator_id = who;
+      else insert into public.discover_hidden_creators (user_id, creator_id) values (me, who) on conflict do nothing;
+      end if;
+    elsif kind = 'video' then
+      who := public.uuid_or_null(key);
+      if v = 0 then delete from public.discover_hidden_videos where user_id = me and post_id = who;
+      elsif exists (select 1 from public.posts where id = who) then
+        insert into public.discover_hidden_videos (user_id, post_id) values (me, who) on conflict do nothing;
+      end if;
+    end if;
+  end loop;
+  -- Far more than anyone chooses by hand. The oldest go first.
+  delete from public.discover_hidden_creators h where h.user_id = me and h.creator_id in
+    (select creator_id from public.discover_hidden_creators where user_id = me order by created_at desc offset 1000);
+  delete from public.discover_hidden_videos h where h.user_id = me and h.post_id in
+    (select post_id from public.discover_hidden_videos where user_id = me order by created_at desc offset 2000);
+  return public.my_discover();
+end $$;
+
+-- The next videos for Discover, each with the reason it was picked. The reason is what the picking really used, never
+-- a guess made afterwards.
+--   p_seen     what the phone already has, in order. It says what comes next, so nothing is kept between calls.
+--   p_choices  the choices of someone signed out, in the shape of my_discover(). An account's own are used instead.
+--   p_session  what record_video_view was given by someone signed out.
+-- How it picks:
+--   1. What was turned off is removed first: topics on Never, creators, single videos, and AI-made when that is off.
+--   2. Videos they haven't watched come before ones they have.
+--   3. Topics take turns by level: Less 1, Normal 3, More 7, and 4 for a topic they liked something in this month.
+--      Never the same topic twice in a row while another is waiting. Videos without a topic share one turn.
+--   4. Every fifth place goes to a new creator, unless that is off.
+--   5. Inside a topic the newest goes first, and someone they follow counts as three days newer.
+create or replace function public.discover_feed(p_limit int default 12, p_seen uuid[] default '{}', p_choices jsonb default null, p_session text default null)
+returns table (post public.posts, reason text) language plpgsql stable security definer set search_path = public as $$
+declare
+  me uuid := auth.uid(); ch jsonb; ai boolean; fresh_on boolean; seen uuid[] := coalesce(p_seen, '{}'); n int;
+  never text[]; no_creators uuid[]; no_videos uuid[];
+  ids uuid[]; authors uuid[]; grps int[]; tiers int[]; fresh boolean[]; follows boolean[]; used boolean[];
+  names text[]; weights numeric[]; liked boolean[]; credit numeric[]; waiting boolean[];
+  last_grp int; last_author uuid; tier int; total numeric; turn boolean; g int; best int; pick int; i int; k int; cnt int;
+begin
+  n := greatest(1, least(coalesce(p_limit, 12), 30));
+  if cardinality(seen) > 1000 then seen := seen[cardinality(seen) - 999:]; end if;
+  if me is not null then ch := public.my_discover();
+  elsif jsonb_typeof(p_choices) = 'object' and pg_column_size(p_choices) < 200000 then ch := p_choices;
+  else ch := '{}'; end if;
+  ai := coalesce(ch->>'ai', 'true') <> 'false';
+  fresh_on := coalesce(ch->>'new', 'true') <> 'false';
+  never := array(select key from jsonb_each_text(case when jsonb_typeof(ch->'topics') = 'object' then ch->'topics' else '{}' end) where value = '0');
+  if me is not null then
+    no_creators := array(select creator_id from public.discover_hidden_creators where user_id = me);
+    no_videos := array(select post_id from public.discover_hidden_videos where user_id = me);
+  else
+    no_creators := array(select id from public.orbit_profiles where lower(username) in
+      (select lower(x) from jsonb_array_elements_text(case when jsonb_typeof(ch->'creators') = 'array' then ch->'creators' else '[]' end) x));
+    no_videos := array(select public.uuid_or_null(x) from jsonb_array_elements_text(case when jsonb_typeof(ch->'videos') = 'array' then ch->'videos' else '[]' end) x
+      where public.uuid_or_null(x) is not null);
+  end if;
+
+  -- Everything that could come next, best first inside each topic. Watched ones are looked for separately, so
+  -- somebody who watches a lot still reaches what they haven't seen further back.
+  with allowed as not materialized (
+    select p.id, p.author_id, p.topic, p.created_at,
+           exists (select 1 from public.video_views v where v.post_id = p.id
+             and case when me is not null then v.viewer_id = me else v.viewer_id is null and v.session_key = p_session end) as watched
+      from public.posts p
+     where p.status = 'published' and p.moderation_status = 'published' and coalesce(p.visibility, 'public') = 'public'
+       and (ai or not p.ai_made)
+       and (p.topic is null or p.topic <> all (never))
+       and (p.author_id is null or p.author_id <> all (no_creators))
+       and p.id <> all (no_videos) and p.id <> all (seen)
+  ), open as materialized (
+    (select * from allowed where not watched order by created_at desc limit 600)
+    union all
+    (select * from allowed where watched order by created_at desc limit 200)
+  ), who as materialized (
+    select a.author_id, public.can_view_author(a.author_id) as ok, public.is_following(me, a.author_id) as followed,
+           -- New: first posted in the last 60 days, and all their videos together have fewer than 500 views.
+           coalesce(me <> a.author_id, true) and a.author_id is not null and (select min(q.created_at) > now() - interval '60 days' and sum(q.view_count) < 500
+              from public.posts q where q.author_id = a.author_id and q.status = 'published') as is_new
+      from (select distinct author_id from open) a
+  ), ranked as (
+    select o.id, o.author_id, coalesce(o.topic, '') as topic, w.is_new, w.followed,
+           case when o.watched then 1 else 0 end as tier,
+           o.created_at + case when w.followed then interval '3 days' else interval '0' end as at
+      from open o join who w on w.author_id is not distinct from o.author_id where w.ok
+  ), topics as (
+    select topic, row_number() over (order by max(at) desc, topic)::int as g from ranked group by topic
+  )
+  select array_agg(r.id order by r.at desc, r.id), array_agg(r.author_id order by r.at desc, r.id), array_agg(t.g order by r.at desc, r.id),
+         array_agg(r.tier order by r.at desc, r.id), array_agg(coalesce(r.is_new, false) order by r.at desc, r.id),
+         array_agg(coalesce(r.followed, false) order by r.at desc, r.id), array_agg(false),
+         (select array_agg(topic order by topics.g) from topics)
+    into ids, authors, grps, tiers, fresh, follows, used, names
+    from ranked r join topics t on t.topic = r.topic;
+  if ids is null then return; end if;
+
+  liked := array(select me is not null and x.topic <> '' and exists (select 1 from public.post_likes l join public.posts p on p.id = l.post_id
+      where l.user_id = me and p.topic = x.topic and p.author_id is distinct from me and l.created_at > now() - interval '30 days')
+    from unnest(names) with ordinality x(topic, g) order by x.g);
+  weights := array(select case coalesce(ch->'topics'->>x.topic, '2') when '1' then 1 when '3' then 7 else case when liked[x.g] then 4 else 3 end end
+    from unnest(names) with ordinality x(topic, g) order by x.g);
+  -- Picks up the turns where the last page left them, or a topic on Less would never reach its turn. Held within one
+  -- round, so a topic that has just been turned up doesn't then fill the whole feed.
+  select sum(w) into total from unnest(weights) w;
+  credit := array(select greatest(-total, least(total, weights[x.g] * cardinality(seen) - total * (select count(*) from public.posts p where p.id = any (seen) and coalesce(p.topic, '') = x.topic)))
+    from unnest(names) with ordinality x(topic, g) order by x.g);
+  select array_position(names, coalesce(p.topic, '')), p.author_id into last_grp, last_author from public.posts p where p.id = seen[cardinality(seen)];
+
+  for k in 0 .. n - 1 loop
+    select min(u.t) into tier from unnest(tiers, used) u(t, done) where not u.done;
+    exit when tier is null;
+    turn := fresh_on and (cardinality(seen) + k) % 5 = 3 and exists (select 1 from unnest(tiers, used, fresh) u(t, done, f) where not u.done and u.t = tier and u.f);
+    waiting := array_fill(false, array[cardinality(names)]);
+    for i in 1 .. cardinality(ids) loop
+      if not used[i] and tiers[i] = tier and (not turn or fresh[i]) then waiting[grps[i]] := true; end if;
+    end loop;
+    select count(*) filter (where w), sum(weights[o]) filter (where w) into cnt, total from unnest(waiting) with ordinality u(w, o);
+    best := null;
+    for g in 1 .. cardinality(names) loop
+      if not waiting[g] then continue; end if;
+      credit[g] := credit[g] + weights[g];
+      if g = last_grp and names[g] <> '' and cnt > 1 then continue; end if;
+      if best is null or credit[g] > credit[best] then best := g; end if;
+    end loop;
+    credit[best] := credit[best] - total;
+    -- The best one by somebody else than the last, or simply the best.
+    pick := null;
+    for i in 1 .. cardinality(ids) loop
+      if used[i] or tiers[i] <> tier or grps[i] <> best or (turn and not fresh[i]) then continue; end if;
+      if pick is null then pick := i; end if;
+      if authors[i] is distinct from last_author then pick := i; exit; end if;
+    end loop;
+    used[pick] := true; last_grp := best; last_author := authors[pick];
+    select p.* into post from public.posts p where p.id = ids[pick];
+    reason := case
+      when me = authors[pick] then 'yours'
+      when tier = 1 then 'again'
+      when turn then 'new'
+      when weights[best] = 7 then 'more'
+      when follows[pick] then 'follow'
+      when weights[best] = 1 then 'less'
+      when liked[best] then 'liked'
+      when names[best] <> '' then 'topic'
+      else 'latest' end;
+    return next;
+  end loop;
 end $$;
 
 -- ───────────── Trust RPCs ─────────────
@@ -1879,13 +2144,14 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_staff() then raise exception 'Reviewers only'; end if;
   return query
-    select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(p.video_url),
+    select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(coalesce(p.video_url, d.video_url)),
            array_agg(distinct r.reason), array_remove(array_agg(distinct nullif(r.details, '')), null),
            count(*)::int, min(r.created_at),
            (select count(*)::int from public.moderation_actions m where m.subject_id = r.subject_id and m.action <> 'age' and m.appeal_status is distinct from 'overturned')
       from public.reports r
       left join public.orbit_profiles u on u.id = r.subject_id
       left join public.posts p on r.target_kind = 'video' and p.id = r.target_id
+      left join public.deleted_videos d on r.target_kind = 'video' and d.id = r.target_id
      where r.status = 'open'
      group by r.target_kind, r.target_id, r.subject_id
      order by exists (select 1 from public.live_streams s where r.target_kind = 'live' and s.id = r.target_id and s.status = 'live') desc, -- it can only be seen while it lasts
@@ -1943,10 +2209,11 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_staff() then raise exception 'Reviewers only'; end if;
   return query
-    select m.id, u.username, m.target_kind, m.action, m.rule, m.note, m.snapshot, p.video_url, m.until_at, m.appeal, m.appealed_at
+    select m.id, u.username, m.target_kind, m.action, m.rule, m.note, m.snapshot, coalesce(p.video_url, d.video_url), m.until_at, m.appeal, m.appealed_at
       from public.moderation_actions m
       left join public.orbit_profiles u on u.id = m.subject_id
       left join public.posts p on m.target_kind = 'video' and p.id = m.target_id
+      left join public.deleted_videos d on m.target_kind = 'video' and d.id = m.target_id
      where m.appeal_status = 'open' order by m.appealed_at limit greatest(1, least(coalesce(p_limit, 50), 100));
 end $$;
 
@@ -2013,6 +2280,88 @@ begin
   return true;
 end $$;
 
+-- ───────────── Deleting a video ─────────────
+
+-- The video is gone from posts, with everything that hung on it, the moment its maker deletes it. All that is left is this
+-- row, which is only here to remove the file. A reported one waits out of everyone's reach until a reviewer has decided.
+create table if not exists public.deleted_videos (
+  id         uuid primary key,       -- the video's own id, which reports remember
+  author_id  uuid not null references public.orbit_profiles(id) on delete cascade,
+  video_url  text not null,
+  media_key  text generated always as (substring(video_url from '/storage/v1/object/(?:public|authenticated)/(.+)$')) stored,
+  deleted_at timestamptz not null default now(),
+  erased_at  timestamptz
+);
+create index if not exists deleted_videos_author_idx on public.deleted_videos (author_id);
+alter table public.deleted_videos enable row level security;
+revoke all on public.deleted_videos from anon, authenticated, public;
+
+create or replace function public.delete_post(p_post uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.posts;
+begin
+  if me is null then raise exception 'Sign in to delete a video'; end if;
+  select * into p from public.posts where id = p_post and author_id = me for update;
+  if p.id is null then
+    -- Asked twice, because the first answer got lost on the way.
+    if exists (select 1 from public.deleted_videos where id = p_post and author_id = me) then return; end if;
+    raise exception 'You can only delete your own videos';
+  end if;
+  update public.orbit_profiles set pinned = array_remove(pinned, p.video_url) where id = me and p.video_url = any(pinned);
+  insert into public.deleted_videos (id, author_id, video_url) values (p.id, me, p.video_url) on conflict (id) do nothing;
+  delete from public.posts where id = p.id;
+end $$;
+
+-- Deleting must not be a way to hide something from a reviewer. It can't be a way to keep a file for ever either.
+create or replace function public.video_is_held(d public.deleted_videos)
+returns boolean language sql stable set search_path = public as $$
+  select d.deleted_at > now() - interval '30 days' and (
+    exists (select 1 from public.reports r where r.target_kind = 'video' and r.target_id = d.id and r.status = 'open')
+    or exists (select 1 from public.moderation_actions m where m.target_kind = 'video' and m.target_id = d.id and m.appeal_status = 'open'));
+$$;
+
+-- Each file is removed twice, ten minutes apart. It may have been on its way between the two folders the first time.
+create or replace function public.videos_to_erase(p_limit int default 20)
+returns table (id uuid, media_key text, held boolean) language sql stable security definer set search_path = public as $$
+  select d.id, d.media_key, public.video_is_held(d) from public.deleted_videos d
+   where d.media_key ~ '^(videos|private_videos)/uploads/'
+     and case when public.video_is_held(d) then d.media_key like 'videos/%'
+              else d.erased_at is null or d.erased_at < now() - interval '10 minutes' end
+     and not exists (select 1 from public.posts p where p.media_key = d.media_key)
+   order by d.deleted_at limit greatest(1, least(coalesce(p_limit, 20), 50));
+$$;
+
+create or replace function public.video_erased(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.deleted_videos where id = p_id and erased_at is not null;
+  if not found then update public.deleted_videos set erased_at = now() where id = p_id; end if;
+end $$;
+
+create or replace function public.held_video_moved(p_id uuid, p_url text)
+returns void language sql security definer set search_path = public as $$
+  update public.deleted_videos set video_url = p_url where id = p_id;
+$$;
+
+create or replace function public.nudge_erasing()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.videos_to_erase(1)) and to_regnamespace('net') is not null then
+    execute $q$ select net.http_post(url := 'https://yfdofrwksaimftitgzkb.supabase.co/functions/v1/erase-videos', body := '{}'::jsonb) $q$;
+  end if;
+end $$;
+create or replace function public.erase_soon()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform public.nudge_erasing();
+  return null;
+exception when others then
+  raise warning 'erasing was not nudged: %', sqlerrm;
+  return null;
+end $$;
+drop trigger if exists deleted_videos_erase on public.deleted_videos;
+create trigger deleted_videos_erase after insert on public.deleted_videos for each statement execute function public.erase_soon();
+
 -- Deleting an account. The orbit-delete-account Edge Function removes the files, calls this, then removes the login.
 
 create or replace function public.purge_account(p_user uuid)
@@ -2077,6 +2426,11 @@ alter table public.reports enable row level security;
 alter table public.moderation_actions enable row level security;
 alter table public.post_places enable row level security;
 alter table public.action_pace enable row level security;
+-- No policies on these: a person's choices are read and changed only through my_discover and discover_choose.
+alter table public.discover_settings enable row level security;
+alter table public.discover_topics enable row level security;
+alter table public.discover_hidden_creators enable row level security;
+alter table public.discover_hidden_videos enable row level security;
 
 -- Profiles: names, photos and bios are public, as Settings says. A private account hides its videos.
 -- People who blocked each other don't see each other at all.
@@ -2188,6 +2542,7 @@ revoke all on public.reports from anon, authenticated, public;
 revoke all on public.moderation_actions from anon, authenticated, public;
 revoke all on public.post_places from anon, authenticated, public;
 revoke all on public.action_pace from anon, authenticated, public;
+revoke all on public.discover_settings, public.discover_topics, public.discover_hidden_creators, public.discover_hidden_videos from anon, authenticated, public;
 
 grant select (id, username, display_name, bio, link, avatar_url, cover_url, pinned, username_claimed, created_at)
   on public.orbit_profiles to anon, authenticated;
@@ -2237,7 +2592,7 @@ revoke all on function public.mark_notifications_read(uuid[]) from public;
 revoke all on function public.unread_counts() from public;
 revoke all on function public.profile_counts(text) from public;
 revoke all on function public.profile_stats(text) from public;
-revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb) from public;
+revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb, text, boolean) from public;
 revoke all on function public.clean_captions(jsonb, int) from public, anon, authenticated;
 revoke all on function public.set_captions(uuid, jsonb) from public, anon;
 revoke all on function public.can_view_visibility(uuid) from public;
@@ -2270,8 +2625,11 @@ grant execute on function public.profile_counts(text) to anon, authenticated;
 grant execute on function public.profile_stats(text) to anon, authenticated;
 revoke all on function public.public_profile(text) from public;
 grant execute on function public.public_profile(text) to anon, authenticated;
-grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb) to service_role;
+grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb, text, boolean) to service_role;
 grant execute on function public.set_captions(uuid, jsonb) to authenticated;
+-- Discover works signed out too.
+revoke all on function public.discover_feed(int, uuid[], jsonb, text) from public;
+grant execute on function public.discover_feed(int, uuid[], jsonb, text) to anon, authenticated;
 
 -- Postgres lets everyone call a new function unless told otherwise. These work inside the server only.
 -- push_notification used to be open, so anyone could write a notification to anyone.
@@ -2284,11 +2642,11 @@ begin
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
-    'accounts_to_close(int)', 'nudge_closing()'
+    'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)'] loop
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array[
@@ -2296,7 +2654,8 @@ begin
     'answer_follow_request(uuid,boolean)', 'remove_follower(uuid)', 'submit_report(text,text,text,text)',
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
     'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
-    'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)'
+    'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)',
+    'my_discover()', 'discover_choose(jsonb)', 'set_post_about(uuid,text,boolean)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -3363,6 +3722,7 @@ do $$ begin
   create extension if not exists pg_cron;
   perform cron.schedule('orbit-live-sweep', '* * * * *', 'select public.live_sweep()');
   perform cron.schedule('orbit-close-accounts', '17 3 * * *', 'select public.nudge_closing()');
+  perform cron.schedule('orbit-erase-videos', '*/10 * * * *', 'select public.nudge_erasing()');
 exception when others then raise notice 'pg_cron is not available: %', sqlerrm; end $$;
 
 grant select on public.live_clock to service_role;

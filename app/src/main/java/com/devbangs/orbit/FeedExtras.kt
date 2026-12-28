@@ -176,9 +176,20 @@ internal fun SeekBar(
 @Composable
 internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, handle: String, state: OrbitState, captioned: Boolean, onHide: () -> Unit, onDismiss: () -> Unit) {
     var pending by remember { mutableStateOf<SafetyAction?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    val mine = handle == deviceHandle(context)
+    val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
+    /** [asks] is for the ones that ask first. Closing the menu would take the question away with it. */
     @Composable
-    fun Item(label: String, action: () -> Unit) =
-        TextButton(onClick = { onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = OrbitBone) }
+    fun Item(label: String, asks: Boolean = false, danger: Boolean = false, action: () -> Unit) =
+        TextButton(onClick = { if (!asks) onDismiss(); action() }, modifier = Modifier.fillMaxWidth()) { Text(label, color = if (danger) OrbitClay else OrbitBone) }
+    if (deleting && postId != null) {
+        DeleteVideoDialog(hidden = post?.status == "removed" || post?.removedByOrbit == true, onDelete = {
+            state.scope?.launch { deleteVideo(context, state, postId) }
+            onDismiss()
+        }, onKeep = onDismiss)
+        return
+    }
     pending?.let { action ->
         val on = when (action) {
             SafetyAction.Block -> SafetyStore.isBlocked(context, handle)
@@ -213,10 +224,9 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                 if (videoUrl?.startsWith("http") == true && (!MediaAccess.isPrivate(videoUrl) || handle == deviceHandle(context))) Item("Save video") {
                     state.scope?.let { SavedCopies.save(context, it, videoUrl, handle, mine = handle == deviceHandle(context)) }
                 }
-                val mine = handle == deviceHandle(context)
                 if (captioned) Item(if (Comfort.Captions.on) "Turn captions off" else "Turn captions on") { Comfort.Captions.set(context, !Comfort.Captions.on) }
-                val post = (state.yourOrbitPosts + state.posts).firstOrNull { it.videoUrl == videoUrl }
                 if (mine && post?.id != null) Item(if (post.captions.isEmpty()) "Add captions" else "Change captions") { state.captioning = post }
+                if (mine && post?.id != null) Item("Topic and AI label") { state.discover.aboutFor = post }
                 if (mine && post?.id != null) {
                     if (post.removedByOrbit) Item("Why was this removed?") {
                         state.settingsPage = "standing"
@@ -245,21 +255,27 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                         }
                     }
                 }
-                Item("Message $handle") {
-                    if (Auth.email(context) == null) Notice.show("Sign in to send messages")
-                    else {
-                        state.pendingChatHandle = handle
-                        state.tab = 2
-                    }
+                if (mine && postId != null) Item("Delete video", asks = true, danger = true) { deleting = true }
+                // Everywhere else it is their friends, people nearby or a video they opened, and there is Mute for those.
+                val here = state.posts.firstOrNull { it.videoUrl == videoUrl }
+                if (state.inDiscover && here != null) {
+                    if (!mine && here.id != null) Item("Not interested") { Discover.choose(context, state, "You won't see that video again", Choice.video(here.id, true)) }
+                    Item("Why this video") { state.discover.whyFor = here }
                 }
-                Item("Not interested") { onHide() }
                 if (!mine) {
+                    Item("Message $handle") {
+                        if (Auth.email(context) == null) Notice.show("Sign in to send messages")
+                        else {
+                            state.pendingChatHandle = handle
+                            state.tab = 2
+                        }
+                    }
                     Item("Report") {
                         if (Auth.email(context) == null) state.promptSignIn("Sign in to report")
                         else state.reporting = if (postId != null) ReportTarget("video", postId, handle) else ReportTarget("person", handle, handle)
                     }
-                    Item(if (SafetyStore.isMuted(context, handle)) "Unmute" else "Mute") { pending = SafetyAction.Mute }
-                    Item(if (SafetyStore.isBlocked(context, handle)) "Unblock" else "Block") { pending = SafetyAction.Block }
+                    Item(if (SafetyStore.isMuted(context, handle)) "Unmute" else "Mute", asks = true) { pending = SafetyAction.Mute }
+                    Item(if (SafetyStore.isBlocked(context, handle)) "Unblock" else "Block", asks = true) { pending = SafetyAction.Block }
                 }
             }
         }

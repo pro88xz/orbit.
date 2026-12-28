@@ -66,6 +66,10 @@ Until the function is deployed, the app shows a clear error instead of publishin
 
 `supabase/tests/run.sh` builds an empty Postgres and tries what people must not be able to do. The Supabase setup workflow runs it first, and only touches the live project if it passes.
 
+### One change to the server at a time
+
+A pull request that touches `supabase/` lays its whole schema over the live database when it opens. `supabase/alone.sh` stops it before that if another open pull request changes the server too and isn't part of this one, or if main has moved on. To carry on, merge one into the other, or finish the first one.
+
 ### Reviewers
 
 Reports are reviewed in the app, under Settings, by people on the reviewers list. To add someone: **Actions → Orbit reviewers → Run workflow**, then type their username.
@@ -132,6 +136,10 @@ The server decides what someone's age allows, in the "Ages" part of `supabase/sc
 The terms, community rules and privacy page are in [`app/src/main/assets/legal`](app/src/main/assets/legal). The app shows those same files, so there is one copy. When they change in a way that matters, raise `RULES_VERSION` in `Ages.kt`. `AgesTest` checks that what they promise still matches the code.
 
 To walk through the age step on an emulator against the real rules, see `AgesOnDeviceTest`.
+
+## Deleting a video
+
+`delete_post` removes the video and everything attached to it at once and leaves one row in `deleted_videos`. `supabase/functions/erase-videos` then removes the file. The database calls it straight away and again every ten minutes while anything is left, so a file is never forgotten because something was down.
 
 ## Go-live checklist
 

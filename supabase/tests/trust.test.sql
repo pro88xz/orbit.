@@ -334,6 +334,64 @@ select t.ok(t.raw('select 1 from public.birth_dates') = 0, 'a deleted account le
 delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u);
 delete from auth.users where email = any (array['old', 'teen', 'pal', 'kid', 'late']);
 
+\echo '— deleting a video'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['mak', 'fan']) u;
+create function t.left(p_name text) returns bigint language sql security definer as $$ select count(*) from public.deleted_videos where video_url like '%/' || p_name || '.mp4' $$;
+grant execute on all functions in schema t to public;
+select t.post('mak', 'one') as one \gset
+select t.post('mak', 'two') as two \gset
+select t.post('mak', 'bad') as bad \gset
+select video_url as one_url from public.posts where id = :'one' \gset
+update public.orbit_profiles set pinned = array[:'one_url', 'other'] where id = t.id('mak');
+select t.be('fan');
+select public.set_like(:'one_url', true); select public.set_save(:'one_url', true); select public.record_video_view(:'one_url'); select public.post_comment(:'one_url', 'lovely', null, 0) is not null as said \gset
+select t.says(format('select public.delete_post(%L)', :'one'), 'You can only delete your own videos', 'deleting somebody else''s video');
+select t.refused('select * from public.deleted_videos', 'reading what was deleted');
+select t.refused('select * from public.videos_to_erase()', 'asking which files go');
+select t.refused(format('select public.video_erased(%L)', :'one'), 'ticking a file off');
+select t.be(null);
+select t.refused(format('select public.delete_post(%L)', :'one'), 'deleting while signed out');
+select t.be('mak');
+select t.ok((select count(*) from public.notifications where post_id = :'one') > 0, 'they had heard about it');
+select public.delete_post(:'one'); select public.delete_post(:'one');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'one')) = 0, 'gone, and asking twice is fine');
+select t.ok(t.count(format('select 1 from public.your_orbit_posts() where id = %L', :'one')) = 0, 'from Your Orbit too');
+select t.ok((select pinned = array['other'] from public.orbit_profiles where id = t.id('mak')), 'and no longer pinned');
+select t.ok(t.raw(format('select 1 from public.comments where post_id = %1$L union all select 1 from public.post_likes where post_id = %1$L union all select 1 from public.post_saves where post_id = %1$L union all select 1 from public.video_views where post_id = %1$L union all select 1 from public.notifications where post_id = %1$L', :'one')) = 0, 'with its comments, likes, saves, views and notices');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'two')) = 1, 'the next video is still there');
+select t.be('server');
+select t.ok((select count(*) = 1 and bool_and(id = :'one' and not held and media_key like 'videos/uploads/%/one.mp4') from public.videos_to_erase()), 'its file is next to go, and only that one');
+select public.video_erased(:'one');
+select t.ok(t.count('select * from public.videos_to_erase()') = 0 and t.left('one') = 1, 'removed once, not asked again straight away');
+update public.deleted_videos set erased_at = now() - interval '11 minutes' where id = :'one';
+select t.ok(t.count('select * from public.videos_to_erase()') = 1, 'and once more ten minutes later');
+select public.video_erased(:'one');
+select t.ok(t.left('one') = 0, 'then nothing is left of it');
+
+-- A reported one
+select t.be('fan'); select public.submit_report('video', :'bad', 'violence', 'look at this');
+select t.be('mak'); select public.delete_post(:'bad');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'bad')) = 0, 'a reported video goes from Orbit as well');
+select t.be('server');
+select t.ok((select held from public.videos_to_erase() where id = :'bad'), 'its file only leaves the public folder');
+select 'https://x.supabase.co/storage/v1/object/authenticated/private_videos/uploads/' || t.id('mak') || '/bad.mp4' as bad_url, 'uploads/' || t.id('mak') || '/bad.mp4' as bad_file \gset
+select public.held_video_moved(:'bad', :'bad_url');
+select t.ok(t.count('select * from public.videos_to_erase()') = 0, 'and waits there');
+select t.be('fan'); select t.ok(not public.can_open_media(:'bad_file'), 'nobody else can open it');
+select t.be('rev');
+select t.ok(public.can_open_media(:'bad_file') and (select video_url = :'bad_url' from public.review_queue() where target_id = :'bad'), 'the reviewer still sees what was reported');
+select public.review_decide('video', :'bad', 'warn', 'violence', '');
+select t.be('server');
+select t.ok((select not held from public.videos_to_erase() where id = :'bad'), 'once decided, it goes');
+select t.be('fan'); select public.submit_report('video', :'two', 'scam', ''); select t.be('mak'); select public.delete_post(:'two');
+select t.be('server'); update public.deleted_videos set deleted_at = now() - interval '31 days' where id = :'two';
+select t.ok((select not held from public.videos_to_erase() where id = :'two'), 'and after thirty days in any case');
+select public.purge_account(t.id(u)) from unnest(array['mak', 'fan']) u;
+select t.ok(t.raw('select 1 from public.deleted_videos') = 0, 'a deleted account takes its list along');
+delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['mak', 'fan']) u);
+delete from public.reports where status = 'open'; delete from auth.users where email = any (array['mak', 'fan']);
+
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
   = '[{"s":0,"e":900,"t":"We open at seven"},{"s":900,"e":5000,"t":"Come hungry"}]', 'captions are tidied and end with the video');
@@ -781,6 +839,102 @@ select t.ok(t.raw(format('select 1 from public.live_streams where id = %L and st
 select t.be('server'); delete from public.moderation_actions; delete from public.staff where user_id = t.id('plain'); delete from public.live_streams where id in (:'sl', :'sl2'); delete from public.reports where true; delete from auth.users where email like 'mod%';
 select t.ok(not exists (select 1 from public.live_actions where stream_id in (:'sl', :'sl2')) and not exists (select 1 from public.live_mutes) and not exists (select 1 from public.live_held), 'a deleted live takes its records with it');
 delete from public.live_words; delete from public.live_mods; delete from public.notifications where kind in ('penalty', 'report');
+
+\echo '— Discover does what people ask'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['fan', 'old', 'fresh', 'nosy']) u;
+create temp table was as select id, status from public.posts; update public.posts set status = 'draft';
+create function t.about(p_who text, p_name text, p_topic text, p_days int, p_ai boolean default false, p_views int default 1000) returns uuid language plpgsql security definer as $$
+declare v uuid := t.post(p_who, p_name); begin
+  update public.posts set topic = p_topic, ai_made = p_ai, view_count = p_views, created_at = now() - make_interval(days => p_days) where id = v; return v; end $$;
+-- What comes back, as "name:reason name:reason".
+create function t.feed(p_limit int default 30, p_seen uuid[] default '{}', p_choices jsonb default null) returns text language sql as $$
+  select string_agg((f.post).caption || ':' || f.reason, ' ' order by f.o) from (select x.*, row_number() over () o from public.discover_feed(p_limit, p_seen, p_choices, 'session-fan-1') x) f $$;
+grant execute on all functions in schema t to public;
+select t.about('old', 'm' || i, 'music', 100 + i) from generate_series(1, 9) i;
+select t.about('old', 'f' || i, 'football', 100 + i) from generate_series(1, 9) i;
+select t.about('dee', 'c' || i, 'cooking', 100 + i) from generate_series(1, 9) i;
+
+select t.be('fan');
+select t.ok(public.my_discover() = '{"ai": true, "new": true, "topics": {}, "videos": [], "creators": []}', 'everything starts at Normal, with nothing hidden');
+select t.ok(t.feed() !~ '\m([a-z])\d:\S+ \1\d', 'the same topic never comes twice in a row while another is waiting');
+select t.ok((select count(*) = 27 and count(distinct (post).id) = 27 from public.discover_feed(30)), 'and nothing is lost or shown twice');
+select t.ok((select array_agg(x order by x) from (select (post).id x from public.discover_feed(12) ) a) && (select array_agg((post).id) from public.discover_feed(12)), 'the same question gets the same answer');
+with a as (select array_agg((post).id) ids from public.discover_feed(12)), b as (select array_agg((post).id) ids from a, public.discover_feed(12, a.ids)) select t.ok(not a.ids && b.ids and cardinality(b.ids) = 12, 'loading more never repeats a video') from a, b;
+with a as (select array_agg((post).id) ids from public.discover_feed(1)), b as (select (post).topic from a, public.discover_feed(1, a.ids)) select t.ok(b.topic <> (select topic from public.posts where id = a.ids[1]), 'and the next page doesn''t open with the topic the last one closed with') from a, b;
+select public.discover_choose('[{"k":"topic","id":"football","v":0}]');
+select t.ok(t.feed() !~ '\mf\d' and t.feed() ~ '\mm\d', 'a topic on Never doesn''t appear');
+select public.discover_choose('[{"k":"topic","id":"football","v":1},{"k":"topic","id":"music","v":3}]');
+select t.ok(t.feed(11) ~ '\mm1:more' and (select count(*) filter (where (post).topic = 'music') > 2 * count(*) filter (where (post).topic = 'football') and count(*) filter (where (post).topic = 'football') >= 1 from public.discover_feed(11)), 'More comes more often than Less, and Less still comes');
+-- Two at a time, or a topic on Less waits for a turn that never arrives.
+do $$ declare got uuid[] := '{}'; more uuid[]; begin
+  for i in 1 .. 6 loop select array_agg((post).id) into more from public.discover_feed(2, got); got := got || more; end loop;
+  perform t.ok((select count(*) between 1 and 3 from public.posts where id = any (got) and topic = 'football'), 'Less gets its turn on short pages too');
+end $$;
+select public.discover_choose('[{"k":"topic","id":"football","v":2},{"k":"topic","id":"music","v":2},{"k":"creator","id":"DEE","v":1}]');
+select t.ok(t.feed() !~ '\mc\d' and public.my_discover()->'creators' = '["dee"]', 'a creator turned off doesn''t appear');
+select public.discover_choose('[{"k":"creator","id":"dee","v":0}]');
+select t.ok(t.feed() ~ '\mc\d', 'and comes back when that is undone');
+select id as m1 from public.posts where caption = 'm1' \gset
+select public.discover_choose(format('[{"k":"video","id":%s,"v":1}]', to_json(:'m1'::text))::jsonb);
+select t.ok(t.feed() !~ '\mm1:' and t.feed() ~ '\mm2:', 'one video can be hidden for good');
+
+select t.be('nosy');
+select t.refused('select * from public.discover_hidden_videos', 'reading what anyone hid');
+select t.refused('select * from public.discover_topics', 'reading what anyone chose');
+select t.refused('select * from public.discover_hidden_creators', 'finding out who turned you off');
+select t.refused('insert into public.discover_topics values (t.id(''fan''), ''news'', 0)', 'choosing for somebody else');
+select t.ok(t.feed() ~ '\mm1:' and public.my_discover()->'videos' = '[]', 'one person''s choices never touch another''s Discover');
+select t.be(null);
+select t.refused('select public.my_discover()', 'reading choices while signed out');
+select t.refused('select public.discover_choose(''[]'')', 'saving choices while signed out');
+select t.ok(t.feed(30, '{}', format('{"topics":{"music":0},"creators":["Dee"],"videos":[%s]}', (select to_json(id::text) from public.posts where caption = 'f1'))::jsonb) !~ '\m(m\d|c\d|f1):', 'signed out, the choices on the phone are obeyed');
+select t.ok(t.feed(30, '{}', '{"topics":7,"creators":{"a":1},"videos":["no"],"ai":[1]}') ~ '\mm1:', 'and nonsense is ignored instead of failing');
+
+select t.be('fan');
+select public.discover_choose('[{"k":"video","id":"gone","v":1},{"k":"creator","id":"nobody","v":1},{"k":"topic","id":"chess","v":0},{"k":"later","v":1},{"k":"ai","v":0}]');
+select t.ok(public.my_discover()->>'ai' = 'false' and public.my_discover()->'topics' = '{}', 'choices that mean nothing are passed over, and the ones behind them still count');
+select t.refused('select public.discover_choose(''{"k":"ai"}'')', 'something that isn''t a list');
+select t.be('server'); select t.about('old', 'robot', 'music', 1, true);
+select t.be('fan'); select t.ok(t.feed() !~ 'robot', 'no AI-made video when they are off');
+select public.discover_choose('[{"k":"ai","v":1}]'); select t.ok(t.feed() ~ 'robot', 'and they are back when switched on');
+select public.discover_choose('[{"k":"topic","id":"music","v":0},{"k":"creator","id":"old","v":1},{"k":"new","v":0},{"k":"reset"}]');
+select t.ok(public.my_discover() = '{"ai": true, "new": true, "topics": {}, "videos": [], "creators": []}', 'reset starts Discover again');
+
+select t.be('server'); select t.about('fresh', 'debut', 'nature', 20, false, 3); update public.posts set created_at = now() - interval '1 day' where caption ~ '^[mfc]\d$';
+select t.be('fan');
+select t.ok(split_part(t.feed(), ' ', 4) = 'debut:new', 'the fourth place goes to a new creator, and says so');
+select public.discover_choose('[{"k":"new","v":0}]'); select t.ok(t.feed() !~ ':new', 'unless that is off');
+select public.discover_choose('[{"k":"new","v":1}]');
+select public.set_like((select video_url from public.posts where caption = 'c1'), true); select t.ok(t.feed() ~ '\mc\d:liked' and t.feed() !~ '\mm\d:liked', 'a liked topic is given as the reason only for that topic');
+select public.set_follow('dee', true); select t.ok(t.feed() ~ '\mc\d:follow', 'following is given as the reason');
+select public.record_video_view((select video_url from public.posts where caption = 'm1')); select t.ok(t.feed() ~ ' m1:again$', 'a video already watched comes after everything new');
+select t.be('server'); create temp table far as select t.about('dee', 'z' || i, 'news', case when i = 700 then 400 else 200 end) as id, i from generate_series(1, 700) i;
+insert into public.video_views (post_id, viewer_id) select id, t.id('fan') from far where i < 700;
+select t.be('fan'); select t.ok(t.feed() ~ '\mz700:', 'watching hundreds of videos doesn''t hide an older one not seen yet');
+select t.be('server'); delete from public.posts where id in (select id from far);
+select t.be('dee'); select t.ok(t.feed() ~ '\mc\d:yours', 'your own video says so');
+select t.be('old'); select public.block_user('fan', true);
+select t.be('fan'); select t.ok(t.feed() !~ '\mm\d', 'a block still counts in Discover');
+select t.be('old'); select public.block_user('fan', false); insert into public.user_privacy_settings (user_id, private_account) values (t.id('old'), true) on conflict (user_id) do update set private_account = true;
+select t.be('fan'); select t.ok(t.feed() !~ '\mm\d', 'and a private account stays out of it');
+select t.be('server'); update public.posts set visibility = 'friends' where caption = 'c3'; update public.posts set status = 'removed' where caption = 'c4';
+select t.be('fan'); select t.ok(t.feed() !~ '\mc[34]:', 'as do videos for friends and ones taken down');
+
+\echo '— saying what a video is about'
+select id as c5 from public.posts where caption = 'c5' \gset
+select t.refused(format('select public.set_post_about(%L, ''news'', false)', :'c5'), 'changing the topic of somebody else''s video');
+select t.be('dee');
+select t.ok((select topic = 'faith' and ai_made from public.set_post_about(:'c5', 'Faith', true)), 'a maker can change the topic and the AI mark later');
+select t.ok((select topic is null and ai_made from public.set_post_about(:'c5', null, null)), 'and take the topic away');
+select t.refused(format('select public.set_post_about(%L, ''chess'', false)', :'c5'), 'a topic Orbit doesn''t have');
+select t.be('server');
+select t.ok((select topic is null and not ai_made from public.publish_video(t.id('dee'), 'x', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/x.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_topic => 'chess')), 'a video with an unknown topic is still posted');
+select t.ok((select topic = 'news' and ai_made from public.publish_video(t.id('dee'), 'y', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/y.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_topic => 'news', p_ai_made => true)), 'and one with a topic keeps it');
+select t.be('fan'); select public.discover_choose('[{"k":"creator","id":"old","v":1}]'); select t.be('server');
+delete from auth.users where email in ('fan', 'old', 'fresh', 'nosy'); delete from public.posts where author_id is null or caption ~ '^[mfcxy]\d?$'; delete from public.follows where followed_handle = 'dee' and follower_handle = 'fan'; delete from public.notifications where actor_id is null and kind in ('like', 'follow');
+select t.ok(not exists (select 1 from public.discover_settings) and not exists (select 1 from public.discover_hidden_creators), 'choices go with the account');
+update public.posts p set status = w.status from was w where w.id = p.id;
 
 \echo '— moving files and deleting an account'
 select t.be('server');

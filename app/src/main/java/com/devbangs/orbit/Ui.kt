@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -29,6 +30,12 @@ internal fun Modifier.noRippleClickable(
     onClickLabel = onClickLabel,
     role = role,
     onClick = onClick
+)
+
+/** A row that is a switch. Says so to people who listen to the screen. */
+@Composable
+internal fun Modifier.noRippleToggleable(on: Boolean, onClick: () -> Unit): Modifier = toggleable(
+    value = on, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Switch, onValueChange = { onClick() }
 )
 
 @OptIn(ExperimentalFoundationApi::class)
