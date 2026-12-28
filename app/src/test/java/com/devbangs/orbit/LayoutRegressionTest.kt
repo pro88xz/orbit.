@@ -161,8 +161,9 @@ class LayoutRegressionTest {
     @Test
     fun profileHeadHasACoverAddPeopleAndShare() {
         val profile = source("Profile.kt")
-        val page = profile.substringAfter("internal fun ProfileScreen").substringBefore("if (state.editingProfile)")
-        assertTrue(page.contains("{ pick(\"cover\") }") && page.contains("\"Add a cover\"") && page.contains("\"Change cover\""))
+        val page = profile.substringAfter("internal fun ProfileScreen").substringBefore("if (state.editingProfile) {")
+        assertTrue("a new profile is offered one", page.contains("SetupStep(\"Add a cover\"") && page.contains("{ pick(\"cover\") }"))
+        assertFalse("and changing it is for Edit profile, not a button on top", page.contains("Change cover"))
         assertTrue(page.contains("\"Add people\""))
         assertTrue(page.contains("state.searchOpen = true"))
         assertTrue(page.contains("\"Share profile\"") && page.contains("\"Edit profile\""))
@@ -170,7 +171,7 @@ class LayoutRegressionTest {
         assertFalse("and never a button beside Edit and Share", page.contains("\"Publish\""))
         assertTrue("one head for everybody", source("PublicProfile.kt").contains("ProfileHead(") && page.contains("ProfileHead("))
         assertTrue("other people see it too", source("PublicProfile.kt").contains("cover_url"))
-        val edit = profile.substringAfter("if (state.editingProfile)")
+        val edit = profile.substringAfter("if (state.editingProfile) {")
         assertTrue(edit.contains("pick(\"cover\")") && edit.contains("Visible to everyone."))
     }
 
