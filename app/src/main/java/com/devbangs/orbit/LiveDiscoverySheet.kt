@@ -1,13 +1,11 @@
 package com.devbangs.orbit
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,10 +15,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -28,273 +26,116 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlin.math.sin
 
 private val DISCOVERY_TOPICS = listOf("All") + LIVE_TOPICS
 
+/** Every live that is on, as pictures. The first one is large. Going live yourself is always one tap away at the bottom. */
 @Composable
 internal fun LiveDiscoverySheet(
-    streams: List<LiveStream>,
-    signedIn: Boolean,
+    streams: List<LiveStream>, signedIn: Boolean,
+    /** Being on camera in front of strangers is for grown-ups. */
     mayHost: Boolean,
-    onClose: () -> Unit,
-    onGoLive: () -> Unit,
-    onOpen: (LiveStream) -> Unit,
-    onNeedSignIn: () -> Unit
+    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit
 ) {
     val context = LocalContext.current
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var loading by remember { mutableStateOf(streams.isEmpty()) }
     var live by remember { mutableStateOf(streams) }
-    var topic by remember { mutableStateOf("All") }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val shown = if (topic == "All") live else live.filter { it.topic.equals(topic, ignoreCase = true) }
+    var loading by remember { mutableStateOf(streams.isEmpty()) }
+    var failed by remember { mutableStateOf(false) }
+    var tries by remember { mutableStateOf(0) }
     BackHandler(onBack = onClose)
-    LaunchedEffect(refreshTick) {
-        loading = live.isEmpty()
-        live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull() ?: live
-        loading = false
-        now = System.currentTimeMillis()
-    }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(tries) {
         while (true) {
-            delay(8000)
-            live = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull() ?: live
+            val got = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()
+            // A weak signal must not look like nobody being live.
+            if (got != null) live = got
+            failed = got == null
             loading = false
-            now = System.currentTimeMillis()
+            delay(8_000)
         }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
-    Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Live", color = OrbitBone, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-            Spacer(Modifier.width(10.dp))
-            LiveStatusChip(if (live.isEmpty()) (if (mayHost) "Studio ready" else "Quiet now") else "${live.size} live now")
-            Spacer(Modifier.weight(1f))
-            Icon(
-                Ph.ArrowClockwiseBold, "Refresh", tint = OrbitBone,
-                modifier = Modifier.size(22.dp).noRippleClickable { refreshTick++ }
-            )
-            Spacer(Modifier.width(14.dp))
-            Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(24.dp).noRippleClickable(onClick = onClose))
-        }
-        Text(
-            "Swipe up in a live to see the next one.",
-            color = OrbitBone.copy(alpha = 0.55f),
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 18.dp)
-        )
-        Spacer(Modifier.height(14.dp))
-        LiveChips(DISCOVERY_TOPICS, topic, onSelect = { topic = it }, modifier = Modifier.padding(horizontal = 18.dp))
-        Spacer(Modifier.height(16.dp))
-        when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                OrbitLoader()
-            }
-            live.isEmpty() && !mayHost -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyState("Nobody is live right now", "Lives by people on Orbit show up here. Hosting opens when you are $GROWN_UP.")
-            }
-            live.isEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-                BroadcastHeroCard(
-                    signedIn = signedIn,
-                    onGoLive = onGoLive,
-                    onNeedSignIn = onNeedSignIn
-                )
-            }
-            shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("No $topic rooms right now.", color = OrbitBone.copy(alpha = 0.65f), fontSize = 15.sp)
-            }
-            else -> {
-                if (mayHost) Box(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(48.dp)
-                        .clip(RoundedCornerShape(16.dp)).background(OrbitSignal)
-                        .noRippleClickable {
-                            if (!signedIn) onNeedSignIn() else onGoLive()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Go LIVE", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                }
-                Spacer(Modifier.height(14.dp))
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 18.dp)
-                ) {
-                    items(shown, key = { it.id.ifBlank { it.roomName } }) { stream ->
-                        LiveDiscoveryRow(stream, now) { onOpen(stream) }
-                    }
-                }
-            }
-        }
-    }
+    LiveListPage(live, loading, failed, signedIn, mayHost, onClose, onGoLive, onOpen, onNeedSignIn, onRetry = { loading = true; tries++ })
 }
 
 @Composable
-private fun LiveStatusChip(label: String) {
-    Row(
-        Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(OrbitBone.copy(alpha = 0.08f))
-            .border(1.dp, OrbitSignal.copy(alpha = 0.28f), RoundedCornerShape(OrbitRadius.pill))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LivePulseDot(true)
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun BroadcastHeroCard(
-    signedIn: Boolean,
-    onGoLive: () -> Unit,
-    onNeedSignIn: () -> Unit
+internal fun LiveListPage(
+    live: List<LiveStream>, loading: Boolean, failed: Boolean, signedIn: Boolean, mayHost: Boolean,
+    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit, onRetry: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(OrbitBone.copy(alpha = 0.06f))
-            .border(1.dp, OrbitSignal.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
-            .padding(20.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LiveSignalBadge()
-            Spacer(Modifier.width(10.dp))
-            Text("ORBIT LIVE", color = OrbitSignal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    var topic by remember { mutableStateOf("All") }
+    val shown = (if (topic == "All") live else live.filter { it.topic.equals(topic, ignoreCase = true) }).sortedByDescending { it.viewerCount }
+    Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text("Live", color = OrbitBone, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+            if (live.isNotEmpty()) Row(
+                Modifier.padding(start = 10.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone.copy(alpha = 0.10f)).padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                LivePulseDot(true)
+                Text("${live.size} live now", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) { Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Start a cinema-clean broadcast",
-            color = OrbitBone,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Full-bleed camera, a quiet HUD, and a stage that stays out of the way.",
-            color = OrbitBone.copy(alpha = 0.62f),
-            fontSize = 14.sp
-        )
-        Spacer(Modifier.height(16.dp))
+        LiveChips(DISCOVERY_TOPICS, topic, onSelect = { topic = it }, modifier = Modifier.padding(horizontal = 18.dp, vertical = OrbitSpace.sm))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                loading && live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader() }
+                live.isEmpty() && failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ErrorState("Couldn't load lives", "Check your connection. Orbit keeps trying too.", onRetry = onRetry) }
+                live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    EmptyState("Nobody is live right now", if (mayHost) "Go live and your followers hear about it." else "Lives by people on Orbit show up here. Hosting opens when you are $GROWN_UP.")
+                }
+                shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nobody is live in $topic", "Try another kind, or see all of them.") }
+                else -> LazyVerticalGrid(
+                    GridCells.Fixed(2), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(shown, key = { _, s -> s.id }, span = { i, _ -> GridItemSpan(if (i == 0) 2 else 1) }) { i, s -> LivePicture(s, large = i == 0) { onOpen(s) } }
+                }
+            }
+        }
+        if (mayHost) Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = OrbitSpace.sm)) {
+            Box(
+                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitSignal).noRippleClickable(role = Role.Button) { if (signedIn) onGoLive() else onNeedSignIn() },
+                contentAlignment = Alignment.Center
+            ) { Text("Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** One live: its cover, or the host's own photo when there is none. */
+@Composable
+internal fun LivePicture(s: LiveStream, large: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(if (large) OrbitRadius.sheet else OrbitRadius.input)
+    Box(Modifier.fillMaxWidth().height(if (large) 290.dp else 172.dp).clip(shape).background(OrbitBone.copy(alpha = 0.08f)).noRippleClickable(role = Role.Button, onClickLabel = "Watch", onClick = onClick)) {
+        if (s.cover.isNotBlank()) RemotePicture(LiveCover.url(s.cover), Modifier.fillMaxSize())
+        else Box(Modifier.fillMaxSize().padding(bottom = if (large) 60.dp else 44.dp), contentAlignment = Alignment.Center) { LivePhoto(s.hostHandle, if (large) 112.dp else 64.dp) }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (large) 174.dp else 103.dp).background(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid.copy(alpha = 0.88f)))))
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.padding(if (large) OrbitSpace.sm else OrbitSpace.xs).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Screen share", "Questions", "Song requests", "Guests on stage", "Polls").forEach { pill ->
-                Text(
-                    pill,
-                    color = OrbitBone,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-                        .background(OrbitVoid.copy(alpha = 0.45f))
-                        .border(1.dp, OrbitBone.copy(alpha = 0.12f), RoundedCornerShape(OrbitRadius.pill))
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                )
-            }
+            if (large) LivePulseDot(true) else Box(Modifier.size(OrbitSpace.xs).clip(CircleShape).background(OrbitSignal))
+            Text(if (large) "LIVE" else LiveLogic.compactCount(s.viewerCount), color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Bold, style = OrbitType.tabular)
         }
-        Spacer(Modifier.height(18.dp))
-        Box(
-            Modifier.fillMaxWidth().height(52.dp)
-                .clip(RoundedCornerShape(16.dp)).background(OrbitSignal)
-                .noRippleClickable {
-                    if (!signedIn) onNeedSignIn() else onGoLive()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Go LIVE", color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-        }
-    }
-}
-
-@Composable
-private fun LiveSignalBadge() {
-    val phase by rememberLoop(0f, 6.28f, 1100, rest = 1f, label = "heroWave")
-    Row(
-        Modifier.clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(OrbitVoid.copy(alpha = 0.55f))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        LivePulseDot(true)
-        Spacer(Modifier.width(6.dp))
-        Canvas(Modifier.size(width = 28.dp, height = 12.dp)) {
-            val bars = 5
-            val gap = size.width / bars
-            for (i in 0 until bars) {
-                val wave = (sin((phase + i * 0.7f).toDouble()).toFloat() * 0.5f + 0.5f)
-                val h = size.height * (0.28f + 0.72f * wave)
-                val x = gap * i + gap / 2f
-                drawLine(
-                    color = OrbitSignal,
-                    start = Offset(x, size.height / 2f - h / 2f),
-                    end = Offset(x, size.height / 2f + h / 2f),
-                    strokeWidth = 2.6f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveDiscoveryRow(stream: LiveStream, now: Long, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(OrbitBone.copy(alpha = 0.06f))
-            .border(1.dp, OrbitBone.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-            .noRippleClickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
-            Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitBone, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            AvatarPhoto(stream.hostHandle, Modifier.fillMaxSize().clip(CircleShape))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("@${stream.hostHandle}", color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(stream.title.ifBlank { "Live on Orbit" }, color = OrbitBone.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stream.topic,
-                    color = OrbitVoid,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-                Text("${LiveLogic.compactCount(stream.viewerCount)} watching", color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
-                Text(LiveLogic.elapsedLabel(stream.startedAt, now), color = OrbitBone.copy(alpha = 0.6f), fontSize = 12.sp, style = OrbitType.tabular, maxLines = 1)
-            }
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = if (large) 14.dp else 10.dp, vertical = if (large) OrbitSpace.sm else 9.dp)) {
+            Text(s.title.ifBlank { "Live on Orbit" }, color = OrbitBone, fontSize = if (large) 17.sp else 14.sp, lineHeight = if (large) 21.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val who = if (LiveAudience.of(s.visibility) == LiveAudience.Public) s.hostHandle else "${s.hostHandle}, ${LiveAudience.of(s.visibility).label.lowercase()}"
+            Text(if (large) "$who, ${LiveLogic.compactCount(s.viewerCount)} watching" else who, color = OrbitBone.copy(alpha = 0.85f), fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

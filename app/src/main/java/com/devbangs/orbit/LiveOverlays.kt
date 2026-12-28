@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,6 +42,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -120,160 +121,94 @@ internal fun LivePreviewBanner(
     }
 }
 
+/** Who it is, that it is live and for how many, and the way out. What the host should do next goes right under it. */
 @Composable
 internal fun LiveTopBar(
-    stream: LiveStream,
-    viewers: Int,
-    elapsed: String,
-    quality: LiveQuality,
-    reconnecting: Boolean,
-    following: Boolean,
-    isHost: Boolean,
-    sparks: Int,
-    onFollow: () -> Unit,
-    onClose: () -> Unit,
-    onOpenProfile: () -> Unit,
-    onOpenStats: () -> Unit,
-    modifier: Modifier = Modifier
+    stream: LiveStream, viewers: Int, elapsed: String, quality: LiveQuality, reconnecting: Boolean, following: Boolean, isHost: Boolean, sparks: Int,
+    onFollow: () -> Unit, onClose: () -> Unit, onOpenProfile: () -> Unit, onOpenStats: () -> Unit, modifier: Modifier = Modifier
 ) {
+    val glass = OrbitVoid.copy(alpha = 0.55f); val pill = RoundedCornerShape(OrbitRadius.pill)
     Row(
-        modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
     ) {
         // The name gives way first. Everything after it, Leave above all, must stay on screen on small phones.
         Row(
-            Modifier.weight(1f, fill = false)
-                .clip(RoundedCornerShape(OrbitRadius.pill))
-                .background(OrbitVoid.copy(alpha = 0.48f))
-                .border(1.dp, OrbitBone.copy(alpha = 0.10f), RoundedCornerShape(OrbitRadius.pill))
-                .noRippleClickable(onClick = onOpenProfile)
-                .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost) 12.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(OrbitVoid), contentAlignment = Alignment.Center) {
-                Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitBone, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
+                Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
                 AvatarPhoto(stream.hostHandle, Modifier.fillMaxSize().clip(CircleShape))
             }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f, fill = false)) {
-                Text("@${stream.hostHandle}", color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${LiveLogic.compactCount(sparks)} sparks", color = OrbitSignal, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f, fill = false).padding(horizontal = OrbitSpace.xs)) {
+                Text(stream.hostHandle, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${LiveLogic.compactCount(sparks)} sparks", color = OrbitSignal, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!isHost) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.size(28.dp).clip(CircleShape)
-                        .background(if (following) OrbitBone.copy(alpha = 0.14f) else OrbitBone)
-                        .noRippleClickable(role = Role.Button, onClick = onFollow),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (following) Ph.CheckBold else Ph.PlusBold, if (following) "Following" else "Follow",
-                        tint = if (following) OrbitBone else OrbitVoid, modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
+            if (!isHost) Box(
+                Modifier.size(32.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onFollow), contentAlignment = Alignment.Center
+            ) { Icon(if (following) Ph.CheckBold else Ph.PlusBold, if (following) "Following" else "Follow", tint = OrbitVoid, modifier = Modifier.size(14.dp)) }
         }
-        Spacer(Modifier.width(8.dp))
         Row(
-            Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.48f))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClickLabel = "Live details", onClick = onOpenStats).padding(horizontal = OrbitSpace.sm),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            LivePulseDot(true)
-            Spacer(Modifier.width(6.dp))
-            Text("LIVE", color = OrbitSignal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-            Spacer(Modifier.width(6.dp))
-            if (isHost) {
-                Text(elapsed, color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, maxLines = 1)
-                Spacer(Modifier.width(6.dp))
-            }
-            LiveQualityDot(quality, reconnecting)
+            if (isHost) LiveQualityDot(quality, reconnecting)
+            Text("LIVE", color = OrbitSignal, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+            if (isHost) Text(elapsed, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1)
+            Icon(Ph.EyeBold, "Watching", tint = OrbitBone, modifier = Modifier.size(14.dp))
+            Text(LiveLogic.compactCount(viewers), color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1, softWrap = false)
         }
-        Spacer(Modifier.width(8.dp))
-        Row(
-            Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.48f))
-                .noRippleClickable(onClick = onOpenStats)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Ph.EyeBold, "Watching", tint = OrbitBone, modifier = Modifier.padding(end = 5.dp).size(14.dp))
-            Text(LiveLogic.compactCount(viewers), color = OrbitBone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, maxLines = 1, softWrap = false)
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.48f)).noRippleClickable(onClick = onClose),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (isHost) Ph.PowerBold else Ph.XBold, if (isHost) "End live" else "Leave", tint = OrbitBone, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.weight(0.001f))
+        Box(Modifier.size(44.dp).clip(CircleShape).background(glass).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
+            Icon(Ph.XBold, if (isHost) "End live" else "Leave", tint = OrbitBone, modifier = Modifier.size(20.dp))
         }
     }
 }
 
+/** Four numbers, and how the connection is doing. */
 @Composable
-internal fun LiveStatsOverlay(
-    watching: Int,
-    peakViewers: Int,
-    sparks: Int,
-    messages: Int,
-    elapsed: String,
-    localPreview: Boolean,
-    quality: LiveQuality,
-    reconnecting: Boolean,
-    keysConfigured: Boolean = false,
-    connectionError: String? = null,
-    onClose: () -> Unit
-) {
-    val connection = when {
-        localPreview && !keysConfigured -> "Local preview"
-        !connectionError.isNullOrBlank() -> "Couldn't connect"
-        localPreview -> "Camera preview"
-        reconnecting -> "Reconnecting"
-        quality == LiveQuality.Poor || quality == LiveQuality.Lost -> "Weak connection"
-        else -> "Good connection"
-    }
-    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.72f)).noRippleClickable(onClick = onClose)) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(OrbitBone.copy(alpha = 0.10f))
-                        .noRippleClickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Ph.XBold, "Back", tint = OrbitBone, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Text("Live stats", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(22.dp))
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(OrbitVoid.copy(alpha = 0.55f))
-                    .border(1.dp, OrbitBone.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
-                    .padding(18.dp)
-            ) {
-                StatsLine("Watching now", LiveLogic.compactCount(watching))
-                StatsLine("Peak viewers", LiveLogic.compactCount(peakViewers))
-                StatsLine("Sparks", LiveLogic.compactCount(sparks))
-                StatsLine("Messages", LiveLogic.compactCount(messages))
-                StatsLine("Connection", connection)
-                StatsLine("Elapsed", elapsed)
-            }
-        }
+internal fun LiveDetailsSheet(watching: Int, most: Int, answered: Int?, followers: Int?, sparks: Int, rules: String, connection: String, onClose: () -> Unit) {
+    LiveSheet("Live details", onClose) {
+        BigNumbers(
+            listOf(
+                LiveLogic.compactCount(watching) to "Watching now", LiveLogic.compactCount(most) to "Most at once",
+                (answered?.toString() ?: "\u2013") to "Questions answered", if (followers == null) LiveLogic.compactCount(sparks) to "Sparks" else "$followers" to "New followers"
+            )
+        )
+        DetailRow("Connection", connection)
+        if (rules.isNotBlank()) DetailRow("Rules", rules)
     }
 }
 
 @Composable
-private fun StatsLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = OrbitBone.copy(alpha = 0.62f), fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(value, color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+private fun DetailRow(label: String, text: String) {
+    Column(Modifier.fillMaxWidth().padding(top = OrbitSpace.md)) {
+        Text(label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
+        Text(text, color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label)
     }
 }
+
+/** Two by two, with hairlines between. */
+@Composable
+internal fun BigNumbers(four: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    val line = OrbitBone.copy(alpha = 0.14f)
+    Column(modifier.fillMaxWidth()) {
+        four.chunked(2).forEach { two ->
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            Row(Modifier.fillMaxWidth()) {
+                two.forEach { (n, what) ->
+                    Column(Modifier.weight(1f).padding(vertical = OrbitSpace.sm)) {
+                        Text(n, color = OrbitBone, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, style = OrbitType.tabular)
+                        Text(what, color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label)
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+    }
+}
+
 
 @Composable
 internal fun LiveChatFeed(
@@ -299,26 +234,21 @@ internal fun LiveChatFeed(
     }
     LaunchedEffect(listState.canScrollForward) { if (!listState.canScrollForward) behind = false }
     Column(modifier) {
-        if (!pinnedText.isNullOrBlank()) {
-            Text(
-                pinnedText,
-                color = OrbitBone,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(OrbitVoid.copy(alpha = 0.55f))
-                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+        if (!pinnedText.isNullOrBlank()) Row(
+            Modifier.padding(start = OrbitSpace.sm, end = 64.dp, top = OrbitSpace.xxs, bottom = OrbitSpace.xxs).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
+        ) {
+            Icon(Ph.PushPinBold, "Pinned", tint = OrbitBone, modifier = Modifier.size(14.dp))
+            Text(pinnedText, color = OrbitBone, fontSize = OrbitType.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Box {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().height(168.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                // The oldest line fades out at the top instead of being cut.
+                modifier = Modifier.fillMaxWidth().height(152.dp).graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+                    drawContent(); drawRect(Brush.verticalGradient(listOf(Color.Transparent, OrbitVoid), endY = 24.dp.toPx()), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                },
+                verticalArrangement = Arrangement.Bottom
             ) {
                 itemsIndexed(messages, key = { idx, msg -> msg.id.ifBlank { "msg-$idx" } }) { _, msg ->
                     LiveChatRow(msg, onOpen)
@@ -342,87 +272,57 @@ internal fun LiveChatFeed(
 }
 
 @Composable
-private fun LiveChatRow(
-    msg: LiveMessage,
-    onOpen: (LiveMessage) -> Unit
-) {
+private fun LiveChatRow(msg: LiveMessage, onOpen: (LiveMessage) -> Unit) {
+    val badge = when (msg.authorRole.lowercase()) { "host" -> "Host"; "mod" -> "Mod"; "cohost" -> "Guest"; else -> null }
+    val shadow = TextStyle(shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid, Offset(0f, 2f), 6f))
     Column(
-        Modifier
-            .padding(horizontal = 14.dp)
-            .noRippleCombinedClickable(onClickLabel = "Report, block and more", onLongClick = { onOpen(msg) }, onClick = { onOpen(msg) })
+        Modifier.fillMaxWidth().noRippleCombinedClickable(onClickLabel = "Report, block and more", onLongClick = { onOpen(msg) }, onClick = { onOpen(msg) })
+            .padding(start = OrbitSpace.sm, end = 64.dp, top = 3.dp, bottom = 3.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("@${msg.authorHandle}", color = OrbitBone.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            val role = msg.authorRole.lowercase()
-            if (role == "host" || role == "cohost" || role == "mod") {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when (role) { "host" -> "HOST"; "mod" -> "MOD"; else -> "CO-HOST" },
-                    color = if (role == "host") OrbitVoid else OrbitVoid,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (role == "host") OrbitSignal else OrbitBone)
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
+        Row(verticalAlignment = Alignment.Top) {
+            if (badge != null) Text(
+                badge, color = OrbitVoid, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 5.dp, top = 2.dp).clip(RoundedCornerShape(5.dp)).background(OrbitBone).padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+            Text(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append(msg.authorHandle); pop(); append("  "); append(msg.body)
+                },
+                color = OrbitBone, fontSize = 14.sp, lineHeight = 19.sp, style = shadow
+            )
         }
-        Text(msg.body, color = OrbitBone, fontSize = 14.sp)
-        if (msg.held) Text("Only you can see this. The host checks it first.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.meta)
+        if (msg.held) Text("Only you can see this. The host checks it first.", color = OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.meta, style = shadow)
     }
 }
 
 @Composable
 internal fun LiveComposer(
-    value: String,
-    onValue: (String) -> Unit,
-    cooldownMs: Long,
-    enabled: Boolean,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
+    value: String, onValue: (String) -> Unit, cooldownMs: Long, enabled: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier,
     /** Why this person can't write right now. */
     silence: String? = null
 ) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValue,
-            enabled = enabled && cooldownMs == 0L,
-            singleLine = true,
-            cursorBrush = SolidColor(OrbitSignal),
-            textStyle = TextStyle(color = OrbitBone, fontSize = 15.sp),
-            modifier = Modifier.weight(1f)
-                .clip(RoundedCornerShape(OrbitRadius.pill))
-                .background(OrbitVoid.copy(alpha = 0.5f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            decorationBox = { inner ->
-                if (value.isEmpty()) {
-                    Text(
+    val open = enabled && cooldownMs == 0L; val pill = RoundedCornerShape(OrbitRadius.pill)
+    BasicTextField(
+        value = value, onValueChange = onValue, enabled = open, singleLine = true, cursorBrush = SolidColor(OrbitBone), textStyle = TextStyle(color = OrbitBone, fontSize = 16.sp),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { if (value.isNotBlank()) onSend() }),
+        modifier = modifier.fillMaxWidth().height(OrbitSpace.touch).clip(pill).background(OrbitVoid.copy(alpha = 0.55f)).border(1.dp, OrbitBone.copy(alpha = 0.14f), pill),
+        decorationBox = { inner ->
+            Row(Modifier.padding(start = OrbitSpace.md, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text(
                         silence ?: if (cooldownMs > 0) "Slow mode ${((cooldownMs + 999) / 1000)}s" else "Say something",
-                        color = OrbitBone.copy(alpha = 0.45f),
-                        fontSize = 15.sp
+                        color = OrbitBone.copy(alpha = 0.6f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = OrbitType.tabular
                     )
+                    inner()
                 }
-                inner()
+                // Only there when there is something to send, like the keyboard's own key.
+                if (open && value.isNotBlank()) Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onSend), contentAlignment = Alignment.Center
+                ) { Icon(Ph.PaperPlaneTiltBold, "Send", tint = OrbitVoid, modifier = Modifier.size(20.dp)) }
             }
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "Send",
-            color = OrbitVoid,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(OrbitRadius.pill))
-                .background(if (enabled && cooldownMs == 0L && value.isNotBlank()) OrbitBone else OrbitBone.copy(alpha = 0.3f))
-                .noRippleClickable(enabled = enabled && cooldownMs == 0L && value.isNotBlank(), onClick = onSend)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        )
-    }
+        }
+    )
 }
 
 @Composable
@@ -461,10 +361,10 @@ internal fun LiveReactionTrigger(
     val scope = rememberCoroutineScope()
     Box(
         modifier
-            .size(52.dp)
+            .size(OrbitSpace.touch)
             .clip(CircleShape)
             .background(OrbitVoid.copy(alpha = 0.5f))
-            .border(1.dp, OrbitSignal.copy(alpha = 0.55f), CircleShape)
+            .border(1.5.dp, OrbitSignal, CircleShape)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onSpark() },
@@ -480,72 +380,46 @@ internal fun LiveReactionTrigger(
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(22.dp)) {
-            drawCircle(OrbitSignal, radius = size.minDimension * 0.22f)
-            repeat(6) { i ->
-                val a = Math.toRadians(i * 60.0)
-                drawCircle(
-                    OrbitSignal.copy(alpha = 0.7f),
-                    radius = 2.4.dp.toPx(),
-                    center = Offset(
-                        center.x + (size.minDimension * 0.38f * cos(a)).toFloat(),
-                        center.y + (size.minDimension * 0.38f * sin(a)).toFloat()
-                    )
-                )
+        Icon(Ph.LightningFill, "Send a spark", tint = OrbitSignal, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** The poll, under the top bar with everything else the host has put up. Shares show once they are worth something: to the host, and to whoever voted. */
+@Composable
+internal fun LivePollCard(poll: LivePoll, votes: List<Int>, myVote: Int?, isHost: Boolean, onVote: (Int) -> Unit, onEnd: () -> Unit, modifier: Modifier = Modifier) {
+    val counts = List(poll.options.size) { votes.getOrElse(it) { 0 } }
+    val percents = LiveLogic.pollPercents(counts.toIntArray())
+    val told = isHost || myVote != null
+    LiveCard(modifier) {
+        Text(poll.question, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
+        poll.options.forEachIndexed { i, label ->
+            // Changing your mind is fine while the poll is open. The server keeps one vote per person.
+            Box(
+                Modifier.fillMaxWidth().padding(top = 6.dp).height(44.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.10f))
+                    .noRippleClickable(enabled = !isHost && poll.isActive && myVote != i, role = Role.Button) { onVote(i) }
+            ) {
+                if (told) Box(Modifier.fillMaxWidth(percents.getOrElse(i) { 0 } / 100f).height(44.dp).background(OrbitBone.copy(alpha = 0.24f)))
+                Row(Modifier.fillMaxSize().padding(horizontal = OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (myVote == i) "$label (your vote)" else label, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (told) Text("${percents.getOrElse(i) { 0 }}%", color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+                }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(counts.sum().let { if (it == 1) "1 vote" else "$it votes" }, color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.meta, modifier = Modifier.weight(1f))
+            if (isHost && poll.isActive) LiveButton("End poll", quiet = true, onClick = onEnd)
         }
     }
 }
 
+/** What the host has put on the live sits on one of these. [mine] is a question of whoever is looking. */
 @Composable
-internal fun LivePollCard(
-    poll: LivePoll,
-    votes: List<Int>,
-    myVote: Int?,
-    isHost: Boolean,
-    onVote: (Int) -> Unit,
-    onEnd: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val percents = LiveLogic.pollPercents(IntArray(poll.options.size) { votes.getOrElse(it) { 0 } })
+internal fun LiveCard(modifier: Modifier = Modifier, mine: Boolean = false, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(OrbitRadius.input)
     Column(
-        modifier
-            .widthIn(max = 280.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(OrbitVoid.copy(alpha = 0.72f))
-            .border(1.dp, OrbitBone.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-            .padding(14.dp)
-    ) {
-        Text(poll.question, color = OrbitBone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
-        poll.options.forEachIndexed { i, label ->
-            // Changing your mind is fine while the poll is open. The server keeps one vote per person.
-            val locked = !poll.isActive || myVote == i
-            Box(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(OrbitBone.copy(alpha = 0.08f))
-                    .noRippleClickable(enabled = !locked) { onVote(i) }
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(percents.getOrElse(i) { 0 } / 100f)
-                        .height(36.dp)
-                        .background(if (myVote == i) OrbitSignal.copy(alpha = 0.35f) else OrbitBone.copy(alpha = 0.12f))
-                )
-                Row(
-                    Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(label, color = OrbitBone, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${percents.getOrElse(i) { 0 }}%", color = OrbitBone, fontSize = 12.sp, style = OrbitType.tabular)
-                }
-            }
-        }
-        if (isHost && poll.isActive) {
-            Spacer(Modifier.height(8.dp))
-            Text("End poll", color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(onClick = onEnd))
-        }
-    }
+        modifier.fillMaxWidth().clip(shape).background(OrbitVoid.copy(alpha = 0.76f)).then(if (mine) Modifier.border(2.dp, OrbitSignal, shape) else Modifier).padding(horizontal = 13.dp, vertical = 10.dp),
+        content = content
+    )
 }
 
 /** What the stage button offers a viewer, from where they stand with the host. */
@@ -570,7 +444,8 @@ internal fun LiveCommandDock(
     listening: Boolean,
     pendingGuests: Int,
     waitingAsks: Int,
-    /** How many comments wait for a moderator. Null for everyone who isn't one. */
+    asksLabel: String,
+    /** How many comments and questions wait for a yes. Null for everyone who has no say. */
     held: Int?,
     ask: LiveTool?,
     seat: LiveSeatButton?,
@@ -595,20 +470,18 @@ internal fun LiveCommandDock(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (performing) {
-            DockIcon(Ph.CameraRotateBold, "Flip", onFlip)
             DockIcon(if (micOn) Ph.MicrophoneBold else Ph.MicrophoneSlashBold, if (micOn) "Mic" else "Muted", onMic, off = !micOn)
             DockIcon(if (cameraOn) Ph.VideoCameraBold else Ph.VideoCameraSlashBold, "Camera", onCamera, off = !cameraOn)
-            DockIcon(Ph.LightningBold, "Light", onTorch, active = torch)
-        } else {
-            DockIcon(if (listening) Ph.SpeakerHighBold else Ph.SpeakerSlashBold, if (listening) "Sound" else "Muted", onListen, off = !listening)
         }
         if (isHost) {
-            DockIcon(Ph.WrenchBold, "Tools", onTools, dot = waitingAsks > 0)
-            DockIcon(Ph.UsersThreeBold, "Stage", onStage, dot = pendingGuests > 0)
+            DockIcon(Ph.QuestionBold, asksLabel, onAsk, count = waitingAsks)
+            DockIcon(Ph.UsersThreeBold, "Stage", onStage, count = pendingGuests)
+            DockIcon(Ph.WrenchBold, "Tools", onTools, count = held ?: 0)
         } else {
-            if (held != null) DockIcon(Ph.ShieldBold, "Safety", onSafety, dot = held > 0)
-            // On stage there is no room for both, and someone on stage can just say it.
-            if (ask != null && !(performing && held != null)) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
+            if (ask != null) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
+            if (performing) DockIcon(Ph.CameraRotateBold, "Flip", onFlip) else DockIcon(if (listening) Ph.SpeakerHighBold else Ph.SpeakerSlashBold, if (listening) "Sound" else "Muted", onListen, off = !listening)
+            if (performing && held == null) DockIcon(Ph.LightningBold, "Light", onTorch, active = torch)
+            if (held != null) DockIcon(Ph.ShieldCheckBold, "Safety", onSafety, count = held)
             if (seat != null) DockIcon(Ph.UserPlusBold, seat.label, onSeat, active = seat == LiveSeatButton.Cancel)
             if (!performing) {
                 DockIcon(Ph.UsersThreeBold, "Stage", onStage)
@@ -620,7 +493,7 @@ internal fun LiveCommandDock(
 
 /** On is a Bone disc, off is a Clay icon. Signal stays with LIVE. */
 @Composable
-private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, off: Boolean = false, dot: Boolean = false) {
+private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, off: Boolean = false, count: Int = 0) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onClick).padding(horizontal = 2.dp)) {
         Box {
             Box(
@@ -631,7 +504,10 @@ private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             ) {
                 Icon(icon, null, tint = if (active) OrbitVoid else if (off) OrbitClay else OrbitBone, modifier = Modifier.size(20.dp))
             }
-            if (dot) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(OrbitSignal))
+            if (count > 0) Text(
+                if (count > 99) "99+" else "$count", color = OrbitVoid, fontSize = 11.sp, fontWeight = FontWeight.Bold, style = OrbitType.tabular, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).widthIn(min = 20.dp).padding(horizontal = 5.dp, vertical = 2.dp)
+            )
         }
         Spacer(Modifier.height(4.dp))
         Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -666,43 +542,7 @@ internal fun LiveVoiceOnly(handle: String, speaking: Boolean) {
     }
 }
 
-@Composable
-internal fun LiveSummaryCard(summary: LiveSummary, isHost: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(OrbitVoid.copy(alpha = 0.88f))
-            .border(1.dp, OrbitBone.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-            .padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Live ended", color = OrbitBone, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        LiveLogic.endedBecause(summary.endReason, isHost)?.let {
-            Text(it, color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = OrbitSpace.xs))
-        }
-        Spacer(Modifier.height(16.dp))
-        SummaryRow("Duration", formatLiveDuration(summary.durationMs))
-        SummaryRow("Peak viewers", LiveLogic.compactCount(summary.peakViewers))
-        SummaryRow("Reactions", LiveLogic.compactCount(summary.reactions))
-        SummaryRow("Messages", LiveLogic.compactCount(summary.messages))
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Done",
-            color = OrbitVoid,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone)
-                .noRippleClickable(onClick = onDone).padding(horizontal = 22.dp, vertical = 10.dp)
-        )
-    }
-}
 
-@Composable
-private fun SummaryRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, color = OrbitBone.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
-    }
-}
 
 internal fun formatLiveDuration(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
@@ -741,7 +581,7 @@ internal fun LiveStageGrid(
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("@${seat.handle}", color = OrbitBone, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${seat.handle}", color = OrbitBone, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 if (seat.micOff) {
                                     Spacer(Modifier.width(6.dp))
                                     Icon(Ph.MicrophoneSlashBold, "Muted", tint = OrbitClay, modifier = Modifier.size(12.dp))

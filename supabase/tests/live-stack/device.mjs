@@ -5,11 +5,11 @@ import { GATE, db, goLive, hostBeat, newPeople, q, until, wait } from "./phone.m
 
 const { ama, ben, viewer } = await newPeople(["ama", "ben", "viewer"]);
 const live = await goLive(ama); await ben.join(live);
-await ama.rpc("live_word", { p_word: "rotten", p_on: true });
+await ama.rpc("live_word", { p_word: "rotten", p_on: true }); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { asks_open: true }, "PATCH");
 const beat = setInterval(() => hostBeat(ama, 1), 10_000);
 await ama.call(`rest/v1/live_streams?id=eq.${live}`, { title: "Rice from start to finish" }, "PATCH");
 const adb = process.env.ADB;
-const args = ["shell", "am", "instrument", "-w", "-e", "class", "com.devbangs.orbit.LiveOnDeviceTest", "-e", "live", live, "-e", "token", viewer.jwt, "-e", "user", viewer.id, "com.devbangs.orbit.test/androidx.test.runner.AndroidJUnitRunner"];
+const args = ["shell", "am", "instrument", "-w", "-e", "class", "com.devbangs.orbit.LiveOnDeviceTest#watchesALive", "-e", "live", live, "-e", "token", viewer.jwt, "-e", "user", viewer.id, "com.devbangs.orbit.test/androidx.test.runner.AndroidJUnitRunner"];
 let out = ""; const run = spawn(adb, args); run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
 const finished = new Promise((r) => run.on("close", r));
 const step = async (what, test, ms = 240_000) => { const t = Date.now(); await Promise.race([until(what, test, ms), finished.then(() => { throw new Error(`the device stopped before ${what}\n${out.slice(-3000)}`); })]); console.log(`ok  ${what} (${((Date.now() - t) / 1000).toFixed(1)} s)`); };
@@ -25,6 +25,10 @@ try {
   await ama.rpc("live_mod", { p_handle: "viewer", p_on: true });
   await step("the device moderates: it mutes ben from his comment", () => ben.me?.muted > 200_000 && ama.desk.log.some((d) => d.by === "viewer" && d.what === "mute" && d.who === "ben"));
   await ama.rpc("live_mod", { p_handle: "viewer", p_on: false }); await ama.rpc("live_mute", { p_stream: live, p_user: viewer.id, p_minutes: 5 }); await ama.rpc("live_mute", { p_stream: live, p_user: ben.id, p_minutes: 0 }); await wait(15_000);
+  await ama.rpc("live_mute", { p_stream: live, p_user: viewer.id, p_minutes: 0 });
+  await step("the device asks a question", () => ama.questions().includes("Which pot is that?")); await wait(12_000);
+  const mine = ama.doc.asks.top[0].id; const salt = await ben.ask("Salt first?"); await ama.rpc("live_ask_vote", { p_ask: salt.id }); await wait(20_000);
+  await ama.rpc("live_ask_set", { p_ask: mine, p_act: "show" }); await wait(20_000); await ama.rpc("live_ask_set", { p_ask: mine, p_act: "done" });
   await ben.say("measuring now"); const from = await asked(), t0 = Date.now(); await wait(60_000); const to = await asked();
   console.log(`ok  a minute of watching: ${to[viewer.id] - from[viewer.id]} requests in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   await ben.say("take this down"); await wait(20_000);

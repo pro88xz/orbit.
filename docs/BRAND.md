@@ -102,9 +102,13 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
 - A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
 - Ending a live is Clay and always asks first.
-- What the host puts on screen goes in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
+- The Bone bar under the top is for the host's next step, and there is only ever one. A viewer's place in line is the Bone pill in the same spot.
+- A question or poll on screen is a `LiveCard` at the top. Whoever asked it sees it outlined in Signal. Smaller things go in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
 - Each live type lists its tools in `LiveToolLogic.toolsFor`.
 - Tapping a comment opens what can be done about it. Tapping the host's name opens what can be done about the live. Rows are `LiveSheetRow`, with Clay for what puts someone out.
+- Names in a live have no @. A comment is one line: the name in Bold, then the words. Host, Mod and Guest are small Bone badges.
+- Numbers on buttons are Bone pills with the count, never a dot.
+- The list shows covers as pictures: one large, then two side by side. Without a cover it is the host's photo.
 - Someone who can't comment is told why, and for how long, where they would have typed.
 
 ## Lists of people
@@ -127,7 +131,7 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 
 Older screens that don't match yet. Fix them when you work on them, and don't copy them.
 
-- Corners of 14, 16, 20, 22, 24 and 28 where 12 or 18 is meant, including Live's studio, stats and summary cards.
+- Corners of 14, 16, 20, 22, 24 and 28 where 12 or 18 is meant.
 
 Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
 

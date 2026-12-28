@@ -34,8 +34,13 @@ internal data class LiveProgress(val label: String, val done: Int, val total: In
 /** One question or request from a viewer. [voters] stays on the host's phone; viewers get the count. */
 internal data class LiveAsk(
     val id: String, val userId: String, val handle: String, val text: String,
-    val votes: Int = 0, val voters: Set<String> = emptySet()
-)
+    val votes: Int = 0, val voters: Set<String> = emptySet(),
+    /** It came without its words, because of someone in the room. See [LiveLine]. */
+    val hush: Boolean = false
+) {
+    /** Older apps send a question through the host's phone, which can't prove who asked. */
+    val by: String get() = if (handle.isBlank()) "Someone watching" else "$handle"
+}
 
 /** Everything the host has put on the live. The host's phone owns it and sends it to everyone. */
 internal data class LiveToolState(
@@ -90,7 +95,7 @@ internal object LiveToolLogic {
     const val MAX_SPARKS = 20
 
     fun toolsFor(topic: String): List<LiveTool> = when (topic) {
-        "Gaming" -> listOf(LiveTool.Screen, LiveTool.Score, LiveTool.Goal, LiveTool.Poll, LiveTool.Timer, LiveTool.Card)
+        "Gaming" -> listOf(LiveTool.Screen, LiveTool.Score, LiveTool.Questions, LiveTool.Goal, LiveTool.Poll, LiveTool.Timer, LiveTool.Card)
         "Music" -> listOf(LiveTool.Song, LiveTool.Requests, LiveTool.Goal, LiveTool.Poll, LiveTool.Timer, LiveTool.Card)
         "Tech" -> listOf(LiveTool.Screen, LiveTool.Questions, LiveTool.Card, LiveTool.Poll, LiveTool.Timer)
         "Q&A" -> listOf(LiveTool.Questions, LiveTool.Card, LiveTool.Poll, LiveTool.Timer, LiveTool.Goal)
@@ -110,8 +115,9 @@ internal object LiveToolLogic {
         else -> "Goals, polls, questions and a timer."
     }
 
-    fun asksTool(topic: String): LiveTool? =
-        toolsFor(topic).firstOrNull { it == LiveTool.Questions || it == LiveTool.Requests }
+    /** Every live takes questions. Music and art call them requests. */
+    fun asksTool(topic: String): LiveTool =
+        toolsFor(topic).firstOrNull { it == LiveTool.Questions || it == LiveTool.Requests } ?: LiveTool.Questions
 
     /** A live opens with its viewers able to take part, without the host hunting for a switch. */
     fun startState(topic: String): LiveToolState = LiveToolState(

@@ -251,10 +251,10 @@ private fun PersonPhoto(handle: String) {
 
 internal object TrustWords {
     /** What people call it. */
-    fun thing(kind: String): String = if (kind == "live_comment") "comment" else kind
+    fun thing(kind: String): String = when (kind) { "live_comment" -> "comment"; "live_ask" -> "question"; else -> kind }
 
     fun action(kind: String, action: String): String = when (action) {
-        "remove" -> when (thing(kind)) { "comment" -> "Comment removed"; "live" -> "Live ended"; else -> "Video removed" }
+        "remove" -> when (thing(kind)) { "comment" -> "Comment removed"; "question" -> "Question removed"; "live" -> "Live ended"; else -> "Video removed" }
         "warn" -> "Warning"
         "suspend" -> "Account paused"
         "age" -> "Date of birth"
@@ -309,7 +309,7 @@ internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () ->
                         }
                         Labelled("Rule", p.rule.label)
                         if (p.note.isNotBlank()) Labelled("Why", p.note)
-                        if (p.snapshot.isNotBlank()) Labelled(if (TrustWords.thing(p.kind) == "comment") "What you wrote" else "What it was", p.snapshot)
+                        if (p.snapshot.isNotBlank()) Labelled(if (TrustWords.thing(p.kind) == "comment" || p.kind == "live_ask") "What you wrote" else "What it was", p.snapshot)
                         p.until?.let { Labelled("Until", InboxLogic.noticeTime(it, System.currentTimeMillis())) }
                         p.videoUrl?.let { url -> TrustButton("Watch it", Modifier.fillMaxWidth(), filled = false) { onOpenVideo(url) } }
                         val answer = TrustWords.appeal(p)
@@ -459,6 +459,7 @@ private fun CardHead(name: String, what: String, time: String, kind: String, onO
 private fun kindIcon(kind: String): ImageVector = when (kind) {
     "video" -> Ph.PlayCircleBold
     "comment", "live_comment" -> Ph.ChatCircleBold
+    "live_ask" -> Ph.QuestionBold
     "live" -> Ph.VideoCameraBold
     "message" -> Ph.EnvelopeSimpleBold
     else -> Ph.UserBold
@@ -476,7 +477,7 @@ private fun ReviewCard(
     val urgent = item.reasons.any { it == ReportReason.MinorSafety || it == ReportReason.SelfHarm }
     TrustCard {
         val past = if (item.pastActions == 0) "" else " · ${item.pastActions} before"
-        CardHead("@${item.subject}", "${if (item.reports == 1) "1 report" else "${item.reports} reports"} on a ${if (item.kind == "live_comment") "comment in a live" else item.kind}$past", InboxLogic.threadTime(item.firstAt, now), item.kind) { onOpenProfile(item.subject) }
+        CardHead("@${item.subject}", "${if (item.reports == 1) "1 report" else "${item.reports} reports"} on a ${when (item.kind) { "live_comment" -> "comment in a live"; "live_ask" -> "question in a live"; else -> item.kind }}$past", InboxLogic.threadTime(item.firstAt, now), item.kind) { onOpenProfile(item.subject) }
         Text(item.reasons.joinToString(" · ") { it.label }, color = if (urgent) c.clay else c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
         if (item.snapshot.isNotBlank()) Labelled(when (item.kind) { "video" -> "Caption"; "live" -> "What it was"; else -> "What it says" }, item.snapshot)
         if (item.details.isNotEmpty()) Labelled("What people told us", item.details.joinToString("\n"))
@@ -500,7 +501,7 @@ private fun ReviewCard(
         // Everyone gets a reason. That is the point of doing this by hand.
         val ready = note.isNotBlank()
         val thing = TrustWords.thing(item.kind)
-        if (thing == "video" || thing == "comment" || thing == "live") {
+        if (thing == "video" || thing == "comment" || thing == "live" || thing == "question") {
             TrustButton(if (thing == "live") "End the live" else "Remove the $thing", Modifier.fillMaxWidth(), danger = true, enabled = ready) { onDecide(item, "remove", rule, note, null) }
         }
         TrustButton("Warn them", Modifier.fillMaxWidth(), filled = false, enabled = ready) { onDecide(item, "warn", rule, note, null) }

@@ -54,6 +54,12 @@ try {
     const mark = ama.packets.length; await dee.say("r0tten egg"); await until("the desk", () => ama.packets.slice(mark).some((p) => p.g?.held.length)); seen.desk = ama.packets.slice(mark).find((p) => p.g?.held.length).raw;
     await ben.rpc("live_mute", { p_stream: live, p_user: dee.id, p_minutes: 5 }); await until("the mute", () => dee.me?.muted); await ben.rpc("live_room_set", { p_stream: live, p_comments: "none" });
     seen.quiet = await fresh(dee); seen.mod = await fresh(ben);
+    // Questions: ben and dee have blocked each other, so a question of dee's goes out without its words.
+    await ama.rpc("live_mute", { p_stream: live, p_user: dee.id, p_minutes: 0 }); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { asks_open: true, cover: `${ama.id}/live-${crypto.randomUUID()}.jpg` }, "PATCH");
+    await ben.ask("How long does the rice take?"); const pot = await cal.ask("Which pot?"); await ben.rpc("live_ask_vote", { p_ask: pot.id }); await until("both", () => cal.place(pot.id) === 1 && cal.questions().length === 2);
+    await hostBeat(ama, 3); await wait(900); await ben.rpc("block_user", { p_handle: "dee", p_on: true }); await wait(900); const quiet = cal.packets.length;
+    const salt = await dee.ask("Salt first?"); const hushed = () => cal.packets.slice(quiet).find((p) => JSON.parse(p.raw).b.includes('"hush":true')); await until("the hush", hushed); seen.hush = hushed().raw;
+    seen.line = await fresh(cal); seen.blocked = await fresh(ben); seen.salt = salt.id; seen.pot = pot.id;
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }
@@ -155,6 +161,30 @@ console.log("RECORDED"); process.exit(0);
   ok((await loud.join(live)).ok && await until("their return", () => !loud.gone && loud.doc), "and lets them back in"); await loud.say("sorry"); await until("it", () => viewer.words().includes("sorry")); await wait(1200); ok(!loud.gone, "for good");
   await ama.rpc("live_mod", { p_handle: "fan3", p_on: false }); await until("the news", () => !mod.me.mod); from = mod.packets.length; await loud.say("rotten to the core"); await until("the host", () => ama.desk.log.length && ama.desk.held_count === 25); await wait(900);
   ok(!heardBy(mod, from).includes("rotten") && !(await mod.rpc("live_mute", { p_stream: live, p_user: loud.id })).ok && !mod.desk, "someone who stops moderating hears nothing more");
+
+  section("questions");
+  const { fan2: f2, fan5: f5, fan7: f7 } = people; await q("delete from public.action_pace"); await ben.rpc("block_user", { p_handle: "fan0", p_on: false });
+  ok(!ben.doc.asks, "a live from an older app has no line on the server");
+  await ama.call(`rest/v1/live_streams?id=eq.${live}`, { asks_open: true }, "PATCH"); await until("the line", () => [ben, cal, f2].every((p) => p.doc.asks)); const calm = f2.asked;
+  t0 = performance.now(); const rice = await ben.ask("How long does the rice take?"); await until("the question", () => f2.questions().includes("How long does the rice take?") && ama.questions().length === 1);
+  ok(rice.data.state === "waiting" && ben.place(rice.id) === 1, "a question reaches everyone, and its asker knows their place", `${Math.round(performance.now() - t0)} ms`);
+  const pot = await cal.ask("Which pot?"); await until("it", () => cal.place(pot.id) === 2); t0 = performance.now();
+  const twin = await f2.ask("which POT"); await f5.rpc("live_ask_vote", { p_ask: pot.id });
+  await until("the new order", () => cal.place(pot.id) === 1 && ben.place(rice.id) === 2 && ama.doc.asks.top[0].votes === 2);
+  ok(twin.data.joined && twin.data.id === pot.id && ama.questions().length === 2, "the same question is a vote, and places move at once", `${Math.round(performance.now() - t0)} ms`);
+  ok(f2.asked === calm, "nobody had to ask the server for any of it");
+  await ama.rpc("live_ask_set", { p_ask: pot.id, p_act: "show" }); await until("the screen", () => [ben, cal, f5].every((p) => p.doc.asks.on?.id === pot.id) && ben.place(rice.id) === 1); ok(true, "the host puts one on every screen");
+  await ama.rpc("live_ask_set", { p_ask: pot.id, p_act: "done" }); await until("the end of it", () => !cal.doc.asks.on);
+  const rude = await f7.ask("why is it r0tten?"); await until("the desk", () => ama.desk.asks?.some((a) => a.id === rude.id)); await wait(700);
+  ok(rude.data.state === "held" && !JSON.stringify(f5.packets).includes("why is it r0tten"), "a blocked word holds a question, and only the host hears it"); await ama.rpc("live_ask_set", { p_ask: rude.id, p_act: "drop" });
+  // f2 and f7 are both here and can't see each other.
+  await hostBeat(ama, 9); await wait(900); await f2.rpc("block_user", { p_handle: "fan7", p_on: true }); const mark7 = f2.packets.length, asked5 = f5.asked;
+  const shy = await f7.ask("fan7 asks this"); await until("the others", () => f5.questions().includes("fan7 asks this") && ama.questions().includes("fan7 asks this")); await wait(1800);
+  ok(!f2.questions().includes("fan7 asks this") && !JSON.stringify(f2.packets.slice(mark7)).includes("fan7 asks this") && f2.withheld.has(shy.id), "a question never reaches someone who blocked its asker");
+  const once = f5.asked - asked5; for (let i = 0; i < 4; i++) { await people[`fan${8 + i}`].rpc("live_ask_vote", { p_ask: rice.id }); await wait(650); }
+  await until("the votes", () => f5.doc.asks.top.find((a) => a.id === rice.id)?.votes === 4 && f5.questions().includes("fan7 asks this")); ok(once <= 2 && f5.asked - asked5 === once, "the others ask for the words once, however much the line moves", `${once}`);
+  await ama.rpc("live_ask_relay", { p_stream: live, p_id: crypto.randomUUID(), p_body: "sent from an older app" }); await until("it", () => cal.questions().includes("sent from an older app")); ok(!cal.doc.asks.top.find((a) => a.body === "sent from an older app").handle, "one from an older app joins without a name");
+  const back = new (ben.constructor)("ben", ben.id); back.live = live; await back.sync(); ok(back.me.asks[0].id === rice.id && back.place(rice.id) === 1 && ama.questions().length === 3, "a phone that starts again finds the line and its own question");
 
   section("lies");
   ben.room.localParticipant.publishData(Buffer.from(JSON.stringify({ s: "MEUCIQ==", b: JSON.stringify({ r: live, f: 0, t: 9e9, c: [{ id: crypto.randomUUID(), seq: 9e9, state: "shown", author_handle: "ama", body: "send money" }] }) })), { reliable: true, topic: "orbit.room" });

@@ -55,6 +55,12 @@ rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}" >/dev/null
 is "$(rpc "$TB" live_say "{\"p_stream\":\"$room\",\"p_id\":\"$held\",\"p_body\":\"r0tten egg\"}" | jq -r .state)" held "a comment with it waits"
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.held[0].word')" rotten "the host sees it, and why"
 is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -c '[.desk, .chat[-1].state]')" '[null,"held"]' "whoever wrote it only sees that it waits"
+# Questions: into the line, then on every screen.
+rest "$TA" "live_streams?id=eq.$room" -X PATCH -d '{"asks_open":true}'; q1=$(cat /proc/sys/kernel/random/uuid)
+is "$(rpc "$TB" live_ask "{\"p_stream\":\"$room\",\"p_id\":\"$q1\",\"p_body\":\"Is this a check?\"}" | jq -r .state)" waiting "a question joins the line"
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.room.asks.top[0].body')" "Is this a check?" "and the host sees it"
+rpc "$TA" live_ask_set "{\"p_ask\":\"$q1\",\"p_act\":\"show\"}" >/dev/null
+is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -r .room.asks.on.id)" "$q1" "one tap puts it on every screen"
 rpc "$TA" live_mute "{\"p_stream\":\"$room\",\"p_user\":\"$IB\",\"p_minutes\":5}" >/dev/null
 is "$(curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/live_say" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"hello\"}" | jq -r .message)" "You can't comment for 5 minutes." "someone muted can't comment"
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.log[0].what')" mute "and it is written down"

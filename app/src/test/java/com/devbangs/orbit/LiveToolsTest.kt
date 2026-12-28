@@ -18,7 +18,7 @@ class LiveToolsTest {
         assertTrue(LiveTool.Score in LiveToolLogic.toolsFor("Gaming"))
         assertEquals(LiveTool.Questions, LiveToolLogic.toolsFor("Q&A").first())
         assertEquals(LiveTool.Requests, LiveToolLogic.asksTool("Music"))
-        assertNull(LiveToolLogic.asksTool("Gaming"))
+        assertEquals("every live takes questions", LiveTool.Questions, LiveToolLogic.asksTool("Gaming"))
         assertEquals(LIVE_TOPICS.size, LIVE_TOPICS.map { LiveToolLogic.toolsFor(it) }.toSet().size)
     }
 
