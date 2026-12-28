@@ -89,7 +89,8 @@ internal fun OrbitSearchScreen(state: OrbitState) {
         keyboard?.hide()
     }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Somebody who tapped a hashtag came to look, not to type.
+    LaunchedEffect(Unit) { if (!query.startsWith("#")) focus.requestFocus() }
 
     LaunchedEffect(query, retry) {
         state.searchText = query
@@ -124,7 +125,8 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                     (post.handle.contains(q, true) || post.description.contains(q, true))
             }
     }
-    val videos = (remotePosts + localPosts).distinctBy { it.key }
+    // For a hashtag, the videos that carry exactly that one come first.
+    val videos = (remotePosts + localPosts).distinctBy { it.key }.let { all -> if (query.startsWith("#")) all.sortedByDescending { FeedWords.hasTag(it.description, query.trim()) } else all }
     val localCreators = remember(query, state.posts) {
         val q = query.trim()
         if (q.length < 2) emptyList()

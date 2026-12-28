@@ -94,7 +94,8 @@ class ScreenSizesTest {
     /** Everything that takes a tap is at least 44 by 44 and says what it is. */
     private fun rules(where: String) {
         val density = app.resources.displayMetrics.density
-        val taps = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes()
+        // A hashtag inside a sentence is as tall as the sentence, like a link anywhere. Its words are read with the caption.
+        val taps = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes().filter { it.config.getOrNull(SemanticsProperties.LinkTestMarker) == null }
         val silent = taps.filter { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() && n.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() && n.config.getOrNull(SemanticsProperties.EditableText) == null && n.config[SemanticsActions.OnClick].label.isNullOrBlank() }
         report += taps.filter { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 }.mapNotNull { n ->
             val w = n.size.width / density; val h = n.size.height / density
@@ -105,6 +106,13 @@ class ScreenSizesTest {
     private val report = ArrayList<String>()
 
     @Test fun home() { draw("home") { val s = remember { state(0) }; OrbitShell(s, true, true) { HomeScreen(s) } }; settle() }
+    /** One video nobody has reacted to, and one by somebody you follow who is live now. */
+    @Test fun feed() {
+        val quiet = Sample.posts[1].copy(description = "Late session at the keyboard.\n#STEM #tech", likes = "0", comments = "0", likeCount = 0, topic = "tech", reason = "topic")
+        draw("feed-quiet", only = listOf("small", "phone")) { val s = remember { state(0).apply { feed = 2; posts = listOf(quiet) + Sample.posts.drop(2) } }; OrbitShell(s, true, true) { HomeScreen(s) } }
+        draw("feed-live") { val s = remember { state(0).apply { feed = 2; posts = listOf(quiet.copy(likeCount = 1240, comments = "84", saveCount = 206, reason = "follow")) + Sample.posts.drop(2); likedPosts.add(quiet.key); savedPosts.add(quiet.key); liveCatalog = listOf(Sample.live(quiet.handle)) } }; OrbitShell(s, true, true) { HomeScreen(s) } }
+        settle()
+    }
     @Test fun profile() { draw("profile") { val s = remember { state(3) }; OrbitShell(s, true, true) { ProfileScreen(s) } }; draw("profile", dark = false, only = listOf("phone")) { val s = remember { state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
     @Test fun someoneElse() {
         for (dark in listOf(true, false)) draw("other", dark, if (dark) sizes.map { it.first } else listOf("phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, dark) { PublicProfileScreen(s, "kofi.films") } }
