@@ -155,58 +155,27 @@ internal object Auth {
             }
         }
 
-    /** Sends a password-reset email. Null means the request was accepted. */
-    suspend fun recover(c: Context, email: String): String? = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/recover").openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            conn.doOutput = true
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(JSONObject().put("email", email).toString().toByteArray()) }
-            if (conn.responseCode in 200..299) null
-            else "Couldn't send a reset email. Try again."
-        } catch (_: Exception) {
-            "Can't reach Orbit. Check your connection."
-        } finally {
-            conn?.disconnect()
-        }
+    /**
+     * Asks for an email with a code. Null means the service took it. It says the same for an address without an account, so
+     * nobody can find out who is on Orbit this way.
+     */
+    suspend fun sendCode(email: String, what: CodeFor): String? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("email", email)
+        AuthWords.problem(Session.call("POST", if (what == CodeFor.Reset) "auth/v1/recover" else "auth/v1/resend", null, "application/json", (if (what == CodeFor.Reset) body else body.put("type", what.kind)).toString().toByteArray()))
     }
+
+    /** Signs in with a code from an email. It works once. */
+    suspend fun useCode(c: Context, email: String, code: String, what: CodeFor): String? =
+        post(c, "verify", JSONObject().put("type", what.kind).put("email", email).put("token", code))
 
     /** Renews the access token when it is expired or close to expiry. */
     fun ensureSession(c: Context): Session.Info? = Session.ensure(c)
 
-    /** Changes the signed-in password. Null means it saved. */
+    /** Changes the signed-in password. Null means it saved. Everyone signed in elsewhere is out, in case one of them is the reason. */
     suspend fun updatePassword(c: Context, password: String): String? = withContext(Dispatchers.IO) {
-        val session = Session.ensure(c) ?: return@withContext "Sign in to change your password."
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/user").openConnection() as HttpURLConnection
-            conn.requestMethod = "PUT"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            conn.doOutput = true
-            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            Session.bearer(session.token)?.let { conn.setRequestProperty("Authorization", it) }
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(JSONObject().put("password", password).toString().toByteArray()) }
-            if (conn.responseCode in 200..299) null
-            else if (Session.authFailure(conn.responseCode, "")) {
-                val renewed = Session.refresh(c, force = true) ?: return@withContext "Couldn't change the password. Try again."
-                val retry = Session.call(
-                    "PUT", "auth/v1/user", renewed.token, "application/json",
-                    JSONObject().put("password", password).toString().toByteArray()
-                )
-                if (retry.first in 200..299) null else "Couldn't change the password. Try again."
-            } else "Couldn't change the password. Try again."
-        } catch (_: Exception) {
-            "Can't reach Orbit. Check your connection."
-        } finally {
-            conn?.disconnect()
-        }
+        if (Session.ensure(c) == null) return@withContext "Sign in to change your password."
+        AuthWords.problem(Session.authedCall(c, "PUT", "auth/v1/user", "application/json", JSONObject().put("password", password).toString().toByteArray()))
+            ?: run { Session.authedCall(c, "POST", "auth/v1/logout?scope=others", "application/json", "{}".toByteArray()); null }
     }
 
     /** Forgets the account and everything tied to it on this phone. */
@@ -256,9 +225,12 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         OrbitTheme(true) { AgeSteps({ born = it; null }, { onDone(false) }, { create = null }, "Just watch") {} }
         return
     }
-    androidx.activity.compose.BackHandler(mode != null || resetMode) {
-        if (resetMode) { resetMode = false; message = null } else { create = null; message = null; fieldErrors = AuthFieldErrors() }
+    var confirming by remember { mutableStateOf(false) }
+    if (resetMode || confirming) {
+        OrbitTheme(true) { CodeSteps(email, if (confirming) CodeFor.Confirm else CodeFor.Reset, { onDone(true) }) { resetMode = false; confirming = false } }
+        return
     }
+    androidx.activity.compose.BackHandler(mode != null) { create = null; message = null; fieldErrors = AuthFieldErrors() }
 
     var reveal by remember { mutableStateOf(false) }
     val pool = rememberFeedPlayerPool()
@@ -277,25 +249,13 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
             born?.takeIf { mode }?.let { Ages.wait(context, email, it) }
             message = Auth.submit(context, mode, email, password, username)
             busy = false
-            if (message == null) {
+            if (message == AuthWords.CONFIRM) { message = null; confirming = true }
+            else if (message == null) {
                 Auth.savePassword(context, email, password)
                 onDone(true)
             }
         }
     }
-    fun sendReset() {
-        if (!AuthValidation.emailOk(email)) {
-            fieldErrors = AuthFieldErrors(email = "Enter a valid email address.")
-            return
-        }
-        busy = true; message = null
-        scope.launch {
-            val result = Auth.recover(context, email)
-            busy = false
-            message = result ?: "Check your email for a reset link. Your other fields were kept."
-        }
-    }
-
     fun google() {
         if (busy) return
         busy = true; message = null
@@ -348,16 +308,6 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
                 OrbitTheme(true) { AgreeLine(Modifier.padding(top = 8.dp), TextAlign.Center) }
-            } else if (resetMode) {
-                OrbitIconButton(Ph.ArrowLeftBold, "Back", Modifier.offset(x = -OrbitSpace.sm), enabled = !busy) { resetMode = false; message = null }
-                Spacer(Modifier.height(screen * .12f))
-                Text("Reset your\npassword.", color = OrbitBone, fontSize = OrbitType.count, lineHeight = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.8).sp)
-                Spacer(Modifier.height(32.dp))
-                Field(email, { email = it.trim(); fieldErrors = fieldErrors.copy(email = null) }, "Email", KeyboardType.Email)
-                fieldErrors.email?.let { Text(it, color = OrbitClay, fontSize = OrbitType.label) }
-                message?.let { Text(it, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.padding(top = 4.dp)) }
-                Spacer(Modifier.height(28.dp))
-                Primary(if (busy) "Please wait\u2026" else "Send reset link", !busy) { sendReset() }
             } else {
                 OrbitIconButton(Ph.ArrowLeftBold, "Back", Modifier.offset(x = -OrbitSpace.sm), enabled = !busy) { create = null; message = null }
                 Spacer(Modifier.height(screen * .12f))

@@ -6,11 +6,11 @@ ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json"); P
 N="cit$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"; A="${N}a"; B="${N}b"
 mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -er .id; }
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
-IA=$(mk "$A"); IB=$(mk "$B"); IC=
+IA=$(mk "$A"); IB=$(mk "$B"); IC= OTHER_IDS=
 cleanup() {
   for b in private_videos videos; do for f in ci open gone held; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
-  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
-  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
+  for u in "$IA" "$IB" $IC $OTHER_IDS; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
+  for u in "$IA" "$IB" $IC $OTHER_IDS; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
 }
 trap cleanup EXIT
 TA=$(login "$A"); TB=$(login "$B")
@@ -121,6 +121,21 @@ is "$(status -X POST "$SUPABASE_URL/functions/v1/close-accounts" -d '{}')" 202 "
 sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an account that isn't due is left alone"
 is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
 IC=
+# A forgotten password: a code signs its owner in once, the new password works, the old one doesn't, and whoever was signed
+# in elsewhere is out. The code comes from the server here, so no email is sent.
+forgot="${N}f"; forgotten=$(mk "$forgot"); OTHER_IDS="$forgotten"
+elsewhere=$(curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$forgot@example.com\",\"password\":\"$PW\"}" | jq -er .refresh_token)
+mailcode=$(curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/generate_link" "${ADMIN[@]}" -d "{\"type\":\"recovery\",\"email\":\"$forgot@example.com\"}" | jq -er .email_otp)
+is "${#mailcode}" 6 "a code has six digits"
+usecode() { curl -s -w '\n%{http_code}' -X POST "$SUPABASE_URL/auth/v1/verify" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"type\":\"recovery\",\"email\":\"$forgot@example.com\",\"token\":\"$1\"}"; }
+opened=$(usecode "$mailcode"); is "${opened##*$'\n'}" 200 "the code signs its owner in"
+fresh=$(jq -er .access_token <<<"${opened%$'\n'*}"); again=$(usecode "$mailcode"); is "$([ "${again##*$'\n'}" -ge 400 ] && echo no)" no "a second time it doesn't"
+is "$(status -X PUT "$SUPABASE_URL/auth/v1/user" "${PUB[@]}" -H "Authorization: Bearer $fresh" -H "Content-Type: application/json" -d "{\"password\":\"$PW-new\"}")" 200 "a new password is saved"
+is "$(status -X POST "$SUPABASE_URL/auth/v1/logout?scope=others" "${PUB[@]}" -H "Authorization: Bearer $fresh")" 204 "everyone else is signed out"
+trypw() { status -X POST "$SUPABASE_URL/auth/v1/token?grant_type=$1" "${PUB[@]}" -H "Content-Type: application/json" -d "$2"; }
+is "$(trypw password "{\"email\":\"$forgot@example.com\",\"password\":\"$PW-new\"}") $(trypw password "{\"email\":\"$forgot@example.com\",\"password\":\"$PW\"}")" "200 400" "the new password works and the old one doesn't"
+is "$(trypw refresh_token "{\"refresh_token\":\"$elsewhere\"}")" 400 "a phone that was signed in before is out"
+
 # Liking over and over is told once.
 liked=$(jq -er .post.video_url <<<"$open")
 for on in true false true false true; do rpc "$TB" set_like "{\"p_video_url\":\"$liked\",\"p_on\":$on}" >/dev/null; done
