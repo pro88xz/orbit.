@@ -974,7 +974,7 @@ select t.about('old', 'f' || i, 'football', 100 + i) from generate_series(1, 9) 
 select t.about('dee', 'c' || i, 'cooking', 100 + i) from generate_series(1, 9) i;
 
 select t.be('fan');
-select t.ok(public.my_discover() = '{"ai": true, "new": true, "topics": {}, "videos": [], "creators": []}', 'everything starts at Normal, with nothing hidden');
+select t.ok(public.my_discover() = '{"ai": true, "new": true, "pull": [], "ready": 0, "topics": {}, "videos": [], "gravity": true, "creators": []}', 'everything starts at Normal, with nothing hidden');
 select t.ok(t.feed() !~ '\m([a-z])\d:\S+ \1\d', 'the same topic never comes twice in a row while another is waiting');
 select t.ok((select count(*) = 27 and count(distinct (post).id) = 27 from public.discover_feed(30)), 'and nothing is lost or shown twice');
 select t.ok((select array_agg(x order by x) from (select (post).id x from public.discover_feed(12) ) a) && (select array_agg((post).id) from public.discover_feed(12)), 'the same question gets the same answer');
@@ -1017,14 +1017,14 @@ select t.be('server'); select t.about('old', 'robot', 'music', 1, true);
 select t.be('fan'); select t.ok(t.feed() !~ 'robot', 'no AI-made video when they are off');
 select public.discover_choose('[{"k":"ai","v":1}]'); select t.ok(t.feed() ~ 'robot', 'and they are back when switched on');
 select public.discover_choose('[{"k":"topic","id":"music","v":0},{"k":"creator","id":"old","v":1},{"k":"new","v":0},{"k":"reset"}]');
-select t.ok(public.my_discover() = '{"ai": true, "new": true, "topics": {}, "videos": [], "creators": []}', 'reset starts Discover again');
+select t.ok(public.my_discover() = '{"ai": true, "new": true, "pull": [], "ready": 0, "topics": {}, "videos": [], "gravity": true, "creators": []}', 'reset starts Discover again');
 
 select t.be('server'); select t.about('fresh', 'debut', 'nature', 20, false, 3); update public.posts set created_at = now() - interval '1 day' where caption ~ '^[mfc]\d$';
 select t.be('fan');
 select t.ok(split_part(t.feed(), ' ', 4) = 'debut:new', 'the fourth place goes to a new creator, and says so');
 select public.discover_choose('[{"k":"new","v":0}]'); select t.ok(t.feed() !~ ':new', 'unless that is off');
 select public.discover_choose('[{"k":"new","v":1}]');
-select public.set_like((select video_url from public.posts where caption = 'c1'), true); select t.ok(t.feed() ~ '\mc\d:liked' and t.feed() !~ '\mm\d:liked', 'a liked topic is given as the reason only for that topic');
+select public.set_like((select video_url from public.posts where caption = 'c1'), true); select t.ok(t.feed() !~ ':(watch|keep|talk|creator)', 'one like changes nothing anybody would notice');
 select public.set_follow('dee', true); select t.ok(t.feed() ~ '\mc\d:follow', 'following is given as the reason');
 select public.record_video_view((select video_url from public.posts where caption = 'm1')); select t.ok(t.feed() ~ ' m1:again$', 'a video already watched comes after everything new');
 select t.be('server'); create temp table far as select t.about('dee', 'z' || i, 'news', case when i = 700 then 400 else 200 end) as id, i from generate_series(1, 700) i;
@@ -1039,6 +1039,67 @@ select t.be('fan'); select t.ok(t.feed() !~ '\mm\d', 'and a private account stay
 select t.be('server'); update public.posts set visibility = 'friends' where caption = 'c3'; update public.posts set status = 'removed' where caption = 'c4';
 select t.be('fan'); select t.ok(t.feed() !~ '\mc[34]:', 'as do videos for friends and ones taken down');
 
+\echo '— Gravity'
+select t.be('server'); insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['gia', 'hal', 'ivy']) u;
+update public.posts set status = 'draft'; create temp table g as
+  select tp as topic, i, t.about(case i % 2 when 0 then 'dee' else 'ben' end, tp || i, tp, 100) as id from unnest(array['tech', 'art', 'film', 'cars', 'diy']) tp, generate_series(1, 12) i;
+grant select on g to public;
+create function t.saw(p_topic text, p_from int, p_to int, p_ms int, p_share boolean default false) returns void language sql as $$
+  select public.gravity_learn((select jsonb_agg(jsonb_build_object('id', id, 'ms', p_ms, 'share', p_share)) from g where topic = p_topic and i between p_from and p_to)) $$;
+create function t.pull(p_who text, p_key text) returns numeric language sql security definer as $$ select pull from public.gravity_of(t.id(p_who)) where key = p_key or (p_key = '' and kind = 'proof') $$;
+-- How many of the next thirty are about something.
+create function t.many(p_topic text) returns bigint language sql as $$ select count(*) from public.discover_feed(20) where (post).topic = p_topic $$;
+grant execute on all functions in schema t to public;
+
+select t.be(null); select t.refused('select public.gravity_learn(''[]'')', 'learning about somebody signed out');
+select t.be('gia');
+select t.refused('select * from public.gravity_watches', 'reading what anyone watched, even yourself, outside Discover');
+select t.refused('select * from public.gravity_of(auth.uid())', 'asking what pulls somebody');
+select t.refused('select public.gravity_learn(''{}'')', 'nonsense instead of a list');
+select t.saw('tech', 1, 3, 5000);
+select t.ok(t.pull('gia', '') = 0 and t.pull('gia', 'tech') = 0, 'three videos prove nothing yet');
+select t.saw('art', 1, 8, 5000); select t.saw('film', 1, 8, 500); select t.saw('cars', 1, 5, 4000);
+select t.ok(t.pull('gia', '') = 1, 'twenty do');
+select t.ok(t.pull('gia', 'film') < -0.3 and t.pull('gia', 'art') > 0, 'skipping pushes a topic away, watching to the end pulls it closer');
+select t.ok(t.many('film') < t.many('art') and t.many('film') > 0, 'and Discover follows, without ever dropping a topic');
+select t.pull('gia', 'cars') as before \gset
+select public.set_like((select video_url from public.posts p join g using (id) where g.topic = 'cars' and i = i0), true) from generate_series(1, 5) i0;
+select t.pull('gia', 'cars') - :before as likes \gset
+select t.pull('gia', 'diy') as diy0 \gset
+select t.saw('diy', 1, 5, 4000); select t.pull('gia', 'diy') as diy1 \gset
+select public.post_comment((select video_url from public.posts p join g using (id) where g.topic = 'diy' and i = 1), 'How did you make this?');
+select t.ok(t.pull('gia', 'diy') - :diy1 > :likes, 'one comment counts for more than five likes');
+select t.pull('gia', 'diy') as diy2 \gset
+select public.post_comment((select video_url from public.posts p join g using (id) where g.topic = 'diy' and i = 1), 'And again ' || i) from generate_series(1, 5) i;
+select t.ok(abs(t.pull('gia', 'diy') - :diy2) < 0.05, 'six comments on one video count as one');
+select public.post_comment((select video_url from public.posts p join g using (id) where g.topic = 'diy' and i = i0), 'Nice') from generate_series(2, 4) i0;
+select t.ok(public.my_discover()->'pull'->>0 = 'diy' and t.feed() ~ ':talk' and t.many('diy') >= t.many('tech'), 'what they talk about comes first, and says so');
+select t.saw('tech', 4, 7, 5000, true);
+select t.ok(t.pull('gia', 'tech') > t.pull('gia', 'art'), 'sharing counts for more than only watching');
+select public.discover_choose('[{"k":"topic","id":"diy","v":0},{"k":"topic","id":"film","v":3}]');
+select t.ok(t.many('diy') = 0 and t.many('film') > t.many('art'), 'what somebody chooses beats what Gravity learned');
+select public.discover_choose('[{"k":"reset"}]');
+select t.ok(public.my_discover()->'topics' = '{}' and (public.my_discover()->>'ready')::int = 100, 'clearing choices keeps what was learned');
+select t.be('hal'); select t.ok(t.feed() !~ ':(watch|keep|talk|creator)' and (public.my_discover()->>'ready')::int = 0, 'and none of it reaches anybody else');
+select t.be('gia');
+select public.gravity_learn(jsonb_build_array(jsonb_build_object('id', (select id from g where topic = 'cars' and i = 9), 'ms', 90000000), jsonb_build_object('id', 'no', 'ms', -4)));
+select t.ok(t.raw(format('select 1 from public.gravity_watches where watched_ms > 15000')) = 0, 'a video left running counts three times at most');
+select public.discover_choose('[{"k":"forget"}]');
+select t.ok(t.pull('gia', '') = 0 and t.raw('select 1 from public.gravity_watches') = 0 and public.my_discover()->'pull' = '[]', 'forgetting forgets everything, comments and saves too');
+select t.saw('art', 1, 8, 5000); select public.discover_choose('[{"k":"gravity","v":0}]'); select t.saw('film', 1, 8, 5000);
+select t.ok(t.raw('select 1 from public.gravity_watches') = 0 and not public.my_discover() ? 'pull', 'switched off, it keeps nothing and learns nothing');
+select t.be('server'); select set_config('t.u', t.id('ivy')::text, false);
+insert into public.birth_dates (user_id, born) values (t.id('ivy'), current_date - interval '15 years');
+select t.be('ivy'); select t.ok(not (public.my_discover()->>'gravity')::boolean, 'under 18 it is off until they switch it on');
+select t.saw('art', 1, 3, 5000); select t.ok(t.raw('select 1 from public.gravity_watches') = 0, 'and learns nothing before that');
+select public.discover_choose('[{"k":"gravity","v":1}]'); select t.ok((public.my_discover()->>'gravity')::boolean, 'they can choose it');
+select t.be('server'); delete from auth.users where email in ('gia', 'hal', 'ivy'); delete from public.posts where id in (select id from g); delete from public.notifications where body like '%omment%' and actor_id is null;
+select t.ok(not exists (select 1 from public.gravity_watches), 'what it learned goes with the account');
+
+\echo '— topics from hashtags'
+select t.ok(public.topic_from_tags('Live guitar solo. #MUSIC #creators') = 'music' and public.topic_from_tags('#sports #football') = 'football' and public.topic_from_tags('#sports #community') = 'sports'
+  and public.topic_from_tags('#dance #music') = 'dance' and public.topic_from_tags('#stem #tech') = 'tech' and public.topic_from_tags('football, no tag') is null and public.topic_from_tags(null) is null, 'the closest hashtag decides');
+
 \echo '— saying what a video is about'
 select id as c5 from public.posts where caption = 'c5' \gset
 select t.refused(format('select public.set_post_about(%L, ''news'', false)', :'c5'), 'changing the topic of somebody else''s video');
@@ -1049,6 +1110,9 @@ select t.refused(format('select public.set_post_about(%L, ''chess'', false)', :'
 select t.be('server');
 select t.ok((select topic is null and not ai_made from public.publish_video(t.id('dee'), 'x', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/x.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_topic => 'chess')), 'a video with an unknown topic is still posted');
 select t.ok((select topic = 'news' and ai_made from public.publish_video(t.id('dee'), 'y', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/y.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_topic => 'news', p_ai_made => true)), 'and one with a topic keeps it');
+select t.ok((select topic = 'music' and topic_from = 'tags' from public.publish_video(t.id('dee'), 'x1 #music', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/x1.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true)), 'without a topic, its hashtags say it');
+select t.ok((select topic is null and topic_from = 'maker' from public.publish_video(t.id('dee'), 'x2 #music', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('dee') || '/x2.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, p_topic => 'none')), 'unless its maker says it has none');
+delete from public.posts where caption ~ '^x[12] #music$';
 select t.be('fan'); select public.discover_choose('[{"k":"creator","id":"old","v":1}]'); select t.be('server');
 delete from auth.users where email in ('fan', 'old', 'fresh', 'nosy'); delete from public.posts where author_id is null or caption ~ '^[mfcxy]\d?$'; delete from public.follows where followed_handle = 'dee' and follower_handle = 'fan'; delete from public.notifications where actor_id is null and kind in ('like', 'follow');
 select t.ok(not exists (select 1 from public.discover_settings) and not exists (select 1 from public.discover_hidden_creators), 'choices go with the account');

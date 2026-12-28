@@ -18,26 +18,54 @@ class DiscoverTest {
     fun appAndServerKnowTheSameTopics() {
         val list = source("supabase/schema.sql").substringAfter("function public.known_topic").substringAfter("array[").substringBefore("]")
         assertEquals(Topic.entries.map { it.id }, list.split(",").map { it.trim().trim('\'') })
+        val words = source("supabase/schema.sql").substringAfter("function public.topic_from_tags").substringBefore("\$\$;")
+        Regex("\\('([a-z]+)', '([a-z0-9,]+)'\\)").findAll(words).forEach { val (id, tags) = it.destructured; tags.split(",").forEach { assertEquals(it, id, Topic.fromTags("x #$it")?.id) } }
+        assertEquals(Topic.BROAD, words.substringAfter("in (").let { it.substringAfter("order by m.tag[1] in (") }.substringBefore(")").replace("'", "").replace(" ", ""))
     }
 
     @Test
     fun everyReasonTheServerGivesHasWordsOfItsOwn() {
         val picker = source("supabase/schema.sql").substringAfter("function public.discover_feed").substringBefore("end loop;\nend $$;")
         val reasons = Regex("(?:then|else) '([a-z]+)'").findAll(picker.substringAfter("reason := case")).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("yours", "again", "new", "more", "follow", "less", "liked", "topic", "latest"), reasons)
-        val words = reasons.associateWith { Why.words(post("1", Topic.Football, "kofi", reason = it)) }
-        assertEquals("$words", reasons.size, words.values.toSet().size)
+        assertEquals(setOf("yours", "again", "new", "more", "follow", "less", "creator", "topic", "latest"), reasons)
+        // These come from gravity_of.
+        val words = (reasons + setOf("talk", "keep", "watch")).associateWith { Why.words(post("1", Topic.Football, "kofi", reason = it)) }
+        assertEquals("$words", words.size, words.values.toSet().size)
         // A topic this version doesn't know must not leave a hole in the sentence.
         assertFalse(Why.words(post("1", reason = "more").copy(topic = "chess")).contains("null"))
     }
 
     @Test
     fun choicesSurviveClosingTheApp() {
-        val chosen = listOf(Choice.topic(Topic.Music, Level.More), Choice.topic(Topic.News, Level.Never), Choice.creator("Kofi", true), Choice.video("v1", true), Choice.aiMade(false), Choice.newCreators(false))
+        val chosen = listOf(Choice.topic(Topic.Music, Level.More), Choice.topic(Topic.News, Level.Never), Choice.creator("Kofi", true), Choice.video("v1", true), Choice.aiMade(false), Choice.newCreators(false), Choice.gravity(false))
             .fold(DiscoverChoices()) { all, one -> all.with(one) }
         assertEquals(chosen, DiscoverChoices.from(JSONObject(chosen.toJson().toString())))
         assertEquals(DiscoverChoices(), DiscoverChoices.from(JSONObject("{}")))
         assertEquals(DiscoverChoices(), chosen.with(Choice.reset))
+    }
+
+    @Test
+    fun hashtagsSayWhatAVideoIsAbout() {
+        assertEquals(Topic.Football, Topic.fromTags("Keep it up #sports #Football"))
+        assertEquals(Topic.Sports, Topic.fromTags("#sports #community"))
+        assertEquals(Topic.Dance, Topic.fromTags("#dance #music"))
+        assertNull(Topic.fromTags("football without a tag"))
+    }
+
+    @Test
+    fun aResetNeverSwallowsAskingToForget() {
+        val sent = Choice.queue(listOf(Choice.forget, Choice.gravity(false), Choice.aiMade(false)), listOf(Choice.reset))
+        assertEquals(listOf(Choice.forget, Choice.gravity(false), Choice.reset), sent)
+        val mine = DiscoverChoices(aiMade = false)
+        assertEquals(mine, mine.with(Choice.forget))
+    }
+
+    @Test
+    fun watchingAgainAddsUp() {
+        val all = listOf(Gravity.Seen("a", 900), Gravity.Seen("b", 500), Gravity.Seen("a", 100, shared = true)).fold(emptyList(), Gravity::add)
+        assertEquals(listOf(Gravity.Seen("b", 500), Gravity.Seen("a", 1000, true)), all)
+        assertEquals(all, Gravity.decode(Gravity.encode(all)))
+        assertEquals(300, (1..400).fold(emptyList<Gravity.Seen>()) { l, i -> Gravity.add(l, Gravity.Seen("$i", 1)) }.size)
     }
 
     @Test
