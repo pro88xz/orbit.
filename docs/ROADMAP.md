@@ -25,7 +25,8 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Delete one video for good, with everything attached to it. A reported one waits for its reviewer, 30 days at most. Phone
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [x] A limit on likes and saves, and one notice for each, so liking over and over can't fill someone's notifications. Phone
-- [ ] Links in Orbit's emails open Orbit. Today they lead nowhere, so "Forgot password" can't work and confirming an email is switched off
+- [x] Emails carry a code to type in Orbit instead of a link that led nowhere. "Forgot password" works with it, and so does confirming an email, which stays off until the owner switches it on. Phone
+- [ ] A mail sender of our own (SMTP), so emails reach everybody and not a few an hour
 - [ ] Originality checked on the server too, not only by the app
 
 ## Stage 3: Nothing that pretends
