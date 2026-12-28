@@ -62,7 +62,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -105,7 +104,7 @@ internal object CameraQuality {
     private const val SHOTS = 5
     /** Stops of extra light for a dim scene, measured against a phone's own camera in the same room. */
     private const val DIM_LIFT = 0.7f
-    private const val DIM_LIFT_PHOTO = 0.6f
+    private const val DIM_LIFT_PHOTO = 0.75f
     private const val PATIENCE_MS = 3_000L
     private const val FULL_SIDE = 2160
     private const val SMALL_SIDE = 1440
@@ -148,6 +147,8 @@ internal object CameraQuality {
         // size that can keep up with 30 frames a second, which on many phones is 1.5 megapixels instead of 12.
         if (pace != null) {
             if (photo) Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, pace)
+                // The live view of a photo can take its time, so the phone may use its best cleaning on it.
+                .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
             else builder.setTargetFrameRate(pace)
         }
         if (steady) builder.setPreviewStabilizationEnabled(true)
@@ -164,7 +165,7 @@ internal object CameraQuality {
     @OptIn(ExperimentalCamera2Interop::class)
     private fun pace(provider: ProcessCameraProvider, selector: CameraSelector): Range<Int>? = runCatching {
         Camera2CameraInfo.from(provider.getCameraInfo(selector)).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-            ?.filter { it.upper == 30 && it.lower >= 10 }?.minByOrNull { abs(it.lower - 15) }
+            ?.filter { it.upper == 30 && it.lower >= 10 }?.minByOrNull { it.lower }
     }.getOrNull()
 
     /** Photos at the largest size the camera offers other apps, up to about 16 megapixels: more would only be shrunk again. */

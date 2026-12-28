@@ -60,7 +60,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 **3. On top of the editor**
 - [x] Templates: six of our own mixes of look, words and timing, and every text can now come and go at its own time. Phone
-- [ ] Layout: two or three clips on one screen
+- [x] Layout: two or three clips on one screen, framed by dragging, with a choice of whose sound is heard. Phone
 
 **4. Needs something first**
 - [ ] Phone alerts for messages, replies and followed lives, each with a switch. Needs a free Firebase project from the owner
