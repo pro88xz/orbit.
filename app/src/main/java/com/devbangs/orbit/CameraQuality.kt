@@ -55,9 +55,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 
-/** Everything Orbit films and photographs is this shape, and the preview shows exactly what is kept. */
-internal const val CAMERA_ASPECT = 9f / 16f
-
 /**
  * Decides whether a scene is dim from how hard the camera is working: its light sensitivity times how long each
  * frame is held open. It takes several frames in a row to change its mind, so the camera doesn't flicker between the two.
@@ -93,9 +90,13 @@ internal object CameraQuality {
     /** Shots merged into one photo in dim light. More help less and less, and take longer to hold still for. */
     private const val SHOTS = 5
     private const val PATIENCE_MS = 3_000L
-    private const val SHORT_SIDE = 1440
+    private const val MERGED_SIDE = 1440
+    private const val NIGHT_SIDE = 2160
 
-    /** Starts the camera so the preview, the photo and the video all cover the same 9 by 16 area. */
+    /**
+     * Starts the camera with the preview and the [output] covering the same area. A photo is exactly what fills the
+     * screen. A video is always 9 by 16: a taller screen trims its sides here just as the feed does when it plays.
+     */
     fun bind(
         provider: ProcessCameraProvider, owner: LifecycleOwner, lens: Int, view: PreviewView, output: UseCase,
         light: SceneLight, night: ExtensionsManager?
@@ -107,8 +108,9 @@ internal object CameraQuality {
         }.getOrDefault(false)
         fun start(steady: Boolean): Camera {
             provider.unbindAll()
+            val shape = if (output is ImageCapture && view.width > 0 && view.height > 0) Rational(view.width, view.height) else Rational(9, 16)
             val group = UseCaseGroup.Builder()
-                .setViewPort(ViewPort.Builder(Rational(9, 16), view.display?.rotation ?: Surface.ROTATION_0).build())
+                .setViewPort(ViewPort.Builder(shape, view.display?.rotation ?: Surface.ROTATION_0).build())
                 .addUseCase(preview(light, steady, plainSession = night == null).also { it.setSurfaceProvider(view.surfaceProvider) })
                 .addUseCase(output)
                 .build()
@@ -196,15 +198,16 @@ internal object CameraQuality {
         return !memory.isLowRamDevice && memory.memoryClass >= 192
     }
 
-    /** Takes several photos quickly. Keeps the ones it got if the camera stops partway. */
-    suspend fun takeShots(context: Context, capture: ImageCapture): List<Bitmap> {
+    /** Takes several photos quickly, or one in the phone's own [night] mode. Keeps the ones it got if the camera stops partway. */
+    suspend fun takeShots(context: Context, capture: ImageCapture, night: Boolean): List<Bitmap> {
+        val wanted = if (night) 1 else SHOTS
         val shots = mutableListOf<Bitmap>()
         val started = System.nanoTime()
-        while (shots.size < SHOTS) {
+        while (shots.size < wanted) {
             if (shots.size >= 3 && (System.nanoTime() - started) / 1_000_000 > PATIENCE_MS) break
             try {
                 val image = shoot(context, capture)
-                val shot = withContext(Dispatchers.Default) { image.use(::upright) }
+                val shot = withContext(Dispatchers.Default) { image.use { upright(it, if (night) NIGHT_SIDE else MERGED_SIDE) } }
                 // The first shot sets the size. One that differs can't be lined up with it.
                 if (shots.isEmpty() || (shot.width == shots[0].width && shot.height == shots[0].height)) shots += shot
                 else break
@@ -232,13 +235,13 @@ internal object CameraQuality {
         })
     }
 
-    /** The part of a shot the preview showed, the right way up, and no bigger than a merged photo needs to be. */
-    internal fun upright(image: ImageProxy): Bitmap {
+    /** The part of a shot the preview showed, the right way up, with a short side of [side] at most. */
+    internal fun upright(image: ImageProxy, side: Int): Bitmap {
         val full = image.toBitmap()
         val keep = image.cropRect
         val turn = image.imageInfo.rotationDegrees
         val shortSide = minOf(keep.width(), keep.height())
-        val k = minOf(1f, SHORT_SIDE.toFloat() / shortSide)
+        val k = minOf(1f, side.toFloat() / shortSide)
         val sideways = turn % 180 != 0
         val w = ((if (sideways) keep.height() else keep.width()) * k).roundToInt()
         val h = ((if (sideways) keep.width() else keep.height()) * k).roundToInt()
@@ -254,13 +257,14 @@ internal object CameraQuality {
         return out
     }
 
-    /** Merges the shots, cleans what is left and saves it. Falls back to one plain shot if the phone runs out of room. */
-    suspend fun finish(context: Context, shots: List<Bitmap>, name: String): Uri? {
+    /** Merges the shots, cleans what is left, brightens and saves it. The phone's [night] mode has done its own cleaning. Falls back to one plain shot if the phone runs out of room. */
+    suspend fun finish(context: Context, shots: List<Bitmap>, name: String, night: Boolean): Uri? {
         val done = withContext(Dispatchers.Default) {
             val w = shots[0].width; val h = shots[0].height
             try {
                 val pixels = NightMerge.merge(w, h, shots.size) { n -> IntArray(w * h).also { shots[n].getPixels(it, 0, w, 0, 0, w, h) } }
-                NightMerge.clean(w, h, pixels)
+                if (!night) NightMerge.clean(w, h, pixels)
+                NightMerge.brighten(pixels)
                 Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
             } catch (e: OutOfMemoryError) {
                 shots[0]

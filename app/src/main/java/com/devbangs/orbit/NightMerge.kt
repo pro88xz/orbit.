@@ -298,6 +298,39 @@ internal object NightMerge {
         }
     }
 
+    /** How bright the lighter parts of a dim scene end up, from 0 to 1. Matched to a phone's own camera in the same room. */
+    private const val LIFT_TO = 0.69f
+    private const val MOST_LIFT = 2.2f
+
+    /**
+     * Brings a dim photo up to a normal brightness, in place, now that there is no grain to bring up with it. Blacks
+     * stay black, so it doesn't turn to fog, nothing burns out, and each colour keeps its balance. The whole picture
+     * follows one curve. A photo that is bright enough already isn't touched.
+     */
+    fun brighten(p: IntArray) {
+        val seen = LongArray(256)
+        for (i in p.indices step 7) seen[lightOf(p[i]).roundToInt().coerceIn(0, 255)]++
+        val light = (quantile(seen, 0.85) / 255).toFloat().coerceIn(0.02f, 0.98f)
+        val lift = (LIFT_TO * (1 - light) / (light * (1 - LIFT_TO))).coerceAtMost(MOST_LIFT)
+        if (lift <= 1.03f) return
+        // How much to multiply a pixel by, for each brightness it can have.
+        val times = FloatArray(256) { n ->
+            val v = n / 255f
+            val t = (v / 0.5f).coerceAtMost(1f)
+            val g = 1 + (lift - 1) * t * t * (3 - 2 * t)
+            g / (1 + (g - 1) * v)
+        }
+        val chunk = 65_536
+        rows((p.size + chunk - 1) / chunk) { c ->
+            for (i in c * chunk until minOf(p.size, (c + 1) * chunk)) {
+                val r = p[i] shr 16 and 255; val g = p[i] shr 8 and 255; val b = p[i] and 255
+                // Never past white: a channel that hit the top would change the colour.
+                val k = minOf(times[lightOf(p[i]).roundToInt().coerceIn(0, 255)], 255f / maxOf(r, g, b, 1))
+                p[i] = (255 shl 24) or (byte(r * k) shl 16) or (byte(g * k) shl 8) or byte(b * k)
+            }
+        }
+    }
+
     private fun byte(v: Float) = v.roundToInt().coerceIn(0, 255)
     private fun lightOf(c: Int) = 0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)
 

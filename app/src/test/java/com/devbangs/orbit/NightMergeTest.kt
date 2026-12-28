@@ -116,15 +116,43 @@ class NightMergeTest {
     }
 
     @Test
-    fun thePreviewShowsWhatIsKept() {
+    fun aDimPhotoIsBroughtUpWithoutFogOrBurning() {
+        // Black, dark wood, a wall and a white label, in a dim room.
+        val dim = IntArray(1000) { i -> when { i < 100 -> 0xFF000000.toInt(); i < 500 -> 0xFF121215.toInt(); i < 990 -> 0xFF918777.toInt(); else -> 0xFFF4F4F4.toInt() } }
+        val p = dim.copyOf()
+        NightMerge.brighten(p)
+        assertEquals("black stays black", dim[0], p[0])
+        assertEquals("dark wood stays dark", light(dim[200]), light(p[200]), 4.0)
+        assertEquals("the wall comes up", 176.0, light(p[700]), 4.0)
+        assertTrue("white isn't burnt", (p[995] and 255) in 244..254)
+        // The same colour, only brighter.
+        val before = (dim[700] shr 16 and 255).toDouble() / (dim[700] and 255)
+        assertEquals(before, (p[700] shr 16 and 255).toDouble() / (p[700] and 255), 0.02)
+        val again = p.copyOf()
+        NightMerge.brighten(again)
+        assertTrue("bright enough is left alone", again.contentEquals(p))
+    }
+
+    @Test
+    fun brighteningKeepsTheOrderOfSkinTones() {
+        val skins = listOf(0x3B2219, 0x5C3A28, 0x8D5B3E, 0xC68F6B, 0xF0CDB4)
+        val p = IntArray(5000) { i -> if (i < 4900) (255 shl 24) or 0x706A60 else (255 shl 24) or skins[i % 5] }
+        NightMerge.brighten(p)
+        val after = (4900 until 4905).map { light(p[it]) }
+        assertEquals(after.sorted(), after)
+        for (i in 4900 until 4905) {
+            val was = skins[i % 5]
+            assertEquals((was shr 16 and 255).toDouble() / (was shr 8 and 255), (p[i] shr 16 and 255).toDouble() / (p[i] shr 8 and 255), 0.06)
+        }
+    }
+
+    @Test
+    fun aPhotoIsWhatFillsTheScreen() {
         fun source(name: String) = listOf("src", "app/src").map { File("$it/main/java/com/devbangs/orbit/$name") }.first { it.isFile }.readText()
         val camera = source("CreateFlow.kt").substringAfter("private fun CameraCapture")
-        assertTrue(camera.contains("aspectRatio(CAMERA_ASPECT)"))
+        assertTrue(camera.contains("AndroidView({ previewView }, Modifier.fillMaxSize())"))
         assertTrue(camera.contains("CameraQuality.bind("))
         assertFalse(camera.contains(".bindToLifecycle("))
-        // The strip under the picture holds the tabs only, so the edge never crosses a button.
-        assertTrue(camera.contains("Box(Modifier.fillMaxWidth().height(under), contentAlignment = Alignment.Center) {\n                    if (!inSession) CameraTabs("))
-        assertTrue(source("CameraQuality.kt").contains("setViewPort(ViewPort.Builder(Rational(9, 16)"))
-        assertEquals(9f / 16f, CAMERA_ASPECT, 0f)
+        assertTrue(source("CameraQuality.kt").contains("if (output is ImageCapture && view.width > 0 && view.height > 0) Rational(view.width, view.height) else Rational(9, 16)"))
     }
 }

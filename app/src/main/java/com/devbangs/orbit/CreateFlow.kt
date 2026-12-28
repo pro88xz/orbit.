@@ -62,7 +62,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Range
 import androidx.camera.extensions.ExtensionsManager
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.Image
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -74,7 +73,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -412,15 +410,16 @@ private fun CameraCapture(state: OrbitState) {
 
     fun takePhoto() {
         if (photoStep != null) return
-        // Dim, and no night mode to lean on: take several and let Orbit put them together.
-        if (light.dim && !flashOn && !useNight && CameraQuality.canMerge(context)) {
+        // Dim: one shot if the phone's night mode is doing the work, or several for Orbit to put together.
+        if (light.dim && !flashOn && CameraQuality.canMerge(context)) {
+            val night = useNight
             val app = context.applicationContext
             photoStep = "Hold still"
             PhotoWork.launch {
                 val saved = try {
-                    val shots = CameraQuality.takeShots(app, imageCapture)
+                    val shots = CameraQuality.takeShots(app, imageCapture, night)
                     photoStep = "Finishing your photo"
-                    CameraQuality.finish(app, shots, stamp()) != null
+                    CameraQuality.finish(app, shots, stamp(), night) != null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -576,37 +575,31 @@ private fun CameraCapture(state: OrbitState) {
         lens = if (lens == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(OrbitVoid)) {
-        // Taller screens leave Void under the picture. The tabs go in it when they fit, and every other control stays
-        // on the picture, so its edge never runs through a button.
-        val under = (maxHeight - maxWidth / CAMERA_ASPECT).coerceAtLeast(0.dp).takeIf { it >= 60.dp } ?: 0.dp
-        // Exactly the area that is saved, never more or less.
-        Box(Modifier.align(Alignment.TopCenter).aspectRatio(CAMERA_ASPECT)) {
-            AndroidView({ previewView }, Modifier.fillMaxSize())
-            // Tap to focus, pinch to zoom.
-            Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(Unit) { detectTapGestures(onTap = { focusAt(it) }) }
-                    .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
-            )
-            if (gridOn) Canvas(Modifier.fillMaxSize()) {
-                val line = OrbitBone.copy(alpha = .35f)
-                for (i in 1..2) {
-                    drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
-                    drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
-                }
+    Box(Modifier.fillMaxSize().background(OrbitVoid)) {
+        AndroidView({ previewView }, Modifier.fillMaxSize())
+        // Tap to focus, pinch to zoom.
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures(onTap = { focusAt(it) }) }
+                .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
+        )
+        if (gridOn) Canvas(Modifier.fillMaxSize()) {
+            val line = OrbitBone.copy(alpha = .35f)
+            for (i in 1..2) {
+                drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
+                drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
             }
-            focusPoint?.let { p ->
-                Canvas(Modifier.fillMaxSize()) {
-                    val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
-                    for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-                        val corner = Offset(p.x + sx * half, p.y + sy * half)
-                        drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
-                        drawLine(c, corner, Offset(corner.x, corner.y - sy * len), w)
-                    }
-                    drawCircle(c, 11.dp.toPx(), p, style = Stroke(w))
-                    drawCircle(c, 2.dp.toPx(), p)
+        }
+        focusPoint?.let { p ->
+            Canvas(Modifier.fillMaxSize()) {
+                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
+                for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                    val corner = Offset(p.x + sx * half, p.y + sy * half)
+                    drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
+                    drawLine(c, corner, Offset(corner.x, corner.y - sy * len), w)
                 }
+                drawCircle(c, 11.dp.toPx(), p, style = Stroke(w))
+                drawCircle(c, 2.dp.toPx(), p)
             }
         }
         // Shade the top (logo, buttons) and fade the bottom into black for the controls.
@@ -615,13 +608,8 @@ private fun CameraCapture(state: OrbitState) {
                 .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = .45f), Color.Transparent)))
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = under).height(if (under > 0.dp) 260.dp else 330.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = if (under > 0.dp) .4f else .7f),
-                        1f to OrbitVoid.copy(alpha = if (under > 0.dp) .6f else .92f)
-                    )
-                )
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(330.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, .55f to OrbitVoid.copy(alpha = .7f), 1f to OrbitVoid.copy(alpha = .92f)))
         )
         if (countdown > 0) Text(
             "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
@@ -685,7 +673,7 @@ private fun CameraCapture(state: OrbitState) {
         }
         // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (under > 0.dp) 0.dp else 18.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!inSession) {
@@ -761,13 +749,7 @@ private fun CameraCapture(state: OrbitState) {
                     } else CameraButton(Ph.CameraRotateBold, "Flip camera", 56.dp) { flip() }
                 }
             }
-            if (under > 0.dp) {
-                // Kept while recording too, so the shutter doesn't move under a thumb.
-                Spacer(Modifier.height(16.dp))
-                Box(Modifier.fillMaxWidth().height(under), contentAlignment = Alignment.Center) {
-                    if (!inSession) CameraTabs(state, Modifier.fillMaxWidth())
-                }
-            } else if (!inSession) {
+            if (!inSession) {
                 Spacer(Modifier.height(12.dp))
                 CameraTabs(state, Modifier.fillMaxWidth())
             }

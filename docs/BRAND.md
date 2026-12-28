@@ -131,8 +131,8 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 
 ## The camera
 
-- The preview is exactly 9 by 16 and shows exactly what is kept. Photos, videos and the preview share one `ViewPort` in `CameraQuality.bind`. Never stretch the preview to fill a taller screen: Void goes under it.
-- Dim photos use the phone's own night mode if it shares one, and `NightMerge` if it doesn't. Grain goes, colours and skin tones stay as they were.
+- The preview fills the screen. A photo is exactly what fills it, through the `ViewPort` in `CameraQuality.bind`. A video is 9 by 16, and a taller screen trims its sides in the preview as the feed does. No bars around the picture.
+- Dim photos use the phone's own night mode if it shares one, and `NightMerge` if it doesn't. Grain goes, then the whole photo comes up to normal brightness along one curve. Never brighten faces on their own, and never shift a colour.
 
 ## The editor
 
