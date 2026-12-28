@@ -62,7 +62,11 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     var desk by mutableStateOf(LiveSafetyPage.All)
     /** What was answered so far, and at the end what the live came to. */
     var story by mutableStateOf<LiveStory?>(null)
+    /** Who else is live, asked once this one is over. */
+    var others by mutableStateOf<List<LiveStream>>(emptyList())
     var rulesSeen by mutableStateOf(false)
+    /** The poll someone put away. */
+    var hiddenPoll by mutableStateOf("")
     /** The comment or question someone tapped, and who they are about to block. */
     var about by mutableStateOf<LiveMessage?>(null)
     var aboutQuestion by mutableStateOf(false)

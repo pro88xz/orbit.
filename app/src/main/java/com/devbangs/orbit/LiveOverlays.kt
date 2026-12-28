@@ -121,6 +121,12 @@ internal fun LivePreviewBanner(
     }
 }
 
+/** Live is always Void, with text exactly as tall as it is drawn. Material's own style would space every line and letter out. */
+@Composable
+internal fun LiveTheme(content: @Composable () -> Unit) = OrbitTheme(true) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides TextStyle.Default, content = content)
+}
+
 /** Who it is, that it is live and for how many, and the way out. What the host should do next goes right under it. */
 @Composable
 internal fun LiveTopBar(
@@ -133,33 +139,34 @@ internal fun LiveTopBar(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
     ) {
         // The name gives way first. Everything after it, Leave above all, must stay on screen on small phones.
-        Row(
-            Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost) 12.dp else 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
-                Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
-                AvatarPhoto(stream.hostHandle, Modifier.fillMaxSize().clip(CircleShape))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+            Row(
+                Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost) 12.dp else 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
+                    Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
+                    AvatarPhoto(stream.hostHandle, Modifier.fillMaxSize().clip(CircleShape))
+                }
+                Column(Modifier.weight(1f, fill = false).padding(horizontal = OrbitSpace.xs)) {
+                    Text(stream.hostHandle, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${LiveLogic.compactCount(sparks)} sparks", color = OrbitSignal, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!isHost) Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onFollow), contentAlignment = Alignment.Center
+                ) { Icon(if (following) Ph.CheckBold else Ph.PlusBold, if (following) "Following" else "Follow", tint = OrbitVoid, modifier = Modifier.size(14.dp)) }
             }
-            Column(Modifier.weight(1f, fill = false).padding(horizontal = OrbitSpace.xs)) {
-                Text(stream.hostHandle, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${LiveLogic.compactCount(sparks)} sparks", color = OrbitSignal, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClickLabel = "Live details", onClick = onOpenStats).padding(horizontal = OrbitSpace.sm),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isHost) LiveQualityDot(quality, reconnecting)
+                Text("LIVE", color = OrbitSignal, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                if (isHost) Text(elapsed, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1)
+                Icon(Ph.EyeBold, "Watching", tint = OrbitBone, modifier = Modifier.size(14.dp))
+                Text(LiveLogic.compactCount(viewers), color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1, softWrap = false)
             }
-            if (!isHost) Box(
-                Modifier.size(32.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onFollow), contentAlignment = Alignment.Center
-            ) { Icon(if (following) Ph.CheckBold else Ph.PlusBold, if (following) "Following" else "Follow", tint = OrbitVoid, modifier = Modifier.size(14.dp)) }
         }
-        Row(
-            Modifier.height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClickLabel = "Live details", onClick = onOpenStats).padding(horizontal = OrbitSpace.sm),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (isHost) LiveQualityDot(quality, reconnecting)
-            Text("LIVE", color = OrbitSignal, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-            if (isHost) Text(elapsed, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1)
-            Icon(Ph.EyeBold, "Watching", tint = OrbitBone, modifier = Modifier.size(14.dp))
-            Text(LiveLogic.compactCount(viewers), color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular, maxLines = 1, softWrap = false)
-        }
-        Spacer(Modifier.weight(0.001f))
         Box(Modifier.size(44.dp).clip(CircleShape).background(glass).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
             Icon(Ph.XBold, if (isHost) "End live" else "Leave", tint = OrbitBone, modifier = Modifier.size(20.dp))
         }
@@ -386,12 +393,16 @@ internal fun LiveReactionTrigger(
 
 /** The poll, under the top bar with everything else the host has put up. Shares show once they are worth something: to the host, and to whoever voted. */
 @Composable
-internal fun LivePollCard(poll: LivePoll, votes: List<Int>, myVote: Int?, isHost: Boolean, onVote: (Int) -> Unit, onEnd: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LivePollCard(poll: LivePoll, votes: List<Int>, myVote: Int?, isHost: Boolean, onVote: (Int) -> Unit, onEnd: () -> Unit, onHide: () -> Unit, modifier: Modifier = Modifier) {
     val counts = List(poll.options.size) { votes.getOrElse(it) { 0 } }
     val percents = LiveLogic.pollPercents(counts.toIntArray())
     val told = isHost || myVote != null
     LiveCard(modifier) {
-        Text(poll.question, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(poll.question, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            // Someone who came to watch can put it away. The next poll shows again.
+            if (!isHost) Box(Modifier.size(44.dp).noRippleClickable(role = Role.Button, onClick = onHide), contentAlignment = Alignment.CenterEnd) { Icon(Ph.XBold, "Hide poll", tint = OrbitBone.copy(alpha = 0.6f), modifier = Modifier.size(14.dp)) }
+        }
         poll.options.forEachIndexed { i, label ->
             // Changing your mind is fine while the poll is open. The server keeps one vote per person.
             Box(

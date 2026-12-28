@@ -72,6 +72,7 @@ internal fun LiveRoomScreen(
     var rooms by remember(start.id) { mutableStateOf(if (asHost) listOf(start) else LiveLogic.extendRooms(listOf(start), catalog)) }
     LaunchedEffect(catalog) { if (!asHost) rooms = LiveLogic.extendRooms(rooms, catalog) }
     val pager = rememberPagerState { rooms.size }
+    val scope = rememberCoroutineScope()
     BackHandler(enabled = !asHost, onBack = onClose)
     VerticalPager(state = pager, userScrollEnabled = !asHost, key = { rooms[it].id }, modifier = Modifier.fillMaxSize()) { page ->
         val stream = rooms[page]
@@ -80,6 +81,7 @@ internal fun LiveRoomScreen(
             asHost = asHost && stream.id == start.id,
             following = stream.hostHandle in following,
             active = page == pager.settledPage,
+            onOther = { other -> rooms = LiveLogic.extendRooms(rooms, listOf(other)); scope.launch { pager.animateScrollToPage(rooms.indexOfFirst { it.id == other.id }.coerceAtLeast(0)) } },
             go = LiveDoors(onFollow, onOpenProfile, onClose, onNeedSignIn, onReport, onBlock),
             hostDraft = hostDraft
         )
@@ -88,7 +90,9 @@ internal fun LiveRoomScreen(
 
 /** One live in the pager. It only puts the parts on top of each other: the picture, what is over it, and the open panel. */
 @Composable
-private fun LiveRoomPage(stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, go: LiveDoors, hostDraft: LiveStudioDraft) {
+private fun LiveRoomPage(
+    stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val room = remember(stream.id) { LiveRoom(context, scope, stream, asHost, hostDraft) }
@@ -118,7 +122,7 @@ private fun LiveRoomPage(stream: LiveStream, asHost: Boolean, following: Boolean
         room.Hud(following, blocks, go, shareScreen)
         room.InTheWay(go)
         room.Panels(blocks, go, shareScreen)
-        room.TheEnd(following, go)
+        room.TheEnd(following, onOther, go)
     }
 }
 
@@ -272,6 +276,9 @@ private fun LiveRoom.News(active: Boolean) {
         else if (wasMod) { if (panel == LivePanel.Safety) panel = LivePanel.None; Notice.show("You no longer moderate this live") }
         wasMod = power == LivePower.Mod
     }
+    LaunchedEffect(ui.ended) {
+        if (ui.ended && !asHost) others = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull().orEmpty().filter { it.live && it.id != stream.id }.sortedByDescending { it.viewerCount }
+    }
     LaunchedEffect(panel, ui.ended, shown.answering?.id) {
         if (served && signedIn && (panel == LivePanel.Asks || panel == LivePanel.Details || panel == LivePanel.EndLive || ui.ended)) LiveQuestionsApi.story(context, stream.id)?.let { story = it }
     }
@@ -407,7 +414,7 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
         LiveAnswering(q, asHost, answeringMe, first = asHost && q.text == plan.question, onDone = { act(LiveToolAction.Answered) }, modifier = side.padding(top = 9.dp))
     }
     Trouble(shareScreen)
-    ui.poll?.let { poll ->
+    ui.poll?.takeIf { it.id != hiddenPoll }?.let { poll ->
         LivePollCard(
             poll = poll, votes = ui.pollCounts, myVote = ui.myVote, isHost = asHost,
             onVote = { idx ->
@@ -423,6 +430,7 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
                     else Notice.show("Couldn't end the poll. Try again.")
                 }
             },
+            onHide = { hiddenPoll = poll.id },
             modifier = side.padding(top = 9.dp)
         )
     }
@@ -609,7 +617,7 @@ private fun LiveRoom.InTheWay(go: LiveDoors) = Box(Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun LiveRoom.TheEnd(following: Boolean, go: LiveDoors) {
+private fun LiveRoom.TheEnd(following: Boolean, onOther: (LiveStream) -> Unit, go: LiveDoors) {
 
     if (ui.banned) {
         Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.8f)).noRippleClickable { }, contentAlignment = Alignment.Center) {
@@ -624,6 +632,6 @@ private fun LiveRoom.TheEnd(following: Boolean, go: LiveDoors) {
         if (asHost) BackHandler(onBack = go.onClose)
         val whole = summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount))
         if (asHost) LiveHostEnd(whole, story, go.onClose)
-        else LiveViewerEnd(current, whole.endReason, story, following, onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() }, onDone = go.onClose)
+        else LiveViewerEnd(current, whole.endReason, story, following, others, onOther, onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() }, onDone = go.onClose)
     }
 }

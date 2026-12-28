@@ -1,9 +1,11 @@
 package com.devbangs.orbit
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,10 +47,21 @@ internal fun LiveHostEnd(s: LiveSummary, story: LiveStory?, onDone: () -> Unit) 
 }
 
 @Composable
-internal fun LiveViewerEnd(stream: LiveStream, reason: String?, story: LiveStory?, following: Boolean, onFollow: () -> Unit, onDone: () -> Unit) = EndPage("That's the end", onDone) {
+internal fun LiveViewerEnd(
+    stream: LiveStream, reason: String?, story: LiveStory?, following: Boolean, others: List<LiveStream>, onOther: (LiveStream) -> Unit, onFollow: () -> Unit, onDone: () -> Unit
+) = EndPage("That's the end", onDone) {
     LiveLogic.endedBecause(reason, host = false)?.let { Text(it, color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm)) }
     LivePersonLine(stream.hostHandle, stream.title.ifBlank { null }, if (following) "Following" else "Follow", quiet = following, onAction = onFollow)
     Answered(story, "What was answered")
+    if (others.isNotEmpty()) {
+        EndHeading("Live now")
+        others.take(4).chunked(2).forEach { two ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                two.forEach { s -> Box(Modifier.weight(1f)) { LivePicture(s, large = false) { onOther(s) } } }
+                if (two.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable

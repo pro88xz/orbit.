@@ -106,12 +106,14 @@ class LiveOnDeviceTest {
         tap(see("Close")!!); until("the room again") { see("Who did what") == null && said("hello from ben") != null }
         tap(said("hello from ben")!!); until("what can be done about it") { see("5 min") != null && see("Report comment") != null }; shot("live-person"); tap(see("5 min")!!)
         until("their own mute") { words().any { it.startsWith("You can comment in 4:") } && see("Safety") == null }; shot("live-muted")
+        // Someone muted can't ask either, so this waits for the host to lift it.
+        until("being allowed again") { see("Say something") != null }
         tap(see("Ask")!!); until("the questions") { see("Nothing yet. Be the first.") != null }
-        shot("live-ask"); say("Which pot is that?", "Ask"); until("their place in line") { see("Nothing yet. Be the first.") == null && see("Your question is next") != null }
+        shot("live-ask"); say("Which pot is that?", "Ask"); until("their place in line") { see("Nothing yet. Be the first.") == null && see("Your question is next") != null }; shot("live-next")
         until("a vote for another to move it") { see("Your question is 2nd in line") != null }; shot("live-place")
         until("their turn") { see("Answering you now") != null && see("Which pot is that?") != null }; shot("live-turn")
-        until("another comment") { said("take this down") != null }
-        until("it to go when ben is removed") { said("take this down") == null && said("hello from ben") == null }
+        until("another comment") { said("take this down") != null }; shot("live-heard")
+        until("it to go when ben is removed") { said("take this down") == null && said("hello from ben") == null }; shot("live-gone")
         until("the last words") { said("goodbye") != null }; shot("live-later")
         until("the end") { see("That's the end") != null }; shot("live-ended")
         tools.runOnMainSync { activity.finish() }

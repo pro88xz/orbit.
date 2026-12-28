@@ -722,7 +722,7 @@ private fun OrbitApp() {
                 ) {
                     when {
                         state.captioning != null -> OrbitTheme(true) { PostedCaptionsScreen(state, state.captioning!!) }
-                        state.liveRoom != null -> OrbitTheme(true) {
+                        state.liveRoom != null -> LiveTheme {
                             LiveRoomScreen(
                                 start = state.liveRoom!!,
                                 catalog = state.liveCatalog,
@@ -754,7 +754,7 @@ private fun OrbitApp() {
                                 hostDraft = state.liveHostDraft
                             )
                         }
-                        state.liveStudioOpen -> OrbitTheme(true) {
+                        state.liveStudioOpen -> LiveTheme {
                             LiveStudioScreen(
                                 onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
                                 onLive = { stream, draft ->
@@ -766,7 +766,7 @@ private fun OrbitApp() {
                                 }
                             )
                         }
-                        state.liveDiscoveryOpen -> OrbitTheme(true) {
+                        state.liveDiscoveryOpen -> LiveTheme {
                             LiveDiscoverySheet(
                                 streams = state.liveCatalog,
                                 signedIn = signedIn,
