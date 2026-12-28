@@ -171,6 +171,10 @@ internal data class Learned(val ready: Int = 0, val pull: List<Topic> = emptyLis
 /** Why a video is in Discover, in plain words. The server says which reason it really used. */
 internal object Why {
     const val PROMOTED = "Promoted"
+    private val telling = setOf("new", "follow", "creator", "talk", "keep", "watch", "more", "less")
+
+    /** Only a reason that says something about this person stands on the video. The rest is in the menu. A promoted video always says so. */
+    fun worthSaying(post: FeedPost): Boolean = post.launchId != null || post.reason in telling
 
     fun words(post: FeedPost): String {
         val topic = Topic.of(post.topic)?.label

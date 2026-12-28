@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -402,11 +401,6 @@ internal fun LaunchMeter(launch: () -> String?, player: () -> androidx.media3.co
     }
 }
 
-/** The mark, and the button beside it, or under it when there is no room. The mark is never what gives way: a launched video always says so. */
-@Composable
-internal fun LaunchLine(post: FeedPost, modifier: Modifier = Modifier, onWhy: () -> Unit, ask: @Composable () -> Unit) =
-    FlowRow(modifier.padding(top = OrbitSpace.xxs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), itemVerticalAlignment = Alignment.CenterVertically) { WhyLine(post, onClick = onWhy); ask() }
-
 /** The button a launched video carries. Looking at who made it counts as a visit. */
 @Composable
 internal fun LaunchAsk(state: OrbitState, post: FeedPost) {
@@ -445,12 +439,13 @@ internal fun LookView(post: FeedPost, plan: LaunchPlan, country: String?, busy: 
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = OrbitSpace.gutter, end = OrbitFrame.feedActions, bottom = OrbitSpace.xl)
                 .clearAndSetSemantics { contentDescription = "In the feed it says: Promoted by ${post.handle}" + (plan.goal.button?.let { ", with a $it button" } ?: "") }
         ) {
-            Text(post.handle, color = OrbitBone, style = OrbitText.name.copy(shadow = overVideoShadow()))
+            WhyLine(post.copy(launchId = "preview"), Modifier.closeSet(OrbitText.label.lineHeight)) {}
+            Text(post.handle, color = OrbitBone, style = OrbitText.name.copy(shadow = overVideoShadow()), modifier = Modifier.padding(top = OrbitSpace.xxs))
             if (post.description.isNotBlank()) Text(post.description, color = OrbitBone, style = OrbitText.body.copy(shadow = overVideoShadow()), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            LaunchLine(post.copy(launchId = "preview"), onWhy = {}) { plan.goal.button?.let { OrbitButton(it, role = ButtonRole.Solid, size = ButtonSize.Small) {} } }
+            plan.goal.button?.let { OrbitButton(it, role = ButtonRole.Solid, size = ButtonSize.Small) {} }
         }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.md, bottom = OrbitSpace.xl).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(OrbitSpace.lg)) {
-            listOf(Ph.HeartBold, Ph.ChatCircleBold, Ph.PaperPlaneTiltBold, Ph.BookmarkSimpleBold).forEach { OverVideoIcon(it, OrbitBone, Modifier.size(OrbitIcon.feed)) }
+            listOf(Ph.HeartFill, Ph.ChatCircleFill, Ph.PaperPlaneTiltFill, Ph.BookmarkSimpleFill).forEach { OverVideoIcon(it, OrbitBone, Modifier.size(OrbitIcon.feed)) }
         }
     }
     @Composable fun Panel(modifier: Modifier) = Column(modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -73,7 +73,7 @@ With `OrbitText` a size comes with its line height and weight. Use that in new c
 
 ## Icons
 
-Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. One icon per job. Add new ones to `PhosphorIcons.kt` from the same set and weight. Don't add Material icons.
+Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. One icon per job. Add new ones to `PhosphorIcons.kt` from the same set and weight. The actions on a video in the feed are the exception: always Fill, and colour says they are on, because an outline is lost on a busy picture. Don't add Material icons.
 
 ## Motion
 
@@ -103,6 +103,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Live
 
+- Somebody who is live has a Signal ring around their photo in the feed, and the way to every live stands in the wordmark's place on Home. Both are only there while it is true.
 - LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
 - A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
 - Ending a live is Clay and always asks first.
@@ -117,7 +118,9 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Discover
 
-- One line under the caption says why a video is there. Its words are in `Why`, one for each reason the server really used. Never write a reason the picking didn't use.
+- On the video: the name and the caption. A number under an action only when there is one, else the word. No view count, which belongs on a profile.
+- Why a video is there stands above the name, and only when it says something about this person (`Why.worthSaying`). The rest is in the menu you hold for. Its words are in `Why`, one for each reason the server really used. Never write a reason the picking didn't use.
+- Hashtags and names in a caption are Bold and open.
 - Tapping that line opens what can be changed. Tapping Discover while on Discover opens Your Discover, with everything someone chose.
 - **Gravity** is the default: Discover learns from what people do, and topics they leave alone say Gravity. It is always a word, never a mode with its own look. What somebody chose always beats it, and what it learned is shown and can be forgotten.
 - Never is a Clay outline. Less, Gravity or Normal, and More are Bone when chosen.

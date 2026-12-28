@@ -203,6 +203,7 @@ data class FeedPost(
     /** draft, processing, published, or removed. Public feeds only show published. */
     val status: String = "published",
     val likeCount: Int = 0,
+    val saveCount: Int = 0,
     val viewCount: Int = 0,
     val width: Int = 0,
     val height: Int = 0,
@@ -306,6 +307,8 @@ class OrbitState {
     var liveRoom by mutableStateOf<LiveStream?>(null)
     var liveAsHost by mutableStateOf(false)
     var liveCatalog by mutableStateOf<List<LiveStream>>(emptyList())
+    /** False without a connection. The list is then old news, and nobody should be sent to a live they can't join. */
+    var livesReachable by mutableStateOf(true)
     internal var liveHostDraft by mutableStateOf(LiveStudioDraft())
     /** A live this phone was hosting when Orbit stopped. It is still on, and waits for its host. */
     var liveLeft by mutableStateOf<LiveStream?>(null)
@@ -477,6 +480,8 @@ class OrbitState {
         mapPosts { if (it.id == post.id) post.copy(reason = it.reason) else it }
         profilePlayerPosts = profilePlayerPosts.map { if (it.id == post.id) post else it }
     }
+
+    fun bumpSaves(key: String, delta: Int) = mapPosts { p -> if (p.key != key) p else p.copy(saveCount = (p.saveCount + delta).coerceAtLeast(0)) }
 
     fun bumpLikes(key: String, delta: Int) {
         mapPosts { p ->
@@ -1183,31 +1188,12 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                 // Above the name, so a long description pushes them up and never covers them.
                 if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
                 if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
-                Row(
-                    Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openMaker(context, p) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
-                ) {
-                    Text(p.handle, color = White, style = OrbitText.name.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (p.viewCount > 0 || (p.views.isNotBlank() && p.views != "0")) {
-                        val viewsLabel = if (p.viewCount > 0) SupabaseApi.compact(p.viewCount) else p.views
-                        Text(if (viewsLabel == "1") "1 view" else "$viewsLabel views", color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(fontWeight = FontWeight.Medium, shadow = overVideoShadow()), maxLines = 1, softWrap = false)
-                    }
+                if (discover && Why.worthSaying(p)) WhyLine(p, Modifier.closeSet(OrbitText.label.lineHeight)) { state.discover.whyFor = p }
+                Box(Modifier.padding(top = OrbitSpace.xxs).closeSet(OrbitText.name.lineHeight).heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openMaker(context, p) }, contentAlignment = Alignment.CenterStart) {
+                    Text(p.handle, color = White, style = OrbitText.name.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (p.description.isNotBlank()) {
-                    var expanded by remember(p.key) { mutableStateOf(false) }
-                    var long by remember(p.key) { mutableStateOf(false) }
-                    // The whole of it opens and closes, not only the small word at the end.
-                    Column(if (long) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
-                        Text(
-                            p.description, color = White, style = OrbitText.body.copy(shadow = overVideoShadow()),
-                            maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
-                        )
-                        if (long) Text(if (expanded) "less" else "more", color = White, style = OrbitText.label)
-                    }
-                }
-                if (discover && p.launchId != null) LaunchLine(p, onWhy = { state.discover.whyFor = p }) { LaunchAsk(state, p) }
-                else if (discover) WhyLine(p, Modifier.padding(top = OrbitSpace.xxs)) { state.discover.whyFor = p }
+                if (p.description.isNotBlank()) Box(Modifier.padding(top = OrbitSpace.xxs)) { FeedCaption(state, p) }
+                if (discover && p.launchId != null) LaunchAsk(state, p)
             }
             if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
             if (p.status != "published") {
@@ -1322,9 +1308,12 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
     Column(modifier.width(OrbitFrame.feedAction), horizontalAlignment = Alignment.CenterHorizontally) {
         val mine = post.handle == deviceHandle(context)
         val following = post.handle in state.following
+        val live = if (mine) null else state.liveBy(post.handle)
         // One-way Follow. Friendship is mutual and lives on the Friends tab. The small mark is 24, and what takes the
         // tap for it is 44 and starts just under the middle of the photo.
-        Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
+        // While they are live the photo leads there, and following them is one step away on their profile.
+        if (live != null) LivePhoto(post.handle, Modifier.padding(bottom = OrbitSpace.xs)) { state.watchLive(live) }
+        else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
             OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openMaker(context, post) }
             if (!mine) Box(
                 Modifier.align(Alignment.BottomCenter).size(44.dp).noRippleClickable(
@@ -1346,12 +1335,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             }
         }
         DockAction(
-            icon = Ph.HeartBold,
-            label = if (post.likeCount > 0) SupabaseApi.compact(post.likeCount) else post.likes,
+            icon = Ph.HeartFill,
+            label = FeedWords.count(post.likeCount, "Like"),
             says = if (liked) "Unlike" else "Like",
             tint = White,
             active = liked,
-            fillIcon = Ph.HeartFill,
             activeTint = orbitLikeIconTint(true)
         ) {
             if (Auth.email(context) == null) {
@@ -1367,8 +1355,8 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             }
         }
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
-        DockAction(Ph.ChatCircleBold, count, "Comments", White) { state.commentsFor = post }
-        DockAction(Ph.PaperPlaneTiltBold, "Share", "Share", White) {
+        DockAction(Ph.ChatCircleFill, if (count == "0") "Comment" else count, "Comments", White) { state.commentsFor = post }
+        DockAction(Ph.PaperPlaneTiltFill, "Share", "Share", White) {
             if (MediaAccess.isPrivate(post.videoUrl)) {
                 Notice.show("This video isn't public, so a link wouldn't open")
                 return@DockAction
@@ -1383,12 +1371,11 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
             Gravity.share(context, send, "Share", post.id)
         }
         DockAction(
-            icon = Ph.BookmarkSimpleBold,
-            label = "Save",
+            icon = Ph.BookmarkSimpleFill,
+            label = FeedWords.count(post.saveCount, if (saved) "Saved" else "Save"),
             says = if (saved) "Remove from saved" else "Save",
             tint = White,
             active = saved,
-            fillIcon = Ph.BookmarkSimpleFill,
             activeTint = orbitSaveIconTint(true)
         ) {
             if (Auth.email(context) == null) {
@@ -1396,14 +1383,15 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 return@DockAction
             }
             if (saved) state.savedPosts.remove(post.key) else state.savedPosts.add(post.key)
+            state.bumpSaves(post.key, if (saved) -1 else 1)
             Notice.show(if (saved) "Removed from saved" else "Saved")
         }
     }
 }
 
 /**
- * One action in the right-hand column. Like and save fill solid when they are on, with a short bounce. The outline
- * stays crisp when they are off.
+ * One action in the right-hand column. Always solid, because an outline is lost on a busy picture. Colour says that it
+ * is on: Heart Red for a like, Signal for a save, with a short bounce.
  */
 @Composable
 private fun DockAction(
@@ -1412,8 +1400,7 @@ private fun DockAction(
     says: String,
     tint: Color,
     active: Boolean = false,
-    fillIcon: ImageVector? = null,
-    activeTint: Color = tint,
+    activeTint: Color? = null,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1427,17 +1414,17 @@ private fun DockAction(
     }
     Column(
         Modifier.size(OrbitFrame.feedAction).noRippleClickable(onClickLabel = says, role = androidx.compose.ui.semantics.Role.Button) {
-            if (fillIcon != null && !active) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (activeTint != null && !active) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             onClick()
         }.semantics { contentDescription = says },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
         OverVideoIcon(
-            if (active && fillIcon != null) fillIcon else icon, if (active && fillIcon != null) activeTint else tint,
+            icon, if (active && activeTint != null) activeTint else tint,
             Modifier.size(OrbitIcon.feed).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
         )
         Spacer(Modifier.height(2.dp))
-        Text(label, color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(shadow = overVideoShadow()), maxLines = 1, softWrap = false)
+        Text(label, color = White, style = OrbitText.meta.merge(OrbitType.tabular).copy(shadow = overVideoShadow()), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.wrapContentWidth(unbounded = true))
     }
 }
 
@@ -1585,8 +1572,11 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val measure = androidx.compose.ui.text.rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
+        val someoneLive = state.livesReachable && state.liveCatalog.any { it.live && !it.hostHandle.equals(deviceHandle(LocalContext.current), true) }
         val choose = { i: Int -> if (i == FEED_DISCOVER && state.feed == i) state.discover.tuning = true else state.feed = i }
         if (rail) {
+            // The wordmark is in the bar at the side here, so there is room at the start of the line.
+            if (someoneLive) LiveDoor(state, Modifier.align(Alignment.CenterStart).padding(start = OrbitSpace.xs))
             // The words stand over the middle of the video, which is the middle of the page.
             OrbitTabs(OrbitNav.homeFilters, state.feed, Modifier.align(Alignment.Center), text = OrbitText.body, gap = OrbitSpace.xl, overVideo = true, onChoose = choose)
         } else {
@@ -1605,7 +1595,9 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
                     val high = if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine
                     // Its letters stand on the line the words stand on.
                     val down = with(density) { ((OrbitFrame.topBar.toPx() - words[0].size.height) / 2 + words[0].firstBaseline).toDp() } - high * ORBIT_WORDMARK_BASE
-                    OrbitWordmark(Modifier.align(Alignment.Top).offset(y = down), height = high, onDark = true)
+                    // While somebody is live, the way to them stands where the wordmark is. Nothing else moves.
+                    if (someoneLive) LiveDoor(state, Modifier.width(high * ORBIT_WORDMARK_ASPECT).wrapContentWidth(unbounded = true))
+                    else OrbitWordmark(Modifier.align(Alignment.Top).offset(y = down), height = high, onDark = true)
                 }
                 // On a phone lying down the words stand over the middle of the video. Upright, the gaps are what counts.
                 val before = OrbitSpace.gutter + (if (line.mark) (if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine) * ORBIT_WORDMARK_ASPECT else 0.dp)
@@ -1627,6 +1619,7 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun LivePresenceTicker(state: OrbitState) {
+    LaunchedEffect(Unit) { snapshotFlow { Net.offline }.collect { state.livesReachable = !it } }
     val context = LocalContext.current
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     LaunchedEffect(owner) {

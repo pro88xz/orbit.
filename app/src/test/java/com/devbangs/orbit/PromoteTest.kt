@@ -145,6 +145,11 @@ class PromoteTest {
         assertEquals("never the very next one", listOf(9), LaunchMix.place(plain(30), 7, launched("a")).spots())
         assertEquals("ten after the last one, also when that was seen", listOf(4, 14), LaunchMix.place(LaunchMix.place(plain(30), 0, launched("a")), 6, launched("b")).spots())
         assertEquals("never among too few", emptyList<Int>(), LaunchMix.place(plain(3), 0, launched("a")).spots())
+        // Discover holds twenty ahead, and Orbit is small: the launched one is nearly always among them already.
+        fun with(place: Int) = plain(20).toMutableList().also { it.add(place, launched("a").single().copy(launchId = null)) }
+        LaunchMix.place(with(15), 0, launched("a")).let { l -> assertEquals("it comes up from further down", listOf(4), l.spots()); assertEquals("and isn't there twice", 1, l.count { it.id == "a" }); assertEquals(21, l.size) }
+        LaunchMix.place(with(3), 0, launched("a")).let { l -> assertEquals("one that comes sooner by itself is left alone", emptyList<Int>(), l.spots()); assertEquals(3, l.indexOfFirst { it.id == "a" }) }
+        LaunchMix.place(with(5), 6, launched("a")).let { l -> assertEquals("nor is one they have just seen brought back", emptyList<Int>(), l.spots()) }
         val twice = LaunchMix.place(plain(30), 0, launched("a", "a")); assertEquals("the same one once", 1, twice.spots().size)
         assertEquals("nobody else's place is lost", plain(30).map { it.key }, twice.filter { it.launchId == null }.map { it.key })
         assertTrue(LaunchMix.wants(plain(30), 0)); assertFalse("one is waiting further down", LaunchMix.wants(twice, 2)); assertTrue("it has been seen", LaunchMix.wants(twice, 5)); assertFalse(LaunchMix.wants(plain(3), 0))
@@ -152,6 +157,7 @@ class PromoteTest {
 
     @Test
     fun aLaunchedVideoAlwaysSaysSo() {
+        for (reason in listOf(null, "launch", "follow", "topic", "yours", "more", "latest", "again")) assertTrue("on the video itself, with $reason", Why.worthSaying(video.copy(launchId = "x", reason = reason)))
         for (reason in listOf(null, "launch", "follow", "topic", "yours", "more")) assertEquals("Promoted by ${video.handle}", Why.words(video.copy(launchId = "x", reason = reason, topic = "music")))
         assertTrue("a choice made since can't take the mark away", DiscoverMix.arrange(launched("a") + plain(4), DiscoverChoices()).single { it.id == "a" }.let { it.launchId != null && Why.words(it).startsWith("Promoted") })
         assertFalse(Why.words(video).contains("Promoted"))

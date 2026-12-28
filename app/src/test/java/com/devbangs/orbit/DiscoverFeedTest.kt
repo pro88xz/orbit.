@@ -58,9 +58,34 @@ class DiscoverFeedTest {
     }
 
     @Test
-    fun theReasonIsSaidOnce() {
-        state.posts = listOf(post(1).copy(aiMade = true, reason = "topic")); show()
-        rule.onNodeWithText("Recent in News").assertExists(); rule.onNodeWithText("AI-made").assertExists()
+    fun theReasonIsOnlySaidWhenItMeansSomething() {
+        state.posts = listOf(post(1).copy(aiMade = true, reason = "follow")); show()
+        rule.onNodeWithText("You follow h1").assertExists(); rule.onNodeWithText("AI-made").assertExists()
+        rule.runOnUiThread { state.posts = listOf(post(1).copy(reason = "topic")) }; settle()
+        rule.onNodeWithText("Recent in News").assertDoesNotExist()
+    }
+
+    @Test
+    fun aVideoNobodyHasReactedToShowsNoZero() {
+        state.posts = listOf(post(1).copy(viewCount = 2, views = "2")); show()
+        listOf("Like", "Comment", "Share", "Save").forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onNodeWithText("0").assertDoesNotExist(); rule.onNodeWithText("2 views").assertDoesNotExist()
+    }
+
+    @Test
+    fun aHashtagOpensItsVideosAndNotTheCaption() {
+        state.posts = listOf(post(1).copy(description = "#tech")); show()
+        rule.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.LinkTestMarker), useUnmergedTree = true).performClick(); settle { state.searchOpen }
+        assertEquals(true, state.searchOpen); assertEquals("#tech", state.searchText)
+    }
+
+    @Test
+    fun thePhotoOfSomebodyLiveLeadsToTheirLive() {
+        val live = Sample.live("h1"); state.posts = listOf(post(1)); state.liveCatalog = listOf(live); show()
+        rule.onNodeWithText("LIVE").performClick(); settle { state.liveRoom != null }
+        assertEquals(live, state.liveRoom); assertEquals("as somebody watching", false, state.liveAsHost)
+        rule.runOnUiThread { state.liveRoom = null; state.livesReachable = false }; settle()
+        rule.onNodeWithText("LIVE").assertDoesNotExist()
     }
 
     @Test

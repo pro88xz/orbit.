@@ -60,24 +60,21 @@ private fun reasonIcon(reason: String?): ImageVector = when (reason) {
     else -> Ph.SlidersHorizontalBold
 }
 
-/** Says why this video is here, under its caption. Tapping it is how someone changes that. */
+/** Says why this video is here, above the name, when there is something to say. Tapping it is how someone changes that. */
 @Composable
 internal fun WhyLine(post: FeedPost, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    // Taller to the finger than to the eye.
-    Box(modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Change what Discover shows", role = Role.Button, onClick = onClick), contentAlignment = Alignment.CenterStart) {
-        Row(
-            Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = 0.55f)).padding(horizontal = OrbitSpace.sm, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), null, tint = OrbitBone, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
-            // Where there is no room for who promoted it, that it was promoted is still said whole.
-            var cramped by remember(post.key) { mutableStateOf(false) }
-            Text(
-                if (cramped) Why.PROMOTED else Why.words(post), color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (post.launchId != null && !cramped && it.hasVisualOverflow && it.getLineEnd(0, visibleEnd = true) <= Why.PROMOTED.length + 3) cramped = true }
-            )
-        }
+    Row(
+        modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Change what Discover shows", role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OverVideoIcon(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), OrbitBone, Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        // Where there is no room for who promoted it, that it was promoted is still said whole.
+        var cramped by remember(post.key) { mutableStateOf(false) }
+        Text(
+            if (cramped) Why.PROMOTED else Why.words(post), color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (post.launchId != null && !cramped && it.hasVisualOverflow && it.getLineEnd(0, visibleEnd = true) <= Why.PROMOTED.length + 3) cramped = true }
+        )
     }
 }
 

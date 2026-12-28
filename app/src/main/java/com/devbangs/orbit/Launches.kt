@@ -169,7 +169,10 @@ internal data class VideoTint(val deep: Color, val glow: Color) {
     }
 }
 
-/** Where a launched video goes in Discover: never first, never next to the one on screen, and ten apart. */
+/**
+ * Where a launched video goes in Discover: never first, never right after the one on screen, and ten apart. Discover holds
+ * many videos ahead, so the same one is often there already, further down. Then it comes up from there.
+ */
 internal object LaunchMix {
     const val APART = 10
     private const val FIRST = 4
@@ -177,9 +180,12 @@ internal object LaunchMix {
     fun place(posts: List<FeedPost>, at: Int, launched: List<FeedPost>): List<FeedPost> {
         val out = posts.toMutableList()
         for (one in launched) {
-            if (out.any { it.key == one.key }) continue
             val last = out.indexOfLast { it.launchId != null }
             val spot = maxOf(FIRST, at + 2, if (last < 0) 0 else last + APART)
+            val had = out.indexOfFirst { it.key == one.key }
+            // They have just met it, or are about to, by itself.
+            if (had >= 0 && (had < spot || out[had].launchId != null)) continue
+            if (had >= 0) out.removeAt(had)
             if (spot > out.size) break
             out.add(spot, one)
         }
@@ -263,7 +269,8 @@ internal object Launches {
         fun at() = state.posts.indexOfFirst { it.key == state.discover.at }.coerceAtLeast(0)
         if (!LaunchMix.wants(state.posts, at())) return
         val turn = state.discover.turn
-        val found = LaunchApi.next(c, state.posts.mapNotNull { it.id }).filter { Discover.choices.allows(it) }
+        // Only what they have got to. Everything after that is on this phone but nobody has seen it.
+        val found = LaunchApi.next(c, state.posts.take(at() + 2).mapNotNull { it.id }).filter { Discover.choices.allows(it) }
         // They may have swiped on, or changed what they want, while this was coming.
         if (found.isEmpty() || turn != state.discover.turn || !LaunchMix.wants(state.posts, at())) return
         state.posts = LaunchMix.place(state.posts, at(), found)

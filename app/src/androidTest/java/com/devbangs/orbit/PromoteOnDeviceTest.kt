@@ -35,7 +35,7 @@ class PromoteOnDeviceTest : HandsOn("promote") {
         SystemClock.sleep(3_000); press(see("Hold to launch")!!, 3_000); until("it to be sent") { see("On its way") != null }; SystemClock.sleep(2_500); shot("5-sent")
         tap("See how it's going"); until("that it waits") { see("Being checked") != null }; shot("6-check")
 
-        open(rev!!, "rev"); you(); tap("Settings"); tap("Review reports"); tap("Promote 1"); until("the video that waits") { see("Wants to promote a video") != null }; shot("7-review")
+        open(rev!!, "rev"); you(); tap("Settings"); until("Settings") { see("Account standing") != null }; repeat(6) { if (see("Review reports") == null) swipeUp() }; tap("Review reports"); tap("Promote 1"); until("the video that waits") { see("Wants to promote a video") != null }; shot("7-review")
         tap("Promote it"); until("nothing to wait") { see("No videos waiting") != null }
 
         open(fan, "fan"); until("Discover") { see("Ordinary") != null }
