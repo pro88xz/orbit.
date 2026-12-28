@@ -226,7 +226,8 @@ internal fun CommentsSheet(
                         .noRippleClickable(enabled = draft.isNotBlank() && !posting, onClickLabel = "Post comment") {
                             if (!signedIn) { Notice.show("Sign in to comment"); return@noRippleClickable }
                             val url = videoUrl ?: return@noRippleClickable
-                            val parent = replyTo?.let { it.parentId ?: it.id }
+                            val answering = replyTo
+                            val parent = answering?.let { it.parentId ?: it.id }
                             val text = draft.trim()
                             val pending = OrbitComment("local-${System.nanoTime()}", me, text, parent, moment)
                             comments.add(pending)
@@ -235,12 +236,15 @@ internal fun CommentsSheet(
                             onCount(comments.size)
                             posting = true
                             scope.launch {
-                                val saved = SupabaseApi.postComment(context, url, text, parent, pending.momentMs)
+                                val answer = SupabaseApi.postComment(context, url, text, parent, pending.momentMs)
+                                val saved = answer.got
                                 posting = false
                                 comments.removeAll { it.id == pending.id }
                                 if (saved == null) {
                                     onCount(comments.size)
-                                    Notice.show("Couldn't post that comment")
+                                    // Their words go back in the box, unless they have started on something else.
+                                    if (draft.isBlank()) { draft = text; replyTo = answering; moment = pending.momentMs }
+                                    Notice.show(answer.refusal ?: "Couldn't post that comment")
                                 } else {
                                     comments.add(saved)
                                     onCount(comments.size)

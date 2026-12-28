@@ -58,9 +58,12 @@ internal object TrustApi {
     fun problem(reply: Pair<Int, String>): Problem = when {
         reply.first in 200..299 -> null
         reply.first == 0 -> OFFLINE
-        "\"P0001\"" in reply.second -> Session.errorMessage(reply.second, OFFLINE)
-        else -> "Something went wrong. Try again."
+        else -> refusal(reply) ?: "Something went wrong. Try again."
     }
+
+    /** Why the server said no, in its own words. Null when it didn't: it worked, there was no connection, or something broke. */
+    fun refusal(reply: Pair<Int, String>): String? =
+        if (reply.first !in 200..299 && "\"P0001\"" in reply.second) Session.errorMessage(reply.second, OFFLINE) else null
 
     fun <T> rows(reply: Pair<Int, String>, parse: (JSONObject) -> T): List<T>? {
         if (reply.first !in 200..299) return null

@@ -204,6 +204,51 @@ begin
   end if;
 end $$;
 
+-- Speed limits. One row per person and kind of action, so nothing piles up, and deleting what was posted doesn't
+-- give the turn back. The limits sit well above what a busy person does. They are here to stop scripts.
+create table if not exists public.action_pace (
+  user_id     uuid not null references public.orbit_profiles(id) on delete cascade,
+  kind        text not null,
+  burst_from  timestamptz not null default now(),
+  burst_count int not null default 1,
+  day_from    timestamptz not null default now(),
+  day_count   int not null default 1,
+  primary key (user_id, kind)
+);
+
+-- Counts one action, or refuses it and says when to try again. Called last, once everything else allows the action.
+-- A refusal undoes its own count, so trying again too early never makes the wait longer. The row is locked while it
+-- is counted, so sending many at the same moment doesn't get around it.
+create or replace function public.assert_pace(p_user uuid, p_kind text)
+returns void language plpgsql security definer set search_path = public as $$
+declare lim record; r public.action_pace; back timestamptz; said text; mins int;
+begin
+  select * into lim from (values
+    -- kind       at once  within                 a day
+    ('comment',   20,      interval '5 minutes',  300,  'You are commenting too fast.',         'You have posted a lot of comments today.'),
+    ('message',   30,      interval '1 minute',   1000, 'You are sending messages too fast.',   'You have sent a lot of messages today.'),
+    ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
+    ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.')
+  ) v(kind, burst, every, day, too_fast, too_many) where v.kind = p_kind;
+  if not found then raise exception 'There is no limit called %', p_kind; end if;
+  insert into public.action_pace as a (user_id, kind) values (p_user, p_kind)
+  on conflict (user_id, kind) do update set
+    burst_count = case when a.burst_from <= now() - lim.every then 1 else a.burst_count + 1 end,
+    burst_from  = case when a.burst_from <= now() - lim.every then now() else a.burst_from end,
+    day_count   = case when a.day_from <= now() - interval '1 day' then 1 else a.day_count + 1 end,
+    day_from    = case when a.day_from <= now() - interval '1 day' then now() else a.day_from end
+  returning * into r;
+  if r.day_count > lim.day then back := r.day_from + interval '1 day'; said := lim.too_many;
+  elsif r.burst_count > lim.burst then back := r.burst_from + lim.every; said := lim.too_fast;
+  else return;
+  end if;
+  -- Rounded up, so it always works when it says it will.
+  mins := greatest(1, ceil(extract(epoch from back - now()) / 60))::int;
+  raise exception '% Try again in %.', said,
+    case when mins = 1 then 'a minute' when mins < 60 then mins || ' minutes' when mins = 60 then 'an hour'
+         else ceil(mins / 60.0) || ' hours' end;
+end $$;
+
 -- A name people can say out loud: "sunnyotter", then "sunnyotter42" once the plain ones are going.
 -- Same words as OrbitNames.kt in the app.
 create or replace function public.generate_unique_username()
@@ -823,8 +868,16 @@ begin
     -- A private account decides who follows it. Until then this is only a question.
     if other is not null and (public.privacy_of(other)).private_account and not public.is_following(me, other) then
       insert into public.follow_requests (requester_id, target_id) values (me, other) on conflict do nothing;
-      if found then perform public.push_notification(other, me, 'follow_request', 'asked to follow you'); end if;
+      if found then
+        perform public.assert_pace(me, 'follow');
+        perform public.push_notification(other, me, 'follow_request', 'asked to follow you');
+      end if;
       return;
+    end if;
+    -- The app sends follows again when it isn't sure they arrived. Only new ones count.
+    if not exists (select 1 from public.follows
+                    where follower_id = me and (followed_id = other or lower(followed_handle) = lower(p_followed))) then
+      perform public.assert_pace(me, 'follow');
     end if;
     insert into public.follows (follower_handle, followed_handle, follower_id, followed_id)
     values (my_handle, p_followed, me, other)
@@ -975,6 +1028,7 @@ begin
     end if;
     if parent.parent_id is not null then p_parent := parent.parent_id; end if;
   end if;
+  perform public.assert_pace(me, 'comment');
   insert into public.comments (post_id, author_id, parent_id, body, moment_ms)
   values (pid, me, p_parent, trim(p_body), p_moment_ms)
   returning * into row;
@@ -1162,6 +1216,7 @@ begin
    limit 1;
   if cid is not null then return cid; end if;
   if not public.can_message_user(p_other) then raise exception 'This person is not accepting messages from you'; end if;
+  perform public.assert_pace(me, 'new_chat');
   insert into public.conversations default values returning id into cid;
   insert into public.conversation_participants (conversation_id, user_id) values (cid, me), (cid, p_other);
   return cid;
@@ -1181,6 +1236,7 @@ begin
      and not exists (select 1 from public.messages where conversation_id = p_conversation) then
     raise exception 'This person is not accepting messages from you';
   end if;
+  perform public.assert_pace(me, 'message');
   insert into public.messages (conversation_id, sender_id, body)
   values (p_conversation, me, trim(p_body))
   returning * into row;
@@ -1708,6 +1764,7 @@ alter table public.staff enable row level security;
 alter table public.reports enable row level security;
 alter table public.moderation_actions enable row level security;
 alter table public.post_places enable row level security;
+alter table public.action_pace enable row level security;
 
 -- Profiles: names, photos and bios are public, as Settings says. A private account hides its videos.
 -- People who blocked each other don't see each other at all.
@@ -1817,6 +1874,7 @@ revoke all on public.staff from anon, authenticated, public;
 revoke all on public.reports from anon, authenticated, public;
 revoke all on public.moderation_actions from anon, authenticated, public;
 revoke all on public.post_places from anon, authenticated, public;
+revoke all on public.action_pace from anon, authenticated, public;
 
 grant select (id, username, display_name, bio, link, avatar_url, cover_url, pinned, username_claimed, created_at)
   on public.orbit_profiles to anon, authenticated;
@@ -1909,7 +1967,7 @@ declare f text;
 begin
   foreach f in array array[
     'push_notification(uuid,uuid,text,text,uuid,uuid,uuid)', 'privacy_of(uuid)', 'orbit_ring_of(uuid,uuid)',
-    'blocked_between(uuid,uuid)', 'suspended_until(uuid)', 'assert_not_suspended(uuid)', 'media_is_private(public.posts)',
+    'blocked_between(uuid,uuid)', 'suspended_until(uuid)', 'assert_not_suspended(uuid)', 'assert_pace(uuid,text)', 'media_is_private(public.posts)',
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
     'purge_account(uuid)', 'generate_unique_username()'
   ] loop
