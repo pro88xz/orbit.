@@ -252,8 +252,6 @@ private fun SettingsHome(
 ) {
     val c = OrbitTheme.colors
     val scroll = rememberScrollState()
-    val collapsed by remember { derivedStateOf { scroll.value > 36 } }
-    val titleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, tween(OrbitMotion.COMPONENT_MS), label = "settingsTitle")
     val hits = SettingsCatalog.search(query).filter { it.id != "review" || reviewing != null }
     val searchFocus = remember { FocusRequester() }
 
@@ -262,38 +260,11 @@ private fun SettingsHome(
     }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text(
-                "Settings and privacy",
-                color = c.ink,
-                fontSize = OrbitType.name,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.Center).alpha(titleAlpha)
-            )
-            Box(
-                Modifier.align(Alignment.CenterEnd).size(48.dp).noRippleClickable(onClick = onToggleSearch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.MagnifyingGlassBold, "Search settings", tint = c.ink, modifier = Modifier.size(22.dp))
-            }
-        }
+        OrbitTopBar("Settings and privacy", onClose) { OrbitIconButton(Ph.MagnifyingGlassBold, "Search settings", onClick = onToggleSearch) }
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 28.dp)) {
-            Text(
-                "Settings and privacy",
-                color = c.ink,
-                fontSize = OrbitType.display,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)
-            )
             if (searchOpen) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(48.dp)
+                    Modifier.padding(horizontal = OrbitSpace.gutter).fillMaxWidth().height(48.dp)
                         .clip(RoundedCornerShape(OrbitRadius.input)).background(settingsCardColor()).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -415,15 +386,7 @@ private fun SettingsDetail(
         else -> "Settings"
     }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text(title, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-        }
+        OrbitTopBar(title, onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp, top = 8.dp)) {
             when (page) {
                 "account" -> {
@@ -647,7 +610,7 @@ private fun signInMethod(context: Context): String? =
 @Composable
 private fun SettingsGroupCard(content: @Composable () -> Unit) {
     Column(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+        Modifier.padding(horizontal = OrbitSpace.gutter).fillMaxWidth()
             .clip(RoundedCornerShape(OrbitRadius.input))
             .background(settingsCardColor())
     ) { content() }

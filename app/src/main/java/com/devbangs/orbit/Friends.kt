@@ -63,11 +63,7 @@ internal fun FriendsScreen(state: OrbitState) {
                 if (state.friendsPosts.isEmpty()) {
                     FriendsNoVideos(state)
                 } else {
-                    FeedPager(state, state.friendsPosts, Modifier.fillMaxSize())
-                    Box(
-                        Modifier.fillMaxWidth().height(180.dp).graphicsLayer { alpha = stage.chrome }
-                            .background(Brush.verticalGradient(listOf(OrbitVoid.copy(alpha = OrbitAlpha.cover), Color.Transparent)))
-                    )
+                    FeedPager(state, state.friendsPosts, Modifier.fillMaxSize(), headed = OrbitFrame.topBar + OrbitPhoto.large + OrbitSpace.lg)
                 }
                 FriendsHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding().graphicsLayer { alpha = stage.chrome })
             }
@@ -80,8 +76,8 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(OrbitFrame.topBar).padding(start = OrbitSpace.gutter, end = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-            Text("Friends", color = OrbitBone, style = OrbitText.section.copy(shadow = OverVideoShadow), modifier = Modifier.weight(1f))
-            OrbitIconButton(Ph.MagnifyingGlassBold, "Search", tint = OrbitBone) { state.searchOpen = true }
+            Text("Friends", color = OrbitBone, style = OrbitText.section.copy(shadow = overVideoShadow()), modifier = Modifier.weight(1f))
+            OrbitIconButton(Ph.MagnifyingGlassBold, "Search", style = DiscStyle.Shadowed) { state.searchOpen = true }
         }
         // Tap somebody for their profile. The chat is one tap further, on it.
         Row(
@@ -95,7 +91,7 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
                 ) {
                     OrbitAvatar(person.username, OrbitPhoto.large)
                     Text(
-                        person.username, color = OrbitBone, style = OrbitText.meta.copy(shadow = OverVideoShadow), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        person.username, color = OrbitBone, style = OrbitText.meta.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = OrbitSpace.xxs)
                     )
                 }

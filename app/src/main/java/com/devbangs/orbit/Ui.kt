@@ -90,6 +90,8 @@ internal fun OrbitTip(label: String, always: Boolean = false, content: @Composab
 
 /** Width / height of the cropped locked-in wordmark, including the Signal i-dot. */
 internal const val ORBIT_WORDMARK_ASPECT = 2.11063f
+/** How far down the wordmark the line is that its letters stand on. The satellite makes its middle useless for that. */
+internal const val ORBIT_WORDMARK_BASE = 0.9667f
 
 /**
  * The locked-in orbit wordmark. Dark surfaces use Bone letters; light surfaces use Void letters.

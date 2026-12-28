@@ -206,12 +206,7 @@ internal fun DraftsPage(drafts: List<Draft>?, onOpen: (Draft) -> Unit, onDelete:
     val context = LocalContext.current
     val muted = OrbitBone.copy(alpha = OrbitAlpha.muted)
     Column(Modifier.fillMaxSize().background(OrbitVoid)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(end = OrbitSpace.touch), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
-                Icon(Ph.ArrowLeftBold, "Back to camera", tint = OrbitBone, modifier = Modifier.size(24.dp))
-            }
-            Text("Drafts", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
-        }
+        OrbitTopBar("Drafts", onClose)
         when {
             drafts == null -> SkeletonList("Loading drafts", ink = OrbitBone)
             drafts.isEmpty() -> EmptyState(

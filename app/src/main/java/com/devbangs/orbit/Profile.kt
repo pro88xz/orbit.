@@ -556,7 +556,7 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
         }
         // The lead of a block has room to say what it is.
         if (lead && post.description.isNotBlank()) Text(
-            post.description, color = OrbitBone, style = OrbitText.label.copy(shadow = OverVideoShadow), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            post.description, color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = OrbitSpace.xs, end = OrbitSpace.xs, bottom = 28.dp)
         )
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

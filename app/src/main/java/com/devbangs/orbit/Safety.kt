@@ -169,15 +169,7 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
     val muted = remember(tick) { SafetyStore.muted(context).sorted() }
     val card = c.ink.copy(alpha = OrbitAlpha.wash)
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text("Blocked accounts", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-        }
+        OrbitTopBar("Blocked accounts", onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
             Text(
                 "Blocks follow your account to every phone. Mutes stay on this one.",
@@ -187,7 +179,7 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
                 EmptyState("No blocked accounts", "People you block or mute appear here so you can reverse it.")
             } else {
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                    Modifier.padding(horizontal = OrbitSpace.gutter).fillMaxWidth()
                         .clip(RoundedCornerShape(OrbitRadius.input)).background(card)
                 ) {
                     blocked.forEach { handle ->

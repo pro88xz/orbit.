@@ -153,7 +153,9 @@ internal fun FeedLoadingState(modifier: Modifier = Modifier) {
 internal fun OrbitBrokenRing(
     modifier: Modifier = Modifier,
     diameter: Dp = 56.dp,
-    color: Color = OrbitBone
+    color: Color = OrbitBone,
+    /** With a darker ring under it, so it can be seen on a white wall too. */
+    overVideo: Boolean = false
 ) {
     val reduced = rememberReducedMotion()
     val spin by rememberInfiniteTransition(label = "orbitRing").animateFloat(
@@ -169,6 +171,10 @@ internal fun OrbitBrokenRing(
     ) {
         val stroke = size.minDimension * 0.16f
         val inset = stroke / 2f + 1.dp.toPx()
+        if (overVideo) drawArc(
+            OrbitVoid.copy(alpha = OrbitAlpha.shade), -48f, 286f, false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2),
+            style = Stroke(stroke + 2.dp.toPx(), cap = StrokeCap.Butt)
+        )
         drawArc(
             color = color.copy(alpha = if (reduced) 0.88f else pulse),
             startAngle = -48f,

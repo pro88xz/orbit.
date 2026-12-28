@@ -1,5 +1,23 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.graphics.drawscope.translate
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -158,7 +176,9 @@ internal fun OrbitButton(
 }
 
 /** Where a round button sits decides what is behind its icon. */
-internal enum class DiscStyle { Bare, Quiet, OverVideo, Solid }
+internal enum class DiscStyle { Bare, Quiet, OverVideo, Solid,     /** Straight on a video, with the shadow the words there have. */
+    Shadowed
+}
 
 /** Every button that is only an icon. What you see may be smaller. What takes the tap is 48 or more. */
 @Composable
@@ -175,13 +195,13 @@ internal fun OrbitIconButton(
 ) {
     val c = OrbitTheme.colors
     val behind = when (style) {
-        DiscStyle.Bare -> Color.Transparent
+        DiscStyle.Bare, DiscStyle.Shadowed -> Color.Transparent
         DiscStyle.Quiet -> c.ink.copy(alpha = OrbitAlpha.fill)
         DiscStyle.OverVideo -> OrbitVoid.copy(alpha = OrbitAlpha.control)
         DiscStyle.Solid -> c.accent
     }
     val ink = if (tint != Color.Unspecified) tint else when (style) {
-        DiscStyle.OverVideo -> OrbitBone
+        DiscStyle.OverVideo, DiscStyle.Shadowed -> OrbitBone
         DiscStyle.Solid -> c.onAccent
         else -> c.ink
     }
@@ -191,7 +211,8 @@ internal fun OrbitIconButton(
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.size(disc).clip(CircleShape).background(behind), contentAlignment = Alignment.Center) {
-                Icon(icon, label, tint = if (enabled) ink else ink.copy(alpha = OrbitAlpha.off), modifier = Modifier.size(glyph))
+                if (style == DiscStyle.Shadowed) OverVideoIcon(icon, ink, Modifier.size(glyph).semantics { contentDescription = label })
+                else Icon(icon, label, tint = if (enabled) ink else ink.copy(alpha = OrbitAlpha.off), modifier = Modifier.size(glyph))
             }
         }
     }
@@ -222,11 +243,15 @@ internal fun OrbitTabs(
     /** For each tab, its icon when off and when on. */
     icons: List<Pair<ImageVector, ImageVector>> = emptyList(),
     overVideo: Boolean = false,
+    /** For each tab, how wide it is, when the line it stands in was worked out as a whole. */
+    widths: List<Dp> = emptyList(),
     onChoose: (Int) -> Unit,
 ) {
     val c = OrbitTheme.colors
     val ink = if (overVideo) OrbitBone else c.ink
-    val quiet = if (overVideo) OrbitBone.copy(alpha = OrbitAlpha.soft) else c.muted
+    // Over a video nothing is see-through: the shadow behind a letter would show in the letter. The weight and the satellite tell them apart.
+    val quiet = if (overVideo) OrbitBone else c.muted
+    val shadow = if (overVideo) overVideoShadow() else null
     val middles = remember(labels.size) { mutableStateMapOf<Int, Float>() }
     val target = middles[chosen]
     val at = remember { Animatable(-1f) }
@@ -252,7 +277,7 @@ internal fun OrbitTabs(
             val lit by animateFloatAsState(if (on) 1f else 0f, OrbitMotion.component(), label = "tab")
             val color = lerp(quiet, ink, lit)
             Box(
-                Modifier.then(if (even) Modifier.weight(1f) else Modifier.defaultMinSize(minWidth = OrbitSpace.touch))
+                Modifier.then(if (even) Modifier.weight(1f) else widths.getOrNull(i)?.let { Modifier.width(it) } ?: Modifier.defaultMinSize(minWidth = OrbitSpace.touch))
                     .height(OrbitFrame.tab)
                     .onPlaced { middles[i] = it.boundsInParent().center.x }
                     .noRippleClickable(role = Role.Tab) { onChoose(i) }
@@ -264,8 +289,9 @@ internal fun OrbitTabs(
                         Icon(if (on) full else off, null, tint = color, modifier = Modifier.size(OrbitIcon.button))
                         Spacer(Modifier.width(OrbitSpace.xs))
                     }
-                    // The weight never changes, so choosing one doesn't push the others along.
-                    Text(label, color = color, maxLines = 1, softWrap = false, style = text.copy(fontWeight = FontWeight.SemiBold, shadow = if (overVideo) OverVideoShadow else null))
+                    // The weight only changes where the width is fixed, so choosing one never pushes the others along.
+                    val weight = if (!overVideo || widths.isEmpty()) FontWeight.SemiBold else if (on) FontWeight.Bold else FontWeight.Medium
+                    Text(label, color = color, maxLines = 1, softWrap = false, style = text.copy(fontWeight = weight, shadow = shadow))
                     val count = counts.getOrElse(i) { 0 }
                     if (count > 0) Text(if (count > 99) "99+" else "$count", color = color, style = OrbitText.micro.merge(OrbitType.tabular), modifier = Modifier.padding(start = OrbitSpace.xxs))
                 }
@@ -274,7 +300,9 @@ internal fun OrbitTabs(
     }
 }
 
-internal val OverVideoShadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.control), Offset(0f, 2f), 6f)
+/** Under every word on a video. Close and soft, and the same size on every screen. */
+@Composable
+internal fun overVideoShadow(): Shadow = with(LocalDensity.current) { remember(density) { Shadow(OrbitVoid.copy(alpha = OrbitAlpha.control), Offset(0f, 0.75.dp.toPx()), 3.dp.toPx()) } }
 
 /** The top of a screen you opened: the way back, its name, and what else you can do here. */
 @Composable
@@ -319,20 +347,22 @@ internal fun OrbitField(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     lines: Int = 1,
+    /** How many lines it has room for before anything is written. */
+    minLines: Int = 1,
     options: KeyboardOptions = KeyboardOptions.Default,
     actions: KeyboardActions = KeyboardActions.Default,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val c = OrbitTheme.colors
     BasicTextField(
-        value = value, onValueChange = onValue, singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(c.ink),
+        value = value, onValueChange = onValue, singleLine = lines == 1, maxLines = lines, minLines = minLines, cursorBrush = SolidColor(c.ink),
         textStyle = OrbitText.body.copy(color = c.ink), keyboardOptions = options, keyboardActions = actions,
         modifier = modifier.semantics { contentDescription = hint },
         decorationBox = { inner ->
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = OrbitFrame.field).clip(RoundedCornerShape(OrbitFrame.field / 2)).background(c.ink.copy(alpha = OrbitAlpha.fill))
                     .padding(start = OrbitSpace.md, end = if (trailing == null) OrbitSpace.md else OrbitSpace.xxs),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
+                verticalAlignment = if (minLines > 1) Alignment.Top else Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
             ) {
                 if (icon != null) Icon(icon, null, tint = c.muted, modifier = Modifier.size(OrbitIcon.button))
                 Box(Modifier.weight(1f).padding(vertical = OrbitSpace.sm), contentAlignment = Alignment.CenterStart) {
@@ -375,4 +405,43 @@ internal fun OrbitEmblem(icon: ImageVector, modifier: Modifier = Modifier, diame
         },
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = c.ink, modifier = Modifier.size(diameter / 3)) }
+}
+
+/**
+ * Keeps a whole page clear of the clock, the phone's buttons and the keyboard. Every page asks for it itself, because not
+ * all of them open inside [OrbitShell]. Where something around it has already made that room, this adds nothing.
+ */
+@Composable
+internal fun Modifier.clearOfEdges(): Modifier = windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+
+/**
+ * A question, the field its answer goes in and the button that sends it. While somebody types they stay together above
+ * the keyboard, so nobody has to put the keyboard away to find the button.
+ */
+@Composable
+internal fun AnswerArea(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val bring = remember { BringIntoViewRequester() }
+    var typing by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime
+    LaunchedEffect(typing) {
+        // The keyboard slides in over a few frames, and only where it stops counts.
+        if (typing) snapshotFlow { keyboard.getBottom(density) }.collectLatest { delay(OrbitMotion.MICRO_MS.toLong()); bring.bringIntoView() }
+    }
+    Column(modifier.fillMaxWidth().bringIntoViewRequester(bring).onFocusChanged { typing = it.hasFocus }.padding(bottom = OrbitSpace.sm), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md), content = content)
+}
+
+/**
+ * An icon straight on a video. Two darker copies lie under it, one a little larger and one a little lower, so it can be
+ * seen on a white wall too. A real blur would cost a cheap phone too much, five times on every page.
+ */
+@Composable
+internal fun OverVideoIcon(icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
+    val picture = androidx.compose.ui.graphics.vector.rememberVectorPainter(icon)
+    Box(modifier.drawBehind {
+        fun copy(color: Color) = with(picture) { draw(size, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color)) }
+        scale(1.1f) { copy(OrbitVoid.copy(alpha = OrbitAlpha.shade)) }
+        translate(top = 1.dp.toPx()) { copy(OrbitVoid.copy(alpha = OrbitAlpha.off)) }
+        copy(tint)
+    })
 }
