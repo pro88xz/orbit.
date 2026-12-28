@@ -283,6 +283,9 @@ alter table public.posts add column if not exists height int;
 alter table public.posts add column if not exists cover_ms int;
 alter table public.posts drop constraint if exists posts_cover_ck;
 alter table public.posts add constraint posts_cover_ck check (cover_ms between 0 and 600000);
+-- What is said in the video, with its times, for people to read or switch off: [{"s": from ms, "e": to ms, "t": "words"}, ...].
+-- Only publish_video and set_captions write it, and both go through clean_captions.
+alter table public.posts add column if not exists captions jsonb;
 alter table public.posts add column if not exists mime_type text;
 alter table public.posts add column if not exists size_bytes bigint;
 alter table public.posts add column if not exists geohash text;
@@ -1060,6 +1063,21 @@ begin
   return row;
 end $$;
 
+-- Adds, fixes or removes the captions of a video that is already posted. Its maker's only.
+create or replace function public.set_captions(p_post uuid, p_captions jsonb)
+returns public.posts language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); row public.posts;
+begin
+  if me is null then raise exception 'Sign in to manage your videos'; end if;
+  perform public.assert_not_suspended(me);
+  update public.posts
+     set captions = public.clean_captions(p_captions, coalesce(duration_ms, 600000))
+   where id = p_post and author_id = me
+   returning * into row;
+  if row.id is null then raise exception 'You can only change your own videos'; end if;
+  return row;
+end $$;
+
 create or replace function public.get_mutual_friends()
 returns table (id uuid, username text, display_name text, avatar_url text)
 language plpgsql stable security definer set search_path = public as $$
@@ -1248,9 +1266,36 @@ begin
      where p.id = pid;
 end $$;
 
+-- Captions as they are stored: in order, inside the video, never two at once, and plain words. Null when there are none.
+create or replace function public.clean_captions(p_lines jsonb, p_duration_ms int)
+returns jsonb language plpgsql immutable set search_path = public as $$
+declare line jsonb; s numeric; e numeric; words text; before numeric := 0; total int := 0; done jsonb := '[]';
+begin
+  if p_lines is null or jsonb_typeof(p_lines) = 'null' then return null; end if;
+  if jsonb_typeof(p_lines) <> 'array' then raise exception 'Those captions could not be read'; end if;
+  if jsonb_array_length(p_lines) > 400 then raise exception 'Those captions are too long'; end if;
+  for line in select value from jsonb_array_elements(p_lines) loop
+    if jsonb_typeof(line) <> 'object' or jsonb_typeof(line->'s') is distinct from 'number'
+       or jsonb_typeof(line->'e') is distinct from 'number' or jsonb_typeof(line->'t') is distinct from 'string' then
+      raise exception 'Those captions could not be read';
+    end if;
+    s := (line->>'s')::numeric; e := least((line->>'e')::numeric, p_duration_ms);
+    words := btrim(regexp_replace(line->>'t', '\s+', ' ', 'g'));
+    if s < before or e <= s or s <> trunc(s) or e <> trunc(e) or char_length(words) not between 1 and 120 then
+      raise exception 'Those captions could not be read';
+    end if;
+    total := total + char_length(words);
+    if total > 10000 then raise exception 'Those captions are too long'; end if;
+    done := done || jsonb_build_object('s', s::int, 'e', e::int, 't', words);
+    before := e;
+  end loop;
+  return nullif(done, '[]');
+end $$;
+
 -- Called only by the publish-video Edge Function (service role). Clients cannot insert posts.
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text);
 drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text);
+drop function if exists public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int);
 create or replace function public.publish_video(
   p_author uuid,
   p_caption text,
@@ -1265,7 +1310,8 @@ create or replace function public.publish_video(
   p_geohash text default null,
   p_region text default null,
   p_visibility text default 'public',
-  p_cover_ms int default null
+  p_cover_ms int default null,
+  p_captions jsonb default null
 ) returns public.posts language plpgsql security definer set search_path = public as $$
 declare handle text; row public.posts; geo text; priv public.user_privacy_settings; vis text;
 begin
@@ -1302,12 +1348,13 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms
+    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms, captions
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
     'published', 'published', vis, true, true, 'edge',
     -- A moment the video doesn't have falls back to its opening. It is never a reason to refuse the video.
-    case when p_cover_ms between 0 and p_duration_ms then p_cover_ms end
+    case when p_cover_ms between 0 and p_duration_ms then p_cover_ms end,
+    public.clean_captions(p_captions, p_duration_ms)
   ) returning * into row;
   if geo is not null then
     insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
@@ -1819,7 +1866,9 @@ revoke all on function public.mark_notifications_read(uuid[]) from public;
 revoke all on function public.unread_counts() from public;
 revoke all on function public.profile_counts(text) from public;
 revoke all on function public.profile_stats(text) from public;
-revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int) from public;
+revoke all on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb) from public;
+revoke all on function public.clean_captions(jsonb, int) from public, anon, authenticated;
+revoke all on function public.set_captions(uuid, jsonb) from public, anon;
 revoke all on function public.can_view_visibility(uuid) from public;
 grant execute on function public.can_view_visibility(uuid) to anon, authenticated;
 revoke all on function public.generate_unique_username() from public;
@@ -1850,7 +1899,8 @@ grant execute on function public.profile_counts(text) to anon, authenticated;
 grant execute on function public.profile_stats(text) to anon, authenticated;
 revoke all on function public.public_profile(text) from public;
 grant execute on function public.public_profile(text) to anon, authenticated;
-grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int) to service_role;
+grant execute on function public.publish_video(uuid, text, text, text, bigint, int, int, int, boolean, boolean, text, text, text, int, jsonb) to service_role;
+grant execute on function public.set_captions(uuid, jsonb) to authenticated;
 
 -- Postgres lets everyone call a new function unless told otherwise. These work inside the server only.
 -- push_notification used to be open, so anyone could write a notification to anyone.

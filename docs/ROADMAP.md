@@ -56,7 +56,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 **2. Sound and words**
 - [x] Add sound: a sound from the phone, with separate volume for it and the video, and a choice of where it starts. Orbit asks people to use only sound they made or may use, and cannot check it yet. Phone
 - [x] Text posts: words on Void or on a Bone card, posted as a short video. Drafts keep the words so they can be changed. Phone
-- [ ] Typed captions that viewers can switch off. Needs a small database change
+- [x] Captions typed by the maker, before or after posting, that viewers can switch off. Phone
 
 **3. On top of the editor**
 - [ ] Templates: our own ready-made mixes of look, text and timing. A few good ones, never a fake wall of them

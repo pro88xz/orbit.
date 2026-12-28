@@ -482,8 +482,10 @@ private fun SettingsDetail(
                         SettingsToggleRow("Autoplay", Comfort.Autoplay.on) { Comfort.Autoplay.set(context, it) }
                         SettingsDivider()
                         SettingsToggleRow("Start muted", Comfort.StartMuted.on) { Comfort.StartMuted.set(context, it) }
+                        SettingsDivider()
+                        SettingsToggleRow("Captions", Comfort.Captions.on) { Comfort.Captions.set(context, it) }
                     }
-                    SettingsNote("With autoplay off, a video waits until you tap it.")
+                    SettingsNote("With autoplay off, a video waits until you tap it. Captions show on videos whose maker wrote them.")
                 }
                 "download_mark" -> ToggleDetail(
                     "Orbit mark on my videos",
