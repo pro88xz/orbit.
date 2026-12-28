@@ -82,7 +82,7 @@ internal fun TrustField(value: String, hint: String, max: Int, modifier: Modifie
 
 /** The top bar every page here shares. */
 @Composable
-private fun TrustPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun TrustPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -254,6 +254,7 @@ internal object TrustWords {
         "remove" -> if (kind == "comment") "Comment removed" else "Video removed"
         "warn" -> "Warning"
         "suspend" -> "Account paused"
+        "age" -> "Date of birth"
         else -> "Decision"
     }
 
@@ -378,7 +379,7 @@ internal fun ReviewScreen(onOpenVideo: (String) -> Unit, onOpenProfile: (String)
                 val problem = TrustApi.answerAppeal(context, item.id, overturn, note)
                 if (problem == null) {
                     appeals = appeals?.filter { it.id != item.id }
-                    Notice.show(if (overturn) "Undone" else "Decision kept")
+                    Notice.show(if (item.kind == "age") (if (overturn) "Corrected" else "First date kept") else if (overturn) "Undone" else "Decision kept")
                     if (overturn) TrustApi.settleMedia(context)
                 } else { Notice.show(problem); tick++ }
             }
@@ -412,15 +413,18 @@ internal fun ReviewPage(
                     var note by remember(item.id) { mutableStateOf("") }
                     TrustCard {
                         CardHead("@${item.subject}", TrustWords.action(item.kind, item.action), InboxLogic.threadTime(item.appealedAt, now), item.kind) { onOpenProfile(item.subject) }
-                        Labelled("Rule", item.rule.label)
+                        val age = item.kind == "age"
+                        if (!age) Labelled("Rule", item.rule.label)
                         if (item.note.isNotBlank()) Labelled("We said", item.note)
-                        if (item.snapshot.isNotBlank()) Labelled("What it was", item.snapshot)
+                        if (item.snapshot.isNotBlank()) Labelled(if (age) "Asks to correct" else "What it was", item.snapshot)
                         Labelled("They say", item.appeal)
                         item.videoUrl?.let { url -> TrustButton("Watch the video", Modifier.fillMaxWidth(), filled = false) { onOpenVideo(url) } }
-                        TrustField(note, "Your answer to them", 500) { note = it }
+                        // They are told which way it went. There is nothing to explain about an age.
+                        if (!age) TrustField(note, "Your answer to them", 500) { note = it }
+                        else Text("Look at their videos first. If you aren't sure, keep the first date.", color = OrbitTheme.colors.muted, fontSize = OrbitType.label)
                         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-                            TrustButton("Undo it", Modifier.weight(1f)) { onAnswer(item, true, note) }
-                            TrustButton("Keep it", Modifier.weight(1f), filled = false) { onAnswer(item, false, note) }
+                            TrustButton(if (age) "Correct it" else "Undo it", Modifier.weight(1f)) { onAnswer(item, true, note) }
+                            TrustButton(if (age) "Keep first date" else "Keep it", Modifier.weight(1f), filled = false) { onAnswer(item, false, note) }
                         }
                     }
                 }

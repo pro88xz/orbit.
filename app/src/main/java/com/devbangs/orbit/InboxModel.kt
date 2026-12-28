@@ -7,7 +7,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** Written by Orbit itself: a decision about your account, or an answer to your report. */
-internal val OrbitNotice.fromOrbit: Boolean get() = kind == "penalty" || kind == "report"
+internal val OrbitNotice.fromOrbit: Boolean get() = kind == "penalty" || kind == "report" || kind == "age"
 
 internal data class NoticeSection(val title: String, val notices: List<OrbitNotice>)
 
@@ -29,7 +29,7 @@ internal object InboxLogic {
         "save" -> "saved your video"
         "follow" -> "followed you"
         "follow_accepted" -> "accepted your follow request"
-        "penalty", "report" -> n.body.trim()
+        "penalty", "report", "age" -> n.body.trim()
         else -> n.body.trim().replaceFirstChar { it.lowercase() }
     }
 

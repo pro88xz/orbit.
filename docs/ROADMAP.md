@@ -19,8 +19,10 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 ## Stage 2: Grown-up basics
 
-- [ ] Age step at sign-up, with limits on Live, Nearby and messages for younger people
-- [ ] Proper terms, privacy and community rules
+- [x] Date of birth at sign-up, and once for everyone already here. Under 13 there is no account. From 13 to 17 only friends can message you, you can't be on camera in a live, and Nearby stays off. Corrections go to a reviewer. Phone
+- [x] Accounts that never answer are treated as under 18 from 18 January 2027 (`ages_needed_from` in the schema)
+- [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch, and they need a contact address
+- [ ] Delete one video for good. Today it can only be taken off the profile
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [ ] A limit on likes, so liking over and over can't fill someone's notifications
 - [ ] Originality checked on the server too, not only by the app

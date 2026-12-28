@@ -52,6 +52,7 @@ private val DISCOVERY_TOPICS = listOf("All") + LIVE_TOPICS
 internal fun LiveDiscoverySheet(
     streams: List<LiveStream>,
     signedIn: Boolean,
+    mayHost: Boolean,
     onClose: () -> Unit,
     onGoLive: () -> Unit,
     onOpen: (LiveStream) -> Unit,
@@ -92,7 +93,7 @@ internal fun LiveDiscoverySheet(
         ) {
             Text("Live", color = OrbitBone, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
             Spacer(Modifier.width(10.dp))
-            LiveStatusChip(if (live.isEmpty()) "Studio ready" else "${live.size} live now")
+            LiveStatusChip(if (live.isEmpty()) (if (mayHost) "Studio ready" else "Quiet now") else "${live.size} live now")
             Spacer(Modifier.weight(1f))
             Icon(
                 Ph.ArrowClockwiseBold, "Refresh", tint = OrbitBone,
@@ -114,6 +115,9 @@ internal fun LiveDiscoverySheet(
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 OrbitLoader()
             }
+            live.isEmpty() && !mayHost -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState("Nobody is live right now", "Lives by people on Orbit show up here. Hosting opens when you are $GROWN_UP.")
+            }
             live.isEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                 BroadcastHeroCard(
                     signedIn = signedIn,
@@ -125,7 +129,7 @@ internal fun LiveDiscoverySheet(
                 Text("No $topic rooms right now.", color = OrbitBone.copy(alpha = 0.65f), fontSize = 15.sp)
             }
             else -> {
-                Box(
+                if (mayHost) Box(
                     Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(48.dp)
                         .clip(RoundedCornerShape(16.dp)).background(OrbitSignal)
                         .noRippleClickable {
