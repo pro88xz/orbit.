@@ -203,6 +203,15 @@ private fun FriendsNoVideos(state: OrbitState) {
     }
 }
 
+/**
+ * Sends new follows one by one. Stops when the server refuses one, because its reason holds for the rest too: too many
+ * at once, or a paused account. Returns the reason and everyone who isn't followed because of it.
+ */
+internal suspend fun followInTurn(people: List<String>, follow: suspend (String) -> Answer<Unit>): Pair<String, Set<String>>? {
+    people.forEachIndexed { i, handle -> follow(handle).refusal?.let { return it to people.drop(i).toSet() } }
+    return null
+}
+
 @Composable
 internal fun FollowingListScreen(state: OrbitState) {
     val context = LocalContext.current

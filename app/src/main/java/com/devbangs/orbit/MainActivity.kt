@@ -506,7 +506,11 @@ private fun OrbitApp() {
             if (!ready || Auth.email(context) == null) return@collectLatest
             kotlinx.coroutines.delay(400)
             val remote = SupabaseApi.remoteFollowing(context) ?: return@collectLatest
-            for (h in following - remote) SupabaseApi.setFollow(context, h, true)
+            followInTurn((following - remote).toList()) { SupabaseApi.setFollow(context, it, true) }?.let { (why, left) ->
+                // Nobody may look followed when they aren't.
+                state.following.removeAll(left)
+                Notice.show(why)
+            }
             for (h in remote - following) SupabaseApi.setFollow(context, h, false)
             // A private account answers later. Until then this person is asking, not following.
             TrustApi.outgoingRequests(context)?.let { asked ->
