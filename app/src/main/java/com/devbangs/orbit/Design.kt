@@ -51,12 +51,19 @@ internal object OrbitRadius {
 }
 
 internal object OrbitType {
+    val countdown = 96.sp
+    /** A number that is the point of the screen. */
+    val count = 44.sp
     val display = 28.sp
     val title = 22.sp
     val section = 18.sp
+    /** People, and rows in a list. */
+    val name = 16.sp
     val body = 15.sp
     val label = 13.sp
     val meta = 12.sp
+    /** Counts in badges and on tiles. Nothing is smaller. */
+    val micro = 11.sp
     val tabular = TextStyle(fontFeatureSettings = "tnum")
 }
 

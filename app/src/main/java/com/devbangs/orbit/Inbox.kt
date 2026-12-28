@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +79,7 @@ internal fun InboxScreen(state: OrbitState) {
     LaunchedEffect(Unit) {
         while (true) {
             reload()
-            delay(5000)
+            delay(Net.pause(5000))
         }
     }
     DisposableEffect(Unit) {
@@ -118,12 +120,17 @@ internal fun InboxScreen(state: OrbitState) {
         }
     }
 
-    open?.let { thread ->
+    val twoPanes = orbitWindow.twoPanes
+    @Composable
+    fun Chat(thread: ConversationPreview, onBack: (() -> Unit)?) = key(thread.id) {
         ChatThread(
             state, thread,
-            onBack = { open = null; state.inboxChatOpen = false; scope.launch { reload() } },
+            onBack = onBack,
             onOpenProfile = { state.openProfile(thread.otherHandle, deviceHandle(context)) }
         )
+    }
+    if (!twoPanes) open?.let { thread ->
+        Chat(thread) { open = null; state.inboxChatOpen = false; scope.launch { reload() } }
         return
     }
 
@@ -143,7 +150,8 @@ internal fun InboxScreen(state: OrbitState) {
     }
 
     val c = OrbitTheme.colors
-    val sections = remember(notices, now / 60_000L) { InboxLogic.sections(notices, now) }
+    var filter by rememberSaveable { mutableStateOf(NoticeFilter.All) }
+    val sections = remember(notices, filter, now / 60_000L) { InboxLogic.sections(notices.filter(filter::keeps), now).map { it.title to InboxLogic.together(it.notices) } }
     val shown = remember(threads, query) { InboxLogic.search(threads, query) }
     val friends = remember(state.friends, threads) {
         InboxLogic.friendsFirst(state.friends.filter { !SafetyStore.isBlocked(context, it.username) }, threads)
@@ -158,77 +166,74 @@ internal fun InboxScreen(state: OrbitState) {
         }
     }
 
-    fun openVideo(post: FeedPost) {
-        state.startKey = post.key
-        state.profilePlayerKey = post.key
-        state.profilePlayerPosts = listOf(post)
-    }
-
-    Column(Modifier.fillMaxSize().background(c.bg)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = OrbitSpace.gutter, end = OrbitSpace.xs, top = OrbitSpace.sm).height(OrbitSpace.touch),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Inbox", color = c.ink, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { state.searchOpen = true },
-                contentAlignment = Alignment.Center
-            ) { Icon(Ph.PencilSimpleLineBold, "New message", tint = c.ink, modifier = Modifier.size(24.dp)) }
-        }
-        Row(Modifier.padding(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.lg)) {
-            InboxTab("Direct Messages", if (Comfort.UnreadCounts.on) threads.count { it.unread } else 0, tab == 0) { openTab(0) }
-            InboxTab("Notifications", if (Comfort.UnreadCounts.on) notices.count { it.unread } else 0, tab == 1) { openTab(1) }
-        }
+    @Composable
+    fun Everything(modifier: Modifier) = Column(modifier.background(c.bg)) {
+        OrbitTopBar("Inbox", onBack = null) { OrbitIconButton(Ph.PencilSimpleLineBold, "New message") { state.searchOpen = true } }
+        OrbitTabs(
+            listOf("Messages", "Notifications"), tab, Modifier.padding(horizontal = OrbitSpace.gutter), OrbitText.name, gap = OrbitSpace.lg,
+            counts = if (Comfort.UnreadCounts.on) listOf(threads.count { it.unread }, notices.count { it.unread }) else emptyList(), onChoose = ::openTab
+        )
+        if (Net.offline) OfflineLine()
         when {
             loading -> SkeletonList("Loading inbox")
             failed && (if (tab == 0) threads.isEmpty() else notices.isEmpty()) -> CenteredState {
                 ErrorState("Inbox didn't load", "Check your connection and try again.") { scope.launch { loading = true; reload() } }
             }
-            tab == 0 && threads.isEmpty() && friends.isEmpty() -> EmptyState(
-                "No messages yet",
-                "Find someone on Friends or Discover to start a conversation.",
-                action = "Find people",
-                onAction = { state.tab = 1 }
-            )
-            tab == 0 -> LazyColumn(Modifier.fillMaxSize(), state = dmScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
+            tab == 0 && threads.isEmpty() && friends.isEmpty() -> CenteredState {
+                EmptyState(
+                    "No messages yet",
+                    "Find someone on Friends or Discover to start a conversation.",
+                    action = "Find people",
+                    onAction = { state.tab = 1 },
+                    icon = Ph.ChatCircleBold
+                )
+            }
+            tab == 0 -> LazyColumn(Modifier.fillMaxSize().scrollMark(dmScroll), state = dmScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
                 // Asked once, and only after somebody has written. Before that there is nothing to be alerted about.
                 if (!Alerts.on && !Alerts.answered && threads.isNotEmpty() && query.isBlank()) item(key = "alerts") {
                     AlertsCard(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm))
                 }
+                if (threads.isNotEmpty()) item(key = "search") {
+                    OrbitField(query, { query = it.take(60) }, "Search messages", Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs), icon = Ph.MagnifyingGlassBold)
+                }
                 if (friends.isNotEmpty() && query.isBlank()) item(key = "friends") {
                     InboxFriends(friends) { state.pendingChatHandle = it }
                 }
-                if (threads.isNotEmpty()) item(key = "search") { InboxSearch(query) { query = it } }
                 items(shown, key = { it.id }) { t ->
-                    ThreadRow(t, now) { open = t; state.inboxChatOpen = true }
+                    ThreadRow(t, now, chosen = twoPanes && open?.id == t.id) { open = t; state.inboxChatOpen = true }
                 }
                 if (shown.isEmpty()) item(key = "none") {
-                    Text(if (threads.isEmpty()) "Tap a friend to say hello." else "No conversations match.", color = c.muted, fontSize = OrbitType.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
+                    Text(if (threads.isEmpty()) "Tap a friend to say hello." else "No conversations match.", color = c.muted, style = OrbitText.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
                 }
             }
-            notices.isEmpty() && requests.isEmpty() -> EmptyState("No notifications yet", "Likes, comments and new followers show up here.")
-            else -> LazyColumn(Modifier.fillMaxSize(), state = noticeScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
-                if (requests.isNotEmpty()) item(key = "requests") {
-                    Spacer(Modifier.height(OrbitSpace.sm))
+            notices.isEmpty() && requests.isEmpty() -> CenteredState { EmptyState("No notifications yet", "Likes, comments and new followers show up here.", icon = Ph.BellBold) }
+            else -> LazyColumn(Modifier.fillMaxSize().scrollMark(noticeScroll), state = noticeScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
+                item(key = "filter") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), modifier = Modifier.padding(top = OrbitSpace.xxs)) {
+                        items(NoticeFilter.entries) { f -> OrbitChip(f.label, on = f == filter) { filter = f } }
+                    }
+                }
+                if (requests.isNotEmpty() && filter != NoticeFilter.Likes && filter != NoticeFilter.Comments) item(key = "requests") {
                     FollowRequestsRow(requests.size, requests.first().username) { requestsOpen = true }
                 }
-                sections.forEach { section ->
-                    item(key = "day-${section.title}") {
-                        Text(
-                            section.title.uppercase(), color = c.muted, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(start = OrbitSpace.gutter, top = OrbitSpace.lg, bottom = OrbitSpace.xs).semantics { heading() }
-                        )
+                if (sections.isEmpty()) item(key = "none") {
+                    Text("Nothing here yet.", color = c.muted, style = OrbitText.body, modifier = Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md))
+                }
+                sections.forEach { (title, groups) ->
+                    item(key = "day-$title") {
+                        Text(title, color = c.muted, style = OrbitText.label, modifier = Modifier.padding(start = OrbitSpace.gutter, top = OrbitSpace.md, bottom = OrbitSpace.xxs).semantics { heading() })
                     }
-                    items(section.notices, key = { it.id }) { n ->
+                    items(groups, key = { it.first.id }) { g ->
+                        val n = g.first
                         val post = n.postId?.let { videos[it] }
                         val following = state.following.any { it.equals(n.actorHandle, true) }
                         NoticeRow(
-                            n, now, post?.videoUrl, post?.coverMs, following,
+                            g, now, post?.videoUrl, post?.coverMs, following,
                             onOpen = {
                                 if (n.kind == "penalty") { state.settingsPage = "standing"; state.settingsOpen = true }
                                 else if (n.kind == "age") { state.settingsPage = "birthday"; state.settingsOpen = true }
                                 else if (n.kind == "report") Unit
-                                else if (post != null) openVideo(post) else state.openProfile(n.actorHandle, deviceHandle(context))
+                                else if (post != null) state.play(post, listOf(post)) else state.openProfile(n.actorHandle, deviceHandle(context))
                             },
                             onProfile = { if (n.fromOrbit) return@NoticeRow state.openProfile(n.actorHandle, deviceHandle(context)) },
                             onFollow = { if (!following) state.following.add(n.actorHandle) }
@@ -238,53 +243,27 @@ internal fun InboxScreen(state: OrbitState) {
             }
         }
     }
-}
 
-/** The mark sits centred under the word and is as wide as part of it, like the one on your profile. */
-@Composable
-private fun InboxTab(label: String, unread: Int, on: Boolean, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    Column(
-        Modifier.height(OrbitSpace.touch).noRippleClickable(role = Role.Tab, onClick = onClick).semantics { selected = on },
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = if (on) c.ink else c.muted, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            if (unread > 0) {
-                Text(
-                    if (unread > 9) "9+" else "$unread", color = if (on) c.ink else c.muted, fontSize = OrbitType.meta, fontWeight = FontWeight.Bold,
-                    style = OrbitType.tabular, modifier = Modifier.padding(start = 6.dp)
-                )
+    if (!twoPanes) Everything(Modifier.fillMaxSize())
+    else TwoPanes(
+        list = { Everything(it) },
+        detail = { modifier ->
+            Box(modifier) {
+                val thread = open
+                if (thread != null) Chat(thread, onBack = null)
+                else CenteredState { EmptyState("Your messages", "Pick a conversation to read it here.", icon = Ph.ChatCircleBold) }
             }
         }
-        Spacer(Modifier.height(OrbitSpace.xs))
-        Box(Modifier.width(48.dp).height(3.dp).clip(CircleShape).background(if (on) c.ink else Color.Transparent))
-    }
+    )
 }
 
+/** Said once, quietly, above things that are being shown from last time. */
 @Composable
-private fun InboxAvatar(handle: String, size: Dp, modifier: Modifier = Modifier) {
-    val c = OrbitTheme.colors
-    Box(
-        modifier.size(size).clip(CircleShape).background(c.ink.copy(alpha = 0.06f)).border(1.dp, c.line, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(handle.take(1).uppercase(), color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
-        AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
-    }
-}
-
-/** Second line of a row: the words shorten when there isn't room, the time never does. */
-@Composable
-private fun RowDetail(text: String, time: String, strong: Boolean) {
-    val c = OrbitTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text, color = if (strong) c.ink else c.muted, fontSize = 14.sp, fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-        )
-        if (time.isNotEmpty()) Text(" · $time", color = c.muted, fontSize = 14.sp, maxLines = 1, softWrap = false, style = OrbitType.tabular)
-    }
+internal fun OfflineLine(modifier: Modifier = Modifier) {
+    Text(
+        "You're offline. This is how it looked last time.", color = OrbitTheme.colors.muted, style = OrbitText.meta,
+        modifier = modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xxs)
+    )
 }
 
 /** People who follow you back, one tap from a chat. */
@@ -292,19 +271,16 @@ private fun RowDetail(text: String, time: String, strong: Boolean) {
 internal fun InboxFriends(friends: List<SocialPerson>, onOpen: (String) -> Unit) {
     val c = OrbitTheme.colors
     LazyRow(
-        Modifier.fillMaxWidth().padding(top = OrbitSpace.md, bottom = OrbitSpace.xxs),
-        contentPadding = PaddingValues(horizontal = OrbitSpace.gutter), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
+        Modifier.fillMaxWidth().padding(vertical = OrbitSpace.xs),
+        contentPadding = PaddingValues(horizontal = OrbitSpace.gutter - OrbitSpace.xxs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
     ) {
         items(friends, key = { it.username }) { person ->
             Column(
-                Modifier.width(64.dp).noRippleClickable(onClickLabel = "Message ${person.username}", role = Role.Button) { onOpen(person.username) },
+                Modifier.width(OrbitPhoto.large + OrbitSpace.xs).noRippleClickable(onClickLabel = "Message ${person.username}", role = Role.Button) { onOpen(person.username) },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                InboxAvatar(person.username, 64.dp)
-                Text(
-                    person.username, color = c.ink, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                OrbitAvatar(person.username, OrbitPhoto.large)
+                Text(person.username, color = c.ink, style = OrbitText.meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = OrbitSpace.xxs))
             }
         }
     }
@@ -315,95 +291,100 @@ private fun UnreadDot() {
     Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitTheme.colors.ink).semantics { contentDescription = "Unread" })
 }
 
+/** One conversation. When it happened stands alone on the right, with the mark for something new under it. */
 @Composable
-private fun InboxSearch(value: String, onValue: (String) -> Unit) {
-    val c = OrbitTheme.colors
-    BasicTextField(
-        value = value, onValueChange = { onValue(it.take(60)) }, singleLine = true, cursorBrush = SolidColor(c.ink),
-        textStyle = TextStyle(color = c.ink, fontSize = OrbitType.body),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm),
-        decorationBox = { inner ->
-            Row(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = 0.06f)).padding(horizontal = OrbitSpace.sm),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
-            ) {
-                Icon(Ph.MagnifyingGlassBold, null, tint = c.muted, modifier = Modifier.size(18.dp))
-                Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text("Search", color = c.muted, fontSize = OrbitType.body)
-                    inner()
-                }
-            }
-        }
-    )
-}
-
-@Composable
-internal fun ThreadRow(t: ConversationPreview, now: Long, onOpen: () -> Unit) {
+internal fun ThreadRow(t: ConversationPreview, now: Long, chosen: Boolean = false, onOpen: () -> Unit) {
     val c = OrbitTheme.colors
     Row(
-        Modifier.fillMaxWidth().noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
+        Modifier.fillMaxWidth().noRippleClickable(role = Role.Button, onClick = onOpen).background(c.ink.copy(alpha = if (chosen) OrbitAlpha.fill else 0f))
+            .padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
-        InboxAvatar(t.otherHandle, 56.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(t.otherHandle, color = c.ink, fontSize = 16.sp, fontWeight = if (t.unread) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            RowDetail(t.preview.replace(Regex("\\s+"), " ").ifBlank { "Say hello" }, InboxLogic.threadTime(t.lastAt, now), t.unread)
+        OrbitAvatar(t.otherHandle, OrbitPhoto.large)
+        Column(Modifier.weight(1f)) {
+            Text(t.otherHandle, color = c.ink, style = OrbitText.name.copy(fontWeight = if (t.unread) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                t.preview.replace(Regex("\\s+"), " ").ifBlank { "Say hello" }, color = if (t.unread) c.ink else c.muted,
+                style = OrbitText.body.copy(fontWeight = if (t.unread) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
-        if (t.unread) UnreadDot()
+        Column(Modifier.height(40.dp), horizontalAlignment = Alignment.End) {
+            Text(InboxLogic.threadTime(t.lastAt, now), color = if (t.unread) c.ink else c.muted, style = OrbitText.meta.merge(OrbitType.tabular), maxLines = 1, softWrap = false)
+            Spacer(Modifier.weight(1f))
+            if (t.unread) UnreadDot()
+            Spacer(Modifier.height(OrbitSpace.xxs))
+        }
     }
+}
+
+/** What a kind of news looks like, in the corner of the person's photo. */
+private fun noticeMark(kind: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color>? = when (kind) {
+    "like", "comment_like" -> Ph.HeartFill to OrbitHeartRed
+    "comment" -> Ph.ChatCircleFill to Color.Unspecified
+    "save" -> Ph.BookmarkSimpleFill to Color.Unspecified
+    "follow", "follow_accepted" -> Ph.UserFill to Color.Unspecified
+    else -> null
 }
 
 @Composable
 internal fun NoticeRow(
-    n: OrbitNotice, now: Long, videoUrl: String?, coverMs: Int?, following: Boolean,
+    group: NoticeGroup, now: Long, videoUrl: String?, coverMs: Int?, following: Boolean,
     onOpen: () -> Unit, onProfile: () -> Unit, onFollow: () -> Unit
 ) {
     val c = OrbitTheme.colors
+    val n = group.first
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).noRippleClickable(role = Role.Button, onClick = onOpen)
+            .background(c.ink.copy(alpha = if (group.unread) OrbitAlpha.wash else 0f)).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
-        if (n.fromOrbit) Box(Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-            OrbitWordmark(Modifier.width(30.dp))
-        } else InboxAvatar(n.actorHandle, 44.dp, Modifier.noRippleClickable(onClickLabel = "Open profile", onClick = onProfile))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (n.fromOrbit) "Orbit" else n.actorHandle, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // News about your account is read in full, never cut short.
-            if (n.fromOrbit) Text(InboxLogic.phrase(n) + " · " + InboxLogic.noticeTime(n.createdAt, now), color = c.muted, fontSize = 14.sp)
-            else RowDetail(InboxLogic.phrase(n), InboxLogic.noticeTime(n.createdAt, now), strong = false)
-        }
-        if (n.unread) UnreadDot()
-        when {
-            n.kind == "follow" -> Box(
-                // The outline is 36 tall, the part that takes the tap is 48.
-                Modifier.height(OrbitSpace.touch).noRippleClickable(enabled = !following, role = Role.Button, onClick = onFollow),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (following) "Following" else "Follow back", color = if (following) c.muted else c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, softWrap = false,
-                    modifier = Modifier.border(1.dp, if (following) c.line else c.ink, RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.sm, vertical = 9.dp)
-                )
+        Box(Modifier.size(OrbitSpace.touch)) {
+            if (n.fromOrbit) Box(Modifier.size(OrbitPhoto.row).clip(CircleShape).background(OrbitVoid).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
+                OrbitWordmark(Modifier.width(30.dp), onDark = true)
+            } else if (group.others.isEmpty()) OrbitAvatar(n.actorHandle, OrbitPhoto.row, onClick = onProfile)
+            else {
+                OrbitAvatar(group.others.first().actorHandle, 32.dp, Modifier.align(Alignment.TopEnd))
+                Box(Modifier.align(Alignment.BottomStart).clip(CircleShape).background(c.bg).padding(2.dp)) { OrbitAvatar(n.actorHandle, 32.dp, onClick = onProfile) }
             }
+            noticeMark(n.kind)?.let { (icon, tint) ->
+                Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(c.bg).padding(2.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = if (tint == Color.Unspecified) c.ink else tint, modifier = Modifier.size(OrbitIcon.small))
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(if (n.fromOrbit) "Orbit" else group.who, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val time = InboxLogic.noticeTime(n.createdAt, now)
+            // News about your account is read in full, never cut short.
+            if (n.fromOrbit) Text(InboxLogic.phrase(n) + " · " + time, color = c.muted, style = OrbitText.body)
+            else Row {
+                Text(InboxLogic.phrase(n), color = c.muted, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (time.isNotEmpty()) Text(" · $time", color = c.muted, style = OrbitText.body.merge(OrbitType.tabular), maxLines = 1, softWrap = false)
+            }
+        }
+        when {
+            n.kind == "follow" -> OrbitButton(
+                if (following) "Following" else "Follow back", role = if (following) ButtonRole.Outline else ButtonRole.Solid, size = ButtonSize.Small, enabled = !following, onClick = onFollow
+            )
             videoUrl != null -> Box(
-                Modifier.size(width = 40.dp, height = 48.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink.copy(alpha = 0.06f))
+                Modifier.size(width = 40.dp, height = 48.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink.copy(alpha = OrbitAlpha.wash))
             ) { VideoThumb(videoUrl, Modifier.fillMaxSize(), coverMs) }
         }
     }
 }
 
 @Composable
-private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: () -> Unit, onOpenProfile: () -> Unit) {
+private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (() -> Unit)?, onOpenProfile: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var failedText by remember { mutableStateOf<String?>(null) }
     var safety by remember { mutableStateOf<SafetyAction?>(null) }
     val list = rememberLazyListState()
     var stickToBottom by remember { mutableStateOf(true) }
-    BackHandler(onBack = onBack)
+    if (onBack != null) BackHandler(onBack = onBack)
 
     LaunchedEffect(thread.id) {
         while (true) {
@@ -411,9 +392,9 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
                 val pending = messages.filter { it.id.startsWith("local-") }
                 messages = incoming + pending.filter { local -> incoming.none { it.mine && it.body == local.body } }
             }
-            SupabaseApi.markConversationRead(context, thread.id)
+            if (!Net.offline) SupabaseApi.markConversationRead(context, thread.id)
             Alerts.clear(context) { it == "chat-${thread.id}" }
-            delay(3000)
+            delay(Net.pause(3000))
         }
     }
     LaunchedEffect(messages.size) {
@@ -437,7 +418,7 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
             if (sent == null) {
                 messages = messages.filter { it.id != local.id }
                 failedText = text
-                Notice.show(answer.refusal ?: "Couldn't send that message")
+                Notice.show(answer.refusal ?: if (Net.offline) "You're offline. Tap it to send when you're back." else "Couldn't send that message")
             } else {
                 messages = messages.map { if (it.id == local.id) sent else it }
             }
@@ -447,21 +428,17 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
     Column(Modifier.fillMaxSize().background(OrbitTheme.colors.bg)) {
         val c = OrbitTheme.colors
         var menu by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
+        Row(Modifier.fillMaxWidth().height(OrbitFrame.topBar).padding(start = if (onBack == null) OrbitSpace.sm else OrbitSpace.xs, end = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) OrbitIconButton(Ph.ArrowLeftBold, "Back", onClick = onBack)
             Row(
-                Modifier.weight(1f).noRippleClickable(onClickLabel = "Open profile", onClick = onOpenProfile),
+                Modifier.weight(1f).height(OrbitSpace.touch).noRippleClickable(onClickLabel = "Open profile", onClick = onOpenProfile).padding(horizontal = OrbitSpace.xs),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
             ) {
-                InboxAvatar(thread.otherHandle, 36.dp)
-                Text(thread.otherHandle, color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OrbitAvatar(thread.otherHandle, OrbitPhoto.small)
+                Text(thread.otherHandle, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box {
-                Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Ph.DotsThreeBold, "Mute, report or block", tint = c.ink, modifier = Modifier.size(24.dp))
-                }
+                OrbitIconButton(Ph.DotsThreeBold, "Mute, report or block") { menu = true }
                 DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = c.panel, border = androidx.compose.foundation.BorderStroke(1.dp, c.line)) {
                     listOf(
                         SafetyAction.Mute to if (SafetyStore.isMuted(context, thread.otherHandle)) "Unmute" else "Mute",
@@ -484,58 +461,44 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(messages, key = { it.id }) { m ->
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
-                    Text(
-                        m.body,
-                        color = if (m.mine) OrbitTheme.colors.onAccent else OrbitTheme.colors.ink,
-                        fontSize = 15.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(OrbitRadius.sheet))
-                            .background(if (m.mine) OrbitTheme.colors.accent else OrbitTheme.colors.bg)
-                            .then(if (m.mine) Modifier else Modifier.border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(OrbitRadius.sheet)))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .widthIn(max = 280.dp)
-                    )
-                    Text(
-                        if (m.id.startsWith("local-")) "Sending" else shortTime(m.createdAt),
-                        color = OrbitTheme.colors.muted, fontSize = 11.sp, style = OrbitType.tabular,
-                        modifier = Modifier.padding(top = 2.dp)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().scrollMark(list), state = list, contentPadding = PaddingValues(OrbitSpace.md)) {
+            itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+                // Messages sent together sit close and share one time, so a conversation reads as turns.
+                val before = messages.getOrNull(i - 1)
+                val after = messages.getOrNull(i + 1)
+                val starts = before == null || !InboxLogic.sameTurn(before, m)
+                val ends = after == null || !InboxLogic.sameTurn(m, after)
+                Column(
+                    Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else if (starts) OrbitSpace.sm else 2.dp),
+                    horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start
+                ) {
+                    val tight = OrbitSpace.xxs
+                    val round = OrbitRadius.sheet
+                    val shape = if (m.mine) RoundedCornerShape(round, if (starts) round else tight, if (ends) round else tight, round)
+                        else RoundedCornerShape(if (starts) round else tight, round, round, if (ends) round else tight)
+                    SelectionContainer {
+                        Text(
+                            m.body, color = if (m.mine) c.onAccent else c.ink, style = OrbitText.body,
+                            modifier = Modifier.widthIn(max = 296.dp).clip(shape).background(if (m.mine) c.accent else c.ink.copy(alpha = OrbitAlpha.fill))
+                                .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)
+                        )
+                    }
+                    if (ends) Text(
+                        if (m.id.startsWith("local-")) "Sending" else shortTime(m.createdAt), color = c.muted, style = OrbitText.micro.merge(OrbitType.tabular),
+                        modifier = Modifier.padding(top = 2.dp, start = OrbitSpace.xxs, end = OrbitSpace.xxs)
                     )
                 }
             }
         }
         failedText?.let { text ->
-            Text(
-                "Not sent. Tap to retry.",
-                color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 16.dp).noRippleClickable { send(text) }
-            )
+            OrbitButton("Not sent. Tap to try again", Modifier.padding(horizontal = OrbitSpace.md), ButtonRole.Danger, ButtonSize.Small) { send(text) }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                value = draft,
-                onValueChange = { draft = it.take(2000) },
-                textStyle = TextStyle(color = OrbitTheme.colors.ink, fontSize = 15.sp),
-                cursorBrush = SolidColor(OrbitTheme.colors.ink),
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitTheme.colors.bg)
-                    .border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(OrbitRadius.sheet))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                decorationBox = { inner ->
-                    Box {
-                        if (draft.isEmpty()) Text("Message ${thread.otherHandle}", color = OrbitTheme.colors.muted, fontSize = 15.sp)
-                        inner()
-                    }
-                }
+        Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+            val ready = draft.isNotBlank() && !sending
+            OrbitField(
+                draft, { draft = it.take(2000) }, "Message ${thread.otherHandle}", Modifier.weight(1f).sendsOnEnter { if (ready) send(draft.trim()) }, lines = 5
             )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (sending) "Sending" else "Send",
-                color = OrbitTheme.colors.accent,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.noRippleClickable(enabled = draft.isNotBlank() && !sending) { send(draft.trim()) }.padding(8.dp)
-            )
+            OrbitIconButton(Ph.PaperPlaneTiltFill, "Send", style = DiscStyle.Solid, glyph = OrbitIcon.button, enabled = ready) { send(draft.trim()) }
         }
     }
 
@@ -551,7 +514,7 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
                 SafetyAction.Block -> {
                     SafetySync.setBlocked(context, state, thread.otherHandle, !on)
                     Notice.show(if (on) "Unblocked @${thread.otherHandle}" else "Blocked @${thread.otherHandle}")
-                    if (!on) onBack()
+                    if (!on) onBack?.invoke()
                 }
                 SafetyAction.Mute -> {
                     if (on) SafetyStore.unmute(context, thread.otherHandle) else SafetyStore.mute(context, thread.otherHandle)

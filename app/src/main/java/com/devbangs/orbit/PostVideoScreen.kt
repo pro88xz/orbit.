@@ -257,7 +257,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     modifier = Modifier.align(Alignment.CenterStart).size(28.dp).noRippleClickable { state.backFromPost() }
                 )
                 Text(
-                    if (fromWords) "New text post" else "New video", color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    if (fromWords) "New text post" else "New video", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -266,13 +266,13 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
-                        Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(16.dp)).background(OrbitVoid)
+                        Modifier.width(116.dp).height(178.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
                             .noRippleClickable(enabled = !soundless) { muted = !muted }
                     ) {
                         EditPreview(player, edit, info?.aspect ?: (9f / 16f), Modifier.align(Alignment.Center))
                         if (!soundless) Box(
                             Modifier.align(Alignment.BottomStart).padding(8.dp).size(28.dp).clip(CircleShape)
-                                .background(OrbitVoid.copy(alpha = 0.55f)),
+                                .background(OrbitVoid.copy(alpha = OrbitAlpha.control)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -290,14 +290,14 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                                         .border(1.dp, c.line, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(handle.take(1).uppercase(), color = c.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(handle.take(1).uppercase(), color = c.ink, fontSize = OrbitType.micro, fontWeight = FontWeight.Bold)
                                     AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                Text("Creating as", color = c.muted, fontSize = 13.sp)
+                                Text("Creating as", color = c.muted, fontSize = OrbitType.label)
                             }
                             Text(
-                                handle, color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                handle, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Bold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
@@ -307,14 +307,14 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                             }.joinToString(" · ")
                             if (meta.isNotBlank()) {
                                 Text(
-                                    meta, color = c.muted, fontSize = 13.sp,
+                                    meta, color = c.muted, fontSize = OrbitType.label,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                     modifier = Modifier.padding(top = 8.dp)
                                 )
                             }
                             Text(
                                 if (soundless) "Tap Edit to add a sound or a look." else "Tap the video to turn sound on or off.",
-                                color = c.muted, fontSize = 13.sp, maxLines = 2,
+                                color = c.muted, fontSize = OrbitType.label, maxLines = 2,
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
@@ -330,21 +330,21 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Spacer(Modifier.height(18.dp))
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = 148.dp)
-                        .clip(RoundedCornerShape(16.dp)).background(c.bg)
-                        .border(1.dp, c.line, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(OrbitRadius.input)).background(c.bg)
+                        .border(1.dp, c.line, RoundedCornerShape(OrbitRadius.input))
                         .padding(14.dp)
                 ) {
                     BasicTextField(
                         value = caption,
                         onValueChange = { if (!uploading) caption = it.take(2200) },
                         enabled = !uploading,
-                        textStyle = TextStyle(color = c.ink, fontSize = 15.sp),
+                        textStyle = TextStyle(color = c.ink, fontSize = OrbitType.body),
                         cursorBrush = SolidColor(c.ink),
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 84.dp).focusRequester(captionFocus),
                         decorationBox = { field ->
                             Box {
                                 if (caption.isEmpty()) {
-                                    Text(if (fromWords) "Add a caption if you like" else "Say something about your video...", color = c.muted, fontSize = 15.sp)
+                                    Text(if (fromWords) "Add a caption if you like" else "Say something about your video...", color = c.muted, fontSize = OrbitType.body)
                                 }
                                 field()
                             }
@@ -359,7 +359,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                         CaptionPill("# Hashtags") { insertToken("#") }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            "${caption.length}/2200", color = c.muted, fontSize = 12.sp,
+                            "${caption.length}/2200", color = c.muted, fontSize = OrbitType.meta,
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
@@ -380,20 +380,20 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 Hairline()
                 SettingsPostRow(Ph.SealCheckBold, "Original only", "No other app watermarks") { sheet = PostSheet.Original }
                 if (scanning) {
-                    Text("Checking your video…", color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text("Checking your video…", color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
                 }
                 blockedBrand?.let { brand ->
                     Text(
                         "This video looks like it was exported from $brand. Orbit only accepts original uploads, so this file can't be shared. Choose another one.",
-                        color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp)
                     )
                 }
                 quality?.takeIf { it.isNotEmpty() }?.let {
-                    Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
                 error?.let {
-                    Text(it, color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -401,37 +401,26 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 progress?.let { p ->
                     LinearProgressIndicator(
                         progress = { p },
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(OrbitRadius.pill)),
                         color = OrbitSignal,
                         trackColor = c.line
                     )
                     Spacer(Modifier.height(10.dp))
                 }
-                Box(
-                    Modifier.fillMaxWidth().height(52.dp)
-                        .softDropShadow(OrbitVoid.copy(alpha = 0.24f), 26.dp, 14.dp, 5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (canPost && !uploading && !waiting) OrbitSignal else c.line)
-                        .noRippleClickable(enabled = canPost && !uploading && !waiting) { publish() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        when {
-                            waiting -> made.progress?.let { "Making your video ${(it * 100).toInt()}%" } ?: "Getting it ready"
-                            progress == null && scanning -> "Checking video…"
-                            progress == null && !canPost -> "Can't share this video"
-                            progress == null -> if (error != null) "Try again" else "Post"
-                            progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
-                            else -> "Going live…"
-                        },
-                        color = if (canPost && !uploading && !waiting) OrbitVoid else c.muted,
-                        fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                }
+                OrbitButton(
+                    when {
+                        waiting -> made.progress?.let { "Making your video ${(it * 100).toInt()}%" } ?: "Getting it ready"
+                        progress == null && scanning -> "Checking video"
+                        progress == null && !canPost -> "Can't share this video"
+                        progress == null -> if (error != null) "Try again" else "Post"
+                        progress!! < 1f -> "Uploading ${(progress!! * 100).toInt()}%"
+                        else -> "Going live"
+                    },
+                    Modifier.column(OrbitFrame.buttonMax).align(Alignment.CenterHorizontally), ButtonRole.Signal, ButtonSize.Large, enabled = canPost && !uploading && !waiting
+                ) { publish() }
                 Text(
                     when { saving -> "Saving"; draft != null -> "Save changes to draft"; else -> "Save draft" },
-                    color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                         .noRippleClickable(enabled = !uploading && !saving && !waiting) { saveDraft() }
                         .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -467,7 +456,7 @@ private fun PostAction(icon: ImageVector, label: String, enabled: Boolean, onCli
     Row(Modifier.heightIn(min = 44.dp).noRippleClickable(enabled = enabled, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = c.ink, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -475,9 +464,9 @@ private fun PostAction(icon: ImageVector, label: String, enabled: Boolean, onCli
 private fun CaptionPill(label: String, onClick: () -> Unit) {
     val c = OrbitTheme.colors
     Text(
-        label, color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.bg)
-            .border(1.dp, c.line, RoundedCornerShape(8.dp))
+        label, color = c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.compact)).background(c.bg)
+            .border(1.dp, c.line, RoundedCornerShape(OrbitRadius.compact))
             .noRippleClickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     )
@@ -496,8 +485,8 @@ private fun SettingsPostRow(icon: ImageVector, title: String, subtitle: String, 
         ) { Icon(icon, title, tint = c.ink, modifier = Modifier.size(18.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = c.muted, fontSize = 13.sp)
+            Text(title, color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = c.muted, fontSize = OrbitType.label)
         }
         if (on == null) Icon(Ph.CaretRightBold, null, tint = c.muted, modifier = Modifier.size(22.dp)) else OrbitSwitch(on)
     }
@@ -512,17 +501,17 @@ private fun Hairline() {
 private fun SheetScaffold(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
     Box(
-        Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.45f)).noRippleClickable(onClick = onClose),
+        Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = OrbitAlpha.control)).noRippleClickable(onClick = onClose),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(c.bg).border(1.dp, c.line, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = OrbitRadius.sheet, topEnd = OrbitRadius.sheet))
+                .background(c.bg).border(1.dp, c.line, RoundedCornerShape(topStart = OrbitRadius.sheet, topEnd = OrbitRadius.sheet))
                 .noRippleClickable {}
                 .navigationBarsPadding()
                 .padding(20.dp)
         ) {
-            Text(title, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = c.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             content()
         }
@@ -536,7 +525,7 @@ private fun ChoiceSheet(title: String, options: List<Pair<String, String>>, sele
         Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
             options.forEach { (id, label) ->
                 Text(
-                    label, color = c.ink, fontSize = 15.sp,
+                    label, color = c.ink, fontSize = OrbitType.body,
                     fontWeight = if (id == selected) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier.fillMaxWidth().noRippleClickable { onPick(id) }.padding(vertical = 12.dp)
                 )
@@ -551,11 +540,11 @@ private fun ShareSheet(shareAfter: Boolean, onToggle: (Boolean) -> Unit, onShare
     SheetScaffold("Share", onClose) {
         Text(
             if (shareAfter) "Share after posting is on" else "Share after posting is off",
-            color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth().noRippleClickable { onToggle(!shareAfter) }.padding(vertical = 10.dp)
         )
         Text(
-            "Share this video now", color = c.ink, fontSize = 15.sp,
+            "Share this video now", color = c.ink, fontSize = OrbitType.body,
             modifier = Modifier.fillMaxWidth().noRippleClickable { onShareNow(); onClose() }.padding(vertical = 10.dp)
         )
     }
@@ -565,10 +554,10 @@ private fun ShareSheet(shareAfter: Boolean, onToggle: (Boolean) -> Unit, onShare
 private fun MessageSheet(title: String, body: String, onClose: () -> Unit) {
     val c = OrbitTheme.colors
     SheetScaffold(title, onClose) {
-        Text(body, color = c.muted, fontSize = 14.sp)
+        Text(body, color = c.muted, fontSize = OrbitType.body)
         Spacer(Modifier.height(16.dp))
         Box(
-            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp)).background(c.accent)
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(c.accent)
                 .noRippleClickable(onClick = onClose),
             contentAlignment = Alignment.Center
         ) { Text("Got it", color = c.onAccent, fontWeight = FontWeight.Bold) }

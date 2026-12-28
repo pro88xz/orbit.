@@ -3,10 +3,12 @@ import { execFile, spawn } from "node:child_process";
 import { until, wait } from "./phone.mjs";
 
 const adb = process.env.ADB, APP = "com.devbangs.orbit";
+/** Outside the app's own folder, because the app under test is built the way people get it and doesn't let anyone in there. */
+const PICTURES = `/sdcard/Android/data/${APP}/cache`;
 export const sh = (...a) => new Promise((r) => execFile(adb, ["shell", ...a], (_, out) => r(String(out))));
 
 export async function onDevice(test, extras) {
-  await sh(`run-as ${APP} sh -c 'rm -f cache/live-*.png cache/host-*.png'`);
+  await sh(`rm -f ${PICTURES}/live-*.png ${PICTURES}/host-*.png`);
   const args = ["shell", "am", "instrument", "-w", "-e", "class", `${APP}.LiveOnDeviceTest#${test}`, ...Object.entries(extras).flatMap(([k, v]) => ["-e", k, v]), `${APP}.test/androidx.test.runner.AndroidJUnitRunner`];
   let out = ""; const run = spawn(adb, args); run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
   const finished = new Promise((r) => run.on("close", r));
@@ -18,7 +20,7 @@ export async function onDevice(test, extras) {
   return {
     step,
     /** Waits until the device has seen this on its own screen. Fixed waits are guesswork on a software device. */
-    shown: (picture, what) => step(what, async () => { await wait(700); return (await sh(`run-as ${APP} ls cache`)).split(/\s+/).includes(`${picture}.png`); }),
+    shown: (picture, what) => step(what, async () => { await wait(700); return (await sh(`ls ${PICTURES}`)).split(/\s+/).includes(`${picture}.png`); }),
     async passed() { await Promise.race([finished, wait(240_000)]); if (!/OK \(1 test\)/.test(out)) throw new Error(out.slice(0, 4000)); },
   };
 }

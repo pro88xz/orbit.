@@ -45,16 +45,16 @@ internal object Notice {
             current = null
         }
         Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 32.dp, end = 32.dp, bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
-            val card = Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = 0.92f)).border(1.dp, OrbitBone.copy(alpha = 0.14f), RoundedCornerShape(OrbitRadius.sheet))
+            val card = Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = OrbitAlpha.cover)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), RoundedCornerShape(OrbitRadius.sheet))
             if (message.action == null) Text(
-                message.text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                message.text, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 modifier = card.padding(horizontal = 20.dp, vertical = 12.dp)
             ) else Row(card.padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(message.text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false).padding(vertical = 12.dp))
+                Text(message.text, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false).padding(vertical = 12.dp))
                 Box(
                     Modifier.heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.Button) { current = null; message.onAction() }.padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center
-                ) { Text(message.action, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline) }
+                ) { Text(message.action, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline) }
             }
         }
     }

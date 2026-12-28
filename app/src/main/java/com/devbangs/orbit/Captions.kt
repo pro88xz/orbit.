@@ -121,8 +121,8 @@ internal object Captions {
 /** The words over a video, the same in the feed and while they are being written. */
 @Composable
 internal fun CaptionLabel(text: String, modifier: Modifier = Modifier) = Text(
-    text, color = OrbitBone, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-    modifier = modifier.clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitVoid.copy(alpha = 0.78f)).padding(horizontal = 10.dp, vertical = 5.dp)
+    text, color = OrbitBone, fontSize = OrbitType.name, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+    modifier = modifier.clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitVoid.copy(alpha = OrbitAlpha.panel)).padding(horizontal = 10.dp, vertical = 5.dp)
 )
 
 /** Follows a playing video and shows what is being said. */
@@ -215,7 +215,7 @@ internal fun CaptionsScreen(uri: Uri, edit: VideoEdit, start: List<CaptionLine>,
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
         title = { Text("Leave without these captions?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },
-        text = { Text("What you wrote or changed here goes.", color = OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.body) },
+        text = { Text("What you wrote or changed here goes.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.body) },
         confirmButton = { TextButton(onClick = { leaving = false; onClose() }) { Text("Leave", color = OrbitClay, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep writing", color = OrbitBone, fontWeight = FontWeight.Bold) } }
     )
@@ -247,7 +247,7 @@ internal fun CaptionsPage(
     preview: @Composable (Modifier) -> Unit, onTyped: (String) -> Unit, onFocus: () -> Unit, onSave: () -> Unit, onPlay: () -> Unit, onSeek: (Long) -> Unit,
     onPick: (CaptionLine) -> Unit, onDelete: (CaptionLine) -> Unit, onDone: () -> Unit, onClose: () -> Unit
 ) {
-    val faint = OrbitBone.copy(alpha = 0.6f)
+    val faint = OrbitBone.copy(alpha = OrbitAlpha.muted)
     // With the keyboard up there is only room for the video and the line being written.
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -257,7 +257,7 @@ internal fun CaptionsPage(
             }
             Text("Captions", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (saving) OrbitBone.copy(alpha = 0.16f) else OrbitBone)
+                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (saving) OrbitBone.copy(alpha = OrbitAlpha.line) else OrbitBone)
                     .noRippleClickable(enabled = !saving, role = Role.Button, onClick = onDone).padding(horizontal = OrbitSpace.lg),
                 contentAlignment = Alignment.Center
             ) { Text(if (saving) "Saving" else "Done", color = if (saving) faint else OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
@@ -291,7 +291,7 @@ internal fun CaptionsPage(
                         val on = line == changing || (changing == null && i == now && at < line.endMs)
                         Row(Modifier.fillMaxWidth().heightIn(min = OrbitSpace.touch).noRippleClickable(onClickLabel = "Change this line", role = Role.Button) { onPick(line) }.padding(start = OrbitSpace.gutter), verticalAlignment = Alignment.CenterVertically) {
                             Text(formatScrubTime((line.startMs - startMs).coerceAtLeast(0)), color = faint, fontSize = OrbitType.label, style = OrbitType.tabular, modifier = Modifier.width(52.dp))
-                            Text(line.text, color = if (on) OrbitBone else OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.body, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = OrbitSpace.xxs))
+                            Text(line.text, color = if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.body, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = OrbitSpace.xxs))
                             Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { onDelete(line) }, contentAlignment = Alignment.Center) {
                                 Icon(Ph.TrashBold, "Delete this line", tint = faint, modifier = Modifier.size(18.dp))
                             }
@@ -303,19 +303,19 @@ internal fun CaptionsPage(
         Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
                 typed, onTyped, enabled = !saving, cursorBrush = SolidColor(OrbitBone), singleLine = true,
-                textStyle = TextStyle(color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                textStyle = TextStyle(color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Medium),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onSave() }),
                 modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) onFocus() },
                 decorationBox = { field ->
-                    Box(Modifier.fillMaxWidth().height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = 0.08f)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                        if (typed.isEmpty()) Text("Type what was said", color = faint, fontSize = 16.sp)
+                    Box(Modifier.fillMaxWidth().height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = OrbitAlpha.fill)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                        if (typed.isEmpty()) Text("Type what was said", color = faint, fontSize = OrbitType.name)
                         field()
                     }
                 }
             )
             val ready = typed.isNotBlank() && !saving
             Box(
-                Modifier.height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = 0.08f))
+                Modifier.height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill))
                     .noRippleClickable(enabled = ready, role = Role.Button, onClick = onSave).padding(horizontal = OrbitSpace.md),
                 contentAlignment = Alignment.Center
             ) { Text(if (changing != null) "Save" else "Add", color = if (ready) OrbitVoid else faint, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }

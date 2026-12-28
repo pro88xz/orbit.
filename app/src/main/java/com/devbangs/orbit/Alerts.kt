@@ -337,7 +337,7 @@ internal fun AlertsCard(modifier: Modifier = Modifier) {
 @Composable
 internal fun AlertsAsk(busy: Boolean, onYes: () -> Unit, onNo: () -> Unit, modifier: Modifier = Modifier) {
     val c = OrbitTheme.colors
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.sheet)).background(c.ink.copy(alpha = 0.06f)).padding(OrbitSpace.md)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.sheet)).background(c.ink.copy(alpha = OrbitAlpha.wash)).padding(OrbitSpace.md)) {
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
             Icon(Ph.BellBold, null, tint = c.ink, modifier = Modifier.padding(top = 2.dp).size(20.dp))
             Column {
@@ -346,17 +346,8 @@ internal fun AlertsAsk(busy: Boolean, onYes: () -> Unit, onNo: () -> Unit, modif
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.End)) {
-            Box(Modifier.height(OrbitSpace.touch).noRippleClickable(enabled = !busy, role = Role.Button, onClick = onNo).padding(horizontal = OrbitSpace.md), contentAlignment = Alignment.Center) {
-                Text("Not now", color = c.muted, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
-            }
-            Box(
-                Modifier.height(OrbitSpace.touch).noRippleClickable(enabled = !busy, role = Role.Button, onClick = onYes), contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    if (busy) "Turning on" else "Turn on", color = c.bg, fontSize = OrbitType.body, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (busy) c.muted else c.ink).padding(horizontal = OrbitSpace.lg, vertical = 10.dp)
-                )
-            }
+            OrbitButton("Not now", role = ButtonRole.Plain, size = ButtonSize.Small, enabled = !busy, onClick = onNo)
+            OrbitButton("Turn on", role = ButtonRole.Solid, size = ButtonSize.Small, busy = busy, onClick = onYes)
         }
     }
 }

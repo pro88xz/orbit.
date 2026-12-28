@@ -19,7 +19,7 @@ class LayoutRegressionTest {
     fun bottomBarPinsHeightAndCreateItemDoesNotFillMax() {
         val main = source("MainActivity.kt")
         assertTrue(main.contains("height(OrbitNav.BAR_CONTENT_DP.dp)"))
-        val create = main.substringAfter("private fun CreateNavItem(").substringBefore("\n}")
+        val create = main.substringAfter("internal fun CreateNavItem(").substringBefore("\n}")
         assertFalse("CreateNavItem must wrap its ring so the bar cannot expand", create.contains("fillMaxHeight"))
         assertTrue(create.contains("Canvas("))
         assertTrue(create.contains("orbitCreateButtonSpec"))
@@ -27,7 +27,6 @@ class LayoutRegressionTest {
         assertTrue(create.contains("orbitCreateSatelliteOffset"))
         assertTrue(create.contains("orbitCreateLightRingRadius"))
         assertTrue(create.contains("OrbitNav.CREATE_CONTENT_DESCRIPTION"))
-        assertTrue(create.contains("indication = null"))
         val darkCreate = create.substringAfter("if (spec.dark)").substringBefore("} else {")
         assertTrue(darkCreate.contains("drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))"))
         assertTrue(darkCreate.contains("drawCircle(color = spec.disc ?: OrbitBone, radius = discRadius)"))
@@ -90,10 +89,12 @@ class LayoutRegressionTest {
 
     @Test
     fun commentsFromProfilePlayerDoNotDoublePadInsets() {
-        val main = source("MainActivity.kt")
-        assertTrue(main.contains("state.commentsFor != null) Modifier"))
-        val comments = source("Comments.kt")
-        assertTrue(comments.contains("navigationBarsPadding()"))
+        // Comments lie over the screen, so they alone keep clear of the keyboard and the gesture bar, and only once.
+        val sheet = source("Comments.kt").substringAfter("internal fun CommentsSheet(")
+        assertEquals(1, Regex("WindowInsets\\.ime\\b").findAll(sheet).count())
+        assertTrue(sheet.contains("WindowInsets.navigationBars.union(WindowInsets.ime)"))
+        assertFalse(sheet.contains("imePadding()"))
+        assertFalse("nothing under them may change size when they open", source("MainActivity.kt").contains("commentsFor == null)"))
     }
 
     @Test
@@ -113,17 +114,14 @@ class LayoutRegressionTest {
     }
 
     @Test
-    fun profilePillsEllipsizeAndChatHidesTheBottomBar() {
-        val profile = source("Profile.kt")
-        val pill = profile.substringAfter("internal fun ProfileOutlinePill").substringBefore("internal fun ProfilePublishPill")
-        assertTrue(pill.contains("TextOverflow.Ellipsis"))
-        assertTrue(pill.contains("padding(horizontal = 10.dp)"))
-        val main = source("MainActivity.kt")
-        assertTrue(main.contains("!state.inboxChatOpen"))
+    fun buttonsShortenTheirWordsAndChatHidesTheBottomBar() {
+        val button = source("Components.kt").substringAfter("internal fun OrbitButton(").substringBefore("internal enum class DiscStyle")
+        assertTrue(button.contains("TextOverflow.Ellipsis"))
+        assertTrue(source("Shell.kt").contains("!(inboxChatOpen && index == 2)"))
         val inbox = source("Inbox.kt")
         val chat = inbox.substringAfter("private fun ChatThread").substringBefore("internal fun shortTime")
         assertFalse(chat.contains("imePadding()"))
-        val nav = main.substringAfter("private fun NavItem(").substringBefore("private fun CreateNavItem")
+        val nav = source("MainActivity.kt").substringAfter("internal fun NavItem(").substringBefore("internal fun CreateNavItem")
         assertTrue(nav.contains("BadgedBox"))
         assertFalse(nav.contains("offset(x = 9.dp, y = (-5).dp)"))
     }
@@ -161,21 +159,19 @@ class LayoutRegressionTest {
     }
 
     @Test
-    fun profileHeaderUsesAddPeopleAndKeepsSharePill() {
+    fun profileHeadHasACoverAddPeopleAndShare() {
         val profile = source("Profile.kt")
-        val header = profile.substringAfter("internal fun ProfileScreen").substringBefore("LiftedAvatar")
-        assertTrue(header.contains("HaloAction(Ph.UserPlusBold, \"Add people\")"))
-        assertTrue(header.contains("state.searchOpen = true"))
-        assertTrue(header.contains("Arrangement.spacedBy(12.dp)"))
-        assertFalse(header.contains("HaloAction(Ph.ExportBold, \"Share profile\")"))
-        assertTrue(profile.contains("ProfileOutlinePill(\"Share profile\""))
-        val collapsed = profile.substringAfter("if (collapse > 0f)").substringBefore("if (tabsPinned)")
-        assertTrue(collapsed.contains("HaloAction(Ph.UserPlusBold, \"Add people\")"))
-        assertTrue(collapsed.contains("Spacer(Modifier.width(12.dp))"))
-        assertFalse(collapsed.contains("ShareNetworkBold"))
-        val edit = profile.substringAfter("internal fun ProfileScreen").substringAfter("EditCard(\"About\")")
-        assertTrue(edit.contains("padding(start = 4.dp, top = 16.dp, bottom = 28.dp)"))
-        assertTrue(edit.contains("Visible to everyone."))
+        val page = profile.substringAfter("internal fun ProfileScreen").substringBefore("if (state.editingProfile)")
+        assertTrue(page.contains("{ pick(\"cover\") }") && page.contains("\"Add a cover\"") && page.contains("\"Change cover\""))
+        assertTrue(page.contains("\"Add people\""))
+        assertTrue(page.contains("state.searchOpen = true"))
+        assertTrue(page.contains("\"Share profile\"") && page.contains("\"Edit profile\""))
+        assertTrue("publishing is the empty place in your own orbit", page.contains("onNew = { state.createOpen = true }"))
+        assertFalse("and never a button beside Edit and Share", page.contains("\"Publish\""))
+        assertTrue("one head for everybody", source("PublicProfile.kt").contains("ProfileHead(") && page.contains("ProfileHead("))
+        assertTrue("other people see it too", source("PublicProfile.kt").contains("cover_url"))
+        val edit = profile.substringAfter("if (state.editingProfile)")
+        assertTrue(edit.contains("pick(\"cover\")") && edit.contains("Visible to everyone."))
     }
 
     @Test

@@ -57,7 +57,7 @@ internal fun TrustButton(text: String, modifier: Modifier = Modifier, filled: Bo
     val shape = RoundedCornerShape(OrbitRadius.input)
     val fill = when { !filled -> Color.Transparent; danger -> c.clay; else -> c.accent }
     Box(
-        modifier.height(OrbitSpace.touch).clip(shape).background(if (enabled) fill else c.ink.copy(alpha = 0.08f))
+        modifier.height(OrbitSpace.touch).clip(shape).background(if (enabled) fill else c.ink.copy(alpha = OrbitAlpha.fill))
             .border(1.dp, if (filled) Color.Transparent else c.line, shape)
             .noRippleClickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = OrbitSpace.md),
         contentAlignment = Alignment.Center
@@ -75,7 +75,7 @@ internal fun TrustField(value: String, hint: String, max: Int, modifier: Modifie
     BasicTextField(
         value = value, onValueChange = { onValue(it.take(max)) }, singleLine = lines == 1, minLines = lines, cursorBrush = SolidColor(c.ink),
         textStyle = TextStyle(color = c.ink, fontSize = OrbitType.body),
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = 0.06f)).padding(14.dp),
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = OrbitAlpha.wash)).padding(14.dp),
         decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = c.muted, fontSize = OrbitType.body); inner() } }
     )
 }
@@ -241,7 +241,7 @@ internal fun FollowRequestsScreen(people: List<SocialPerson>, onProfile: (String
 @Composable
 private fun PersonPhoto(handle: String) {
     val c = OrbitTheme.colors
-    Box(Modifier.size(44.dp).clip(CircleShape).background(c.ink.copy(alpha = 0.06f)).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).clip(CircleShape).background(c.ink.copy(alpha = OrbitAlpha.wash)).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
         Text(handle.take(1).uppercase(), color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
         AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
     }
@@ -332,7 +332,7 @@ internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () ->
 private fun TrustCard(content: @Composable () -> Unit) {
     val c = OrbitTheme.colors
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = 0.05f)).padding(OrbitSpace.md),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(c.ink.copy(alpha = OrbitAlpha.wash)).padding(OrbitSpace.md),
         verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) { content() }
 }
@@ -518,7 +518,7 @@ private fun Pick(text: String, on: Boolean, onClick: () -> Unit) {
     val c = OrbitTheme.colors
     Text(
         text, color = if (on) c.onAccent else c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) c.accent else c.ink.copy(alpha = 0.06f))
+        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) c.accent else c.ink.copy(alpha = OrbitAlpha.wash))
             .noRippleClickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp)
     )
 }

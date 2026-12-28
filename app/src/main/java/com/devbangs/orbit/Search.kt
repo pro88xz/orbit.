@@ -89,7 +89,6 @@ internal fun OrbitSearchScreen(state: OrbitState) {
         keyboard?.hide()
     }
 
-    BackHandler { state.searchOpen = false }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     LaunchedEffect(query, retry) {
@@ -137,59 +136,12 @@ internal fun OrbitSearchScreen(state: OrbitState) {
     val showingResults = query.trim().length >= 2
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(48.dp).noRippleClickable { state.searchOpen = false },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Row(
-                Modifier.weight(1f).height(44.dp)
-                    .clip(RoundedCornerShape(OrbitRadius.input))
-                    .background(c.ink.copy(alpha = if (c.isDark) 0.10f else 0.06f))
-                    .border(1.dp, c.line, RoundedCornerShape(OrbitRadius.input))
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ph.MagnifyingGlassBold, null, tint = c.muted, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it.take(80) },
-                    singleLine = true,
-                    textStyle = TextStyle(color = c.ink, fontSize = 16.sp),
-                    cursorBrush = SolidColor(c.ink),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { runSearch(query) }),
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    decorationBox = { field ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) Text("Search creators and videos", color = c.muted, fontSize = 15.sp)
-                            field()
-                        }
-                    }
-                )
-                if (query.isNotEmpty()) {
-                    Box(
-                        Modifier.size(32.dp).noRippleClickable {
-                            query = ""
-                        },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Ph.XBold, "Clear search", tint = c.muted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-            Text(
-                "Search",
-                color = c.ink,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.noRippleClickable { runSearch(query) }.padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
+        Row(Modifier.fillMaxWidth().padding(start = OrbitSpace.xs, end = OrbitSpace.gutter, top = OrbitSpace.xxs, bottom = OrbitSpace.xxs), verticalAlignment = Alignment.CenterVertically) {
+            OrbitIconButton(Ph.ArrowLeftBold, "Back") { state.searchOpen = false }
+            OrbitField(
+                query, { query = it.take(80) }, "Search creators and videos", Modifier.weight(1f).focusRequester(focus), icon = Ph.MagnifyingGlassBold,
+                options = KeyboardOptions(imeAction = ImeAction.Search), actions = KeyboardActions(onSearch = { runSearch(query) }),
+                trailing = if (query.isEmpty()) null else ({ OrbitIconButton(Ph.XBold, "Clear search", glyph = OrbitIcon.button, tint = c.muted) { query = "" } })
             )
         }
 
@@ -201,11 +153,11 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Recent", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Recent", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text(
                                 "Clear",
                                 color = c.muted,
-                                fontSize = 13.sp,
+                                fontSize = OrbitType.label,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.noRippleClickable {
                                     clearRecents(context)
@@ -223,7 +175,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                             Text(
                                 item,
                                 color = c.ink,
-                                fontSize = 15.sp,
+                                fontSize = OrbitType.body,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).noRippleClickable { runSearch(item) }.padding(horizontal = 10.dp)
@@ -245,14 +197,14 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("From videos on Orbit", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("From videos on Orbit", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Row(
                             Modifier.noRippleClickable { suggestSeed++ }.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Ph.ArrowClockwiseBold, "Refresh suggestions", tint = c.muted, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Refresh", color = c.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Refresh", color = c.muted, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -266,7 +218,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                         Text(
                             item,
                             color = c.ink,
-                            fontSize = 15.sp,
+                            fontSize = OrbitType.body,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -286,7 +238,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
             )
             else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 if (people.isNotEmpty()) {
-                    item { Text("Creators", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) }
+                    item { Text("Creators", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) }
                     items(people, key = { "c" + it.username }) { person ->
                         Row(
                             Modifier.fillMaxWidth().noRippleClickable {
@@ -298,32 +250,31 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                             BoxAvatar(person.username)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(person.displayName.ifBlank { person.username }, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("@${person.username}", color = c.muted, fontSize = 13.sp, maxLines = 1)
+                                Text(person.displayName.ifBlank { person.username }, color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("@${person.username}", color = c.muted, fontSize = OrbitType.label, maxLines = 1)
                             }
                             val following = person.username in state.following
-                            Text(
-                                if (following) "Following" else "Follow",
-                                color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.noRippleClickable {
-                                    if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
-                                    else if (following) state.following.remove(person.username) else state.following.add(person.username)
-                                }.padding(8.dp)
-                            )
+                            OrbitButton(if (following) "Following" else "Follow", role = if (following) ButtonRole.Outline else ButtonRole.Solid, size = ButtonSize.Small) {
+                                if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
+                                else if (following) state.following.remove(person.username) else state.following.add(person.username)
+                            }
                         }
                     }
                 }
                 if (videos.isNotEmpty()) {
-                    item { Text("Videos", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)) }
+                    item { Text("Videos", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)) }
                     items(videos, key = { "v" + it.key }) { post ->
-                        Column(
-                            Modifier.fillMaxWidth().noRippleClickable {
-                                state.searchOpen = false
-                                state.openInFeed(post)
-                            }.padding(vertical = 10.dp)
+                        Row(
+                            Modifier.fillMaxWidth().noRippleClickable(role = androidx.compose.ui.semantics.Role.Button) { state.play(post, videos) }.padding(vertical = OrbitSpace.xs),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(post.handle, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(post.description.ifBlank { "Original video" }, color = c.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.size(54.dp, 72.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink.copy(alpha = OrbitAlpha.wash))) {
+                                post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
+                            }
+                            Column(Modifier.weight(1f).padding(start = OrbitSpace.sm)) {
+                                Text(post.handle, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(post.description.ifBlank { "Original video" }, color = c.muted, style = OrbitText.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -333,15 +284,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
 }
 
 @Composable
-private fun BoxAvatar(handle: String) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(OrbitTheme.colors.tile),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(handle.take(1).uppercase(), color = OrbitTheme.colors.ink, fontWeight = FontWeight.Bold)
-        AvatarPhoto(handle, Modifier.size(44.dp).clip(CircleShape))
-    }
-}
+private fun BoxAvatar(handle: String) = OrbitAvatar(handle, OrbitPhoto.row)
 
 private fun recentQueries(context: Context): List<String> =
     context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("search_recent", "").orEmpty()

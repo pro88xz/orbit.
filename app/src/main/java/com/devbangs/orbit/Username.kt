@@ -82,32 +82,27 @@ internal fun UsernameScreen(onDone: () -> Unit) {
             .padding(28.dp)
     ) {
         Spacer(Modifier.height(64.dp))
-        Text("Pick your\nusername.", color = OrbitBone, fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.8).sp)
+        Text("Pick your\nusername.", color = OrbitBone, fontSize = OrbitType.count, lineHeight = 46.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.8).sp)
         Spacer(Modifier.height(32.dp))
         TextField(
             name, { name = cleanUsername(it); message = null }, singleLine = true, label = { Text("Username") },
-            prefix = { Text("@", fontSize = 22.sp) }, textStyle = TextStyle(fontSize = 22.sp),
+            prefix = { Text("@", fontSize = OrbitType.title) }, textStyle = TextStyle(fontSize = OrbitType.title),
             colors = TextFieldDefaults.colors(
                 focusedTextColor = OrbitBone, unfocusedTextColor = OrbitBone, cursorColor = OrbitBone,
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = OrbitBone, unfocusedIndicatorColor = OrbitBone.copy(alpha = .3f)
+                focusedIndicatorColor = OrbitBone, unfocusedIndicatorColor = OrbitBone.copy(alpha = OrbitAlpha.edge)
             ),
             modifier = Modifier.fillMaxWidth()
         )
-        (message ?: hint)?.let { Text(it, color = OrbitBone, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+        (message ?: hint)?.let { Text(it, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(28.dp))
-        Button(
-            onClick = {
+        OrbitButton("Continue", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large, enabled = name.length >= 3, busy = busy) {
                 busy = true
                 scope.launch {
                     message = claimUsername(context, name)
                     busy = false
                     if (message == null) onDone()
                 }
-            },
-            enabled = !busy && name.length >= 3,
-            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = OrbitBone, contentColor = OrbitVoid)
-        ) { Text(if (busy) "Please wait…" else "Continue", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }

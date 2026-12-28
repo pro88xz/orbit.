@@ -121,12 +121,6 @@ internal fun LivePreviewBanner(
     }
 }
 
-/** Live is always Void, with text exactly as tall as it is drawn. Material's own style would space every line and letter out. */
-@Composable
-internal fun LiveTheme(content: @Composable () -> Unit) = OrbitTheme(true) {
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides TextStyle.Default, content = content)
-}
-
 /** Who it is, that it is live and for how many, and the way out. What the host should do next goes right under it. */
 @Composable
 internal fun LiveTopBar(

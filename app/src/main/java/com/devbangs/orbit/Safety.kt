@@ -142,7 +142,7 @@ internal fun SafetyConfirmDialog(
         onDismissRequest = onDismiss,
         containerColor = c.panel,
         title = { Text(title, color = c.ink, fontWeight = FontWeight.Bold) },
-        text = { Text(body, color = c.muted, fontSize = 14.sp) },
+        text = { Text(body, color = c.muted, fontSize = OrbitType.body) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
@@ -167,7 +167,7 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     val blocked = remember(tick) { SafetyStore.blocked(context).sorted() }
     val muted = remember(tick) { SafetyStore.muted(context).sorted() }
-    val card = c.ink.copy(alpha = 0.05f)
+    val card = c.ink.copy(alpha = OrbitAlpha.wash)
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             Box(
@@ -176,19 +176,19 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
             ) {
                 Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
             }
-            Text("Blocked accounts", color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+            Text("Blocked accounts", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
             Text(
                 "Blocks follow your account to every phone. Mutes stay on this one.",
-                color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
             if (blocked.isEmpty() && muted.isEmpty()) {
                 EmptyState("No blocked accounts", "People you block or mute appear here so you can reverse it.")
             } else {
                 Column(
                     Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp)).background(card)
+                        .clip(RoundedCornerShape(OrbitRadius.input)).background(card)
                 ) {
                     blocked.forEach { handle ->
                         SafetyRow(handle, "Blocked") {
@@ -219,8 +219,8 @@ private fun SafetyRow(handle: String, status: String, onUndo: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text("@$handle", color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(status, color = c.muted, fontSize = 13.sp)
+            Text("@$handle", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium)
+            Text(status, color = c.muted, fontSize = OrbitType.label)
         }
         Text("Undo", color = c.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = onUndo).padding(8.dp))
     }

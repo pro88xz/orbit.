@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
 /** Dark background; text and icons on Bone and on Signal. */
 val OrbitVoid = Color(0xFF0B0B0C)
@@ -41,6 +42,8 @@ internal class OrbitColors(
     val panel: Color,
     /** Thumbnails, fields and other quiet surfaces. */
     val tile: Color,
+    /** Things that stand off the page: cards and buttons on a profile. The page's own colour, a step nearer the light. */
+    val raised: Color,
     /** Main text and icons. */
     val ink: Color,
     /** Secondary text. */
@@ -66,6 +69,7 @@ internal val OrbitDarkColors = OrbitColors(
     bg = OrbitVoid,
     panel = OrbitVoid,
     tile = OrbitVoid,
+    raised = OrbitBone.copy(alpha = 0.10f).compositeOver(OrbitVoid),
     ink = OrbitBone,
     muted = OrbitBone.copy(alpha = 0.60f),
     line = OrbitBone.copy(alpha = 0.14f),
@@ -82,15 +86,17 @@ internal val OrbitLightColors = OrbitColors(
     bg = OrbitBone,
     panel = OrbitBone,
     tile = OrbitBone,
+    raised = Color.White.copy(alpha = 0.62f).compositeOver(OrbitBone),
     ink = OrbitVoid,
-    muted = OrbitVoid.copy(alpha = 0.55f),
+    muted = OrbitVoid.copy(alpha = OrbitAlpha.mutedLight),
     line = OrbitVoid.copy(alpha = 0.12f),
     accent = OrbitVoid,
     onAccent = OrbitBone,
     signal = OrbitSignal,
     onSignal = OrbitVoid,
-    signalText = OrbitSignalDark,
-    clay = OrbitClay,
+    // Both are too pale to read as words on Bone (2.8 and 3.2 to 1). Laid over Void they keep their colour and pass 4.5.
+    signalText = OrbitSignalDark.copy(alpha = 0.70f).compositeOver(OrbitVoid),
+    clay = OrbitClay.copy(alpha = 0.78f).compositeOver(OrbitVoid),
 )
 
 internal val LocalOrbitColors = staticCompositionLocalOf { OrbitDarkColors }

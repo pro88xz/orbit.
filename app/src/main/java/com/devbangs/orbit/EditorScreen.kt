@@ -124,8 +124,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Faint = OrbitBone.copy(alpha = 0.6f)
-private val Line = OrbitBone.copy(alpha = 0.14f)
+private val Faint = OrbitBone.copy(alpha = OrbitAlpha.muted)
+private val Line = OrbitBone.copy(alpha = OrbitAlpha.line)
 
 /** Plays the part of a video that is kept, over and over unless [loop] is off. Stops when the app is left. */
 @OptIn(UnstableApi::class)
@@ -410,7 +410,7 @@ private fun Stage(
     val haptic = LocalHapticFeedback.current
     var moving by remember { mutableStateOf<String?>(null) }
     Box(
-        Modifier.aspectRatio(aspect.coerceIn(0.3f, 3f)).clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitBone.copy(alpha = 0.06f))
+        Modifier.aspectRatio(aspect.coerceIn(0.3f, 3f)).clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitBone.copy(alpha = OrbitAlpha.wash))
             .pointerInput(Unit) {
                 val slack = 14.dp.toPx()
                 val slop = viewConfiguration.touchSlop
@@ -468,7 +468,7 @@ private fun Stage(
         preview(Modifier.fillMaxSize())
         if (moving != null) FeedGuide(edit.texts.firstOrNull { it.id == moving }?.let { TextPainter.covered(it, aspect) } == true)
         if (!playing && !writing) Box(
-            Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = 0.45f)), contentAlignment = Alignment.Center
+            Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)), contentAlignment = Alignment.Center
         ) { Icon(Ph.PlayFill, "Play", tint = OrbitBone, modifier = Modifier.size(28.dp)) }
     }
 }
@@ -476,7 +476,7 @@ private fun Stage(
 /** Shows where the feed puts the name, caption and buttons, while words are being moved. */
 @Composable
 private fun FeedGuide(over: Boolean) {
-    val shade = if (over) OrbitClay.copy(alpha = 0.35f) else OrbitVoid.copy(alpha = 0.35f)
+    val shade = if (over) OrbitClay.copy(alpha = OrbitAlpha.off) else OrbitVoid.copy(alpha = OrbitAlpha.control)
     Canvas(Modifier.fillMaxSize()) {
         val top = size.height * FeedCover.BOTTOM
         val left = size.width * FeedCover.RIGHT
@@ -493,7 +493,7 @@ private fun FeedGuide(over: Boolean) {
 private fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean, tint: Color = OrbitBone, onClick: () -> Unit) {
     Column(Modifier.weight(1f).noRippleClickable(role = Role.Button, onClick = onClick).padding(vertical = OrbitSpace.xxs), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.08f)), contentAlignment = Alignment.Center
+            Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center
         ) { Icon(icon, null, tint = if (on) OrbitVoid else tint, modifier = Modifier.size(22.dp)) }
         Text(label, color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 6.dp).wrapContentWidth(unbounded = true))
     }
@@ -519,7 +519,7 @@ private fun LooksPanel(edit: VideoEdit, frame: Bitmap?, onEdit: (VideoEdit) -> U
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
-                        Modifier.size(60.dp, 76.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = 0.08f))
+                        Modifier.size(60.dp, 76.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
                             .border(if (on) 2.dp else 1.dp, if (on) OrbitBone else Line, RoundedCornerShape(OrbitRadius.input))
                     ) {
                         frame?.let {
@@ -550,11 +550,11 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
             val track = maxWidth - grip * 2
             val px = with(LocalDensity.current) { track.toPx() }
             fun x(ms: Long): Dp = track * (ms.toFloat() / length).coerceIn(0f, 1f)
-            Row(Modifier.padding(horizontal = grip).fillMaxSize().clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.08f))) {
+            Row(Modifier.padding(horizontal = grip).fillMaxSize().clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))) {
                 frames.forEach { Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
             }
-            Box(Modifier.padding(start = grip).width(x(edit.startMs)).fillMaxHeight().background(OrbitVoid.copy(alpha = 0.72f)))
-            Box(Modifier.offset(x = grip + x(end)).width(track - x(end)).fillMaxHeight().background(OrbitVoid.copy(alpha = 0.72f)))
+            Box(Modifier.padding(start = grip).width(x(edit.startMs)).fillMaxHeight().background(OrbitVoid.copy(alpha = OrbitAlpha.panel)))
+            Box(Modifier.offset(x = grip + x(end)).width(track - x(end)).fillMaxHeight().background(OrbitVoid.copy(alpha = OrbitAlpha.panel)))
             Box(Modifier.offset(x = x(edit.startMs) + grip / 2).width(x(end) - x(edit.startMs) + grip).fillMaxHeight().border(2.dp, OrbitBone, RoundedCornerShape(OrbitRadius.compact)))
             if (at in edit.startMs..end) Box(Modifier.offset(x = grip + x(at) - 1.dp).width(2.dp).fillMaxHeight().background(OrbitBone))
             @Composable
@@ -628,12 +628,12 @@ private fun CoverPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, aspe
         ) {
             val track = maxWidth
             fun x(ms: Long): Dp = track * (ms.toFloat() / length).coerceIn(0f, 1f)
-            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = 0.08f))) {
+            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))) {
                 frames.forEach { Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
             }
             // What was trimmed away can't be the cover.
-            Box(Modifier.width(x(edit.startMs)).height(56.dp).background(OrbitVoid.copy(alpha = 0.72f)))
-            Box(Modifier.offset(x = x(end)).width(track - x(end)).height(56.dp).background(OrbitVoid.copy(alpha = 0.72f)))
+            Box(Modifier.width(x(edit.startMs)).height(56.dp).background(OrbitVoid.copy(alpha = OrbitAlpha.panel)))
+            Box(Modifier.offset(x = x(end)).width(track - x(end)).height(56.dp).background(OrbitVoid.copy(alpha = OrbitAlpha.panel)))
             val wide = (64.dp * aspect).coerceIn(28.dp, 72.dp)
             Box(
                 Modifier.offset(x = (x(shown) - wide / 2).coerceIn(0.dp, track - wide)).size(wide, 64.dp)
@@ -655,7 +655,7 @@ private fun SoundPanel(edit: VideoEdit, length: Long, adding: Boolean, onEdit: (
         ) { v -> onEdit(if (v < 0.01f) edit.copy(sound = false, voice = 0f) else edit.copy(sound = true, voice = v)) }
         if (track == null) {
             Row(
-                Modifier.fillMaxWidth().padding(top = OrbitSpace.xs).height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = 0.08f))
+                Modifier.fillMaxWidth().padding(top = OrbitSpace.xs).height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
                     .noRippleClickable(enabled = !adding, role = Role.Button, onClick = onAdd),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
             ) {
@@ -698,7 +698,7 @@ private fun Loudness(icon: ImageVector, label: String, iconDoes: String?, value:
 @Composable
 internal fun Bar(value: Float, range: ClosedFloatingPointRange<Float>, says: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null, onValue: (Float) -> Unit) = Slider(
     value, onValue, modifier = modifier.semantics { contentDescription = says }, valueRange = range, onValueChangeFinished = onDone,
-    colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = 0.2f))
+    colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = OrbitAlpha.edge))
 )
 
 /** Typing, right over the video, at the size and on the card it will have. */
@@ -707,7 +707,7 @@ private fun WriteOver(item: TextItem, isNew: Boolean, startMs: Long, endMs: Long
     val focus = remember { FocusRequester() }
     var typed by remember(item.id) { mutableStateOf(TextFieldValue(item.text, TextRange(item.text.length))) }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.72f)).noRippleClickable(onClick = onDone).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = OrbitAlpha.panel)).noRippleClickable(onClick = onDone).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = OrbitSpace.md), verticalAlignment = Alignment.CenterVertically) {
             if (!isNew) Text("Delete", color = OrbitClay, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onDelete).padding(vertical = OrbitSpace.sm))
             Spacer(Modifier.weight(1f))
@@ -722,11 +722,11 @@ private fun WriteOver(item: TextItem, isNew: Boolean, startMs: Long, endMs: Long
                         onItem(item.copy(text = it.text))
                     }
                 }, cursorBrush = SolidColor(ink),
-                textStyle = TextStyle(color = ink, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                textStyle = TextStyle(color = ink, fontSize = OrbitType.display, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                 modifier = Modifier.focusRequester(focus).clip(RoundedCornerShape(OrbitRadius.input))
                     .background(when (item.card) { TextCard.Plain -> Color.Transparent; TextCard.Dark -> OrbitVoid; TextCard.Light -> OrbitBone })
                     .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs),
-                decorationBox = { field -> Box(contentAlignment = Alignment.Center) { if (item.text.isEmpty()) Text(item.ask.ifEmpty { "Say something" }, color = ink.copy(alpha = 0.6f), fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center); field() } }
+                decorationBox = { field -> Box(contentAlignment = Alignment.Center) { if (item.text.isEmpty()) Text(item.ask.ifEmpty { "Say something" }, color = ink.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.display, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center); field() } }
             )
         }
         if (endMs - startMs > 1_000) WhenItShows(item, startMs, endMs, onItem)
@@ -735,7 +735,7 @@ private fun WriteOver(item: TextItem, isNew: Boolean, startMs: Long, endMs: Long
                 val on = card == item.card
                 Text(
                     card.label, color = if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.12f))
+                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill))
                         .noRippleClickable(role = Role.RadioButton) { onItem(item.copy(card = card)) }.padding(horizontal = 14.dp, vertical = 11.dp)
                 )
             }
@@ -758,7 +758,7 @@ private fun WhenItShows(item: TextItem, startMs: Long, endMs: Long, onItem: (Tex
                 val (a, b) = shownFor(r.start.toLong(), r.endInclusive.toLong(), startMs, endMs, movedStart = r.start.toLong() != from)
                 onItem(item.copy(fromMs = a, toMs = b))
             }, valueRange = startMs.toFloat()..endMs.toFloat(), modifier = Modifier.semantics { contentDescription = "When these words show" },
-            colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = 0.2f))
+            colors = SliderDefaults.colors(thumbColor = OrbitBone, activeTrackColor = OrbitBone, inactiveTrackColor = OrbitBone.copy(alpha = OrbitAlpha.edge))
         )
     }
 }
@@ -788,7 +788,7 @@ private fun TemplatesPanel(edit: VideoEdit, length: Long, frame: Bitmap?, aspect
                     Modifier.width(76.dp).noRippleClickable(role = Role.RadioButton) { if (!on) onEdit(edit.with(template, length)) }, horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val shape = RoundedCornerShape(OrbitRadius.input)
-                    Box(Modifier.size(76.dp, 100.dp).clip(shape).background(OrbitBone.copy(alpha = 0.08f)).border(if (on) 2.dp else 1.dp, if (on) OrbitBone else Line, shape)) {
+                    Box(Modifier.size(76.dp, 100.dp).clip(shape).background(OrbitBone.copy(alpha = OrbitAlpha.fill)).border(if (on) 2.dp else 1.dp, if (on) OrbitBone else Line, shape)) {
                         val look = template?.let { it.look.tint.at(it.strength) } ?: Tint.NONE
                         frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(look.forScreen()))) }
                         // Its first words, large enough to tell the templates apart.

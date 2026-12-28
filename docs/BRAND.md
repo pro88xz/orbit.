@@ -1,6 +1,6 @@
 # Orbit brand guide
 
-Read this before changing anything a person can see. It describes the app as it is built, and the code is the source of truth: `Theme.kt` holds the colours, `Design.kt` the spacing, radius, type and motion, `PhosphorIcons.kt` the icons. `DesignTokensTest` fails if a locked value changes.
+Read this before changing anything a person can see. It describes the app as it is built, and the code is the source of truth: `Theme.kt` holds the colours, `Design.kt` the spacing, radius, type and motion, `PhosphorIcons.kt` the icons. `DesignTokensTest` fails if a locked value changes. **Exact sizes, button roles, movement, wide screens and bad connections are in [`BLUEPRINT.md`](BLUEPRINT.md).**
 
 **The feeling:** near-black, quiet, confident. The video is the loudest thing on screen. One bright colour, used rarely, so it always means something.
 
@@ -24,7 +24,7 @@ Six colours. There is no seventh.
 - Progress: seek bar, upload, loader, a live goal
 - A saved bookmark, a spark, and a small dot that says something is waiting
 
-Not for: selected chips, on/off switches, borders, Send, Done, Retry, links, or decoration. Those use Bone on Void, or Void on Bone. One filled Signal button per screen.
+Not for: selected chips, on/off switches, borders, Send, Done, Retry, links, or decoration. Those use Bone on Void, or Void on Bone. One filled Signal button per screen. Two marks are Signal too because they say something: the satellite under the tab you are on (dark only), and this week's videos in an orbit print.
 
 ### Light and dark
 
@@ -34,19 +34,20 @@ Screens read colours from `OrbitTheme.colors`, never directly, so both themes wo
 |---|---|---|
 | `bg`, `panel`, `tile` | Void | Bone |
 | `ink` | Bone | Void |
-| `muted` | Bone 60% | Void 55% |
+| `muted` | Bone 60% | Void 62% |
 | `line` | Bone 14% | Void 12% |
 | `accent` / `onAccent` | Bone / Void | Void / Bone |
-| `signalText` | Signal | Signal Dark |
-| `clay` | Clay | Clay |
+| `signalText` | Signal | Signal Dark at 70% over Void |
+| `clay` | Clay | Clay at 78% over Void |
+| `raised` | Bone 10% | White 62% over Bone |
 
 The feed, camera, video player and everything in Live are **always Void**, whatever the theme. Profile, Inbox, Settings, Search and sign-in follow Light, Dark or System.
 
 ### Over video
 
-- Controls: Void at 45–55% behind Bone icons. Panels with text to read: Void at 72%.
+- Controls: Void at 55% behind Bone icons. Panels with text to read: Void at 72%.
 - Hairlines: Bone at 14%, 1 dp.
-- Fade to Void at the bottom under text. No blur, no glass, no colour gradients.
+- Fade to Void at the bottom under text. No blur, no glass, no colour gradients. A profile cover fades into the page.
 
 ## Type
 
@@ -57,11 +58,12 @@ The system font. Weight and size do the work.
 | `OrbitType.display` | 28 | Big numbers, hero titles |
 | `title` | 22 | Screen titles |
 | `section` | 18 | Sheet and section titles |
+| `name` | 16 | People, and rows in a list |
 | `body` | 15 | Reading text, fields |
 | `label` | 13 | Buttons, chips, captions |
 | `meta` | 12 | Time, counts, small print |
 
-Nothing below 11. Titles are Bold, names and buttons SemiBold or Bold. Any number that changes uses `OrbitType.tabular`, so it doesn't jiggle.
+With `OrbitText` a size comes with its line height and weight. Use that in new code. Nothing below 11. Titles are Bold, names and buttons SemiBold or Bold. Any number that changes uses `OrbitType.tabular`, so it doesn't jiggle.
 
 ## Space, corners, touch
 
@@ -75,13 +77,15 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 
 ## Motion
 
-`OrbitMotion`: 120 ms for a tap, 180 for a component, 260 for a screen, 320 for media. Presses shrink to 0.98. No ripples: use `noRippleClickable`. Check `rememberReducedMotion()` before anything that loops or flies.
+`OrbitMotion`: 120 ms for a tap, 180 for a component, 260 for a screen, 320 for media. Presses shrink to 0.98. No ripples: use `noRippleClickable`, which also shows a mouse and a keyboard where they are. Check `rememberReducedMotion()` before anything that loops or flies.
 
 ## Signature pieces
 
 - **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
 - **App icon**: the wordmark on Void, 80% as wide and 37% as tall as the part a phone shows. Don't shrink it. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use one drawing, made by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
+- **The machine**: Create, Follow and the shutter are that ring at 1, 1.5 and 2 times the size. See the blueprint.
+- **Orbit print and orbit**: what a profile is made of. See the blueprint.
 - **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.
 - **Home filters**: Your Orbit, Nearby, Discover. Also frozen.
 
@@ -123,10 +127,11 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up under itself all the way down.
 
-- Photo, 12, then two lines: the name (16, Bold) over what happened and when (14, muted): "liked your video · 16:15". Long words shorten, the time never does.
-- Photos are 56 in Direct Messages and 44 in Notifications. Video thumbnails are 40 by 48 with 8 corners.
-- One thing at most on the right: a thumbnail, or an outlined button. Unread is an 8 dot in ink, never a word.
-- Day headings are 12, SemiBold, capitals, muted. No lines or cards between rows. Space does that.
+- Photo, 12, then two lines: the name (16, SemiBold) over what happened and when (15, muted): "liked your video · 16:15". Long words shorten, the time never does.
+- Photos are 56 in Messages and 44 in Notifications, with a small mark for what kind of news it is. Video thumbnails are 40 by 48 with 8 corners.
+- One thing at most on the right: a thumbnail, or a small button. In Messages it is the time, with an 8 dot in ink under it for unread. Unread notifications also lie on a 6% wash.
+- Several people liking one video is one row: "ama and 3 others".
+- Day headings are 13, SemiBold, muted. No lines or cards between rows. Space does that.
 
 ## Words
 
@@ -137,9 +142,7 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 
 ## Known drift
 
-Older screens that don't match yet. Fix them when you work on them, and don't copy them.
-
-- Corners of 14, 16, 20, 22, 24 and 28 where 12 or 18 is meant.
+LIVE, the age and rules pages, Nearby and the choices for Discover keep their own corners, text sizes and see-through steps. Heights and gaps inside older screens, mostly Settings and the editor, are still typed by hand.
 
 Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
 

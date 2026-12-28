@@ -31,13 +31,18 @@ class LiveOnDeviceTest {
     private val app = tools.targetContext
     private val given: Bundle = InstrumentationRegistry.getArguments()
 
-    // Refreshed, because Android hands out its own copy of the screen, and that one falls behind text that counts down.
+    // Refreshed, because Android's copy of the screen can be older than the screen: a tap lands where a button used to be, and text that
+    // counts down reads as it was.
     private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null || !node.refresh()) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
-    private fun words() = all(tools.uiAutomation.rootInActiveWindow).mapNotNull { (it.text ?: it.contentDescription)?.toString() }
-    private fun see(what: String) = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { it.text?.toString() == what || it.contentDescription?.toString() == what }
+    private fun screen(): List<AccessibilityNodeInfo> {
+        if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+        return all(tools.uiAutomation.rootInActiveWindow)
+    }
+    private fun words() = screen().mapNotNull { (it.text ?: it.contentDescription)?.toString() }
+    private fun see(what: String) = screen().firstOrNull { it.text?.toString() == what || it.contentDescription?.toString() == what }
     /** A comment: the name and the words are one line. */
-    private fun said(what: String) = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { !it.isEditable && it.text?.toString()?.endsWith("  $what") == true }
-    private fun shot(name: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.cacheDir, "$name.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    private fun said(what: String) = screen().firstOrNull { !it.isEditable && it.text?.toString()?.endsWith("  $what") == true }
+    private fun shot(name: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.externalCacheDir, "$name.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }
     private fun until(what: String, seconds: Int = 180, ok: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + seconds * 1000
         while (!ok()) {
@@ -54,10 +59,10 @@ class LiveOnDeviceTest {
 
     private fun say(text: String, button: String = "Send") {
         // The last of each is the one on top, when a panel is open.
-        val box = all(tools.uiAutomation.rootInActiveWindow).last { it.isEditable }
+        val box = screen().last { it.isEditable }
         box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-        until("the words in the box") { all(tools.uiAutomation.rootInActiveWindow).any { it.isEditable && it.text?.toString() == text } }
-        tap(all(tools.uiAutomation.rootInActiveWindow).last { (it.text ?: it.contentDescription)?.toString() == button })
+        until("the words in the box") { screen().any { it.isEditable && it.text?.toString() == text } }
+        tap(screen().last { (it.text ?: it.contentDescription)?.toString() == button })
     }
 
     /** Orbit stopped while this phone was hosting. The live is still on, and so is what was on it. */
@@ -72,7 +77,7 @@ class LiveOnDeviceTest {
         tools.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close(); tools.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
         val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         until("the way back in") { see("You're still live") != null }; shot("host-left"); tap(see("Go back in")!!)
-        fun no() = all(tools.uiAutomation.rootInActiveWindow).firstOrNull { it.text?.toString()?.lowercase() in listOf("deny", "don't allow", "don\u2019t allow") }
+        fun no() = screen().firstOrNull { it.text?.toString()?.lowercase() in listOf("deny", "don't allow", "don\u2019t allow") }
         until("the question about the microphone") { no() != null }; tap(no()!!)
         until("their live, with what was on it") { see("End live") != null && see("Back in a minute") != null }
         until("the first suggestion") { see("Your first question is ready") != null }; shot("host-first"); tap(see("Show")!!)
@@ -82,7 +87,7 @@ class LiveOnDeviceTest {
         until("the poll") { see("Your poll is ready") != null }; tap(see("Start")!!); until("it running") { see("End poll") != null }; shot("host-poll")
         tap(see("Tools")!!); until("the toolbox") { see("Comment safety") != null }; shot("host-tools"); tap(see("Close")!!); until("it to close") { see("Comment safety") == null }
         tap(see("End live")!!); until("being asked") { see("Keep going") != null }; shot("host-end")
-        tap(all(tools.uiAutomation.rootInActiveWindow).last { it.text?.toString() == "End live" }); until("the end") { see("Nice work") != null && see("What you answered") != null }; shot("host-done")
+        tap(screen().last { it.text?.toString() == "End live" }); until("the end") { see("Nice work") != null && see("What you answered") != null }; shot("host-done")
         tools.runOnMainSync { activity.finish() }
     }
 
