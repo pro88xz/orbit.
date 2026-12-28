@@ -131,6 +131,9 @@ internal fun SettingsScreen(state: OrbitState) {
                 } else passwordOpen = true
             }
             "sign_in_methods" -> page = "account"
+            "rules" -> Legal.open = LegalDoc.Rules
+            "privacy_policy" -> Legal.open = LegalDoc.Privacy
+            "terms" -> Legal.open = LegalDoc.Terms
             "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else page = "delete"
             else -> page = entry.destination
         }
@@ -153,8 +156,9 @@ internal fun SettingsScreen(state: OrbitState) {
 
     when (page) {
         "standing" -> { StandingScreen(onOpenVideo = ::watch, onBack = { page = "main" }); return }
+        "fix_birthday" -> { FixBirthdayScreen({ page = "birthday" }) { page = "birthday" }; return }
         "review" -> {
-            ReviewScreen(onOpenVideo = ::watch, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
+            ReviewScreen(onOpenVideo = ::watch, onOpenLive = { state.settingsPage = page; state.liveAsHost = false; state.liveRoom = it }, onOpenProfile = { state.settingsPage = page; state.openProfile(it, handle) }, onBack = { page = "main" })
             return
         }
         "delete" -> {
@@ -186,6 +190,8 @@ internal fun SettingsScreen(state: OrbitState) {
                 } else passwordOpen = true
             },
             onDelete = { page = "delete" },
+            onBirthday = { page = "birthday" },
+            onFixBirthday = { page = "fix_birthday" },
             onClearCache = {
                 clearOrbitCache(context.cacheDir)
                 cacheTick++
@@ -381,6 +387,8 @@ private fun SettingsDetail(
     onPrivacy: ((PrivacySettings) -> PrivacySettings) -> Unit,
     onPassword: () -> Unit,
     onDelete: () -> Unit,
+    onBirthday: () -> Unit,
+    onFixBirthday: () -> Unit,
     onClearCache: () -> Unit
 ) {
     val context = LocalContext.current
@@ -404,9 +412,8 @@ private fun SettingsDetail(
         "location" -> "Location"
         "storage" -> "Free up space"
         "data_saver" -> "Data Saver"
+        "birthday" -> "Date of birth"
         "help" -> "Help Centre"
-        "privacy_policy" -> "Privacy Centre"
-        "terms" -> "Terms and policies"
         else -> "Settings"
     }
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -432,6 +439,10 @@ private fun SettingsDetail(
                             SettingsDivider()
                             SettingsValueRow("Signed in with", it)
                         }
+                    }
+                    if (email != null) {
+                        Spacer(Modifier.height(16.dp))
+                        SettingsGroupCard { SettingsNavRow(Ph.CakeBold, "Date of birth", "") { onBirthday() } }
                     }
                     Spacer(Modifier.height(16.dp))
                     SettingsGroupCard {
@@ -463,7 +474,10 @@ private fun SettingsDetail(
                     ChoiceDetail("Choose who can comment on your videos.", p.whoCanComment, audienceOptions) { who -> onPrivacy { it.copy(whoCanComment = who) } }
                 }
                 "who_message" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
-                    ChoiceDetail("Choose who can start a conversation with you.", p.whoCanMessage, audienceOptions) { who -> onPrivacy { it.copy(whoCanMessage = who) } }
+                    ChoiceDetail(
+                        if (Ages.limited) "Until you are $GROWN_UP, only friends can message you. Friends are people you follow who follow you back." else "Choose who can start a conversation with you.",
+                        p.whoCanMessage, if (Ages.limited) audienceOptions.filter { it.first != "everyone" } else audienceOptions
+                    ) { who -> onPrivacy { it.copy(whoCanMessage = who) } }
                 }
                 "liked_visibility" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
                     ChoiceDetail(
@@ -512,7 +526,7 @@ private fun SettingsDetail(
                     }
                     SettingsNote("Reduce motion stops things that pulse or loop. The ring that shows Orbit is loading still turns.")
                 }
-                "location" -> NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
+                "location" -> if (Ages.limited) SettingsNote("Nearby is for people $GROWN_UP and over. It is off, and your videos never show a place.") else NeedsPrivacy(email, privacy, privacyFailed, onRetry, onSignIn) { p ->
                     ToggleDetail(
                         "Nearby",
                         "Off until you turn it on. Orbit uses an area of about 5 km, never your exact place, and doesn't show it on your videos.",
@@ -536,8 +550,7 @@ private fun SettingsDetail(
                     Comfort.DataSaver.on
                 ) { Comfort.DataSaver.set(context, it) }
                 "help" -> InfoDetail("Orbit is for original videos. Use Search to find creators, Create to publish, and Settings to control privacy.")
-                "privacy_policy" -> InfoDetail("Orbit stores your account, videos, and the privacy choices you save. Location for Nearby stays off until you turn it on.")
-                "terms" -> InfoDetail("Post original videos only. Do not upload another app's watermarked export. You can log out without deleting the account.")
+                "birthday" -> BirthdayDetail(email, onSignIn, onFixBirthday)
             }
         }
     }
@@ -554,6 +567,35 @@ private fun NeedsPrivacy(
         privacy != null -> content(privacy)
         failed -> OfflineState(onRetry)
         else -> SkeletonList("Loading your settings", rows = 1)
+    }
+}
+
+/** What Orbit has, what follows from it, and how to correct it. */
+@Composable
+internal fun BirthdayDetail(email: String?, onSignIn: () -> Unit, onFix: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { Ages.check(context) }
+    val age = Ages.mine
+    when {
+        email == null -> EmptyState("Log in to see this", "Your date of birth is saved on your account.", action = "Log in", onAction = onSignIn)
+        age == null -> SkeletonList("Loading your date of birth", rows = 1)
+        else -> BirthdayPage(age, onFix)
+    }
+}
+
+@Composable
+internal fun BirthdayPage(age: MyAge, onFix: () -> Unit) {
+    SettingsGroupCard {
+        SettingsValueRow("Date of birth", age.born?.words.orEmpty())
+        if (age.wanted == null) {
+            SettingsDivider()
+            SettingsNavRow(Ph.PencilSimpleLineBold, "Correct it", "", onClick = onFix)
+        }
+    }
+    SettingsNote(if (age.wanted != null) "You asked to change this to ${age.wanted.words}. A person is looking at it." else "Nobody else on Orbit can see this.")
+    if (age.group != "adult") Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text("Until you are $GROWN_UP", color = OrbitTheme.colors.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+        TEEN_LIMITS.forEach { LimitLine(it) }
     }
 }
 
@@ -741,8 +783,10 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "storage" -> Ph.HardDrivesBold
     "data_saver" -> Ph.GaugeBold
     "help" -> Ph.QuestionBold
+    "rules" -> Ph.UsersThreeBold
     "privacy_policy" -> Ph.ShieldCheckBold
     "terms" -> Ph.FileTextBold
+    "birthday" -> Ph.CakeBold
     "logout" -> Ph.SignOutBold
     else -> Ph.UserBold
 }

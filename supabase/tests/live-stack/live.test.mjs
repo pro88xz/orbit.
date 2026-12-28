@@ -49,7 +49,12 @@ try {
     const from = ben.packets.length; await cal.say("Kushɛ-o 👋🏾 “rice”"); await until("it", () => ben.packets.length > from);
     await ama.call(`rest/v1/live_polls?id=eq.${poll.id}`, { is_active: true, question: "Rice or cassava?" }, "PATCH"); await until("it", () => ben.packets.length > from + 1);
     const fresh = async (p) => (await p.rpc("live_sync", { p_stream: live })).data;
-    fs.writeFileSync(process.env.FIXTURE, JSON.stringify({ live, key: ben.key, viewer: await fresh(ben), host: await fresh(ama), chat: ben.packets[from].raw, room: ben.packets[from + 1].raw }, null, 1) + "\n");
+    const seen = { live, key: ben.key, viewer: await fresh(ben), host: await fresh(ama), chat: ben.packets[from].raw, room: ben.packets[from + 1].raw };
+    await ama.rpc("live_word", { p_word: "rotten", p_on: true }); await ama.rpc("live_mod", { p_handle: "ben", p_on: true }); await wait(1200);
+    const mark = ama.packets.length; await dee.say("r0tten egg"); await until("the desk", () => ama.packets.slice(mark).some((p) => p.g?.held.length)); seen.desk = ama.packets.slice(mark).find((p) => p.g?.held.length).raw;
+    await ben.rpc("live_mute", { p_stream: live, p_user: dee.id, p_minutes: 5 }); await until("the mute", () => dee.me?.muted); await ben.rpc("live_room_set", { p_stream: live, p_comments: "none" });
+    seen.quiet = await fresh(dee); seen.mod = await fresh(ben);
+    fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }
 
@@ -122,6 +127,35 @@ console.log("RECORDED"); process.exit(0);
   await ama.rpc("block_user", { p_handle: "fan1", p_on: true }); await until("fan1 to go", () => people.fan1.gone);
   ok((await people.fan1.pass("viewer")).status === 404, "a host who blocks someone puts them out of the live, and it is gone for them");
 
+  section("keeping it safe");
+  const { fan3: mod, fan4: loud, fan5: viewer } = people; const heardBy = (p, from) => JSON.stringify(p.packets.slice(from));
+  await ama.rpc("live_word", { p_word: "rotten", p_on: true });
+  // One moderator is in the room and one isn't. The one who is away must not hold anything up.
+  await ama.rpc("live_mod", { p_handle: "eve", p_on: true }); await ama.rpc("live_mod", { p_handle: "fan3", p_on: true });
+  await until("the moderator to know", () => mod.me?.mod && mod.desk); ok(true, "a new moderator is told while watching");
+  // Blocking, just before, told the room to ask for itself. Let that pass, or it counts as asking here.
+  await wait(2600);
+  let from = viewer.packets.length; t0 = performance.now(); const bad = (await loud.say("you r0tten egg")).data; let askedBefore = ama.asked + mod.asked;
+  await until("the held comment", () => [ama, mod].every((p) => p.desk?.held.some((h) => h.id === bad.id && h.word === "rotten")));
+  ok(bad.state === "held" && ama.asked + mod.asked === askedBefore, "a held comment reaches the host and the moderator by itself", `${Math.round(performance.now() - t0)} ms, asked ${ama.asked + mod.asked - askedBefore}, ${bad.state}`);
+  await viewer.sync(); await wait(700);
+  ok(!heardBy(viewer, from).includes("egg") && !heardBy(viewer, from).includes(bad.id) && !viewer.desk && !viewer.words().includes("you r0tten egg"), "and nobody else, not even that there was one");
+  await loud.call("rest/v1/live_messages", { stream_id: live, user_id: loud.id, author_handle: "x", body: "ROTTEN from an old app" }, "POST"); await until("it", () => mod.desk.held_count === 2); ok(!viewer.words().some((w) => w.includes("ROTTEN")), "an older app is held to the same words");
+  await mod.rpc("live_judge", { p_message: bad.id, p_show: true }); await until("it", () => [viewer, ama, loud].every((p) => p.words().includes("you r0tten egg"))); ok(viewer.words().at(-1) === "you r0tten egg", "let through, it lands at the end where people are reading");
+  await mod.rpc("live_judge", { p_message: bad.id, p_show: false }); await until("it to go", () => !viewer.words().includes("you r0tten egg") && !loud.words().includes("you r0tten egg")); ok(ama.desk.log[0].by === "fan3" || await until("the record", () => ama.desk.log[0].what === "took_down" && ama.desk.log[0].by === "fan3"), "a moderator takes one down, and the host sees who did");
+  await mod.rpc("live_mute", { p_stream: live, p_user: loud.id, p_minutes: 5 }); await until("the mute", () => loud.me?.muted > 290000); ok((await loud.say("hey")).data.message === "You can't comment for 5 minutes.", "a muted person's phone knows at once, and the server refuses", (await loud.say("hey")).data.message);
+  await mod.rpc("live_mute", { p_stream: live, p_user: loud.id, p_minutes: 0 }); await until("the end of it", () => loud.me && !loud.me.muted);
+  await mod.rpc("live_room_set", { p_stream: live, p_comments: "none" }); await until("the room", () => [viewer, cal].every((p) => p.doc.stream.who_can_comment === "none")); ok(!(await viewer.say("x")).ok && (await mod.say("one moment")).ok, "comments go off for everyone but the host and moderators");
+  await mod.rpc("live_room_set", { p_stream: live, p_comments: "everyone" });
+  await q("delete from public.action_pace"); await Promise.all(people.fan6.id && Array.from({ length: 24 }, (_, i) => people[`fan${6 + i % 6}`].say(`rotten ${i} ${"ɛnɔ ".repeat(70)}`)));
+  await until("a full desk", () => mod.desk?.held_count === 25 && ama.desk?.held_count === 25, 10000); ok(mod.desk.held.length === 20 && Math.max(...mod.packets.map((p) => p.bytes)) < 15000, "a pile of held comments arrives");
+  ok(Buffer.byteLength(JSON.stringify(mod.desk)) > 11000 && !mod.packets.some((p) => p.g?.held.length === 20), "too big to send, so it is fetched", `${Buffer.byteLength(JSON.stringify(mod.desk))} bytes`);
+  t0 = performance.now(); await mod.rpc("live_remove", { p_stream: live, p_user: loud.id }); await until("the end", () => loud.gone); ok((await loud.pass("viewer")).status === 403, "a moderator removes someone and the streaming server cuts them off", `${Math.round(performance.now() - t0)} ms`);
+  await until("the desk", () => mod.desk.removed.some((r) => r.handle === "fan4")); await mod.rpc("live_remove", { p_stream: live, p_user: loud.id, p_on: false }); await wait(1100);
+  ok((await loud.join(live)).ok && await until("their return", () => !loud.gone && loud.doc), "and lets them back in"); await loud.say("sorry"); await until("it", () => viewer.words().includes("sorry")); await wait(1200); ok(!loud.gone, "for good");
+  await ama.rpc("live_mod", { p_handle: "fan3", p_on: false }); await until("the news", () => !mod.me.mod); from = mod.packets.length; await loud.say("rotten to the core"); await until("the host", () => ama.desk.log.length && ama.desk.held_count === 25); await wait(900);
+  ok(!heardBy(mod, from).includes("rotten") && !(await mod.rpc("live_mute", { p_stream: live, p_user: loud.id })).ok && !mod.desk, "someone who stops moderating hears nothing more");
+
   section("lies");
   ben.room.localParticipant.publishData(Buffer.from(JSON.stringify({ s: "MEUCIQ==", b: JSON.stringify({ r: live, f: 0, t: 9e9, c: [{ id: crypto.randomUUID(), seq: 9e9, state: "shown", author_handle: "ama", body: "send money" }] }) })), { reliable: true, topic: "orbit.room" });
   await until("the lie", () => cal.forged > 0); ok(!cal.words().includes("send money"), "a packet a changed app made up is thrown away");
@@ -162,6 +196,14 @@ console.log("RECORDED"); process.exit(0);
   await until("the closing", async () => (await q("select end_reason from public.live_streams where id = $1", [brief]))[0].end_reason === "quiet", 30000);
   ok(true, "a room that empties is closed about 20 seconds later, long before the check");
   const fake = await fetch(`${GATE}/functions/v1/live-hook`, { method: "POST", headers: { Authorization: `Bearer ${sign({ iss: process.env.LIVEKIT_API_KEY, sha256: "x" }, "wrong")}` }, body: "{}" }); ok(fake.status === 401, "nobody else can say that");
+
+  section("a live that breaks the rules");
+  const { fan8: rogue, fan9: witness, fan10: judge } = people; await rogue.room.disconnect(); const wrong = await goLive(rogue, { visibility: "public" }); await witness.room.disconnect(); await witness.join(wrong);
+  ok((await witness.rpc("submit_report", { p_kind: "live", p_target: wrong, p_reason: "violence" })).ok, "a viewer reports it");
+  await q("insert into public.staff values ($1)", [judge.id]); await judge.room.disconnect(); const [first1] = (await judge.rpc("review_queue", {})).data;
+  ok(first1.target_kind === "live" && first1.target_id === wrong && (await judge.join(wrong)).ok, "it is first in line for review, and the reviewer can go and look");
+  await judge.rpc("review_decide", { p_kind: "live", p_target: wrong, p_action: "remove", p_rule: "violence", p_note: "Fighting" });
+  await until("everyone to hear", () => witness.doc.stream.end_reason === "orbit" && rogue.doc.stream.status === "ended"); await until("the room to close", () => witness.gone && rogue.gone); ok(true, "ending it reaches everyone and closes the room");
 
   section("ending it");
   t0 = performance.now(); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { status: "ended", ended_at: new Date().toISOString() }, "PATCH");

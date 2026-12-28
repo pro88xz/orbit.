@@ -142,6 +142,21 @@ internal object TrustApi {
         false
     }
 
+    sealed interface AgeAnswer {
+        /** The server has no date of birth for this account. */
+        data object Open : AgeAnswer
+        data class Told(val age: MyAge) : AgeAnswer
+    }
+
+    /** Null when the server couldn't be asked, which is never the same as not having answered. */
+    suspend fun myAge(c: Context): AgeAnswer? = rows(rpc(c, "my_age"), ::parseAge)?.let { r -> r.firstOrNull()?.let { AgeAnswer.Told(it) } ?: AgeAnswer.Open }
+
+    fun parseAge(o: JSONObject) = MyAge(Birthday.parse(o.textOrNull("born")), o.text("age_group"), Birthday.parse(o.textOrNull("wanted")), o.textOrNull("closes_at"))
+
+    suspend fun setBirthDate(c: Context, born: Birthday): Problem = act(c, "set_birth_date", JSONObject().put("p_born", born.iso).put("p_rules", RULES_VERSION))
+
+    suspend fun fixBirthDate(c: Context, born: Birthday, why: String): Problem = act(c, "fix_birth_date", JSONObject().put("p_born", born.iso).put("p_why", why.take(500)))
+
     suspend fun deleteAccount(c: Context, username: String): Problem = withContext(Dispatchers.IO) {
         val reply = Session.authedCall(
             c, "POST", "functions/v1/orbit-delete-account", "application/json",

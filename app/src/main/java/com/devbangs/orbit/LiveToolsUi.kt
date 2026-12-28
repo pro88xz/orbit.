@@ -258,8 +258,8 @@ private fun AskRow(ask: LiveAsk, end: @Composable () -> Unit) {
 /** The host's toolbox for this type of live. Each row says what is on right now. */
 @Composable
 internal fun LiveToolsSheet(
-    topic: String, state: LiveToolState, sparks: Int, viewers: Int, sharing: Boolean, pollOn: Boolean,
-    onAction: (LiveToolAction) -> Unit, onShare: () -> Unit, onPoll: () -> Unit, onStats: () -> Unit, onClean: () -> Unit, onClose: () -> Unit
+    topic: String, state: LiveToolState, sparks: Int, viewers: Int, sharing: Boolean, pollOn: Boolean, held: Int,
+    onSafety: () -> Unit, onAction: (LiveToolAction) -> Unit, onShare: () -> Unit, onPoll: () -> Unit, onStats: () -> Unit, onClean: () -> Unit, onClose: () -> Unit
 ) {
     var open by remember { mutableStateOf<LiveTool?>(null) }
     val tool = open
@@ -279,6 +279,9 @@ internal fun LiveToolsSheet(
         return
     }
     LiveSheet(if (topic == "General") "Live tools" else "$topic tools", onClose) {
+        LiveSheetRow(
+            Ph.ShieldBold, "Safety", when (held) { 0 -> "Comments, moderators and who did what"; 1 -> "1 comment waits for you"; else -> "$held comments wait for you" }, more = true
+        ) { onSafety() }
         LiveToolLogic.toolsFor(topic).forEach { t ->
             val now = status(t, state, sharing, pollOn)
             Row(

@@ -279,9 +279,7 @@ private fun StatsLine(label: String, value: String) {
 internal fun LiveChatFeed(
     messages: List<LiveMessage>,
     pinnedText: String?,
-    isHost: Boolean,
-    onPin: (LiveMessage) -> Unit,
-    onBan: (LiveMessage) -> Unit,
+    onOpen: (LiveMessage) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -323,7 +321,7 @@ internal fun LiveChatFeed(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 itemsIndexed(messages, key = { idx, msg -> msg.id.ifBlank { "msg-$idx" } }) { _, msg ->
-                    LiveChatRow(msg, isHost, onPin, onBan)
+                    LiveChatRow(msg, onOpen)
                 }
             }
             if (behind) {
@@ -346,26 +344,20 @@ internal fun LiveChatFeed(
 @Composable
 private fun LiveChatRow(
     msg: LiveMessage,
-    isHost: Boolean,
-    onPin: (LiveMessage) -> Unit,
-    onBan: (LiveMessage) -> Unit
+    onOpen: (LiveMessage) -> Unit
 ) {
-    var menu by remember { mutableStateOf(false) }
     Column(
         Modifier
             .padding(horizontal = 14.dp)
-            .noRippleCombinedClickable(
-                onLongClick = { if (isHost) menu = true },
-                onClick = { menu = false }
-            )
+            .noRippleCombinedClickable(onClickLabel = "Report, block and more", onLongClick = { onOpen(msg) }, onClick = { onOpen(msg) })
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("@${msg.authorHandle}", color = OrbitBone.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             val role = msg.authorRole.lowercase()
-            if (role == "host" || role == "cohost") {
+            if (role == "host" || role == "cohost" || role == "mod") {
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (role == "host") "HOST" else "CO-HOST",
+                    when (role) { "host" -> "HOST"; "mod" -> "MOD"; else -> "CO-HOST" },
                     color = if (role == "host") OrbitVoid else OrbitVoid,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -377,12 +369,7 @@ private fun LiveChatRow(
             }
         }
         Text(msg.body, color = OrbitBone, fontSize = 14.sp)
-        if (menu && isHost) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Text("Pin", color = OrbitBone, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable { onPin(msg); menu = false }.padding(vertical = 8.dp, horizontal = 4.dp))
-                Text("Remove", color = OrbitClay, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable { onBan(msg); menu = false }.padding(vertical = 8.dp, horizontal = 4.dp))
-            }
-        }
+        if (msg.held) Text("Only you can see this. The host checks it first.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.meta)
     }
 }
 
@@ -393,7 +380,9 @@ internal fun LiveComposer(
     cooldownMs: Long,
     enabled: Boolean,
     onSend: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Why this person can't write right now. */
+    silence: String? = null
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -413,7 +402,7 @@ internal fun LiveComposer(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        if (cooldownMs > 0) "Slow mode ${((cooldownMs + 999) / 1000)}s" else "Say something",
+                        silence ?: if (cooldownMs > 0) "Slow mode ${((cooldownMs + 999) / 1000)}s" else "Say something",
                         color = OrbitBone.copy(alpha = 0.45f),
                         fontSize = 15.sp
                     )
@@ -581,6 +570,8 @@ internal fun LiveCommandDock(
     listening: Boolean,
     pendingGuests: Int,
     waitingAsks: Int,
+    /** How many comments wait for a moderator. Null for everyone who isn't one. */
+    held: Int?,
     ask: LiveTool?,
     seat: LiveSeatButton?,
     onFlip: () -> Unit,
@@ -592,7 +583,8 @@ internal fun LiveCommandDock(
     onStage: () -> Unit,
     onAsk: () -> Unit,
     onSeat: () -> Unit,
-    onClean: () -> Unit,
+    onSafety: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -614,11 +606,13 @@ internal fun LiveCommandDock(
             DockIcon(Ph.WrenchBold, "Tools", onTools, dot = waitingAsks > 0)
             DockIcon(Ph.UsersThreeBold, "Stage", onStage, dot = pendingGuests > 0)
         } else {
-            if (ask != null) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
+            if (held != null) DockIcon(Ph.ShieldBold, "Safety", onSafety, dot = held > 0)
+            // On stage there is no room for both, and someone on stage can just say it.
+            if (ask != null && !(performing && held != null)) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
             if (seat != null) DockIcon(Ph.UserPlusBold, seat.label, onSeat, active = seat == LiveSeatButton.Cancel)
             if (!performing) {
                 DockIcon(Ph.UsersThreeBold, "Stage", onStage)
-                DockIcon(Ph.EyeSlashBold, "Clean", onClean)
+                DockIcon(Ph.DotsThreeBold, "More", onMore)
             }
         }
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries Live for real: the streaming server, the database API, the Edge Functions and real clients, all on this machine.
-# With a script name it runs that instead: device.mjs hosts a live for LiveOnDeviceTest.
+# With a script name it runs that instead: device.mjs hosts a live for LiveOnDeviceTest, ages.mjs is behind AgesOnDeviceTest.
 # Needs psql, node and PG* variables for a throwaway server. Downloads the rest once into $LIVE_STACK.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/../../.." && pwd)"

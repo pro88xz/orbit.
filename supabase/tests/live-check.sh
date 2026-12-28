@@ -6,11 +6,11 @@ ADMIN=(-H "apikey: $SUPABASE_SECRET_KEY" -H "Content-Type: application/json"); P
 N="cit$RANDOM$RANDOM"; PW="Ci-$RANDOM-$RANDOM-pw"; A="${N}a"; B="${N}b"
 mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\",\"email_confirm\":true,\"user_metadata\":{\"username\":\"$1\"}}" | jq -er .id; }
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
-IA=$(mk "$A"); IB=$(mk "$B")
+IA=$(mk "$A"); IB=$(mk "$B"); IC=
 cleanup() {
   for b in private_videos videos; do for f in ci open; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
-  for u in "$IA" "$IB"; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
-  for u in "$IA" "$IB"; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
+  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
+  for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
 }
 trap cleanup EXIT
 TA=$(login "$A"); TB=$(login "$B")
@@ -31,6 +31,11 @@ n=$(curl -s -X POST "$SUPABASE_URL/storage/v1/object/list/videos" "${PUB[@]}" -H
 is "$n" 0 "a stranger cannot list video files"
 is "$(status "$SUPABASE_URL/rest/v1/live_streams?select=id&limit=1" "${PUB[@]}")" 200 "Live can still be read"
 
+# Ages. Both are grown-ups, or nothing below would be allowed once everyone has been asked.
+for t in "$TA" "$TB"; do is "$(rpc "$t" set_birth_date '{"p_born":"1990-05-03","p_rules":1}' | jq -r .)" adult "a date of birth is taken"; done
+c=$(status "$SUPABASE_URL/rest/v1/birth_dates?select=born" "${PUB[@]}" -H "Authorization: Bearer $TB")
+is "$([ "$c" -ge 400 ] && echo no)" no "nobody can read a date of birth"
+
 # Live, all the way through on the real project. Nobody is in the streaming room, which it is happy to say.
 rest() { as "$1" "${@:3}" "$SUPABASE_URL/rest/v1/$2"; }
 clock() { curl -fsS "$SUPABASE_URL/rest/v1/live_clock?stream_id=eq.$1&select=seq,sent_seq,closing" "${ADMIN[@]}" | jq -r '.[0] | "\(.seq) \(.sent_seq) \(.closing)"'; }
@@ -43,6 +48,17 @@ for _ in $(seq 30); do [ "$(clock "$room")" = "1 1 false" ] && break; sleep 1; d
 health=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/live_health" "${ADMIN[@]}" -d '{}'); echo "::notice title=Live::$health, delivered: $(clock "$room")"
 is "$(clock "$room")" "1 1 false" "a comment is handed to the streaming service by itself"
 is "$(jq -r .key <<<"$health")" true "and signed"
+rpc "$TA" live_word '{"p_word":"rotten","p_on":true}' >/dev/null; held=$(cat /proc/sys/kernel/random/uuid)
+is "$(rpc "$TA" my_live_rules '{}' | jq -c .words)" '["rotten"]' "a host can block a word"
+# Following is what lets the second account in. The live never becomes one that real people could see.
+rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":true}" >/dev/null
+is "$(rpc "$TB" live_say "{\"p_stream\":\"$room\",\"p_id\":\"$held\",\"p_body\":\"r0tten egg\"}" | jq -r .state)" held "a comment with it waits"
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.held[0].word')" rotten "the host sees it, and why"
+is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -c '[.desk, .chat[-1].state]')" '[null,"held"]' "whoever wrote it only sees that it waits"
+rpc "$TA" live_mute "{\"p_stream\":\"$room\",\"p_user\":\"$IB\",\"p_minutes\":5}" >/dev/null
+is "$(curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/live_say" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"hello\"}" | jq -r .message)" "You can't comment for 5 minutes." "someone muted can't comment"
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.log[0].what')" mute "and it is written down"
+rpc "$TB" set_follow "{\"p_followed\":\"$A\",\"p_on\":false}" >/dev/null
 if [ "$(jq -r .timer <<<"$health")" = true ]; then
   # Not even the server's key may write to this table, so pretend the host has gone the way the schema itself is applied.
   jq -n --arg id "$room" '{query: "update public.live_streams set host_seen_at = now() - interval \u00273 minutes\u0027 where id = \u0027\($id)\u0027"}' \
@@ -89,6 +105,16 @@ else
   echo "::warning title=Phone alerts are not on yet::Everything is ready except the secret FIREBASE_SERVICE_ACCOUNT."
 fi
 is "$(status -X POST "$SUPABASE_URL/functions/v1/send-alerts" -d '{}')" 202 "calling the sender without an account does no harm"
+# A third account says it is 12. It disappears for everyone else, and is not deleted on its first day.
+C="${N}c"; IC=$(mk "$C"); TC=$(login "$C")
+sees() { as "$TB" "$SUPABASE_URL/rest/v1/orbit_profiles?username=eq.$C&select=id" | jq length; }
+is "$(sees)" 1 "a new account can be found"
+is "$(rpc "$TC" set_birth_date "{\"p_born\":\"$(date -u -d '12 years ago' +%F)\"}" | jq -r .)" child "an account can say it is 12"
+is "$(sees)" 0 "and nobody sees it after that"
+is "$(status -X POST "$SUPABASE_URL/functions/v1/close-accounts" -d '{}')" 202 "closing accounts can be nudged"
+sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an account that isn't due is left alone"
+is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
+IC=
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
 # The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file

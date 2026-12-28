@@ -5,6 +5,7 @@ import { GATE, db, goLive, hostBeat, newPeople, q, until, wait } from "./phone.m
 
 const { ama, ben, viewer } = await newPeople(["ama", "ben", "viewer"]);
 const live = await goLive(ama); await ben.join(live);
+await ama.rpc("live_word", { p_word: "rotten", p_on: true });
 const beat = setInterval(() => hostBeat(ama, 1), 10_000);
 await ama.call(`rest/v1/live_streams?id=eq.${live}`, { title: "Rice from start to finish" }, "PATCH");
 const adb = process.env.ADB;
@@ -19,6 +20,11 @@ try {
   await step("the device sees a comment and answers it", () => ama.words().includes("hello from Android"));
   const poll = (await ama.call("rest/v1/live_polls", { stream_id: live, host_id: ama.id, question: "Rice or cassava?", options: ["Rice", "Cassava"] }, "POST", { Prefer: "return=representation" })).data[0];
   await step("the device sees a poll and votes", async () => (await q("select 1 from public.live_poll_votes where poll_id = $1 and user_id = $2", [poll.id, viewer.id])).length);
+  await step("a held comment from the device reaches the host alone", () => ama.desk?.held.some((h) => h.body === "r0tten show" && h.handle === "viewer") && !ben.words().includes("r0tten show"));
+  await wait(6000); await ama.rpc("live_judge", { p_message: ama.desk.held[0].id, p_show: true }); await until("it", () => ben.words().includes("r0tten show"));
+  await ama.rpc("live_mod", { p_handle: "viewer", p_on: true });
+  await step("the device moderates: it mutes ben from his comment", () => ben.me?.muted > 200_000 && ama.desk.log.some((d) => d.by === "viewer" && d.what === "mute" && d.who === "ben"));
+  await ama.rpc("live_mod", { p_handle: "viewer", p_on: false }); await ama.rpc("live_mute", { p_stream: live, p_user: viewer.id, p_minutes: 5 }); await ama.rpc("live_mute", { p_stream: live, p_user: ben.id, p_minutes: 0 }); await wait(15_000);
   await ben.say("measuring now"); const from = await asked(), t0 = Date.now(); await wait(60_000); const to = await asked();
   console.log(`ok  a minute of watching: ${to[viewer.id] - from[viewer.id]} requests in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   await ben.say("take this down"); await wait(20_000);

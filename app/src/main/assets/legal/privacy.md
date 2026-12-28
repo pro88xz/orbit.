@@ -1,0 +1,73 @@
+# Privacy
+
+What Orbit keeps about you, why, who else is involved, and how to make it go away. Last changed on 28 December 2026.
+
+## The short version
+
+- We don't sell what we know about you, and there are no ads.
+- There is no tracking tool in Orbit that follows you to other apps or websites.
+- Nobody else on Orbit can see your date of birth, and we never store your exact place.
+- Deleting your account deletes what is in it.
+
+## What you give us
+
+- Your email address and username. With Google, also the name and photo on your Google account.
+- Your date of birth, to know what is right for your age. If you ask us to correct it, a reviewer sees the two ages, not the dates.
+- Your profile: name, photo, bio and link, if you add them. Everyone can see these.
+- Your videos with their captions, your comments, your likes and saves, and who you follow.
+- Your messages. They are not end-to-end encrypted. Orbit doesn't read them for ads, and a reviewer sees a message only when someone in the chat reports it.
+- Reports and appeals you write.
+
+## What Orbit notes by itself
+
+- Which videos you watched and when, to count views. Without an account it is a random number made on your phone.
+- Your choices in Settings, and how often you do things like comment or follow, to stop scripts.
+- Your phone's address for alerts, only after you turn alerts on.
+- Your area, about 5 km wide, only after you turn on Nearby. It is never shown on your videos. Your phone's map service turns it into a name.
+- Like every online service, our servers briefly log technical details such as internet addresses, to keep things running and safe.
+
+## What stays on your phone
+
+Drafts, your camera's pictures before you post, and the check for other apps' marks. That check uses a Google tool that runs on the phone. It never sends the video, but it can send Google technical details such as your phone's model and how fast the check ran.
+
+If your phone makes backups, they can include Orbit's settings. That is between you and your phone's maker.
+
+## Who helps us
+
+These companies handle data for Orbit, and only to run it:
+
+- Supabase stores accounts, videos, messages and everything else above.
+- LiveKit carries the picture and sound of lives. Orbit doesn't record lives. Comments in a live are kept with it.
+- Google signs you in if you choose that, and delivers alerts. It learns that something happened and who did it, never what they wrote.
+
+Their computers may be in another country than yours. We also share something when the law really makes us, or to stop someone from being badly hurt.
+
+## Younger people
+
+Under 13, there is no account. From 13 to 17, only friends can message you, you can't be on camera in a live, and Nearby stays off. Orbit doesn't tell other people that you are under 18.
+
+If an account says its owner is under 13, nobody else can see it from that moment. It is deleted after 14 days, unless the owner asks us to correct the date.
+
+If you are a parent and your child under 13 has an account, write to us or press Report on their profile.
+
+## How long
+
+- A video you take off your profile is kept for you alone, until you make it public again or delete your account.
+- Comments you delete are gone from Orbit at once. Our storage company's safety copies fade out after that.
+- Deleting your account removes your profile, videos, comments, likes, messages and date of birth. Your conversations go for the other person too.
+- If you reported someone, the report stays without your name until it is no longer needed.
+
+## Your choices
+
+- See and change your profile, your settings and who sees your videos, in the app.
+- Correct your date of birth in Settings, under Account.
+- Delete your account in Settings, under Account. No waiting and no questions.
+- Depending on where you live, you may also have the right to a copy of your data, or to complain to a data protection office. Write to us and we will help.
+
+## Reach us
+
+Anything about your data, or a child's account: mebssoftware9@gmail.com
+
+## When this page changes
+
+If a change matters, Orbit tells you in the app first.

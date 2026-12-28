@@ -18,6 +18,8 @@ http.createServer((req, res) => {
   }
   const who = claimsOf(req).sub; if (who) stats[who] = (stats[who] ?? 0) + 1;
   const target = area === "rest" ? `${to.rest}/${path.join("/")}` : `${to[path[0]]}/`;
+  // Not every function runs here. The app has to live with one that isn't there.
+  if (!target.startsWith("http")) { res.statusCode = 404; return res.end("{}"); }
   const headers = { ...req.headers }; delete headers.host;
   const out = http.request(target, { method: req.method, headers }, (back) => { res.writeHead(back.statusCode, back.headers); back.pipe(res); });
   out.on("error", () => { res.statusCode = 503; res.end("{}"); });

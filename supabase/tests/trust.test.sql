@@ -42,6 +42,8 @@ insert into auth.users (email, raw_user_meta_data)
   select u, jsonb_build_object('username', u) from unnest(array['ama', 'ben', 'cal', 'dee', 'rev', 'zed']) u;
 insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
+-- Most of these tests are about grown-ups who were here before anyone asked. The ages section has its own people.
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select date 'infinity' $$;
 
 select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
 \echo '— phone alerts'
@@ -184,6 +186,153 @@ select t.take() \gset x_
 delete from public.live_streams where room_name like 'room-alert-%';
 select public.purge_account(t.id('kai')), public.purge_account(t.id('lea'));
 delete from auth.users where email in ('kai', 'lea', 'moe');
+
+\echo '— ages'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u;
+create function t.years(p int, p_days int default 0) returns date language sql stable as $$ select (current_date - make_interval(years => p) + make_interval(days => p_days))::date $$;
+create function t.born(p text) returns date language sql security definer as $$ select born from public.birth_dates where user_id = t.id(p) $$;
+create function t.live(p text) returns uuid language plpgsql as $$ declare r uuid; begin
+  insert into public.live_streams (host_id, host_handle, room_name, title) values (t.id(p), 'x', 'age-' || p || random(), 'Hi') returning id into r; return r; end $$;
+create function t.nearby(p text) returns boolean language sql security definer as $$ select nearby_opt_in from public.user_privacy_settings where user_id = t.id(p) $$;
+grant execute on all functions in schema t to public;
+
+select t.ok(public.age_group_on(date '2008-02-29', date '2026-02-28') = 'teen' and public.age_group_on(date '2008-02-29', date '2026-03-01') = 'adult', 'a birthday on 29 February');
+select t.ok(public.age_group_on(date '2013-06-10', date '2026-06-09') = 'child' and public.age_group_on(date '2013-06-10', date '2026-06-10') = 'teen', 'thirteen on the day itself');
+select t.ok(public.age_group_on(date '2008-06-10', date '2026-06-09') = 'teen' and public.age_group_on(date '2008-06-10', date '2026-06-10') = 'adult', 'eighteen on the day itself');
+
+select t.be(null);
+select t.refused(format('select public.set_birth_date(%L)', t.years(30)), 'a date of birth while signed out');
+select t.be('old');
+select t.ok(t.count('select * from public.my_age()') = 0, 'not asked yet');
+select t.says(format('select public.set_birth_date(%L)', current_date + 1), 'That date doesn''t look right%', 'born tomorrow');
+select t.says(format('select public.set_birth_date(%L)', t.years(130)), 'That date doesn''t look right%', 'born 130 years ago');
+select t.refused('select public.set_birth_date(null)', 'no date at all');
+select t.ok(public.set_birth_date(t.years(30)) = 'adult' and public.set_birth_date(t.years(30)) = 'adult', 'telling it twice is fine');
+select t.says(format('select public.set_birth_date(%L)', t.years(40)), 'Your date of birth is already saved%', 'a different one the second time');
+select t.refused('select * from public.birth_dates', 'reading the dates');
+select t.refused(format('select public.age_group(%L)', t.id('teen')), 'asking how old someone is');
+select t.refused(format('select public.limited_by_age(%L)', t.id('teen')), 'asking whether someone is limited');
+select t.refused('select * from public.accounts_to_close()', 'seeing whose account is closing');
+select t.refused(format('select public.settle_birth_date(%L, true)', t.id('old')), 'answering your own correction');
+
+-- Set up the way it was before the question: everything open, Nearby on, a video with a place, a live running.
+select t.be('teen');
+update public.user_privacy_settings set nearby_opt_in = true where user_id = t.id('teen');
+select public.set_nearby_location('ebz9k', 'Freetown');
+select t.live('teen') as teen_live \gset
+select t.be('server');
+select t.post('teen', 'dance', 'public', 'ebz9kq') as teen_post \gset
+select t.be('old');
+update public.user_privacy_settings set nearby_opt_in = true where user_id = t.id('old');
+select t.ok(t.count('select * from public.nearby_posts(''ebz'') where caption = ''dance''') = 1, 'their video was nearby');
+select public.open_conversation(t.id('teen')) as chat \gset
+select id is not null as said from public.send_message(:'chat', 'hello') \gset
+select t.live('old') as old_live \gset
+
+select t.be('teen');
+select t.ok(public.set_birth_date(t.years(16)) = 'teen', 'a person of 16');
+select t.ok((select who_can_message = 'friends' and not nearby_opt_in from public.user_privacy_settings where user_id = t.id('teen')), 'their settings follow');
+select t.ok((select status = 'ended' from public.live_streams where id = :'teen_live'), 'and the live they were in is over');
+update public.user_privacy_settings set nearby_opt_in = true, who_can_message = 'everyone', hide_liked = true where user_id = t.id('teen');
+select t.ok((select who_can_message = 'friends' and not nearby_opt_in and hide_liked from public.user_privacy_settings where user_id = t.id('teen')), 'turning them back does nothing, and the rest still saves');
+select t.says('select t.live(''teen'')', 'Being on camera in a live is for people 18%', 'going live at 16');
+select t.says(format('insert into public.live_guests (stream_id, user_id, user_handle, status) values (%L, %L, ''x'', ''requested'')', :'old_live', t.id('teen')), 'Being on camera in a live is for people 18%', 'asking to join a stage at 16');
+select t.says('select public.set_nearby_location(''ebz9k'')', 'Nearby is for people 18%', 'sharing a place at 16');
+select t.says('select * from public.nearby_posts(''ebz'')', 'Nearby is for people 18%', 'browsing Nearby at 16');
+select t.says(format('select public.send_message(%L, ''hi'')', :'chat'), 'This person is not accepting messages%', 'answering a stranger at 16');
+select t.be('old');
+select t.ok(t.count('select * from public.nearby_posts(''ebz'') where caption = ''dance''') = 0, 'their video is nowhere near anymore');
+select t.ok(t.count('select * from public.posts where caption = ''dance''') = 1, 'and still on Orbit');
+select t.says(format('select public.send_message(%L, ''hello?'')', :'chat'), 'This person is not accepting messages%', 'a grown-up stranger writing on in an old chat');
+select t.ok(not public.can_message_user(t.id('teen')), 'and the app is told so');
+select t.be('pal');
+select public.set_birth_date(t.years(17)); select public.set_follow('teen', true);
+select t.refused(format('select public.open_conversation(%L)', t.id('teen')), 'following is not being friends');
+select t.be('teen'); select public.set_follow('pal', true);
+select t.ok((select id is not null from public.send_message(public.open_conversation(t.id('pal')), 'hey')), 'friends can write to each other');
+select t.be('server');
+select public.publish_video(t.id('teen'), 'later', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('teen') || '/later.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, 'ebz9kq', 'Freetown', 'public') is not null as posted \gset
+select t.ok(t.raw('select 1 from public.post_places pl join public.posts p on p.id = pl.post_id where p.author_id = t.id(''teen'')') = 0, 'a new video of theirs has no place either');
+
+-- Under 13
+select t.be('server');
+select t.post('kid', 'toys') as kid_post \gset
+select t.be('kid');
+select public.set_follow('old', true);
+select t.ok((select id is not null from public.post_comment('https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('teen') || '/dance.mp4', 'nice', null, 0)), 'a comment from before');
+select t.ok(public.set_birth_date(t.years(12)) = 'child', 'a person of 12');
+select t.ok((select age_group = 'child' and closes_at::date = current_date + 14 from public.my_age()), 'they see when their account goes');
+select t.says(format('select public.set_follow(%L, true)', 'pal'), 'Orbit accounts are for people aged 13%', 'following at 12');
+select t.refused('select t.live(''kid'')', 'going live at 12');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1, 'they still see their own video');
+select t.be('old');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 0, 'nobody else does');
+select t.ok(t.count('select username from public.orbit_profiles where username = ''kid''') = 0 and t.count('select * from public.public_profile(''kid'')') = 0, 'nor their profile');
+select t.ok(t.count('select id from public.comments where body = ''nice''') = 0, 'nor what they wrote');
+select t.be(null);
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 0, 'signed out neither');
+select t.be('server');
+select t.ok(t.count(format('select * from public.media_to_move(%L) where make_private', t.id('kid'))) = 1, 'the file leaves the public folder');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'nothing is deleted on the first day');
+update public.birth_dates set told_at = now() - interval '13 days' where user_id = t.id('kid');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'nor on the thirteenth');
+update public.birth_dates set told_at = now() - interval '15 days' where user_id = t.id('kid');
+select t.ok((select array_agg(id) = array[t.id('kid')] from public.accounts_to_close()), 'after fourteen it is that account and no other');
+select t.be('kid');
+select t.ok(public.fix_birth_date(t.years(12, 5)) = 'child', 'being a few days younger is taken at their word');
+select t.be('server');
+select t.ok(t.count('select * from public.accounts_to_close()') = 1, 'and buys no time');
+
+-- Corrections
+select t.be('kid');
+select t.says(format('select public.fix_birth_date(%L, ''oops'')', t.years(20)), 'Say in a few words%', 'a correction without a reason');
+select t.ok(public.fix_birth_date(t.years(20), 'I typed the wrong year, sorry') = 'asked', 'asking a person');
+select t.refused(format('select public.fix_birth_date(%L, ''and again, please'')', t.years(21)), 'asking twice at once');
+select t.ok((select age_group = 'child' and wanted = t.years(20) and closes_at is null from public.my_age()), 'nothing changes yet, and nothing is deleted while they wait');
+select t.ok(t.count('select * from public.my_standing()') = 0, 'it is not a penalty');
+select t.be('server');
+select t.ok(t.count('select * from public.accounts_to_close()') = 0, 'the deleting waits too');
+select t.be('rev');
+select id as ask, snapshot from public.review_appeals() where action = 'age' \gset
+select t.ok(:'snapshot' = 'First said 11 years old. Now says 20.', 'a reviewer sees ages, not dates');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1, 'and can look at the account');
+select public.review_answer_appeal(:'ask', false, '');
+select t.be('kid');
+select t.ok((select age_group = 'child' and wanted is null and closes_at > now() + interval '2 days' from public.my_age()), 'turned down: three days left, not none');
+select t.says(format('select public.fix_birth_date(%L, ''please look again'')', t.years(20)), 'A person looked at this in the last week%', 'asking again straight away');
+select t.be('server'); update public.birth_dates set asked_at = now() - interval '8 days' where user_id = t.id('kid');
+select t.be('kid'); select t.ok(public.fix_birth_date(t.years(20), 'please look again') = 'asked', 'a week later is fine');
+select t.be('rev');
+select id as ask from public.review_appeals() where action = 'age' \gset
+select public.review_answer_appeal(:'ask', true, '');
+select t.be('old');
+select t.ok(t.count('select * from public.posts where caption = ''toys''') = 1 and t.count('select * from public.public_profile(''kid'')') = 1, 'accepted: they are back');
+select t.be('kid');
+select t.ok((select age_group = 'adult' from public.my_age()) and t.count('select * from public.notifications where kind = ''age''') = 2, 'and were told both times');
+select t.be('teen');
+select t.ok(public.fix_birth_date(t.years(19), 'I am nineteen really') = 'asked' and (select age_group = 'teen' from public.my_age()), 'lifting a limit always needs a person');
+select t.be('old');
+select t.ok(public.fix_birth_date(t.years(17)) = 'teen' and not t.nearby('old'), 'a stricter one counts at once');
+
+-- Accounts that never answered
+select t.be('late');
+select t.ok(t.live('late') is not null and public.can_message_user(t.id('ben')), 'before the day, nothing changes for them');
+select t.be('server');
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select current_date $$;
+insert into public.birth_dates (user_id, born) values (t.id('ben'), '1990-01-01');
+select t.be('late');
+select t.says('select t.live(''late'')', 'Add your date of birth%', 'from that day, going live without an answer');
+select t.ok(not public.can_message_user(t.id('ben')), 'and strangers have to wait');
+select t.ok(public.set_birth_date(t.years(25)) = 'adult', 'then they answer');
+select t.ok(public.can_message_user(t.id('ben')) and t.live('late') is not null, 'answering opens it all');
+select t.be('server');
+create or replace function public.ages_needed_from() returns date language sql immutable as $$ select date 'infinity' $$;
+delete from public.birth_dates where user_id = t.id('ben');
+select public.purge_account(t.id(u)) from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u;
+select t.ok(t.raw('select 1 from public.birth_dates') = 0, 'a deleted account leaves no date behind');
+delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u);
+delete from auth.users where email = any (array['old', 'teen', 'pal', 'kid', 'late']);
 
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
@@ -450,7 +599,8 @@ select t.be('dee'); update public.live_streams set status = 'live' where id = :'
 select t.be('server');
 create function t.host_seen(p uuid, p_ago interval) returns void language sql security definer as $$ update public.live_streams set host_seen_at = now() - p_ago where id = p $$;
 create function t.clock(p uuid) returns public.live_clock language sql security definer as $$ select * from public.live_clock where stream_id = p $$;
-create function t.settle(p uuid) returns void language sql security definer as $$ update public.live_clock set sent_seq = seq, sent_rev = rev, pull = '{}', kick = '{}', demote = '{}', closing = false, count_due = false, waiting_since = null, awake_until = null, pump = null where stream_id = p $$;
+create function t.settle(p uuid) returns void language sql security definer as $$ update public.live_clock set sent_seq = seq, sent_rev = rev, pull = '{}', kick = '{}', demote = '{}', pulling = '{}', kicking = '{}', demoting = '{}', closing = false, count_due = false, waiting_since = null, awake_until = null, pump = null where stream_id = p $$;
+create function t.breathe() returns void language sql security definer as $$ delete from public.action_pace where kind = 'live_say' $$;
 grant execute on all functions in schema t to public;
 select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-dee-2') returning id as l1 \gset
 insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-dee-3') returning id as l2 \gset
@@ -508,6 +658,129 @@ select t.ok(public.live_counted(:'l3', array[t.id('dee'), t.id('cal'), t.id('zed
 select t.be('dee'); select public.block_user('zed', true); select t.ok(t.id('zed') = any((t.clock(:'l3')).kick), 'blocking someone puts them out of your live'); select public.block_user('zed', false);
 select t.be('server'); delete from public.live_streams where id in (:'l1', :'l2', :'l3'); select t.ok(not exists (select 1 from public.live_clock where stream_id in (:'l1', :'l2', :'l3')), 'a deleted live leaves nothing ticking');
 select t.ok(not has_table_privilege(r, 'public.' || x, 'select'), r || ' can''t read ' || x) from unnest(array['anon', 'authenticated']) r, unnest(array['live_clock', 'server_keys', 'server_settings']) x;
+
+\echo '— live, kept safe'
+-- What the word matching catches and what it leaves alone. Each line is a word, a comment, and whether it is held.
+select t.be('server');
+create function t.holds(p_word text, p_body text) returns boolean language plpgsql security definer as $$
+declare r boolean;
+begin
+  insert into public.live_words (host_id, word, fold) values (t.id('dee'), p_word, public.live_fold(p_word));
+  r := public.live_caught(t.id('dee'), p_body) = p_word; delete from public.live_words where host_id = t.id('dee'); return coalesce(r, false);
+end $$;
+select t.ok(t.holds(w, b) = h, case when h then 'holds "' else 'leaves "' end || b || '" for "' || w || '"') from (values
+  ('idiot', 'you idiot', true), ('idiot', 'IDIOT!!', true), ('Idiot', 'you ïdíot', true), ('idiot', '1d10t', true), ('idiot', 'i d i o t', true), ('idiot', 'you are an i.d.i.o.t ok', true),
+  ('idiot', 'id-iot', true), ('idiot', 'idiooooot', true), ('idiot', '𝐢𝐝𝐢𝐨𝐭', true), ('idiot', 'ｉｄｉｏｔ', true), ('idiot', E'id\u200Biot', true), ('ass', 'you asssss', true), ('shit', '$h!t', true), ('scam', 'what a sc@m', true),
+  ('send money', 'please SEND   money, now', true), ('send money', 'send me money', false), ('ass', 'a classic pass', false), ('ass', 'as if', false), ('god', 'good morning', false), ('god', 'heyyy good morning', false),
+  ('idiot', 'idiotic', false), ('420', 'room 420', true), ('420', '4200', false), ('fool', 'full of food', false), ('🖕', 'take this🖕🏾ok', true), ('🖕', 'well done 👍🏾', false), ('❤️', 'love ❤', true),
+  ('笨蛋', '你是笨蛋吗', true), ('ควาย', 'ไอ้ควายเอ๊ย', true), ('바보', '너는바보야', true), ('ɛ no bɛtɛ', 'Ɛ NO BƐTƐ!', true), ('дурак', 'ты ДУРАК', true), ('حمار', 'يا حمار', true)
+) v(w, b, h);
+
+select t.be('dee');
+select t.refused($$select public.live_word('  !!! ', true)$$, 'blocking nothing'); select t.refused($$select public.live_word(repeat('a', 41), true)$$, 'blocking an essay');
+select t.ok(public.live_word(' Rotten  Egg ', true)->'words' = '["Rotten Egg"]' and public.live_word('rotten egg', true)->'words' = '["Rotten Egg"]', 'a word is kept once, as it was written');
+select t.ok(public.live_word('ROTTEN EGG', false)->'words' = '[]' and public.live_word('rotten', true)->'words' = '["rotten"]', 'and can be taken off again');
+insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-safe') returning id as sl \gset
+select t.be('cal'); select t.ok(public.my_live_rules() = '{"mods": [], "words": []}', 'nobody else is told a host''s words');
+select t.refused(format('select * from public.%I', x), 'reading ' || x) from unnest(array['live_words', 'live_mods', 'live_mutes', 'live_held', 'live_actions']) x;
+select t.refused(format('select public.live_desk(%L)', :'sl'), 'reading the desk'); select t.refused(format('select public.live_caught(t.id(%L), %L)', 'dee', 'rotten'), 'trying words out');
+select t.breathe(); select gen_random_uuid() as h1, gen_random_uuid() as h2, gen_random_uuid() as h3 \gset
+select t.be('server'); select (t.clock(:'sl')).seq as s0 \gset
+select t.be('ben'); select t.ok(m->>'state' = 'held' and m->>'body' = 'r0tten show', 'whoever wrote a held comment is told that it waits') from (select public.live_say(:'sl', :'h1', 'r0tten show') m) x;
+select t.ok(public.live_sync(:'sl')->'chat'->0->>'state' = 'held' and public.live_sync(:'sl')->'desk' is null, 'and still sees it when they come back, without the reason');
+select t.be('cal'); select t.ok(public.live_sync(:'sl')->'chat' = '[]' and t.count(format('select 1 from public.live_messages where stream_id = %L', :'sl')) = 0, 'nobody else can read it, in the new app or an older one');
+select t.be('server'); select t.ok((t.clock(:'sl')).seq = :s0, 'or tell that something was held');
+select b->'chat' is null or b->'chat' = '[]' as quiet, b->'guards' = jsonb_build_array(t.id('dee')) as forhost, b->'desk'->'held'->0->>'word' = 'rotten' as why from (select public.live_take(:'sl', gen_random_uuid()) b) x \gset
+select t.ok(:'quiet' and :'forhost' and :'why', 'what is sent out goes to the host alone, with the word it was held for');
+select t.be('dee'); select t.ok(public.live_sync(:'sl')->'desk'->'held'->0->>'body' = 'r0tten show' and (public.live_sync(:'sl')->'desk'->>'held_count')::int = 1, 'the host reads it');
+select t.ok(public.live_say(:'sl', gen_random_uuid(), 'rotten')->>'state' = 'shown', 'a host may say anything');
+select t.be('ben'); select t.refused(format('select public.live_judge(%L, true)', :'h1'), 'letting your own comment through');
+select t.be('cal'); select t.refused(format('select public.live_judge(%L, true)', :'h1'), 'a viewer letting one through');
+select t.refused(format('select public.%s', f), 'a viewer trying ' || split_part(f, '(', 1)) from unnest(array[format('live_mute(%L, t.id(%L), 5)', :'sl', 'ben'), format('live_remove(%L, t.id(%L))', :'sl', 'ben'), format('live_room_set(%L, 10, %L)', :'sl', 'none')]) f;
+
+select t.be('dee'); select t.refused($$select public.live_mod('dee', true)$$, 'being your own moderator'); select t.refused($$select public.live_mod('nobody.here', true)$$, 'a moderator who doesn''t exist');
+select t.ok(public.live_mod('@Cal', true)->'mods'->0->>'handle' = 'cal' and jsonb_array_length(public.live_mod('cal', true)->'mods') = 1, 'a host chooses a moderator by name');
+select t.be('server'); select t.ok(t.id('cal') = any((t.clock(:'sl')).pull), 'who is told at once');
+select t.be('cal'); select t.ok((public.live_sync(:'sl')->'me'->>'mod')::boolean and public.live_sync(:'sl')->'desk'->'held'->0->>'body' = 'r0tten show' and public.live_sync(:'sl')->'asking' is null, 'and sees what waits, but not who asks to come on stage');
+select public.live_judge(:'h1', true); select public.live_judge(:'h1', true);
+select t.be('ben'); select t.ok(public.live_sync(:'sl', :s0, 0)->'chat' @> jsonb_build_array(jsonb_build_object('id', :'h1', 'state', 'shown', 'body', 'r0tten show')), 'let through, it arrives like a new comment');
+select t.ok(t.count(format('select 1 from public.live_messages where id = %L and to_jsonb(live_messages)::text like %L', :'h1', '%word%')) = 0, 'without saying which word it was');
+select public.live_say(:'sl', :'h2', 'rotten again');
+select t.be('cal'); select public.live_judge(:'h2', false); select t.ok(public.live_say(:'sl', :'h3', 'ROTTEN')->>'state' = 'shown' and public.live_sync(:'sl')->'chat'->-1->>'author_role' = 'mod', 'a moderator may say anything, and is marked as one');
+select t.be('ben'); select t.ok(not public.live_sync(:'sl', :s0, 0)->'chat' @> jsonb_build_array(jsonb_build_object('id', :'h2', 'body', 'rotten again')), 'turned down, it goes');
+select t.be('server'); select t.ok((select array_agg(what || ':' || by_role || ':' || words order by id) = array['mod_on:host:', 'let_through:mod:r0tten show', 'turned_down:mod:rotten again'] from public.live_actions where stream_id = :'sl'), 'who did what is written down once each');
+
+select t.be('cal'); select t.refused(format('select public.live_%s', f), 'a moderator: ' || f) from unnest(array[format('mute(%L, t.id(%L), 5)', :'sl', 'dee'), format('remove(%L, t.id(%L))', :'sl', 'dee'), format('mute(%L, t.id(%L), 5)', :'sl', 'cal'), format('mute(%L, t.id(%L), 0)', :'sl', 'cal'), format('mute(%L, t.id(%L), 2000)', :'sl', 'ben')]) f;
+update public.live_streams set status = 'ended', title = 'mine now' where id = :'sl'; select t.ok((select status = 'live' and title = '' from public.live_streams where id = :'sl'), 'a moderator can''t end the live or rename it');
+select t.refused(format('insert into public.live_bans (stream_id, user_id, banned_by) values (%L, t.id(%L), t.id(%L))', :'sl', 'ben', 'dee'), 'removing someone in the host''s name');
+select t.breathe(); select public.live_mute(:'sl', t.id('ben'), 5);
+select t.be('ben'); select t.says(format('select public.live_say(%L, gen_random_uuid(), %L)', :'sl', 'hi'), 'You can''t comment for 5 minutes.', 'commenting while muted');
+select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'sl', 'ben', 'ben', 'hi'), 'or with an older app');
+select t.ok((public.live_sync(:'sl')->'me'->>'muted')::int between 290000 and 300000, 'their phone knows for how long');
+select t.be('server'); update public.live_mutes set until_at = now() - interval '1 second' where stream_id = :'sl';
+select t.be('ben'); select t.ok(public.live_sync(:'sl')->'me'->'muted' is null and public.live_say(:'sl', gen_random_uuid(), 'back')->>'state' = 'shown', 'and it ends by itself');
+select t.be('cal'); select public.live_mute(:'sl', t.id('ben')); select t.ok(public.live_sync(:'sl')->'desk'->'muted'->0->>'handle' = 'ben' and public.live_sync(:'sl')->'desk'->'muted'->0->>'ms' is null, 'a mute can last the whole live');
+select t.be('ben'); select t.ok((public.live_sync(:'sl')->'me'->>'muted')::int = -1, 'and says so'); select t.says(format('select public.live_say(%L, gen_random_uuid(), %L)', :'sl', 'hi'), 'You can''t comment in this live.', 'commenting then');
+select t.be('cal'); select public.live_mute(:'sl', t.id('ben'), 0); select public.live_mute(:'sl', t.id('ben'), 0);
+select public.live_room_set(:'sl', p_comments => 'none');
+select t.be('ben'); select t.says(format('select public.live_say(%L, gen_random_uuid(), %L)', :'sl', 'hi'), 'Comments are off right now.', 'commenting while comments are off');
+select t.be('cal'); select t.ok(public.live_say(:'sl', gen_random_uuid(), 'one moment')->>'state' = 'shown' and public.live_sync(:'sl')->'room'->'stream'->>'who_can_comment' = 'none', 'moderators still can, and everyone is told');
+select t.refused(format('select public.live_room_set(%L, 61)', :'sl'), 'slower than a minute'); select public.live_room_set(:'sl', p_comments => 'everyone');
+select gen_random_uuid() as m3 \gset
+select t.be('ben'); select public.live_say(:'sl', :'m3', 'taken back'); select t.be('cal'); select public.live_room_set(:'sl', 10, 'everyone'); select public.live_room_set(:'sl', 10);
+select t.be('ben'); select t.refused(format('select public.live_say(%L, gen_random_uuid(), %L)', :'sl', 'hi'), 'slow mode set by a moderator'); select public.live_judge(:'m3', false);
+select t.ok(t.count(format('select 1 from public.live_messages where id = %L and state = %L', :'m3', 'shown')) = 0, 'anyone may take back their own comment');
+select t.be('cal'); select public.live_judge(:'h1', false); select public.live_remove(:'sl', t.id('ben')); select public.live_remove(:'sl', t.id('ben'));
+select t.be('ben'); select t.ok(public.live_sync(:'sl') = '{"me": {"banned": true}}', 'a moderator can remove someone');
+select t.be('cal'); select t.ok(public.live_sync(:'sl')->'desk'->'removed'->0->>'handle' = 'ben', 'sees who was removed'); select public.live_remove(:'sl', t.id('ben'), false);
+select t.be('ben'); select t.ok(public.live_sync(:'sl')->'room' is not null, 'and can let them back in');
+select t.be('server'); select t.ok(not t.id('ben') = any((t.clock(:'sl')).kick || (t.clock(:'sl')).kicking), 'without them being cut off afterwards');
+select t.settle(:'sl'); select gen_random_uuid() as p9 \gset
+select public.live_note(:'sl', p_pull => t.id('ben')); select t.ok(public.live_take(:'sl', :'p9')->'pull' = jsonb_build_array(t.id('ben')), 'someone whose place changed is told');
+select public.live_note(:'sl', p_pull => t.id('ben'));
+select t.ok(public.live_take(:'sl', :'p9', jsonb_build_object('pull', jsonb_build_array(t.id('ben'))))->'pull' = jsonb_build_array(t.id('ben')), 'and told again when it changes while the first news is on its way');
+select t.ok(public.live_take(:'sl', :'p9', jsonb_build_object('pull', jsonb_build_array(t.id('ben')))) = '{"idle": true}', 'and then it is done');
+select t.ok((select array_agg(what || coalesce(':' || amount, '') order by id) from public.live_actions where stream_id = :'sl' and id > (select max(id) from public.live_actions where what = 'turned_down'))
+  = array['mute:5', 'mute', 'unmute:0', 'comments_off', 'comments_on', 'slow:10', 'took_down', 'remove', 'let_back'], 'every step is on the record, and none twice');
+select t.be('dee'); select public.live_mute(:'sl', t.id('cal'), 1); select t.be('cal'); select t.says(format('select public.live_say(%L, gen_random_uuid(), %L)', :'sl', 'hi'), 'You can''t comment for a minute.', 'a host can quiet a moderator too');
+select public.live_stop_helping(:'sl'); select t.ok(public.live_sync(:'sl')->'desk' is null, 'a moderator can stop'); select t.refused(format('select public.live_mute(%L, t.id(%L), 5)', :'sl', 'ben'), 'and then has no say');
+select t.be('dee'); select public.live_mod('cal', true); select public.live_mod('ben', true); select public.block_user('ben', true); select t.ok(public.my_live_rules()->'mods' @> '[{"handle": "cal"}]' and jsonb_array_length(public.my_live_rules()->'mods') = 1, 'blocking a moderator takes the job away'); select t.refused($$select public.live_mod('ben', true)$$, 'choosing someone you blocked'); select public.block_user('ben', false);
+select t.be('server'); insert into public.moderation_actions (subject_id, target_kind, target_id, action, rule, until_at) values (t.id('cal'), 'person', t.id('cal'), 'suspend', 'scam', now() + interval '1 day');
+select t.be('cal'); select t.ok(public.live_sync(:'sl')->'desk' is null, 'an account that is paused can''t moderate'); select t.be('server'); delete from public.moderation_actions where subject_id = t.id('cal');
+insert into public.birth_dates (user_id, born) values (t.id('cal'), current_date - interval '12 years');
+select t.be('cal'); select t.refused(format('select public.live_mute(%L, t.id(%L), 5)', :'sl', 'ben'), 'moderating from an account that is closed for its age');
+select t.be('dee'); select t.refused($$select public.live_mod('cal', true)$$, 'choosing one as a moderator');
+select t.be('server'); update public.birth_dates set born = current_date - interval '15 years' where user_id = t.id('cal'); delete from public.live_mutes where user_id = t.id('cal'); select t.breathe();
+select t.be('cal'); select public.live_mute(:'sl', t.id('ben'), 5); select public.live_mute(:'sl', t.id('ben'), 0); select t.ok(public.live_say(:'sl', gen_random_uuid(), 'still here')->>'state' = 'shown', 'someone of 15 may watch, comment and moderate');
+select t.refused(format('insert into public.live_guests (stream_id, user_id, user_handle) values (%L, t.id(%L), %L)', :'sl', 'cal', 'x'), 'but not be on camera');
+select t.be('server'); delete from public.birth_dates where user_id = t.id('cal'); select t.breathe();
+do $$ begin for n in 1..30 loop insert into auth.users (email, raw_user_meta_data) values ('mod' || n, jsonb_build_object('username', 'mod' || n)); end loop; end $$;
+select t.be('dee'); do $$ begin for n in 1..29 loop perform public.live_mod('mod' || n, true); end loop; end $$; select t.says($$select public.live_mod('mod30', true)$$, 'You can have up to 30%', 'a 31st moderator'); select t.ok(jsonb_array_length(public.live_mod('mod29', true)->'mods') = 30, 'thirty is fine');
+do $$ begin for n in 1..199 loop perform public.live_word('w' || n || 'x', true); end loop; end $$; select t.says($$select public.live_word('one more', true)$$, 'You can block up to 200%', 'a 201st word');
+
+\echo '— reporting a live'
+select t.be('zed'); select public.live_say(:'sl', gen_random_uuid(), 'pay me') ->> 'id' as zm \gset
+select t.be('cal'); select public.submit_report('live', :'sl', 'scam', 'look now'); select public.submit_report('live_comment', :'zm', 'scam');
+select t.be('ben'); select public.submit_report('person', 'zed', 'minor_safety'); select t.refused($$select public.submit_report('live', gen_random_uuid()::text, 'scam')$$, 'reporting a live that isn''t there');
+select t.be('dee'); select t.refused(format('select public.submit_report(%L, %L, %L)', 'live', :'sl', 'scam'), 'reporting your own live'); update public.live_streams set visibility = 'followers' where id = :'sl';
+select t.be('server'); insert into public.staff values (t.id('plain')) on conflict do nothing;
+select t.be('plain'); select t.ok(target_kind = 'live' and snapshot like 'Live · General · % watching' and subject = 'dee', 'a live that is still on is first in line') from public.review_queue() limit 1;
+select t.ok(public.live_sync(:'sl')->'room' is not null, 'whoever reviews it can look, even when it is for followers');
+select t.ok(exists (select 1 from public.review_queue() where target_kind = 'live_comment' and snapshot = 'pay me' and subject = 'zed'), 'a comment in a live reaches them too');
+select public.review_decide('live_comment', :'zm', 'remove', 'scam', 'No begging'); select public.review_decide('live', :'sl', 'remove', 'scam', 'Not allowed');
+select t.ok((select status = 'ended' and end_reason = 'orbit' from public.live_streams where id = :'sl') or t.raw(format('select 1 from public.live_streams where id = %L and status = %L and end_reason = %L', :'sl', 'ended', 'orbit')) = 1, 'ending it ends it for everyone');
+select t.refused(format('select public.live_sync(%L)', :'sl'), 'and the reviewer can''t look any longer');
+select t.be('dee'); select t.ok((select target_kind = 'live' and note = 'Not allowed' from public.my_standing() limit 1), 'the host is told why, and can appeal');
+select t.refused(format('select public.live_mute(%L, t.id(%L), 5)', :'sl', 'ben'), 'acting in a live that is over');
+select t.be('zed'); select public.appeal_decision((select id from public.my_standing() limit 1), 'It was a joke');
+select t.be('cal'); select t.ok(t.raw(format('select 1 from public.live_messages where id = %L and state = %L', :'zm', 'removed')) = 1, 'the comment is gone');
+select t.be('plain'); select public.review_answer_appeal((select id from public.review_appeals() limit 1), true, 'Fair'); select t.ok(t.raw(format('select 1 from public.live_messages where id = %L and state = %L', :'zm', 'shown')) = 1, 'and comes back when an appeal is accepted');
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-safe-2') returning id as sl2 \gset
+select t.be('cal'); select public.submit_report('person', 'dee', 'scam'); select t.be('plain'); select public.review_decide('person', t.id('dee'), 'suspend', 'scam', 'Enough', 1);
+select t.ok(t.raw(format('select 1 from public.live_streams where id = %L and status = %L and end_reason = %L', :'sl2', 'ended', 'orbit')) = 1, 'pausing an account also ends the live it is doing');
+select t.be('server'); delete from public.moderation_actions; delete from public.staff where user_id = t.id('plain'); delete from public.live_streams where id in (:'sl', :'sl2'); delete from public.reports where true; delete from auth.users where email like 'mod%';
+select t.ok(not exists (select 1 from public.live_actions where stream_id in (:'sl', :'sl2')) and not exists (select 1 from public.live_mutes) and not exists (select 1 from public.live_held), 'a deleted live takes its records with it');
+delete from public.live_words; delete from public.live_mods; delete from public.notifications where kind in ('penalty', 'report');
 
 \echo '— moving files and deleting an account'
 select t.be('server');

@@ -125,6 +125,14 @@ A new message, comment or live adds a row to `alerts_due`. The database then cal
 
 Test the sender against a stand-in Google with `npx deno@2 test -A supabase/tests/fcm.test.ts`.
 
+## Ages and the pages people agree to
+
+The server decides what someone's age allows, in the "Ages" part of `supabase/schema.sql`. Dates of birth sit in `birth_dates`, which no app can read. An account that says it is under 13 disappears for everyone else at once, and `supabase/functions/close-accounts` deletes it after 14 days unless its owner asked for a correction. The database checks once a day.
+
+The terms, community rules and privacy page are in [`app/src/main/assets/legal`](app/src/main/assets/legal). The app shows those same files, so there is one copy. When they change in a way that matters, raise `RULES_VERSION` in `Ages.kt`. `AgesTest` checks that what they promise still matches the code.
+
+To walk through the age step on an emulator against the real rules, see `AgesOnDeviceTest`.
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.

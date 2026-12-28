@@ -19,8 +19,10 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 
 ## Stage 2: Grown-up basics
 
-- [ ] Age step at sign-up, with limits on Live, Nearby and messages for younger people
-- [ ] Proper terms, privacy and community rules
+- [x] Date of birth at sign-up, and once for everyone already here. Under 13 there is no account. From 13 to 17 only friends can message you, you can't be on camera in a live, and Nearby stays off. Corrections go to a reviewer. Phone
+- [x] Accounts that never answer are treated as under 18 from 18 January 2027 (`ages_needed_from` in the schema)
+- [x] Terms, privacy and community rules in plain words, inside the app. Drafts: a lawyer has to read them before a big launch, and they still have to name who runs Orbit
+- [ ] Delete one video for good. Today it can only be taken off the profile
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [ ] A limit on likes, so liking over and over can't fill someone's notifications
 - [ ] Originality checked on the server too, not only by the app
@@ -100,7 +102,13 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [x] Updates pushed instead of polled: about 2 requests a minute for each viewer instead of about 118
    - [x] Removing or blocking someone disconnects them on the streaming service, whatever app they use
    - [x] The number watching comes from the streaming service, not from the host's phone
-2. **Safety**: report and block in the room, real removal, moderators, blocked words, timed mutes, comments off, adults-only
+2. **Safety**. Phone
+   - [x] Report a live, a comment or a person from the room, on the review screen. A live that is still on comes first
+   - [x] Block from the room
+   - [x] Up to 30 moderators, and a record of who did what
+   - [x] Blocked words, with comments held for the host and moderators. Tricks with spelling are caught
+   - [x] Timed mutes, comments off, slow mode during a live, letting someone back in
+   - [ ] Adults-only lives. Needs an age step at sign-up first
 3. **Hosting**: setup that is remembered, cover, prepared poll and question, questions in every live, "what to do next", invited guests and layouts
 4. **Viewers**: place in line, repeated questions become votes, quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
 5. **Bringing people in**: share link, follower alerts, scheduled lives, pictures in the list, friends-only chat, next live with its reason

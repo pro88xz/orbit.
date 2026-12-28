@@ -17,7 +17,12 @@ import java.security.spec.X509EncodedKeySpec
 import kotlin.random.Random
 
 /** Where this person stands in a live, as the server sees it. */
-internal data class LiveMe(val banned: Boolean = false, val seat: LiveGuestStatus? = null, val seatId: String? = null, val vote: Int? = null)
+internal data class LiveMe(
+    val banned: Boolean = false, val seat: LiveGuestStatus? = null, val seatId: String? = null, val vote: Int? = null,
+    val mod: Boolean = false,
+    /** When they may comment again, on this phone's clock. [LiveSafetyLogic.WHOLE_LIVE] for the rest of the live. */
+    val mutedUntil: Long? = null
+)
 
 /** The parts of a room that everyone sees, apart from chat. Always whole, so the newest one simply wins. */
 internal data class LiveDoc(val stream: LiveStream, val poll: LivePoll?, val counts: List<Int>, val stage: List<LiveGuest>)
@@ -31,6 +36,9 @@ internal data class LiveFeed(
     val doc: LiveDoc? = null,
     /** People asking to come on stage. Only the host is ever sent these. */
     val asking: List<LiveGuest> = emptyList(),
+    /** What waits for a yes and who did what. Only the host and moderators are ever sent this. */
+    val desk: LiveDesk? = null,
+    val deskRev: Long = NONE,
     val messages: List<LiveMessage> = emptyList(),
     val me: LiveMe = LiveMe(),
     /** Proves that a packet came from Orbit. Null until the server has told us. */
@@ -48,7 +56,7 @@ internal data class LiveFeed(
 /** One packet from the server. [from] and [to] are the chat ticks it covers. */
 internal data class LiveNews(
     val from: Long? = null, val to: Long = 0L, val chat: List<LiveMessage> = emptyList(),
-    val rev: Long = LiveFeed.NONE, val doc: LiveDoc? = null, val asking: List<LiveGuest>? = null,
+    val rev: Long = LiveFeed.NONE, val doc: LiveDoc? = null, val asking: List<LiveGuest>? = null, val desk: LiveDesk? = null,
     /** Ask the server yourself, within this many milliseconds. */
     val askWithinMs: Long? = null
 )
@@ -56,7 +64,7 @@ internal data class LiveNews(
 /** The answer to "what did I miss?" */
 internal data class LiveCaughtUp(
     val seq: Long, val rev: Long, val reset: Boolean, val chat: List<LiveMessage>, val doc: LiveDoc?, val asking: List<LiveGuest>?,
-    val me: LiveMe, val key: String?, val everyMs: Long
+    val me: LiveMe, val key: String?, val everyMs: Long, val desk: LiveDesk? = null
 )
 
 internal object LiveFeedLogic {
@@ -75,7 +83,7 @@ internal object LiveFeedLogic {
     private fun <T> rows(a: JSONArray?, parse: (JSONObject) -> T): List<T> =
         if (a == null) emptyList() else List(a.length()) { i -> runCatching { a.optJSONObject(i)?.let(parse) }.getOrNull() }.filterNotNull()
 
-    fun parseAnswer(text: String): LiveCaughtUp {
+    fun parseAnswer(text: String, now: Long = System.currentTimeMillis()): LiveCaughtUp {
         val o = JSONObject(text)
         val me = o.optJSONObject("me") ?: JSONObject()
         return LiveCaughtUp(
@@ -85,11 +93,13 @@ internal object LiveFeedLogic {
             asking = o.optJSONArray("asking")?.let { rows(it, LiveLogic::parseGuest) },
             me = LiveMe(
                 me.optBoolean("banned"), me.optString("seat").takeIf { it.isNotBlank() }?.let(LiveGuestStatus::parse),
-                me.optString("seat_id").takeIf { it.isNotBlank() }, if (me.has("vote")) me.optInt("vote") else null
+                me.optString("seat_id").takeIf { it.isNotBlank() }, if (me.has("vote")) me.optInt("vote") else null,
+                me.optBoolean("mod"), if (me.has("muted")) LiveSafetyLogic.until(me.optLong("muted"), now) else null
             ),
             key = o.optString("key").takeIf { it.isNotBlank() },
             // The server sets the pace. Bounded, so a mistake there can't turn every phone into a flood.
-            everyMs = o.optLong("every", CALM_MS).coerceIn(2_000L, 120_000L)
+            everyMs = o.optLong("every", CALM_MS).coerceIn(2_000L, 120_000L),
+            desk = o.optJSONObject("desk")?.let { LiveSafetyLogic.parseDesk(it, now) }
         )
     }
 
@@ -101,6 +111,7 @@ internal object LiveFeedLogic {
             from = if (o.has("f")) o.getLong("f") else null, to = o.optLong("t"), chat = rows(o.optJSONArray("c"), LiveLogic::parseMessage),
             rev = o.optLong("v", LiveFeed.NONE), doc = o.optJSONObject("d")?.let(::parseDoc),
             asking = o.optJSONArray("a")?.let { rows(it, LiveLogic::parseGuest) },
+            desk = o.optJSONObject("g")?.let { LiveSafetyLogic.parseDesk(it, System.currentTimeMillis()) },
             askWithinMs = if (o.has("p")) o.optLong("p").coerceIn(0L, 10_000L) else null
         )
     }.getOrNull()
@@ -109,11 +120,14 @@ internal object LiveFeedLogic {
     fun caughtUp(feed: LiveFeed, answer: LiveCaughtUp): LiveFeed {
         if (answer.me.banned) return LiveFeed(me = answer.me, key = feed.key)
         val newer = answer.doc != null && answer.rev >= feed.rev
+        // No desk in the answer means this person has no say here, or not any more.
+        val desk = answer.desk == null || answer.rev >= feed.deskRev
         return settle(
             feed.copy(
                 seq = if (answer.reset) answer.seq else maxOf(feed.seq, answer.seq),
                 rev = if (newer) answer.rev else feed.rev, doc = if (newer) answer.doc else feed.doc,
                 asking = answer.asking ?: feed.asking,
+                desk = if (desk) answer.desk else feed.desk, deskRev = if (answer.desk == null) LiveFeed.NONE else if (desk) answer.rev else feed.deskRev,
                 messages = mix(if (answer.reset) emptyList() else feed.messages, answer.chat),
                 me = answer.me, key = answer.key ?: feed.key, everyMs = answer.everyMs, refusal = null
             )
@@ -128,6 +142,7 @@ internal object LiveFeedLogic {
             next = next.copy(rev = news.rev, doc = news.doc, me = if (same) feed.me else feed.me.copy(vote = null))
         }
         if (news.asking != null) next = next.copy(asking = news.asking)
+        if (news.desk != null && news.rev >= feed.deskRev) next = next.copy(desk = news.desk, deskRev = news.rev)
         if (news.from != null) next = settle(next.copy(parked = (next.parked + news).takeLast(MAX_PARKED)))
         return next
     }
