@@ -48,6 +48,9 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -185,15 +188,24 @@ internal object Alerts {
     /** Whether an alert that arrived should be shown at all. */
     fun wanted(alert: Alert, me: String?, on: Boolean, inFront: Boolean, quiet: Boolean): Boolean = on && !inFront && !quiet && me != null && alert.to == me
 
+    /**
+     * Waits for [work] at most this long, then goes on without it. A download that is stuck can't be interrupted, so it is
+     * left to finish by itself. Otherwise a weak signal would hold the alert back until Android gives up on it.
+     */
+    fun <T> within(ms: Long, work: suspend () -> T?): T? {
+        val job = CoroutineScope(Dispatchers.IO).async { runCatching { work() }.getOrNull() }
+        return runBlocking { withTimeoutOrNull(ms) { job.await() } }
+    }
+
     /** Runs when an alert arrives, away from the main thread. It has a few seconds, so it never waits long for the words. */
     fun arrived(c: Context, alert: Alert) {
         if (!wanted(alert, Session.userId(c), prefs(c).getBoolean(ON, false), inFront, SafetyStore.hiddenFromFeed(c, alert.actor))) return
         channels(c)
         if (alert.kind == AlertKind.Live) {
-            val live = runBlocking { withTimeoutOrNull(6_000) { LiveRepository.fetchStream(c, alert.stream!!) } }
+            val live = within(6_000) { LiveRepository.fetchStream(c, alert.stream!!) }
             if (live != null && !live.live) return
             show(c, alert, live?.title.orEmpty())
-        } else show(c, alert, alert.notification?.let { id -> runBlocking { withTimeoutOrNull(6_000) { SupabaseApi.noticeWords(c, id) } } }.orEmpty())
+        } else show(c, alert, alert.notification?.let { id -> within(6_000) { SupabaseApi.noticeWords(c, id) } }.orEmpty())
     }
 
     private fun open(c: Context, alert: Alert): PendingIntent {
@@ -252,12 +264,13 @@ internal object Alerts {
         val alert = from(intent) ?: return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString()?.trim().orEmpty()
         if (text.isEmpty() || alert.kind != AlertKind.Message || alert.to != Session.userId(c)) return
-        val answer = runBlocking { withTimeoutOrNull(8_000) { SupabaseApi.sendMessage(c, alert.conversation!!, text) } }
+        val answer = within(7_000) { SupabaseApi.sendMessage(c, alert.conversation!!, text) }
         val chat = current(c, alert.tag)?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) } ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
         if (answer?.got != null) {
             chat.addMessage(text, System.currentTimeMillis(), null as Person?)
-            runBlocking { withTimeoutOrNull(3_000) { SupabaseApi.markConversationRead(c, alert.conversation!!) } }
-        } else chat.addMessage(answer?.refusal ?: "\u201C$text\u201D wasn't sent. Tap to try again.", System.currentTimeMillis(), Person.Builder().setName("Orbit").build())
+            within(1_500) { SupabaseApi.markConversationRead(c, alert.conversation!!) }
+        // No answer in time is not the same as not sent. It may still arrive, so don't ask for it twice.
+        } else chat.addMessage(if (answer == null) "Your signal is weak. Tap to check that \u201C$text\u201D was sent." else answer.refusal ?: "\u201C$text\u201D wasn't sent. Tap to try again.", System.currentTimeMillis(), Person.Builder().setName("Orbit").build())
         post(c, alert.tag, builder(c, alert).setStyle(chat).setCategory(NotificationCompat.CATEGORY_MESSAGE).addAction(replyAction(c, alert)).setSilent(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
     }
 

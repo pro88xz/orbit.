@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,5 +54,15 @@ class AlertsTest {
         val keep = file("src/main/res/raw/keep.xml"); Regex("name=\"(\\w+)\"").findAll(file("src/main/res/values/firebase.xml")).map { it.groupValues[1] }.toList().also { assertEquals(4, it.size) }.forEach { assertTrue(it, "@string/$it" in keep) }
         // The key that sends alerts must never be in the app or the repository.
         listOf(file("src/main/res/values/firebase.xml"), file("src/main/java/com/devbangs/orbit/Alerts.kt")).forEach { assertFalse("PRIVATE KEY" in it) }
+    }
+
+    /** A blocking download ignores being cancelled. It used to hold an alert back for as long as it was stuck. */
+    @Test
+    fun aStuckDownloadDoesNotHoldAnAlertBack() {
+        val began = System.currentTimeMillis()
+        assertNull(Alerts.within(200) { withContext(Dispatchers.IO) { Thread.sleep(3_000); "words" } })
+        assertTrue("it went on without it", System.currentTimeMillis() - began < 1_500)
+        assertEquals("words", Alerts.within(2_000) { "words" })
+        assertNull("one that breaks", Alerts.within<String>(2_000) { error("no") })
     }
 }
