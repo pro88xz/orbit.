@@ -751,8 +751,11 @@ begin
   if auth.uid() is null then return false; end if;
   if split_part(p_name, '/', 1) = 'uploads' and split_part(p_name, '/', 2) = auth.uid()::text then return true; end if;
   select id into pid from public.posts where media_key = 'private_videos/' || p_name limit 1;
-  if pid is null then return false; end if;
-  if public.can_view_post(pid) then return true; end if;
+  if pid is null then
+    -- Deleted by its maker while a report was open. Only a reviewer still gets to it.
+    select id into pid from public.deleted_videos where media_key = 'private_videos/' || p_name limit 1;
+    if pid is null then return false; end if;
+  elsif public.can_view_post(pid) then return true; end if;
   -- A reviewer may open a video someone has reported, or whose removal is being appealed, and no other.
   return public.is_staff() and (
     exists (select 1 from public.reports where target_kind = 'video' and target_id = pid)
@@ -1879,13 +1882,14 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_staff() then raise exception 'Reviewers only'; end if;
   return query
-    select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(p.video_url),
+    select r.target_kind, r.target_id, max(u.username), max(r.snapshot), max(coalesce(p.video_url, d.video_url)),
            array_agg(distinct r.reason), array_remove(array_agg(distinct nullif(r.details, '')), null),
            count(*)::int, min(r.created_at),
            (select count(*)::int from public.moderation_actions m where m.subject_id = r.subject_id and m.action <> 'age' and m.appeal_status is distinct from 'overturned')
       from public.reports r
       left join public.orbit_profiles u on u.id = r.subject_id
       left join public.posts p on r.target_kind = 'video' and p.id = r.target_id
+      left join public.deleted_videos d on r.target_kind = 'video' and d.id = r.target_id
      where r.status = 'open'
      group by r.target_kind, r.target_id, r.subject_id
      order by exists (select 1 from public.live_streams s where r.target_kind = 'live' and s.id = r.target_id and s.status = 'live') desc, -- it can only be seen while it lasts
@@ -1943,10 +1947,11 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_staff() then raise exception 'Reviewers only'; end if;
   return query
-    select m.id, u.username, m.target_kind, m.action, m.rule, m.note, m.snapshot, p.video_url, m.until_at, m.appeal, m.appealed_at
+    select m.id, u.username, m.target_kind, m.action, m.rule, m.note, m.snapshot, coalesce(p.video_url, d.video_url), m.until_at, m.appeal, m.appealed_at
       from public.moderation_actions m
       left join public.orbit_profiles u on u.id = m.subject_id
       left join public.posts p on m.target_kind = 'video' and p.id = m.target_id
+      left join public.deleted_videos d on m.target_kind = 'video' and d.id = m.target_id
      where m.appeal_status = 'open' order by m.appealed_at limit greatest(1, least(coalesce(p_limit, 50), 100));
 end $$;
 
@@ -2012,6 +2017,88 @@ begin
   update public.orbit_profiles set pinned = array_replace(pinned, old_url, p_url) where id = who and old_url = any(pinned);
   return true;
 end $$;
+
+-- ───────────── Deleting a video ─────────────
+
+-- The video is gone from posts, with everything that hung on it, the moment its maker deletes it. All that is left is this
+-- row, which is only here to remove the file. A reported one waits out of everyone's reach until a reviewer has decided.
+create table if not exists public.deleted_videos (
+  id         uuid primary key,       -- the video's own id, which reports remember
+  author_id  uuid not null references public.orbit_profiles(id) on delete cascade,
+  video_url  text not null,
+  media_key  text generated always as (substring(video_url from '/storage/v1/object/(?:public|authenticated)/(.+)$')) stored,
+  deleted_at timestamptz not null default now(),
+  erased_at  timestamptz
+);
+create index if not exists deleted_videos_author_idx on public.deleted_videos (author_id);
+alter table public.deleted_videos enable row level security;
+revoke all on public.deleted_videos from anon, authenticated, public;
+
+create or replace function public.delete_post(p_post uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.posts;
+begin
+  if me is null then raise exception 'Sign in to delete a video'; end if;
+  select * into p from public.posts where id = p_post and author_id = me for update;
+  if p.id is null then
+    -- Asked twice, because the first answer got lost on the way.
+    if exists (select 1 from public.deleted_videos where id = p_post and author_id = me) then return; end if;
+    raise exception 'You can only delete your own videos';
+  end if;
+  update public.orbit_profiles set pinned = array_remove(pinned, p.video_url) where id = me and p.video_url = any(pinned);
+  insert into public.deleted_videos (id, author_id, video_url) values (p.id, me, p.video_url) on conflict (id) do nothing;
+  delete from public.posts where id = p.id;
+end $$;
+
+-- Deleting must not be a way to hide something from a reviewer. It can't be a way to keep a file for ever either.
+create or replace function public.video_is_held(d public.deleted_videos)
+returns boolean language sql stable set search_path = public as $$
+  select d.deleted_at > now() - interval '30 days' and (
+    exists (select 1 from public.reports r where r.target_kind = 'video' and r.target_id = d.id and r.status = 'open')
+    or exists (select 1 from public.moderation_actions m where m.target_kind = 'video' and m.target_id = d.id and m.appeal_status = 'open'));
+$$;
+
+-- Each file is removed twice, ten minutes apart. It may have been on its way between the two folders the first time.
+create or replace function public.videos_to_erase(p_limit int default 20)
+returns table (id uuid, media_key text, held boolean) language sql stable security definer set search_path = public as $$
+  select d.id, d.media_key, public.video_is_held(d) from public.deleted_videos d
+   where d.media_key ~ '^(videos|private_videos)/uploads/'
+     and case when public.video_is_held(d) then d.media_key like 'videos/%'
+              else d.erased_at is null or d.erased_at < now() - interval '10 minutes' end
+     and not exists (select 1 from public.posts p where p.media_key = d.media_key)
+   order by d.deleted_at limit greatest(1, least(coalesce(p_limit, 20), 50));
+$$;
+
+create or replace function public.video_erased(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.deleted_videos where id = p_id and erased_at is not null;
+  if not found then update public.deleted_videos set erased_at = now() where id = p_id; end if;
+end $$;
+
+create or replace function public.held_video_moved(p_id uuid, p_url text)
+returns void language sql security definer set search_path = public as $$
+  update public.deleted_videos set video_url = p_url where id = p_id;
+$$;
+
+create or replace function public.nudge_erasing()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.videos_to_erase(1)) and to_regnamespace('net') is not null then
+    execute $q$ select net.http_post(url := 'https://yfdofrwksaimftitgzkb.supabase.co/functions/v1/erase-videos', body := '{}'::jsonb) $q$;
+  end if;
+end $$;
+create or replace function public.erase_soon()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform public.nudge_erasing();
+  return null;
+exception when others then
+  raise warning 'erasing was not nudged: %', sqlerrm;
+  return null;
+end $$;
+drop trigger if exists deleted_videos_erase on public.deleted_videos;
+create trigger deleted_videos_erase after insert on public.deleted_videos for each statement execute function public.erase_soon();
 
 -- Deleting an account. The orbit-delete-account Edge Function removes the files, calls this, then removes the login.
 
@@ -2284,11 +2371,11 @@ begin
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
-    'accounts_to_close(int)', 'nudge_closing()'
+    'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)'] loop
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array[
@@ -2296,7 +2383,7 @@ begin
     'answer_follow_request(uuid,boolean)', 'remove_follower(uuid)', 'submit_report(text,text,text,text)',
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
     'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
-    'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)'
+    'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -3363,6 +3450,7 @@ do $$ begin
   create extension if not exists pg_cron;
   perform cron.schedule('orbit-live-sweep', '* * * * *', 'select public.live_sweep()');
   perform cron.schedule('orbit-close-accounts', '17 3 * * *', 'select public.nudge_closing()');
+  perform cron.schedule('orbit-erase-videos', '*/10 * * * *', 'select public.nudge_erasing()');
 exception when others then raise notice 'pg_cron is not available: %', sqlerrm; end $$;
 
 grant select on public.live_clock to service_role;

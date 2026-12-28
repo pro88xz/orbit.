@@ -133,6 +133,10 @@ The terms, community rules and privacy page are in [`app/src/main/assets/legal`]
 
 To walk through the age step on an emulator against the real rules, see `AgesOnDeviceTest`.
 
+## Deleting a video
+
+`delete_post` removes the video and everything attached to it at once and leaves one row in `deleted_videos`. `supabase/functions/erase-videos` then removes the file. The database calls it straight away and again every ten minutes while anything is left, so a file is never forgotten because something was down.
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.

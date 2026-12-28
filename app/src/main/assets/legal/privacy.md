@@ -52,8 +52,9 @@ If you are a parent and your child under 13 has an account, write to us or press
 
 ## How long
 
-- A video you take off your profile is kept for you alone, until you make it public again or delete your account.
-- Comments you delete are gone from Orbit at once. Our storage company's safety copies fade out after that.
+- A video you take off your profile is kept for you alone, until you make it public again or delete it.
+- Videos and comments you delete are gone from Orbit at once. The video's file is removed right after. Copies kept along the way to speed things up can last up to a day, and our storage company's safety copies fade out after that.
+- If someone reported a video before you deleted it, only reviewers can still open it, until they have decided and never longer than 30 days.
 - Deleting your account removes your profile, videos, comments, likes, messages and date of birth. Your conversations go for the other person too.
 - If you reported someone, the report stays without your name until it is no longer needed.
 

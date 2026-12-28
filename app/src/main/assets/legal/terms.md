@@ -20,7 +20,7 @@ These are the rules between you and Orbit. We wrote them to be read. Last change
 
 You keep every right to what you make. For Orbit to work, you allow us to store your videos, change their size and format, and show them to the people you chose.
 
-You can take a video off your profile at any time. Only you can see it then, and Orbit keeps the file for you. Deleting your account deletes all your videos and ends our permission. Copies other people saved to their phones before that are out of our reach. Saved copies carry the Orbit mark and your name.
+You can take a video off your profile and keep it for yourself, or delete it for good. Deleting a video, or your account, ends our permission. Copies other people saved to their phones before that are out of our reach. Saved copies carry the Orbit mark and your name.
 
 ## What you post
 

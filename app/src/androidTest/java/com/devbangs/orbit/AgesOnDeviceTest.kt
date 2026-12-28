@@ -1,23 +1,11 @@
 package com.devbangs.orbit
 
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Rect
-import android.os.Bundle
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Goes through the age step the way people do, typing and tapping, against the real rules on this computer:
@@ -25,50 +13,11 @@ import java.io.File
  *   ADB=adb supabase/tests/live-stack/run.sh ages.mjs
  */
 @RunWith(AndroidJUnit4::class)
-class AgesOnDeviceTest {
-    private val tools = InstrumentationRegistry.getInstrumentation()
-    private val app = tools.targetContext
-    private val prefs = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-    private var activity: MainActivity? = null
-
-    private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
-    private fun screen() = all(tools.uiAutomation.rootInActiveWindow)
-    private fun words() = screen().mapNotNull { (it.text ?: it.contentDescription)?.toString() }
-    private fun see(what: String) = screen().firstOrNull { (it.text ?: it.contentDescription)?.toString()?.contains(what) == true }
-    private fun shot(name: String) = tools.uiAutomation.takeScreenshot()?.let { b -> File(app.cacheDir, "age-$name.png").outputStream().use { b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, it) } }
-    private fun until(what: String, seconds: Int = 60, ok: () -> Boolean) {
-        val end = SystemClock.uptimeMillis() + seconds * 1000
-        while (!ok()) {
-            if (words().any { it.endsWith("isn't responding") }) see("Wait")?.let(::press)
-            if (SystemClock.uptimeMillis() > end) { shot("stuck"); fail("waited for $what, but saw ${words()}") }; SystemClock.sleep(200)
-        }
-    }
-    private fun press(node: AccessibilityNodeInfo) {
-        val r = Rect().also { node.getBoundsInScreen(it) }; val down = SystemClock.uptimeMillis()
-        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { a ->
-            tools.uiAutomation.injectInputEvent(MotionEvent.obtain(down, SystemClock.uptimeMillis(), a, r.exactCenterX(), r.exactCenterY(), 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }, true); SystemClock.sleep(60)
-        }
-    }
-    private fun tap(what: String) { until(what) { see(what) != null }; SystemClock.sleep(400); press(see(what)!!) }
-    private fun type(vararg said: String) {
-        said.forEachIndexed { i, text ->
-            screen().filter { it.isEditable }[i].performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-            until("$text in box $i") { screen().filter { it.isEditable }.getOrNull(i)?.text?.toString()?.contains(text) == true }
-        }
-    }
-    private fun open(who: Pair<String, String>, name: String) {
-        close()
-        prefs.edit().clear().putBoolean("onboarded", true).putBoolean("has_name", true).putString("auth_uid", who.first).putString("auth_access", who.second).putString("auth_email", name).putString("auth_refresh", "none").putString("handle", name).commit()
-        start()
-    }
-    private fun start() { activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity }
-    private fun close() { activity?.let { a -> tools.runOnMainSync { a.finish() }; SystemClock.sleep(800) }; activity = null }
-
+class AgesOnDeviceTest : HandsOn("age") {
     @Test
     fun twoPeopleAreAsked() {
-        fun given(name: String) = InstrumentationRegistry.getArguments().getString(name)?.split(",")?.let { it[0] to it[1] }
         val teen = given("teen"); val kid = given("kid"); assumeTrue("only with the local services", teen != null && kid != null)
-        tools.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close(); tools.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
+        wake()
         val year = Birthday.today().year
 
         open(teen!!, "teen")

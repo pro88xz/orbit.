@@ -8,7 +8,7 @@ mk() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/admin/users" "${ADMIN[@]}" -d "{
 login() { curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" "${PUB[@]}" -H "Content-Type: application/json" -d "{\"email\":\"$1@example.com\",\"password\":\"$PW\"}" | jq -er .access_token; }
 IA=$(mk "$A"); IB=$(mk "$B"); IC=
 cleanup() {
-  for b in private_videos videos; do for f in ci open; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
+  for b in private_videos videos; do for f in ci open gone held; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/storage/v1/object/$b/uploads/$IA/$f.mp4" "${ADMIN[@]}" || true; done; done
   for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X POST "$SUPABASE_URL/rest/v1/rpc/purge_account" "${ADMIN[@]}" -d "{\"p_user\":\"$u\"}" || true; done
   for u in "$IA" "$IB" $IC; do curl -s -o /dev/null -X DELETE "$SUPABASE_URL/auth/v1/admin/users/$u" "${ADMIN[@]}" || true; done
 }
@@ -115,6 +115,18 @@ is "$(status -X POST "$SUPABASE_URL/functions/v1/close-accounts" -d '{}')" 202 "
 sleep 4; is "$(rpc "$TC" my_age '{}' | jq -r '.[0].age_group')" child "an account that isn't due is left alone"
 is "$(as "$TC" -X POST "$SUPABASE_URL/functions/v1/orbit-delete-account" -d "{\"username\":\"$C\"}" | jq -r .deleted)" true "and its owner can delete it at once"
 IC=
+# Deleting a video: the row at once, the file soon after, all by itself. A reported one only leaves the public folder.
+put() { curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/$1.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4
+  as "$TA" -X POST "$SUPABASE_URL/functions/v1/publish-video" -d "{\"path\":\"uploads/$IA/$1.mp4\",\"mime\":\"video/mp4\",\"watermark_clear\":true,\"quality_ok\":true,\"width\":720,\"height\":1280,\"duration_ms\":1000}" | jq -er .post.id; }
+file() { curl -s -o /dev/null -w '%{http_code}' "$SUPABASE_URL/storage/v1/object/authenticated/$1/uploads/$IA/$2.mp4?now=$RANDOM" "${ADMIN[@]}"; }
+gone=$(put gone); held=$(put held)
+is "$(file videos gone) $(file videos held)" "200 200" "two more videos are up"
+rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$held\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}" >/dev/null
+for v in "$gone" "$held"; do rpc "$TA" delete_post "{\"p_post\":\"$v\"}" >/dev/null; done
+is "$(as "$TA" "$SUPABASE_URL/rest/v1/posts?id=in.($gone,$held)&select=id" | jq length)" 0 "deleted videos are gone at once"
+for _ in $(seq 30); do [ "$(file videos gone)" != 200 ] && [ "$(file videos held)" != 200 ] && break; sleep 2; done
+is "$([ "$(file videos gone)" = 200 ] || [ "$(file private_videos gone)" = 200 ] && echo there || echo gone)" gone "and the file follows by itself"
+is "$([ "$(file videos held)" = 200 ] && echo public || echo no) $(file private_videos held)" "no 200" "a reported one waits where only reviewers can open it"
 rpc "$TB" submit_report "{\"p_kind\":\"video\",\"p_target\":\"$id\",\"p_reason\":\"other\",\"p_details\":\"automatic check\"}"
 rpc "$TA" block_user "{\"p_handle\":\"$B\",\"p_on\":true}"
 # The delivery network may replay a file to someone who has already watched it, on that same sign-in, whatever the file

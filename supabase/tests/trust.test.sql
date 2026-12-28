@@ -334,6 +334,64 @@ select t.ok(t.raw('select 1 from public.birth_dates') = 0, 'a deleted account le
 delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['old', 'teen', 'pal', 'kid', 'late']) u);
 delete from auth.users where email = any (array['old', 'teen', 'pal', 'kid', 'late']);
 
+\echo '— deleting a video'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['mak', 'fan']) u;
+create function t.left(p_name text) returns bigint language sql security definer as $$ select count(*) from public.deleted_videos where video_url like '%/' || p_name || '.mp4' $$;
+grant execute on all functions in schema t to public;
+select t.post('mak', 'one') as one \gset
+select t.post('mak', 'two') as two \gset
+select t.post('mak', 'bad') as bad \gset
+select video_url as one_url from public.posts where id = :'one' \gset
+update public.orbit_profiles set pinned = array[:'one_url', 'other'] where id = t.id('mak');
+select t.be('fan');
+select public.set_like(:'one_url', true); select public.set_save(:'one_url', true); select public.record_video_view(:'one_url'); select public.post_comment(:'one_url', 'lovely', null, 0) is not null as said \gset
+select t.says(format('select public.delete_post(%L)', :'one'), 'You can only delete your own videos', 'deleting somebody else''s video');
+select t.refused('select * from public.deleted_videos', 'reading what was deleted');
+select t.refused('select * from public.videos_to_erase()', 'asking which files go');
+select t.refused(format('select public.video_erased(%L)', :'one'), 'ticking a file off');
+select t.be(null);
+select t.refused(format('select public.delete_post(%L)', :'one'), 'deleting while signed out');
+select t.be('mak');
+select t.ok((select count(*) from public.notifications where post_id = :'one') > 0, 'they had heard about it');
+select public.delete_post(:'one'); select public.delete_post(:'one');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'one')) = 0, 'gone, and asking twice is fine');
+select t.ok(t.count(format('select 1 from public.your_orbit_posts() where id = %L', :'one')) = 0, 'from Your Orbit too');
+select t.ok((select pinned = array['other'] from public.orbit_profiles where id = t.id('mak')), 'and no longer pinned');
+select t.ok(t.raw(format('select 1 from public.comments where post_id = %1$L union all select 1 from public.post_likes where post_id = %1$L union all select 1 from public.post_saves where post_id = %1$L union all select 1 from public.video_views where post_id = %1$L union all select 1 from public.notifications where post_id = %1$L', :'one')) = 0, 'with its comments, likes, saves, views and notices');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'two')) = 1, 'the next video is still there');
+select t.be('server');
+select t.ok((select count(*) = 1 and bool_and(id = :'one' and not held and media_key like 'videos/uploads/%/one.mp4') from public.videos_to_erase()), 'its file is next to go, and only that one');
+select public.video_erased(:'one');
+select t.ok(t.count('select * from public.videos_to_erase()') = 0 and t.left('one') = 1, 'removed once, not asked again straight away');
+update public.deleted_videos set erased_at = now() - interval '11 minutes' where id = :'one';
+select t.ok(t.count('select * from public.videos_to_erase()') = 1, 'and once more ten minutes later');
+select public.video_erased(:'one');
+select t.ok(t.left('one') = 0, 'then nothing is left of it');
+
+-- A reported one
+select t.be('fan'); select public.submit_report('video', :'bad', 'violence', 'look at this');
+select t.be('mak'); select public.delete_post(:'bad');
+select t.ok(t.count(format('select 1 from public.posts where id = %L', :'bad')) = 0, 'a reported video goes from Orbit as well');
+select t.be('server');
+select t.ok((select held from public.videos_to_erase() where id = :'bad'), 'its file only leaves the public folder');
+select 'https://x.supabase.co/storage/v1/object/authenticated/private_videos/uploads/' || t.id('mak') || '/bad.mp4' as bad_url, 'uploads/' || t.id('mak') || '/bad.mp4' as bad_file \gset
+select public.held_video_moved(:'bad', :'bad_url');
+select t.ok(t.count('select * from public.videos_to_erase()') = 0, 'and waits there');
+select t.be('fan'); select t.ok(not public.can_open_media(:'bad_file'), 'nobody else can open it');
+select t.be('rev');
+select t.ok(public.can_open_media(:'bad_file') and (select video_url = :'bad_url' from public.review_queue() where target_id = :'bad'), 'the reviewer still sees what was reported');
+select public.review_decide('video', :'bad', 'warn', 'violence', '');
+select t.be('server');
+select t.ok((select not held from public.videos_to_erase() where id = :'bad'), 'once decided, it goes');
+select t.be('fan'); select public.submit_report('video', :'two', 'scam', ''); select t.be('mak'); select public.delete_post(:'two');
+select t.be('server'); update public.deleted_videos set deleted_at = now() - interval '31 days' where id = :'two';
+select t.ok((select not held from public.videos_to_erase() where id = :'two'), 'and after thirty days in any case');
+select public.purge_account(t.id(u)) from unnest(array['mak', 'fan']) u;
+select t.ok(t.raw('select 1 from public.deleted_videos') = 0, 'a deleted account takes its list along');
+delete from storage.objects where name like any (select 'uploads/' || t.id(u) || '/%' from unnest(array['mak', 'fan']) u);
+delete from public.reports where status = 'open'; delete from auth.users where email = any (array['mak', 'fan']);
+
 \echo '— captions'
 select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
   = '[{"s":0,"e":900,"t":"We open at seven"},{"s":900,"e":5000,"t":"Come hungry"}]', 'captions are tidied and end with the video');
