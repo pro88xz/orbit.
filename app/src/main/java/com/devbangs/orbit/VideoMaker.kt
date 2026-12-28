@@ -143,8 +143,8 @@ internal object VideoMaker {
     /** Left over from a run that was cut short. */
     fun clear(context: Context) { folder(context).listFiles()?.forEach { it.delete() } }
 
-    /** [mark] is the name that goes under the Orbit mark on a copy someone saves. */
-    suspend fun make(context: Context, source: Uri, edit: VideoEdit, mark: String? = null, onProgress: (Float) -> Unit): File {
+    /** [mark] is the name that goes under the Orbit mark on a copy someone saves. [grain] above nothing cleans that much of it out. */
+    suspend fun make(context: Context, source: Uri, edit: VideoEdit, mark: String? = null, grain: Float = 0f, onProgress: (Float) -> Unit): File {
         val facts = withContext(Dispatchers.IO) { videoFacts(context, source) }
         require(facts.width > 0 && facts.durationMs > 0) { "This video can't be read." }
         val track = edit.track?.takeIf { it.volume > 0f }?.let { it to withContext(Dispatchers.IO) { AddedSounds.file(context, it) } }
@@ -152,7 +152,7 @@ internal object VideoMaker {
         return twice(onProgress) { most, hdrMode ->
             val plan = MakeRules.plan(facts, edit.keptMs(facts.durationMs), most)
             val badge = mark?.let { withContext(Dispatchers.Default) { OrbitMark.picture(context, it, plan.width, plan.height) } }
-            export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge), onProgress)
+            export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge, grain), onProgress)
         }
     }
 
@@ -230,7 +230,7 @@ internal object VideoMaker {
         }
     }
 
-    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, track: Pair<AddedSound, File>?, badge: Bitmap?): Composition {
+    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, track: Pair<AddedSound, File>?, badge: Bitmap?, grain: Float): Composition {
         val item = MediaItem.Builder().setUri(source)
         val end = when {
             edit.endMs in 1 until facts.durationMs -> edit.endMs
@@ -239,6 +239,8 @@ internal object VideoMaker {
         }
         if (edit.startMs > 0L || end > 0L) item.setClippingConfiguration(clip(edit.startMs, end))
         val effects = ArrayList<Effect>()
+        // First, while the picture is as it was filmed.
+        if (grain > 0f) effects += VideoClean(grain)
         if (edit.tint !== Tint.NONE) {
             val numbers = edit.tint.forVideo()
             effects += RgbMatrix { _, _ -> numbers }
@@ -285,7 +287,7 @@ internal object VideoMaker {
 
 /**
  * The finished video, made in the background while its caption is being written. When nothing was changed and the
- * original fits, the original is the finished video.
+ * original fits, the original is the finished video, unless Orbit filmed it in the dark and it came out grainy.
  */
 internal class MadeVideo(private val scope: CoroutineScope, private val context: Context, private val source: Uri, private val edit: VideoEdit) {
     var progress by mutableStateOf<Float?>(null)
@@ -300,7 +302,18 @@ internal class MadeVideo(private val scope: CoroutineScope, private val context:
         failed = false
         return scope.async {
             val facts = withContext(Dispatchers.IO) { videoFacts(context, source) }
-            if (!MakeRules.mustMake(edit, facts)) return@async source
+            val must = MakeRules.mustMake(edit, facts)
+            val kept = edit.keptMs(facts.durationMs)
+            val grain = withContext(Dispatchers.IO) {
+                if (kept in 1..MakeRules.CLEAN_UP_TO_MS && VideoGrain.filmedHere(context, source)) VideoGrain.of(context, source, facts.durationMs) else 0f
+            }
+            if (grain >= VideoGrain.WORTH_IT) {
+                progress = 0f
+                made = cleaned(grain, kept)
+                progress = null
+                if (made != null) return@async made?.let(Uri::fromFile)
+            }
+            if (!must) return@async source
             progress = 0f
             made = try {
                 VideoMaker.make(context, source, edit) { progress = it }
@@ -313,6 +326,17 @@ internal class MadeVideo(private val scope: CoroutineScope, private val context:
             failed = made == null
             made?.let(Uri::fromFile)
         }
+    }
+
+    /** Null if this phone can't clean it, or cleaned it wrong. Then it is made without. */
+    private suspend fun cleaned(grain: Float, keptMs: Long): File? = try {
+        val file = VideoMaker.make(context, source, edit, grain = grain) { progress = it }
+        file.takeIf { withContext(Dispatchers.IO) { VideoGrain.looksRight(context, source, Uri.fromFile(it), edit.startMs, keptMs) } }
+            .also { if (it == null) file.delete() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** Waits for it. Null means it couldn't be made; asking again tries again. */

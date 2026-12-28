@@ -113,4 +113,17 @@ class VideoMakerTest {
         // And the next one still works.
         assertFalse(make(VideoEdit(sound = false)).length() == 0L)
     }
+
+    /** Runs the grain cleaner on a real graphics chip. It may smooth, but colours and places have to stay. */
+    @Test
+    fun cleaningKeepsThePicture() {
+        val plain = tiles(frame(make(VideoEdit(sound = false))))
+        val began = System.currentTimeMillis()
+        val out = runBlocking { VideoMaker.make(app, source, VideoEdit(sound = false), grain = 5f) {} }
+        Log.i("VideoMakerTest", "cleaned in ${System.currentTimeMillis() - began} ms")
+        val off = tiles(frame(out)).zip(plain).maxOf { (got, was) -> maxOf(abs(got.first - was.first), abs(got.second - was.second), abs(got.third - was.third)) }
+        assertTrue("off by $off", off < 0.03f)
+        assertTrue(VideoGrain.looksRight(app, source, Uri.fromFile(out), 0, videoFacts(app, source).durationMs))
+        out.delete()
+    }
 }
