@@ -129,6 +129,11 @@ Older screens that don't match yet. Fix them when you work on them, and don't co
 
 Off-palette colours, icons from another set, text under 11, "coming soon" buttons and vendor names are gone, and `NothingPretendsTest` fails if one comes back.
 
+## The camera
+
+- The preview is exactly 9 by 16 and shows exactly what is kept. Photos, videos and the preview share one `ViewPort` in `CameraQuality.bind`. Never stretch the preview to fill a taller screen: Void goes under it.
+- Dim photos use the phone's own night mode if it shares one, and `NightMerge` if it doesn't. Grain goes, colours and skin tones stay as they were.
+
 ## The editor
 
 - Always Void. The video sits in the middle with 18 corners, tools along the bottom, one panel open at a time.

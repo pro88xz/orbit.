@@ -19,7 +19,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -31,7 +34,6 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
@@ -59,6 +61,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Range
+import androidx.camera.extensions.ExtensionsManager
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.Image
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -205,6 +209,9 @@ internal fun canSaveToGallery(context: Context): Boolean = Build.VERSION.SDK_INT
 /** Recording saves into the gallery as it goes, so it needs both. */
 private fun canFilm(context: Context): Boolean = hasPermission(context, Manifest.permission.CAMERA) && canSaveToGallery(context)
 
+/** Finishes a photo even if its maker leaves the camera while it is being put together. */
+private val PhotoWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
 private data class RecordedClip(val uri: Uri, val durationMs: Long)
 
 /** Asks for camera access; until it's granted, the gallery picker is still available. */
@@ -292,10 +299,12 @@ private fun CameraCapture(state: OrbitState) {
     var gridOn by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var zoomRange by remember { mutableStateOf(1f..1f) }
-    var exposureIndex by remember { mutableIntStateOf(0) }
     var photoTick by remember { mutableIntStateOf(0) }
-    var exposureRange by remember { mutableStateOf(0..0) }
-    var showBrightness by remember { mutableStateOf(false) }
+    val light = remember { SceneLight() }
+    // The phone's own night mode for this lens, once we know it has one.
+    var nightMode by remember(lens) { mutableStateOf<ExtensionsManager?>(null) }
+    // What the camera is doing for a dim photo: nothing, taking the shots, or putting them together.
+    var photoStep by remember { mutableStateOf<String?>(null) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     val holder = remember { arrayOfNulls<Recording>(1) }
     val countdownJob = remember { arrayOfNulls<Job>(1) }
@@ -305,7 +314,7 @@ private fun CameraCapture(state: OrbitState) {
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            // TextureView-based, so the rounded corners clip the preview.
+            // TextureView-based, so controls and shading draw over it properly.
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
@@ -330,25 +339,33 @@ private fun CameraCapture(state: OrbitState) {
             clipsRef[0].forEach { deleteCapturedClip(context, it.uri) }
         }
     }
-    DisposableEffect(lens, isPhoto, videoCapture) {
+    // Stays as it is while a photo is being taken, because changing it restarts the camera.
+    val nightOn = remember { booleanArrayOf(false) }
+    if (photoStep == null || !isPhoto || nightMode == null) nightOn[0] = isPhoto && !flashOn && light.dim && nightMode != null
+    val useNight = nightOn[0]
+    LaunchedEffect(lens) { light.reset() }
+    DisposableEffect(lens, isPhoto, videoCapture, useNight) {
         var provider: ProcessCameraProvider? = null
+        var gone = false
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
-            if (owner != null) {
-                val p = future.get()
+            if (owner != null && !gone) {
+                val p = runCatching { future.get() }.getOrNull()
                 provider = p
-                val preview = Preview.Builder().setTargetFrameRate(Range(15, 30)).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                val selector = CameraSelector.Builder().requireLensFacing(lens).build()
-                runCatching {
-                    p.unbindAll()
-                    camera = if (isPhoto) p.bindToLifecycle(owner, selector, preview, imageCapture)
-                    else p.bindToLifecycle(owner, selector, preview, videoCapture)
-                }.onFailure {
-                    Notice.show("Couldn't start the camera")
+                val output = if (isPhoto) imageCapture else videoCapture
+                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }) }.onFailure {
+                    // A night mode that won't start is dropped, which starts the camera again without it.
+                    if (useNight) nightMode = null else Notice.show("Couldn't start the camera")
                 }
             }
         }, ContextCompat.getMainExecutor(context))
-        onDispose { provider?.unbindAll() }
+        onDispose {
+            gone = true
+            provider?.unbindAll()
+        }
+    }
+    LaunchedEffect(lens, isPhoto) {
+        if (isPhoto) nightMode = CameraQuality.nightMode(context, lens)
     }
     // A fresh camera binding starts at 1x and default brightness; read what this lens supports.
     LaunchedEffect(camera) {
@@ -356,21 +373,16 @@ private fun CameraCapture(state: OrbitState) {
         val zs = info?.zoomState?.value
         zoomRange = (zs?.minZoomRatio ?: 1f)..(zs?.maxZoomRatio ?: 1f)
         zoomRatio = zs?.zoomRatio ?: 1f
-        val ex = info?.exposureState
-        exposureRange = if (ex != null && ex.isExposureCompensationSupported) {
-            ex.exposureCompensationRange.lower..ex.exposureCompensationRange.upper
-        } else 0..0
-        // Start about +0.8 EV brighter: CameraX previews run darker than the stock camera in dim rooms.
-        val step = ex?.exposureCompensationStep?.toFloat() ?: 0f
-        val lift = if (exposureRange.endInclusive > 0 && step > 0f) (0.8f / step + 0.5f).toInt().coerceIn(0, exposureRange.endInclusive) else 0
-        exposureIndex = lift
-        if (lift != 0) camera?.cameraControl?.setExposureCompensationIndex(lift)
-        showBrightness = false
+    }
+    // Not while recording: the picture would jump.
+    LaunchedEffect(camera, light.dim, recording) {
+        if (!recording) camera?.let { CameraQuality.setBrightness(it, light.dim) }
     }
     LaunchedEffect(flashOn, camera, isPhoto) {
         imageCapture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         // Video uses the torch; photos use the flash.
         camera?.cameraControl?.enableTorch(flashOn && !isPhoto)
+        if (!isPhoto) camera?.let { CameraQuality.setLowLightBoost(it, !flashOn) }
     }
     LaunchedEffect(focusPoint) {
         if (focusPoint != null) {
@@ -398,20 +410,40 @@ private fun CameraCapture(state: OrbitState) {
     }
 
     fun takePhoto() {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, stamp())
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Orbit")
+        if (photoStep != null) return
+        // Dim, and no night mode to lean on: take several and let Orbit put them together.
+        if (light.dim && !flashOn && !useNight && CameraQuality.canMerge(context)) {
+            val app = context.applicationContext
+            photoStep = "Hold still"
+            PhotoWork.launch {
+                val saved = try {
+                    val shots = CameraQuality.takeShots(app, imageCapture)
+                    photoStep = "Finishing your photo"
+                    CameraQuality.finish(app, shots, stamp()) != null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                } finally {
+                    photoStep = null
+                }
+                if (saved) photoTick++
+                Notice.show(if (saved) "Photo saved to your gallery (Pictures/Orbit)" else "Couldn't take the photo")
+            }
+            return
         }
         val options = ImageCapture.OutputFileOptions.Builder(
-            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, CameraQuality.photoValues(stamp())
         ).build()
+        photoStep = if (useNight) "Hold still" else ""
         imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                photoStep = null
                 photoTick++
                 Notice.show("Photo saved to your gallery (Pictures/Orbit)")
             }
             override fun onError(exception: ImageCaptureException) {
+                photoStep = null
                 Notice.show("Couldn't take the photo")
             }
         })
@@ -544,30 +576,33 @@ private fun CameraCapture(state: OrbitState) {
     }
 
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        AndroidView({ previewView }, Modifier.fillMaxSize())
-        // Tap to focus, pinch to zoom.
-        Box(
-            Modifier.fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures(onTap = { focusAt(it) }) }
-                .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
-        )
-        if (gridOn) Canvas(Modifier.fillMaxSize()) {
-            val line = OrbitBone.copy(alpha = .35f)
-            for (i in 1..2) {
-                drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
-                drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
-            }
-        }
-        focusPoint?.let { p ->
-            Canvas(Modifier.fillMaxSize()) {
-                val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
-                for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-                    val corner = Offset(p.x + sx * half, p.y + sy * half)
-                    drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
-                    drawLine(c, corner, Offset(corner.x, corner.y - sy * len), w)
+        // Exactly the area that is saved, never more or less. Taller screens leave Void under it for the controls.
+        Box(Modifier.align(Alignment.TopCenter).aspectRatio(CAMERA_ASPECT)) {
+            AndroidView({ previewView }, Modifier.fillMaxSize())
+            // Tap to focus, pinch to zoom.
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(Unit) { detectTapGestures(onTap = { focusAt(it) }) }
+                    .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) setZoom(zoomRatio * zoom) } }
+            )
+            if (gridOn) Canvas(Modifier.fillMaxSize()) {
+                val line = OrbitBone.copy(alpha = .35f)
+                for (i in 1..2) {
+                    drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
+                    drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
                 }
-                drawCircle(c, 11.dp.toPx(), p, style = Stroke(w))
-                drawCircle(c, 2.dp.toPx(), p)
+            }
+            focusPoint?.let { p ->
+                Canvas(Modifier.fillMaxSize()) {
+                    val half = 36.dp.toPx(); val len = 14.dp.toPx(); val w = 1.5.dp.toPx(); val c = OrbitBone
+                    for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                        val corner = Offset(p.x + sx * half, p.y + sy * half)
+                        drawLine(c, corner, Offset(corner.x - sx * len, corner.y), w)
+                        drawLine(c, corner, Offset(corner.x, corner.y - sy * len), w)
+                    }
+                    drawCircle(c, 11.dp.toPx(), p, style = Stroke(w))
+                    drawCircle(c, 2.dp.toPx(), p)
+                }
             }
         }
         // Shade the top (logo, buttons) and fade the bottom into black for the controls.
@@ -583,6 +618,12 @@ private fun CameraCapture(state: OrbitState) {
             "$countdown", color = OrbitBone, fontSize = 96.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.Center)
         )
+        photoStep?.takeIf { it.isNotEmpty() && isPhoto }?.let {
+            Text(
+                it, color = OrbitBone, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(OrbitVoid.copy(alpha = .72f)).padding(horizontal = 18.dp, vertical = 10.dp)
+            )
+        }
         val fraction = if (mode.limitMs > 0) (sessionMs.toFloat() / mode.limitMs).coerceIn(0f, 1f) else 0f
         // Header: close and flash at rest. While a recording is in progress, only the timer and flash stay.
         Row(
