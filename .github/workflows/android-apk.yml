@@ -82,7 +82,8 @@ jobs:
           ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
         run: |
           set +e
-          gradle :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          # Shown at the end of Settings, so people can tell which build they have.
+          gradle :app:assembleRelease --stacktrace -Porbit.build="build ${{ github.run_number }}, $(date -u +'%-d %B %Y')" 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ $rc -ne 0 ]; then
             msg=$(grep -E '^e: |What went wrong|error:|Could not' -A2 build.log | head -14 | cut -c1-260 | sed 's/%/%25/g' | paste -sd'~' -)

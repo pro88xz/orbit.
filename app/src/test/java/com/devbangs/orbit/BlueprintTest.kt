@@ -47,7 +47,7 @@ class BlueprintTest {
     fun sizesSitOnTheGrid() {
         val grid = ButtonSize.entries.flatMap { listOf(it.height, it.side, it.icon, it.gap) } +
             listOf(OrbitPhoto.inline, OrbitPhoto.small, OrbitPhoto.row, OrbitPhoto.large, OrbitPhoto.profile, OrbitIcon.small, OrbitIcon.button, OrbitIcon.bar, OrbitIcon.feed) +
-            listOf(OrbitFrame.topBar, OrbitFrame.wordmark, OrbitFrame.tab, OrbitFrame.tabMark, OrbitFrame.field, OrbitFrame.railNarrow, OrbitFrame.railWide, OrbitFrame.feedActions, OrbitFrame.feedAction)
+            listOf(OrbitFrame.topBar, OrbitFrame.wordmark, OrbitFrame.wordmarkInLine, OrbitFrame.tab, OrbitFrame.tabMark, OrbitFrame.field, OrbitFrame.railNarrow, OrbitFrame.railWide, OrbitFrame.feedActions, OrbitFrame.feedAction)
         grid.forEach { assertEquals("$it", 0f, it.value % 4f, 0f) }
         OrbitText.run { listOf(display, title, section, name, body, label, meta, micro, countdown) }.forEach { assertEquals(0f, it.lineHeight.value % 4f, 0f); assertTrue(it.fontSize.value >= 11f) }
         assertTrue(ButtonSize.Large.height >= OrbitSpace.touch)

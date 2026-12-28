@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -291,7 +292,8 @@ internal fun ProfileScreen(state: OrbitState) {
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns),
-        modifier = Modifier.fillMaxSize().scrollMark(gridState),
+        // Behind Edit profile there is nothing to see, and so nothing to read out to somebody who listens to the screen.
+        modifier = Modifier.fillMaxSize().scrollMark(gridState).then(if (state.editingProfile) Modifier.clearAndSetSemantics {} else Modifier),
         contentPadding = PaddingValues(bottom = OrbitSpace.md),
         horizontalArrangement = Arrangement.spacedBy(OrbitFrame.gridGap),
         verticalArrangement = Arrangement.spacedBy(OrbitFrame.gridGap)
@@ -310,7 +312,8 @@ internal fun ProfileScreen(state: OrbitState) {
                     turned = { if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset * 0.08f else 0f },
                     onPlay = { state.play(it, mine) }, onNew = { state.createOpen = true },
                     onPhoto = { pick("avatar") }, onAddBio = { state.editingProfile = true },
-                    left = { OrbitIconButton(Ph.ImageBold, if (cover.isBlank()) "Add a cover" else "Change cover", style = disc) { pick("cover") } },
+                    // The cover is changed in Edit profile, with everything else about the profile.
+                    left = {},
                     right = {
                         OrbitIconButton(Ph.UserPlusBold, "Add people", style = disc) { state.searchOpen = true }
                         OrbitIconButton(Ph.DotsThreeBold, "Settings", style = disc) { state.settingsOpen = true }
@@ -556,7 +559,7 @@ internal fun VideoTile(post: FeedPost, pinned: Boolean, onLongClick: (() -> Unit
         }
         // The lead of a block has room to say what it is.
         if (lead && post.description.isNotBlank()) Text(
-            post.description, color = OrbitBone, style = OrbitText.label.copy(shadow = OverVideoShadow), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            post.description, color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = OrbitSpace.xs, end = OrbitSpace.xs, bottom = 28.dp)
         )
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

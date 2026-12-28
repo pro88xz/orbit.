@@ -24,8 +24,8 @@ class NothingPretendsTest {
     @Test
     fun everySwitchInSettingsIsReadSomewhereElse() {
         Comfort.entries.forEach { option ->
-            val readers = sources.filterKeys { it != "Settings.kt" && it != "Comfort.kt" }.filterValues { "Comfort.${option.name}.on" in it }.keys +
-                if (option == Comfort.DataSaver) sources.filterKeys { it != "Settings.kt" && it != "Comfort.kt" }.filterValues { "Comfort.savingData(" in it }.keys else emptySet()
+            val readers = sources.filterKeys { it != "Settings.kt" && it != "SettingsPages.kt" && it != "Comfort.kt" }.filterValues { "Comfort.${option.name}.on" in it }.keys +
+                if (option == Comfort.DataSaver) sources.filterKeys { it != "Settings.kt" && it != "SettingsPages.kt" && it != "Comfort.kt" }.filterValues { "Comfort.savingData(" in it }.keys else emptySet()
             assertTrue("${option.name} is a switch that does nothing", readers.isNotEmpty())
         }
         nowhere("Settings that save outside Comfort are easy to forget to read", Regex("\"setting_"), setOf("Comfort.kt"))

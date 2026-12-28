@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
@@ -167,61 +168,43 @@ internal fun BlockedAccountsScreen(state: OrbitState, onBack: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     val blocked = remember(tick) { SafetyStore.blocked(context).sorted() }
     val muted = remember(tick) { SafetyStore.muted(context).sorted() }
-    val card = c.ink.copy(alpha = OrbitAlpha.wash)
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier.align(Alignment.CenterStart).size(48.dp).noRippleClickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Ph.ArrowLeftBold, "Back", tint = c.ink, modifier = Modifier.size(24.dp))
-            }
-            Text("Blocked accounts", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-        }
+        OrbitTopBar("Blocked and muted", onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-            Text(
-                "Blocks follow your account to every phone. Mutes stay on this one.",
-                color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-            )
-            if (blocked.isEmpty() && muted.isEmpty()) {
-                EmptyState("No blocked accounts", "People you block or mute appear here so you can reverse it.")
-            } else {
-                Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(OrbitRadius.input)).background(card)
-                ) {
-                    blocked.forEach { handle ->
-                        SafetyRow(handle, "Blocked") {
-                            SafetySync.setBlocked(context, state, handle, false)
-                            Notice.show("Unblocked @$handle")
-                            tick++
-                        }
-                    }
-                    muted.forEach { handle ->
-                        SafetyRow(handle, "Muted") {
-                            SafetyStore.unmute(context, handle)
-                            Notice.show("Unmuted @$handle")
-                            tick++
-                        }
-                    }
-                }
-            }
+            BlockedParts(blocked, muted, onUnblock = { handle ->
+                SafetySync.setBlocked(context, state, handle, false)
+                Notice.show("Unblocked @$handle")
+                tick++
+            }, onUnmute = { handle ->
+                SafetyStore.unmute(context, handle)
+                Notice.show("Unmuted @$handle")
+                tick++
+            })
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun SafetyRow(handle: String, status: String, onUndo: () -> Unit) {
-    val c = OrbitTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("@$handle", color = c.ink, fontSize = OrbitType.name, fontWeight = FontWeight.Medium)
-            Text(status, color = c.muted, fontSize = OrbitType.label)
+internal fun BlockedParts(blocked: List<String>, muted: List<String>, onUnblock: (String) -> Unit, onUnmute: (String) -> Unit) {
+    @Composable fun people(list: List<String>, nobody: String, undo: String, onUndo: (String) -> Unit) {
+        val c = OrbitTheme.colors
+        if (list.isEmpty()) Text(nobody, color = c.muted, style = OrbitText.body, modifier = Modifier.padding(OrbitSpace.md))
+        list.forEach { handle ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(OrbitPhoto.small).clip(CircleShape).background(c.ink), contentAlignment = Alignment.Center) {
+                    Text(handle.take(1).uppercase(), color = c.bg, style = OrbitText.name)
+                    AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
+                }
+                Text("@$handle", color = c.ink, style = OrbitText.name, modifier = Modifier.weight(1f).padding(horizontal = OrbitSpace.sm))
+                OrbitButton(undo, role = ButtonRole.Quiet, size = ButtonSize.Small) { onUndo(handle) }
+            }
         }
-        Text("Undo", color = c.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = onUndo).padding(8.dp))
+    }
+    SettingsPart("Blocked", "You can't see, follow, message or comment on each other, and they aren't told. It follows your account to every phone.") {
+        people(blocked, "Nobody. To block someone, open their profile and tap the three dots.", "Unblock", onUnblock)
+    }
+    SettingsPart("Muted", "You don't see their videos. They can still see yours and write to you. It stays on this phone.") {
+        people(muted, "Nobody. To mute someone, tap the three dots on one of their videos.", "Unmute", onUnmute)
     }
 }

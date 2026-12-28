@@ -20,7 +20,7 @@ abstract class HandsOn(private val name: String) {
     protected val prefs = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
     private var activity: MainActivity? = null
 
-    private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
+    private fun all(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> = if (node == null || !node.refresh()) emptyList() else listOf(node) + (0 until node.childCount).flatMap { all(node.getChild(it)) }
     // A dialog is a window of its own.
     protected fun screen(): List<AccessibilityNodeInfo> {
         // Android's copy of the screen can be older than the screen. A tap by it once pressed the button that had moved there.

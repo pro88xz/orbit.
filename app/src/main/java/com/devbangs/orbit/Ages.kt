@@ -51,7 +51,7 @@ import java.util.Calendar
 
 internal const val MIN_AGE = 13
 internal const val GROWN_UP = 18
-/** Goes up when the terms or the community rules change in a way people have to agree to again. */
+/** Goes up when the terms or the community guidelines change in a way people have to agree to again. */
 internal const val RULES_VERSION = 1
 
 /** A day in a calendar. Not java.time, which Android 7 doesn't have. */
@@ -394,13 +394,15 @@ internal fun FixBirthdayPage(
 ) {
     val c = OrbitTheme.colors
     TrustPage("Correct your date of birth", onBack) {
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) {
             Text("If the right date makes you older, a person at Orbit checks it first. They see your ages, not the dates.", color = c.muted, fontSize = OrbitType.body, lineHeight = 21.sp)
             BirthdayFields(day, month, year, onDay, onMonth, onYear) {}
-            Text("What went wrong?", color = c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold)
-            TrustField(why, "For example: I typed the wrong year", 500, lines = 3, onValue = onWhy)
-            problem?.let { Text(it, color = c.clay, fontSize = OrbitType.body) }
-            TrustButton(if (busy) "Sending" else "Send", Modifier.fillMaxWidth(), enabled = !busy && year.length == 4, onClick = onSend)
+            AnswerArea {
+                Text("What went wrong?", color = c.ink, style = OrbitText.label)
+                TrustField(why, "For example: I typed the wrong year", 500, lines = 3, onValue = onWhy)
+                problem?.let { Text(it, color = c.clay, style = OrbitText.body) }
+                TrustButton(if (busy) "Sending" else "Send", Modifier.fillMaxWidth(), enabled = !busy && year.length == 4, onClick = onSend)
+            }
         }
     }
 }

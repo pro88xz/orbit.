@@ -48,6 +48,8 @@ internal fun InboxScreen(state: OrbitState) {
     var query by remember { mutableStateOf("") }
     var notices by remember { mutableStateOf(InboxCache.notices.orEmpty()) }
     var threads by remember { mutableStateOf(InboxCache.threads.orEmpty()) }
+    /** The conversations have been asked for, from the server or this phone. Until then, not finding one means nothing. */
+    var threadsRead by remember { mutableStateOf(InboxCache.threads != null) }
     var videos by remember { mutableStateOf<Map<String, FeedPost>>(emptyMap()) }
     var requests by remember { mutableStateOf<List<SocialPerson>>(emptyList()) }
     var requestsOpen by remember { mutableStateOf(false) }
@@ -69,6 +71,7 @@ internal fun InboxScreen(state: OrbitState) {
         if (nextNotices != null) notices = InboxLogic.activity(nextNotices, nextFollowers ?: notices.filter { it.id.startsWith("follow-") })
             .filter { !SafetyStore.isBlocked(context, it.actorHandle) }
         if (nextThreads != null) threads = nextThreads.filter { !SafetyStore.isBlocked(context, it.otherHandle) }
+        threadsRead = true
         InboxCache.keep(me, notices.takeIf { nextNotices != null }, threads.takeIf { nextThreads != null })
         loading = false
         val missing = notices.mapNotNull { it.postId }.toSet() - videos.keys
@@ -88,7 +91,7 @@ internal fun InboxScreen(state: OrbitState) {
     LaunchedEffect(open) {
         state.inboxChatOpen = open != null
     }
-    LaunchedEffect(state.pendingChatHandle, threads) {
+    LaunchedEffect(state.pendingChatHandle, threads, threadsRead) {
         val handle = state.pendingChatHandle ?: return@LaunchedEffect
         if (SafetyStore.isBlocked(context, handle)) {
             Notice.show("Unblock @$handle to send a message")
@@ -102,6 +105,7 @@ internal fun InboxScreen(state: OrbitState) {
             state.pendingChatHandle = null
             return@LaunchedEffect
         }
+        if (!threadsRead) return@LaunchedEffect
         val otherId = SupabaseApi.lookupUserId(handle, context)
         if (otherId.isNullOrBlank()) {
             Notice.show("Couldn't find that account")
