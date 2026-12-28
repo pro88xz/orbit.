@@ -379,7 +379,7 @@ internal object NightMerge {
         }
         if (all == 0 || n < all * 0.25) return
         val grey = (r + g + b) / 3f
-        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.75f).coerceIn(0.92f, 1.08f)
+        fun fix(c: Long) = (1 + (grey / maxOf(1L, c) - 1) * 0.6f).coerceIn(0.92f, 1.08f)
         val table = listOf(fix(r), fix(g), fix(b)).map { k -> IntArray(256) { byte(it * k) } }
         val row = 4096
         rows((p.size + row - 1) / row) { y ->
