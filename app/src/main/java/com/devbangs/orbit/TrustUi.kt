@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -140,6 +141,7 @@ internal fun ReportSteps(
     onReason: (ReportReason?) -> Unit, onDetails: (String) -> Unit, onSend: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit
 ) {
     val c = OrbitTheme.colors
+    val context = LocalContext.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(OrbitSpace.gutter)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (reason != null && !sent) {
@@ -178,6 +180,10 @@ internal fun ReportSteps(
                 TrustField(details, "Anything that helps us understand? Optional", 500, lines = 3, onValue = onDetails)
                 Spacer(Modifier.height(OrbitSpace.md))
                 TrustButton(if (sending) "Sending" else "Send report", Modifier.fillMaxWidth(), enabled = !sending, onClick = onSend)
+                if (reason == ReportReason.MinorSafety) {
+                    Spacer(Modifier.height(OrbitSpace.xs))
+                    OrbitButton("How Orbit protects young people", Modifier.fillMaxWidth(), ButtonRole.Plain, icon = Ph.ArrowSquareOutBold) { OrbitWeb.open(context, OrbitWeb.CHILD_SAFETY) }
+                }
             }
         }
     }
@@ -292,12 +298,21 @@ internal fun StandingScreen(onOpenVideo: (String) -> Unit, onBack: () -> Unit) {
 
 @Composable
 internal fun StandingPage(items: List<Penalty>?, failed: Boolean, onRetry: () -> Unit, onOpenVideo: (String) -> Unit, onAppeal: (Penalty, String) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
     val c = OrbitTheme.colors
     TrustPage("Account standing", onBack) {
         when {
             items == null && failed -> CenteredState { ErrorState("Couldn't load this", "Check your connection and try again.", onRetry = onRetry) }
             items == null -> SkeletonList("Loading account standing")
-            items.isEmpty() -> EmptyState("All good", "Nothing has been removed and there are no warnings. If that ever changes, you'll see the exact reason here and can ask a person to look again.")
+            items.isEmpty() -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = OrbitSpace.xxl)) {
+                EmptyState("All good", "Nothing of yours has been removed and there are no warnings.", icon = Ph.CheckBold)
+                SettingsPart("If that ever changes") {
+                    FactRow(Ph.FileTextBold, "You see it here", "Which rule it was, the reason, and until when if something is paused."); Line()
+                    FactRow(Ph.ScalesBold, "You can ask again", "A person looks once more. We aim to answer within 48 hours."); Line()
+                    FactRow(Ph.UserBold, "Only you know", "Nobody else on Orbit sees your standing.")
+                }
+                SettingsPart("Good to know") { GoRow("Community guidelines", "What is welcome on Orbit and what isn't", Ph.UsersThreeBold, web = true) { OrbitWeb.open(context, OrbitWeb.GUIDELINES) } }
+            }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 items(items, key = { it.id }) { p ->
                     var writing by remember(p.id) { mutableStateOf(false) }
@@ -549,6 +564,7 @@ internal fun DeleteAccountPage(handle: String, typed: String, busy: Boolean, pro
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) {
             Text("This removes everything, for good", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
             Text("There is no waiting period and nobody at Orbit can bring it back.", color = c.muted, fontSize = OrbitType.body)
+            LocalContext.current.let { web -> Text("How deleting works", color = c.ink, style = OrbitText.name.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), modifier = Modifier.heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.Button, onClickLabel = "Opens the web page") { OrbitWeb.open(web, OrbitWeb.DELETION) }.wrapContentHeight()) }
             TrustCard {
                 listOf(
                     "Your profile, photo and username", "Every video you posted, and its comments", "Your comments, likes and saves",

@@ -776,7 +776,6 @@ private fun OrbitApp() {
         }
     }
     // Over everything, because people read these before they have an account too.
-    Legal.open?.let { doc -> OrbitTheme(if (signedIn && !Ages.asking) themedDark else true) { LegalScreen(doc) { Legal.open = null } } }
 }
 
 /** The screen behind each route. */
