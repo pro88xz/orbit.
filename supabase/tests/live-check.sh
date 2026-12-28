@@ -31,6 +31,24 @@ n=$(curl -s -X POST "$SUPABASE_URL/storage/v1/object/list/videos" "${PUB[@]}" -H
 is "$n" 0 "a stranger cannot list video files"
 is "$(status "$SUPABASE_URL/rest/v1/live_streams?select=id&limit=1" "${PUB[@]}")" 200 "Live can still be read"
 
+# Live, all the way through on the real project. Nobody is in the streaming room, which it is happy to say.
+rest() { as "$1" "${@:3}" "$SUPABASE_URL/rest/v1/$2"; }
+clock() { curl -fsS "$SUPABASE_URL/rest/v1/live_clock?stream_id=eq.$1&select=seq,sent_seq,closing" "${ADMIN[@]}" | jq -r '.[0] | "\(.seq) \(.sent_seq) \(.closing)"'; }
+room=$(rest "$TA" live_streams -X POST -H "Prefer: return=representation" -d "{\"host_id\":\"$IA\",\"host_handle\":\"x\",\"room_name\":\"ci-$N\",\"title\":\"Automatic check\",\"visibility\":\"followers\"}" | jq -er '.[0].id')
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\",\"p_on_air\":true,\"p_present\":0}" | jq -r .room.stream.host_handle)" "$A" "a host sees their live in one call"
+c=$(status -X POST "$SUPABASE_URL/rest/v1/rpc/live_sync" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\"}")
+is "$([ "$c" -ge 400 ] && echo no)" no "a live for followers is shut to a stranger"
+rpc "$TA" live_say "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"automatic check\"}" >/dev/null
+for _ in $(seq 30); do [ "$(clock "$room")" = "1 1 false" ] && break; sleep 1; done
+health=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/live_health" "${ADMIN[@]}" -d '{}'); echo "::notice title=Live::$health, delivered: $(clock "$room")"
+is "$(clock "$room")" "1 1 false" "a comment is handed to the streaming service by itself"
+is "$(jq -r .key <<<"$health")" true "and signed"
+if [ "$(jq -r .timer <<<"$health")" = true ]; then
+  curl -fsS -o /dev/null -X PATCH "$SUPABASE_URL/rest/v1/live_streams?id=eq.$room" "${ADMIN[@]}" -d "{\"host_seen_at\":\"$(date -u -d '3 minutes ago' +%FT%TZ)\"}"
+  for _ in $(seq 75); do end=$(curl -fsS "$SUPABASE_URL/rest/v1/live_streams?id=eq.$room&select=end_reason" "${ADMIN[@]}" | jq -r '.[0].end_reason'); [ "$end" = quiet ] && break; sleep 1; done
+  is "$end" quiet "a live whose host has gone is closed within a minute of being due"
+else echo "::warning title=No timer::Dead lives close when someone looks at them, not by themselves."; fi
+
 ffmpeg -v error -y -f lavfi -i testsrc=size=720x1280:rate=24:duration=1 -pix_fmt yuv420p /tmp/v.mp4
 # First the way every app version already posts: a public video, with no word about folders.
 curl -fsS -o /dev/null -X POST "$SUPABASE_URL/storage/v1/object/videos/uploads/$IA/open.mp4" "${PUB[@]}" -H "Authorization: Bearer $TA" -H "Content-Type: video/mp4" --data-binary @/tmp/v.mp4

@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 
@@ -1362,12 +1363,16 @@ private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
 @Composable
 private fun LivePresenceTicker(state: OrbitState) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        while (true) {
-            runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()?.let { state.liveCatalog = it }
-            // Finishes ending a live that a crash or a lost signal left open.
-            if (state.liveRoom == null && !state.liveStudioOpen) runCatching { LiveHosting.endLeftover(context) }
-            kotlinx.coroutines.delay(5000)
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        // Not while Orbit is in the background, and rarely inside a live, where the list only feeds the next swipe.
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()?.let { state.liveCatalog = it }
+                // Finishes ending a live that a crash or a lost signal left open.
+                if (state.liveRoom == null && !state.liveStudioOpen) runCatching { LiveHosting.endLeftover(context) }
+                kotlinx.coroutines.delay(if (state.liveRoom != null) 30_000 else 15_000)
+            }
         }
     }
 }

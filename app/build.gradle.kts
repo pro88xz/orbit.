@@ -49,7 +49,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Orbit is in English. Its libraries bring their words in 80 more languages.
         resourceConfigurations += "en"
-        buildConfigField("String", "SUPABASE_URL", "\"https://yfdofrwksaimftitgzkb.supabase.co\"")
+        // -Porbit.server points a debug build at the services on this computer, for LiveOnDeviceTest. Never a release.
+        val server = project.findProperty("orbit.server")?.toString()?.takeIf { gradle.startParameter.taskNames.none(::isReleasePackagingTask) }
+        buildConfigField("String", "SUPABASE_URL", "\"${server ?: "https://yfdofrwksaimftitgzkb.supabase.co"}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_3ybPQc9t92-aZ62AX3x9FQ_keEme1TP\"")
         // The "Web application" OAuth client ID from Google Cloud. A public identifier, not a secret.
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"968113140337-8l8hh9sgmnj5od6lahm2umlt6m7085qc.apps.googleusercontent.com\"")
@@ -84,6 +86,9 @@ android {
 
     // People download Orbit as a file, often on mobile data. Packing the native libraries takes 13 MB off it.
     packaging { jniLibs { useLegacyPackaging = true } }
+
+    // Services on this computer have no certificate.
+    if (project.hasProperty("orbit.server")) sourceSets.getByName("debug").manifest.srcFile("src/androidTest/LocalServerManifest.xml")
 
     buildFeatures {
         compose = true
@@ -143,6 +148,8 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // Runs hours of a live in a moment, to count what a phone asks for.
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.json:json:20240303")

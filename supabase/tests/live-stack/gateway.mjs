@@ -1,0 +1,34 @@
+// One address for everything, the way the real project has: tables and functions of the database, sign-in, and Edge Functions.
+import http from "node:http";
+import pg from "pg";
+
+const { PORT, REST, FUNCTIONS, DB } = process.env;
+const to = { rest: REST, ...JSON.parse(FUNCTIONS) };
+/** Requests for each person. */
+const stats = {};
+const claimsOf = (req) => { try { return JSON.parse(Buffer.from(req.headers.authorization.split(".")[1], "base64url")); } catch { return {}; } };
+
+http.createServer((req, res) => {
+  const [, area, , ...path] = req.url.split("/");
+  if (req.url === "/stats") return res.end(JSON.stringify(stats));
+  if (area === "auth") {
+    const claims = claimsOf(req);
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({ id: claims.sub, aud: "authenticated", role: "authenticated" }));
+  }
+  const who = claimsOf(req).sub; if (who) stats[who] = (stats[who] ?? 0) + 1;
+  const target = area === "rest" ? `${to.rest}/${path.join("/")}` : `${to[path[0]]}/`;
+  const headers = { ...req.headers }; delete headers.host;
+  const out = http.request(target, { method: req.method, headers }, (back) => { res.writeHead(back.statusCode, back.headers); back.pipe(res); });
+  out.on("error", () => { res.statusCode = 503; res.end("{}"); });
+  req.pipe(out);
+}).listen(+PORT);
+
+const db = new pg.Client(DB);
+await db.connect();
+db.on("notification", (n) => {
+  const { url, body } = JSON.parse(n.payload);
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+});
+await db.query("listen net");
+console.log("ready");

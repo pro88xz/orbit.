@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -139,6 +138,9 @@ private fun LiveRoomPage(
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var voted by remember(stream.id) { mutableStateOf(emptySet<String>()) }
     val banned = remember(stream.id) { mutableSetOf<String>() }
+    val follower = remember(stream.id) { LiveFollower(stream.id, ask = { LiveRepository.catchUp(context, stream.id, it) }) }
+    /** The comment that didn't get an answer, and its id. Sending the same words again must not say them twice. */
+    var unsent by remember(stream.id) { mutableStateOf<Pair<String, String>?>(null) }
     var mySeat by remember(stream.id) { mutableStateOf<LiveGuestStatus?>(null) }
     var hostAway by remember(stream.id) { mutableStateOf(false) }
     var ending by remember(stream.id) { mutableStateOf(false) }
@@ -289,75 +291,40 @@ private fun LiveRoomPage(
         }
     }
 
-    // Chat moves fast, everything else can wait a little.
-    LaunchedEffect(active, stream.id) {
-        while (active && !ui.ended && !ui.banned) {
-            val messages = LiveRepository.fetchMessages(context, stream.id)
-            if (messages.isNotEmpty()) ui = ui.copy(messages = LiveLogic.mergeMessages(ui.messages, messages))
-            delay(1500)
-        }
-    }
-    LaunchedEffect(active, stream.id) {
-        var round = 0
-        while (active && !ui.ended && !ui.banned) {
-            try {
-                val fresh = LiveRepository.fetchStream(context, stream.id)
-                if (fresh != null) {
-                    ui = LiveLogic.reduce(ui, LiveRoomEvent.Stream(fresh))
-                    peak = maxOf(peak, fresh.viewerCount, fresh.peakViewers)
-                    sparkCount = maxOf(sparkCount, fresh.totalReactions)
-                    if (!fresh.live && !ending) {
-                        if (asHost) LiveHosting.clear(context, stream.id)
-                        finish(fresh)
-                        break
-                    }
-                }
-                if (signedIn) {
-                    LiveRepository.fetchGuests(context, stream.id)?.let { guests ->
-                        ui = LiveLogic.reduce(ui, LiveRoomEvent.Guests(guests))
-                        if (!asHost) {
-                            val seat = guests.firstOrNull { it.userId == me }?.status
-                            // Being let on stage turns on a camera, so it always needs a yes from the person first.
-                            if (seat == LiveGuestStatus.Approved && mySeat != seat && ui.role == LiveRole.Viewer) panel = LivePanel.Invite
-                            if (seat != LiveGuestStatus.Approved && ui.role == LiveRole.Cohost) {
-                                ui = ui.copy(role = LiveRole.Viewer)
-                                Notice.show("You left the stage")
-                            }
-                            mySeat = seat
-                        }
-                    }
-                    if (!asHost && round % 4 == 0 && LiveRepository.isBanned(context, stream.id)) {
-                        ui = LiveLogic.reduce(ui, LiveRoomEvent.Banned)
-                        engine.disconnect()
-                        break
-                    }
-                }
-                val poll = LiveRepository.fetchActivePoll(context, stream.id)
-                val votes = poll?.let { LiveRepository.fetchVotes(context, it.id) }.orEmpty()
-                ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(poll, votes, votes.firstOrNull { it.userId == me }?.optionIndex))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-            }
-            round++
-            delay(2500)
-        }
-    }
-
     val approved = LiveLogic.approvedGuests(ui.guests)
     val audience = LiveLogic.audience(engineState.present, approved.mapTo(HashSet()) { it.userId })
     val viewers = if (asHost && connected) audience else current.viewerCount
-    if (asHost) {
-        val latest by rememberUpdatedState(audience)
-        LaunchedEffect(connected) {
-            var told = -1
-            var rounds = 0
-            while (connected) {
-                if (latest != told || rounds++ % 5 == 0) {
-                    if (LiveRepository.updateViewerCount(context, stream.id, latest)) told = latest
+    // Chat, polls, guests and the rest arrive by themselves. This asks only on arrival, when something got lost, and now
+    // and then to be sure. A host's asking is also how the server knows the live is still on.
+    val situation by rememberUpdatedState(LiveSituation(connected, onAir = asHost && connected, present = audience.takeIf { asHost && connected }))
+    LaunchedEffect(active, stream.id, signedIn) {
+        if (active && signedIn && !ui.ended && !ui.banned) follower.run { situation }
+    }
+    LaunchedEffect(engine) { engine.sealed.collect { follower.heard(it) } }
+    // A fresh connection may have missed something, and the count is worth sending while people come and go.
+    LaunchedEffect(connected) { if (connected) follower.soon() }
+    LaunchedEffect(audience) { if (asHost && connected) { peak = maxOf(peak, audience); follower.soon(2_000) } }
+    LaunchedEffect(follower) {
+        follower.feed.collect { feed ->
+            ui = LiveLogic.reduce(ui, LiveRoomEvent.Feed(feed))
+            if (ui.banned) { engine.disconnect(); return@collect }
+            val fresh = feed.doc?.stream ?: return@collect
+            peak = maxOf(peak, fresh.viewerCount, fresh.peakViewers)
+            sparkCount = maxOf(sparkCount, fresh.totalReactions)
+            if (!fresh.live && !ending && ui.summary == null) {
+                if (asHost) LiveHosting.clear(context, stream.id)
+                finish(fresh)
+                return@collect
+            }
+            if (!asHost) {
+                val seat = feed.me.seat
+                // Being let on stage turns on a camera, so it always needs a yes from the person first.
+                if (seat == LiveGuestStatus.Approved && mySeat != seat && ui.role == LiveRole.Viewer) panel = LivePanel.Invite
+                if (seat != LiveGuestStatus.Approved && ui.role == LiveRole.Cohost) {
+                    ui = ui.copy(role = LiveRole.Viewer)
+                    Notice.show("You left the stage")
                 }
-                peak = maxOf(peak, latest)
-                delay(3000)
+                mySeat = seat
             }
         }
     }
@@ -505,19 +472,19 @@ private fun LiveRoomPage(
                 ui.poll?.let { poll ->
                     LivePollCard(
                         poll = poll,
-                        votes = ui.pollVotes,
+                        votes = ui.pollCounts,
                         myVote = ui.myVote,
                         isHost = asHost,
                         onVote = { idx ->
                             if (!signedIn) onNeedSignIn()
                             else scope.launch {
-                                if (LiveRepository.vote(context, poll.id, idx)) ui = ui.copy(myVote = idx)
+                                if (LiveRepository.vote(context, poll.id, idx)) follower.mine { it.copy(me = it.me.copy(vote = idx)) }
                                 else Notice.show("Couldn't vote. Try again.")
                             }
                         },
                         onEnd = {
                             scope.launch {
-                                if (LiveRepository.closePoll(context, poll.id)) ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(null, emptyList(), null))
+                                if (LiveRepository.closePoll(context, poll.id)) follower.mine { it.copy(doc = it.doc?.copy(poll = null, counts = emptyList())) }
                                 else Notice.show("Couldn't end the poll. Try again.")
                             }
                         },
@@ -556,14 +523,18 @@ private fun LiveRoomPage(
                                     if (!LiveLogic.canSendChat(current.slowModeSeconds, ui.lastSentAtMs, System.currentTimeMillis(), body, ui.banned)) return@LiveComposer
                                     draft = ""
                                     scope.launch {
-                                        val sent = LiveRepository.sendMessage(context, current, body, ui.role)
+                                        val id = unsent?.takeIf { it.first == body }?.second ?: UUID.randomUUID().toString()
+                                        val answer = LiveRepository.say(context, current.id, id, body)
+                                        val sent = answer.got
                                         if (sent != null) {
+                                            unsent = null
                                             ui = LiveLogic.reduce(ui, LiveRoomEvent.Sent(System.currentTimeMillis()))
-                                            ui = ui.copy(messages = LiveLogic.mergeMessages(ui.messages, listOf(sent)))
+                                            follower.mine { it.copy(messages = LiveFeedLogic.mix(it.messages, listOf(sent))) }
                                         } else {
+                                            unsent = body to id
                                             // Give the words back, unless they already started on the next ones.
                                             if (draft.isEmpty()) draft = body
-                                            Notice.show("Couldn't send. Try again.")
+                                            Notice.show(answer.refusal ?: "Couldn't send. Try again.")
                                         }
                                     }
                                 },
@@ -598,15 +569,20 @@ private fun LiveRoomPage(
                                 if (!signedIn) onNeedSignIn()
                                 else scope.launch {
                                     if (ui.role == LiveRole.Cohost || mySeat == LiveGuestStatus.Requested) {
-                                        val row = LiveRepository.myGuestRow(context, stream.id)
-                                        if (row != null && LiveRepository.setGuestStatus(context, row.id, LiveGuestStatus.Left)) {
+                                        val seat = follower.feed.value.me.seatId
+                                        if (seat != null && LiveRepository.setGuestStatus(context, seat, LiveGuestStatus.Left)) {
                                             mySeat = LiveGuestStatus.Left
+                                            follower.mine { it.copy(me = it.me.copy(seat = LiveGuestStatus.Left)) }
                                             ui = ui.copy(role = LiveRole.Viewer)
                                         } else Notice.show("Couldn't do that. Try again.")
-                                    } else if (LiveRepository.requestSeat(context, current.id) != null) {
-                                        mySeat = LiveGuestStatus.Requested
-                                        Notice.show("Asked to join")
-                                    } else Notice.show("Couldn't ask. Try again.")
+                                    } else {
+                                        val seat = LiveRepository.requestSeat(context, current.id)
+                                        if (seat != null) {
+                                            mySeat = LiveGuestStatus.Requested
+                                            follower.mine { it.copy(me = it.me.copy(seat = seat.status, seatId = seat.id)) }
+                                            Notice.show("Asked to join")
+                                        } else Notice.show("Couldn't ask. Try again.")
+                                    }
                                 }
                             },
                             onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) }
@@ -683,7 +659,11 @@ private fun LiveRoomPage(
                 onSet = { g, status ->
                     scope.launch {
                         if (LiveRepository.setGuestStatus(context, g.id, status)) {
-                            ui = LiveLogic.reduce(ui, LiveRoomEvent.Guests(ui.guests.map { if (it.id == g.id) it.copy(status = status) else it }))
+                            // Shown straight away. The server's own list follows in a moment.
+                            follower.mine { feed ->
+                                val stage = feed.doc?.stage.orEmpty().filter { it.id != g.id } + listOf(g.copy(status = status)).filter { status == LiveGuestStatus.Approved }
+                                feed.copy(asking = feed.asking.filter { it.id != g.id }, doc = feed.doc?.copy(stage = stage))
+                            }
                         } else Notice.show("Couldn't do that. Try again.")
                     }
                 },
@@ -699,7 +679,7 @@ private fun LiveRoomPage(
                     scope.launch {
                         val poll = LiveRepository.launchPoll(context, current.id, pollQuestion, pollOptions)
                         if (poll == null) { Notice.show("Couldn't start the poll. Try again."); return@launch }
-                        ui = LiveLogic.reduce(ui, LiveRoomEvent.Poll(poll, emptyList(), null))
+                        follower.mine { it.copy(doc = it.doc?.copy(poll = poll, counts = emptyList()), me = it.me.copy(vote = null)) }
                         panel = LivePanel.None
                         pollQuestion = ""
                         pollOptions = listOf("", "")
@@ -719,7 +699,7 @@ private fun LiveRoomPage(
                 onNo = {
                     panel = LivePanel.None
                     scope.launch {
-                        LiveRepository.myGuestRow(context, stream.id)?.let { LiveRepository.setGuestStatus(context, it.id, LiveGuestStatus.Left) }
+                        follower.feed.value.me.seatId?.let { LiveRepository.setGuestStatus(context, it, LiveGuestStatus.Left) }
                     }
                 }
             )
@@ -736,7 +716,7 @@ private fun LiveRoomPage(
         ui.summary?.let { summary ->
             if (asHost) BackHandler(onBack = onClose)
             Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = 0.72f)).then(if (asHost) Modifier.noRippleClickable { } else Modifier), contentAlignment = Alignment.Center) {
-                LiveSummaryCard(summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount)), onDone = onClose, modifier = Modifier.padding(24.dp))
+                LiveSummaryCard(isHost = asHost, summary = summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount)), onDone = onClose, modifier = Modifier.padding(24.dp))
             }
         }
     }

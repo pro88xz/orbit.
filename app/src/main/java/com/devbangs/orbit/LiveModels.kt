@@ -57,7 +57,9 @@ data class LiveStream(
     val peakViewers: Int,
     val totalReactions: Int,
     val startedAt: String,
-    val endedAt: String?
+    val endedAt: String?,
+    /** Why it ended: "host", "quiet" when the host was not heard from for two minutes, "replaced" by a newer one. */
+    val endReason: String? = null
 ) {
     val live: Boolean get() = status == "live"
 }
@@ -69,7 +71,9 @@ internal data class LiveMessage(
     val authorHandle: String,
     val authorRole: String,
     val body: String,
-    val createdAt: String
+    val createdAt: String,
+    /** False once it was taken down. Then only the id still matters. */
+    val shown: Boolean = true
 )
 
 internal data class LivePoll(
@@ -81,12 +85,6 @@ internal data class LivePoll(
     val isActive: Boolean,
     val createdAt: String,
     val closedAt: String?
-)
-
-internal data class LivePollVote(
-    val pollId: String,
-    val userId: String,
-    val optionIndex: Int
 )
 
 internal data class LiveGuest(
@@ -137,7 +135,8 @@ internal data class LiveSummary(
     val durationMs: Long,
     val peakViewers: Int,
     val reactions: Int,
-    val messages: Int
+    val messages: Int,
+    val endReason: String? = null
 )
 
 internal data class LiveRoomUi(
@@ -156,11 +155,10 @@ internal data class LiveRoomUi(
     val messages: List<LiveMessage> = emptyList(),
     val guests: List<LiveGuest> = emptyList(),
     val poll: LivePoll? = null,
-    val pollVotes: List<LivePollVote> = emptyList(),
+    val pollCounts: List<Int> = emptyList(),
     val myVote: Int? = null,
     val lastSentAtMs: Long = 0L,
     val nowMs: Long = 0L,
-    val unreadBelow: Int = 0,
     val followingHost: Boolean = false,
     val banned: Boolean = false,
     val ended: Boolean = false,
@@ -170,9 +168,7 @@ internal data class LiveRoomUi(
 
 internal sealed class LiveRoomEvent {
     data class Stream(val value: LiveStream) : LiveRoomEvent()
-    data class Messages(val value: List<LiveMessage>) : LiveRoomEvent()
-    data class Guests(val value: List<LiveGuest>) : LiveRoomEvent()
-    data class Poll(val value: LivePoll?, val votes: List<LivePollVote>, val myVote: Int?) : LiveRoomEvent()
+    data class Feed(val value: LiveFeed) : LiveRoomEvent()
     data class Clean(val on: Boolean) : LiveRoomEvent()
     data class Camera(val on: Boolean) : LiveRoomEvent()
     data class Mic(val on: Boolean) : LiveRoomEvent()
@@ -189,7 +185,6 @@ internal sealed class LiveRoomEvent {
     ) : LiveRoomEvent()
     data class Sent(val atMs: Long) : LiveRoomEvent()
     data class Tick(val nowMs: Long) : LiveRoomEvent()
-    data class Unread(val count: Int) : LiveRoomEvent()
     data class Follow(val on: Boolean) : LiveRoomEvent()
     data class Banner(val dismissed: Boolean) : LiveRoomEvent()
     data class Ended(val summary: LiveSummary) : LiveRoomEvent()
@@ -219,7 +214,8 @@ internal object LiveLogic {
         peakViewers = o.optInt("peak_viewers"),
         totalReactions = o.optInt("total_reactions"),
         startedAt = o.optString("started_at"),
-        endedAt = o.optString("ended_at").takeIf { it.isNotBlank() && it != "null" }
+        endedAt = o.optString("ended_at").takeIf { it.isNotBlank() && it != "null" },
+        endReason = o.optString("end_reason").takeIf { it.isNotBlank() && it != "null" }
     )
 
     fun parseMessage(o: JSONObject) = LiveMessage(
@@ -229,7 +225,8 @@ internal object LiveLogic {
         authorHandle = o.optString("author_handle").ifBlank { "orbit" },
         authorRole = o.optString("author_role").ifBlank { "viewer" },
         body = o.optString("body"),
-        createdAt = o.optString("created_at")
+        createdAt = o.optString("created_at"),
+        shown = o.optString("state").let { it.isBlank() || it == "shown" }
     )
 
     fun parsePoll(o: JSONObject): LivePoll {
@@ -252,12 +249,6 @@ internal object LiveLogic {
             closedAt = o.optString("closed_at").takeIf { it.isNotBlank() && it != "null" }
         )
     }
-
-    fun parseVote(o: JSONObject) = LivePollVote(
-        pollId = o.optString("poll_id"),
-        userId = o.optString("user_id"),
-        optionIndex = o.optInt("option_index")
-    )
 
     fun parseGuest(o: JSONObject) = LiveGuest(
         id = o.getString("id"),
@@ -355,14 +346,6 @@ internal object LiveLogic {
         return slowModeRemainingMs(slowModeSeconds, lastSentAtMs, nowMs) == 0L
     }
 
-    fun pollTallies(optionCount: Int, votes: List<LivePollVote>): IntArray {
-        val counts = IntArray(optionCount.coerceAtLeast(0))
-        votes.forEach { v ->
-            if (v.optionIndex in counts.indices) counts[v.optionIndex]++
-        }
-        return counts
-    }
-
     fun pollPercents(counts: IntArray): IntArray {
         val total = counts.sum()
         if (total <= 0) return IntArray(counts.size)
@@ -413,13 +396,15 @@ internal object LiveLogic {
             ended = !event.value.live,
             banned = state.banned
         )
-        is LiveRoomEvent.Messages -> {
-            val merged = mergeMessages(state.messages, event.value)
-            val added = (merged.size - state.messages.size).coerceAtLeast(0)
-            state.copy(messages = merged, unreadBelow = if (added > 0) state.unreadBelow + added else state.unreadBelow)
+        is LiveRoomEvent.Feed -> {
+            val feed = event.value
+            state.copy(
+                stream = feed.doc?.stream ?: state.stream, ended = state.ended || feed.doc?.stream?.live == false,
+                banned = state.banned || feed.me.banned || feed.refusal != null,
+                messages = feed.messages, guests = feed.asking + feed.doc?.stage.orEmpty(),
+                poll = feed.doc?.poll, pollCounts = feed.doc?.counts.orEmpty(), myVote = feed.me.vote
+            )
         }
-        is LiveRoomEvent.Guests -> state.copy(guests = event.value)
-        is LiveRoomEvent.Poll -> state.copy(poll = event.value, pollVotes = event.votes, myVote = event.myVote)
         is LiveRoomEvent.Clean -> state.copy(cleanView = event.on)
         is LiveRoomEvent.Camera -> state.copy(cameraOn = event.on)
         is LiveRoomEvent.Mic -> state.copy(micOn = event.on)
@@ -436,7 +421,6 @@ internal object LiveLogic {
         )
         is LiveRoomEvent.Sent -> state.copy(lastSentAtMs = event.atMs)
         is LiveRoomEvent.Tick -> state.copy(nowMs = event.nowMs)
-        is LiveRoomEvent.Unread -> state.copy(unreadBelow = event.count.coerceAtLeast(0))
         is LiveRoomEvent.Follow -> state.copy(followingHost = event.on)
         is LiveRoomEvent.Banner -> state.copy(previewBannerDismissed = event.dismissed)
         is LiveRoomEvent.Ended -> state.copy(ended = true, summary = event.summary)
@@ -451,8 +435,16 @@ internal object LiveLogic {
             durationMs = max(0L, end - start),
             peakViewers = max(stream.peakViewers, stream.viewerCount),
             reactions = stream.totalReactions,
-            messages = messages
+            messages = messages,
+            endReason = stream.endReason
         )
+    }
+
+    /** A line for a live that didn't end the usual way. Null when there is nothing to explain. */
+    fun endedBecause(reason: String?, host: Boolean): String? = when (reason) {
+        "quiet" -> if (host) "Your phone lost its connection for two minutes, so the live closed." else "The host lost their connection."
+        "replaced" -> if (host) "You started another live." else "The host started another live."
+        else -> null
     }
 
     fun qualityFromLiveKit(name: String?): LiveQuality = when (name?.uppercase()) {

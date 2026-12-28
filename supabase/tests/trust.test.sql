@@ -304,6 +304,70 @@ select t.be('cal'); select t.ok((select status = 'ended' from public.live_stream
 select t.refused(format('insert into public.live_messages (stream_id, user_id, author_handle, body) values (%L, t.id(%L), %L, %L)', :'dl', 'cal', 'cal', 'hi'), 'talking after it ended');
 select t.be('dee'); update public.live_streams set status = 'live' where id = :'dl'; select t.ok((select status = 'ended' from public.live_streams where id = :'dl'), 'an ended live stays ended');
 
+\echo '— live, in step'
+-- As the server, whatever the row rules and stamps say.
+select t.be('server');
+create function t.host_seen(p uuid, p_ago interval) returns void language sql security definer as $$ update public.live_streams set host_seen_at = now() - p_ago where id = p $$;
+create function t.clock(p uuid) returns public.live_clock language sql security definer as $$ select * from public.live_clock where stream_id = p $$;
+create function t.settle(p uuid) returns void language sql security definer as $$ update public.live_clock set sent_seq = seq, sent_rev = rev, pull = '{}', kick = '{}', demote = '{}', closing = false, count_due = false, waiting_since = null, awake_until = null, pump = null where stream_id = p $$;
+grant execute on all functions in schema t to public;
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-dee-2') returning id as l1 \gset
+insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-dee-3') returning id as l2 \gset
+select t.ok((select status = 'ended' and end_reason = 'replaced' from public.live_streams where id = :'l1'), 'one live each: a new one closes the last');
+select t.ok((select count(*) = 1 from public.live_streams where host_id = t.id('dee') and status = 'live'), 'and stays the only one');
+select t.be(null); select t.refused(format('select public.live_sync(%L)', :'l2'), 'following a live while signed out');
+select t.refused('select * from public.live_messages', 'reading live chat while signed out');
+select t.be('cal');
+select t.ok((public.live_sync(:'l2')->>'every')::int = 25000 and public.live_sync(:'l2')->'chat' = '[]' and public.live_sync(:'l2')->'room'->'stream'->>'host_handle' = 'dee', 'arriving gives the whole room in one call');
+select t.ok(public.live_sync(:'l2')->'asking' is null and public.live_sync(:'l2')->'room'->'stream'->'host_seen_at' is null, 'without what is only for the host');
+select gen_random_uuid() as m1, gen_random_uuid() as m2 \gset
+select t.ok(public.live_say(:'l2', :'m1', '  hi  ')->>'body' = 'hi' and public.live_say(:'l2', :'m1', 'hi')->>'seq' = '1', 'the same comment sent twice is one comment');
+select t.refused(format('select public.live_say(%L, gen_random_uuid(), %L)', :'l2', '   '), 'saying nothing');
+select t.ok(jsonb_array_length(public.live_sync(:'l2', 0, 0)->'chat') = 1 and public.live_sync(:'l2', 1, (t.clock(:'l2')).rev)->'chat' = '[]' and public.live_sync(:'l2', 1, (t.clock(:'l2')).rev)->'room' is null, 'a phone gets what it missed and nothing else');
+select t.refused(format('update public.live_messages set body = %L', 'x'), 'rewriting a comment');
+select t.refused('delete from public.live_messages', 'deleting one behind everyone''s back');
+do $$ begin for n in 1..14 loop perform public.live_say((select id from public.live_streams where room_name = 'r-dee-3'), gen_random_uuid(), 'x' || n); end loop; end $$;
+select t.says(format('select public.live_say(%L, gen_random_uuid(), %L)', :'l2', 'x'), 'You are commenting too fast. Try again in 15 seconds.', 'a 16th live comment in 15 seconds');
+select t.be('server'); select t.settle(:'l2');
+select t.ok(public.live_take(:'l2', gen_random_uuid()) = '{"idle": true}', 'nothing new means nothing to deliver');
+select t.settle(:'l2'); select t.be('ben'); select public.live_say(:'l2', :'m2', 'news');
+select t.be('server'); select t.ok((t.clock(:'l2')).waiting_since is not null and (t.clock(:'l2')).awake_until > clock_timestamp(), 'a comment wakes the room');
+select gen_random_uuid() as p1, gen_random_uuid() as p2 \gset
+select t.ok(b->'chat'->0->>'body' = 'news' and (b->>'from')::int = (b->>'seq')::int - 1, 'one run of live-push takes it') from (select public.live_take(:'l2', :'p1') b) x;
+select t.ok(public.live_take(:'l2', :'p2') = '{"busy": true}', 'a second one leaves it alone');
+select t.ok(public.live_take(:'l2', :'p1')->'chat'->0->>'body' = 'news', 'until it is ticked off it is offered again');
+select t.ok(public.live_take(:'l2', :'p1', jsonb_build_object('seq', (t.clock(:'l2')).seq, 'rev', (t.clock(:'l2')).rev, 'pull', (t.clock(:'l2')).pull)) = '{"idle": true}' and (t.clock(:'l2')).waiting_since is null, 'and then it is done');
+select t.ok(public.live_take(:'l2', :'p1', null, true) = '{"rest": true}' and (t.clock(:'l2')).awake_until is null, 'a quiet room is given back');
+update public.live_clock set seq = seq + 1, waiting_since = clock_timestamp() - interval '10 seconds', awake_until = null where stream_id = :'l2';
+select t.be('ben'); select t.ok((public.live_sync(:'l2')->>'every')::int = 3000, 'when news is stuck, phones are told to ask more often');
+select t.be('server'); select t.settle(:'l2');
+select t.be('dee'); insert into public.live_bans (stream_id, user_id, banned_by) values (:'l2', t.id('ben'), t.id('dee'));
+select t.ok(t.id('ben') = any((t.clock(:'l2')).kick) and t.count(format('select 1 from public.live_messages where id = %L', :'m2')) = 0, 'removing someone also takes down what they said');
+select t.be('cal'); select t.ok(public.live_sync(:'l2', (t.clock(:'l2')).sent_seq, 0)->'chat' @> jsonb_build_array(jsonb_build_object('id', :'m2', 'state', 'removed', 'body', '')), 'phones that have it are told to drop it, without the words');
+select t.be('ben'); select t.ok(public.live_sync(:'l2') = '{"me": {"banned": true}}', 'someone removed learns that and nothing more');
+select t.refused(format('select public.live_say(%L, gen_random_uuid(), %L)', :'l2', 'x'), 'and can''t speak');
+select t.be('server'); select t.host_seen(:'l2', '110 seconds'); select t.ok(public.live_sweep() = 0, 'a host may be quiet for a while');
+select t.be('dee'); select public.update_live_viewer_count(:'l2', 2); select t.ok((select host_seen_at > now() - interval '5 seconds' from public.live_streams where id = :'l2'), 'an older host app keeps its live open by counting');
+select t.be('server'); select t.host_seen(:'l2', '110 seconds'); select t.be('dee'); select public.live_sync(:'l2', null, null, false); select t.ok((select host_seen_at < now() - interval '100 seconds' from public.live_streams where id = :'l2'), 'looking at your live isn''t being on air');
+select public.live_sync(:'l2', null, null, true, 0); select t.ok((select host_seen_at > now() - interval '5 seconds' from public.live_streams where id = :'l2'), 'being on air is');
+update public.live_streams set host_seen_at = now() + interval '1 year' where id = :'l2'; select t.ok((select host_seen_at < now() + interval '1 minute' from public.live_streams where id = :'l2'), 'a host can''t set that themselves');
+select t.be('server'); update public.live_streams set started_at = now() - interval '1 hour' where id = :'l2'; select t.host_seen(:'l2', '181 seconds');
+select t.be('cal'); select t.ok(t.count(format('select 1 from public.live_streams where id = %L', :'l2')) = 0, 'a dead live leaves the list even if nothing closes it');
+select t.ok(public.live_sync(:'l2')->'room'->'stream'->>'status' = 'ended', 'and whoever asks about it closes it');
+select t.ok((select end_reason = 'quiet' and ended_at < now() - interval '170 seconds' from public.live_streams where id = :'l2'), 'at the time its host was last heard');
+select t.be('server'); select t.ok((t.clock(:'l2')).closing, 'and its room is due to be shut');
+select t.be('dee'); insert into public.live_streams (host_id, host_handle, room_name) values (t.id('dee'), 'x', 'r-dee-4') returning id as l3 \gset
+select t.be('cal'); insert into public.live_guests (stream_id, user_id, user_handle) values (:'l3', t.id('cal'), 'x');
+select t.be('dee'); select t.ok(public.live_sync(:'l3')->'asking'->0->>'user_handle' = 'cal', 'the host is told who asks to come on stage');
+update public.live_guests set status = 'approved' where stream_id = :'l3'; update public.live_guests set status = 'removed' where stream_id = :'l3';
+select t.be('server'); select t.ok(public.live_take(:'l3', gen_random_uuid())->'demote' = jsonb_build_array(t.id('cal')), 'someone taken off stage may no longer broadcast');
+select t.be('dee'); update public.live_guests set status = 'approved' where stream_id = :'l3';
+select t.be('server'); update public.live_clock set pump = null, awake_until = null where stream_id = :'l3'; select t.ok(public.live_take(:'l3', gen_random_uuid())->'demote' = '[]', 'unless they were let back in');
+select t.ok(public.live_counted(:'l3', array[t.id('dee'), t.id('cal'), t.id('zed'), t.id('zed')]) = 1, 'the host and the stage aren''t counted as watching');
+select t.be('dee'); select public.block_user('zed', true); select t.ok(t.id('zed') = any((t.clock(:'l3')).kick), 'blocking someone puts them out of your live'); select public.block_user('zed', false);
+select t.be('server'); delete from public.live_streams where id in (:'l1', :'l2', :'l3'); select t.ok(not exists (select 1 from public.live_clock where stream_id in (:'l1', :'l2', :'l3')), 'a deleted live leaves nothing ticking');
+select t.ok(not has_table_privilege(r, 'public.' || x, 'select'), r || ' can''t read ' || x) from unnest(array['anon', 'authenticated']) r, unnest(array['live_clock', 'server_keys', 'server_settings']) x;
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');

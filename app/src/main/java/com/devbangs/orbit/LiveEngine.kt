@@ -158,6 +158,10 @@ internal class LiveEngine(context: Context) {
     private val _incoming = MutableSharedFlow<LiveIncoming>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val incoming: SharedFlow<LiveIncoming> = _incoming
 
+    /** Sealed packets for this room. Whoever sent them, only [LiveSeal] can say whether they are Orbit's. */
+    private val _sealed = MutableSharedFlow<ByteArray>(extraBufferCapacity = 128, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val sealed: SharedFlow<ByteArray> = _sealed
+
     /** Fires when someone joins, so the host can send them what is on the live. */
     private val _joined = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val joined: SharedFlow<Unit> = _joined
@@ -746,6 +750,7 @@ internal class LiveEngine(context: Context) {
             is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished,
             is RoomEvent.TrackPublicationFailed -> refreshTracks(room)
             is RoomEvent.DataReceived -> {
+                if (event.topic == LiveFeedLogic.TOPIC) _sealed.tryEmit(event.data)
                 val from = event.participant?.identity?.value
                 if (event.topic == LiveToolLogic.TOPIC && from != null) {
                     LiveToolLogic.decode(String(event.data), System.currentTimeMillis())?.let { _incoming.tryEmit(LiveIncoming(from, it)) }
