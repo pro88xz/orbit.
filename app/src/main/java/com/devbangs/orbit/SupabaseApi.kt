@@ -24,7 +24,11 @@ data class PrivacySettings(
     val whoCanMessage: String = "everyone",
     val whoCanComment: String = "everyone",
     val hideLiked: Boolean = false,
-    val nearbyOptIn: Boolean = false
+    val nearbyOptIn: Boolean = false,
+    /** Which alerts this person wants on their phones. */
+    val alertMessages: Boolean = true,
+    val alertComments: Boolean = true,
+    val alertLives: Boolean = true
 )
 
 data class OrbitNotice(
@@ -632,7 +636,10 @@ object SupabaseApi {
             whoCanMessage = normalizeAudience(o.optString("who_can_message", "everyone")),
             whoCanComment = normalizeAudience(o.optString("who_can_comment", "everyone")),
             hideLiked = o.optBoolean("hide_liked"),
-            nearbyOptIn = o.optBoolean("nearby_opt_in")
+            nearbyOptIn = o.optBoolean("nearby_opt_in"),
+            alertMessages = o.optBoolean("alert_messages", true),
+            alertComments = o.optBoolean("alert_comments", true),
+            alertLives = o.optBoolean("alert_lives", true)
         )
     }
 
@@ -643,6 +650,9 @@ object SupabaseApi {
         if (from.whoCanComment != to.whoCanComment) put("who_can_comment", normalizeAudience(to.whoCanComment))
         if (from.hideLiked != to.hideLiked) put("hide_liked", to.hideLiked)
         if (from.nearbyOptIn != to.nearbyOptIn) put("nearby_opt_in", to.nearbyOptIn)
+        if (from.alertMessages != to.alertMessages) put("alert_messages", to.alertMessages)
+        if (from.alertComments != to.alertComments) put("alert_comments", to.alertComments)
+        if (from.alertLives != to.alertLives) put("alert_lives", to.alertLives)
     }
 
     /**
@@ -763,6 +773,18 @@ object SupabaseApi {
                 unread = o.isNull("read_at")
             )
         }
+    }
+
+    /** Sends alerts for the signed-in person to this phone from now on. */
+    suspend fun registerPhone(context: Context, address: String): Boolean = withContext(Dispatchers.IO) {
+        ok(rpc(context, "register_phone", JSONObject().put("p_token", address)))
+    }
+
+    /** What someone wrote, for an alert that only said that they did. Null when it can't be read now. */
+    suspend fun noticeWords(context: Context, id: String): String? = withContext(Dispatchers.IO) {
+        val s = Session.ensure(context) ?: return@withContext null
+        val got = rest("GET", "notifications?id=eq.${q(id)}&recipient_id=eq.${s.id}&select=body", token = s.token)
+        if (!ok(got)) null else rows(got.second)?.firstOrNull()?.optString("body")?.replace(Regex("\\s+"), " ")?.trim()
     }
 
     suspend fun markNotificationsRead(context: Context): Boolean = withContext(Dispatchers.IO) {

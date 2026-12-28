@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Comfort.load(this)
+        Alerts.load(this)
+        if (savedInstanceState == null) follow(intent)
         // Finished videos and added sounds left by a run that was cut short. Only once, as Orbit starts: later on, this
         // screen can open again while one of them is in use.
         if (!tidied) {
@@ -105,8 +107,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Remembers where a tapped alert leads, once. Rebuilding this screen later must not go there again. */
+    private fun follow(from: android.content.Intent?) {
+        Alerts.tapped = Alerts.from(from) ?: return
+        intent = android.content.Intent(this, MainActivity::class.java)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Alerts.inFront = true
+    }
+
+    override fun onStop() {
+        Alerts.inFront = false
+        super.onStop()
+    }
+
     private companion object {
         var tidied = false
+    }
+}
+
+/** Goes where a tapped alert leads. */
+private suspend fun followAlert(context: android.content.Context, state: OrbitState, alert: Alert) {
+    // It was meant for an account that has since logged out here.
+    if (alert.to != Session.userId(context)) return
+    if (state.busy) { Notice.show(if (alert.kind == AlertKind.Live) "${alert.actor} is live" else "It's waiting in your Inbox"); return }
+    when (alert.kind) {
+        AlertKind.Message -> { state.clearTheWay(); state.tab = 2; state.pendingChatHandle = alert.actor }
+        AlertKind.Comment -> {
+            val post = SupabaseApi.fetchPostsById(context, listOf(alert.post!!))[alert.post]
+            state.clearTheWay()
+            if (post == null) { state.tab = 2; return }
+            state.startKey = post.key
+            state.profilePlayerKey = post.key
+            state.profilePlayerPosts = listOf(post)
+            state.commentsFor = post
+        }
+        AlertKind.Live -> {
+            val stream = LiveRepository.fetchStream(context, alert.stream!!)
+            state.clearTheWay()
+            if (stream?.live == true) {
+                state.liveCatalog = (listOf(stream) + state.liveCatalog).distinctBy { it.id }
+                state.liveAsHost = false
+                state.liveRoom = stream
+            } else {
+                state.liveDiscoveryOpen = true
+                Notice.show("That live has ended")
+            }
+        }
     }
 }
 
@@ -349,6 +403,18 @@ class OrbitState {
         nearbyPosts = nearbyPosts.map(transform)
     }
 
+    /** Hosting a live, or making something. An alert never pulls anyone out of these. */
+    val busy: Boolean get() = (liveRoom != null && liveAsHost) || liveStudioOpen || editingProfile || captioning != null ||
+        (createOpen && (pickedVideo != null || writingPost || layoutOpen))
+
+    /** Closes whatever covers the tabs. */
+    fun clearTheWay() {
+        searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
+        publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null
+        liveRoom = null
+        dropPicked(); draftsOpen = false; createOpen = false
+    }
+
     /** Puts the server's new version of a post everywhere this one is shown. */
     fun replacePost(post: FeedPost) {
         mapPosts { if (it.id == post.id) post else it }
@@ -529,6 +595,12 @@ private fun OrbitApp() {
             }
             kotlinx.coroutines.delay(8000)
         }
+    }
+    LaunchedEffect(Unit) { Alerts.keepFresh(context) }
+    LaunchedEffect(Alerts.tapped) {
+        val alert = Alerts.tapped ?: return@LaunchedEffect
+        followAlert(context, state, alert)
+        Alerts.tapped = null
     }
     LivePresenceTicker(state)
     var showLaunch by rememberSaveable { mutableStateOf(true) }

@@ -116,6 +116,15 @@ On a slimmed-down test image (`aosp_atd`), switch drawing on first, or every scr
 adb root && adb shell setprop debug.hwui.drawing_enabled 1
 ```
 
+## Phone alerts
+
+A new message, comment or live adds a row to `alerts_due`. The database then calls `supabase/functions/send-alerts`, which asks Google to deliver it. Google is told who and what kind. The phone fetches the words itself, with its owner's sign-in.
+
+- `app/src/main/res/values/firebase.xml` names the Firebase project. It is not secret.
+- The key that may send alerts is the GitHub secret `FIREBASE_SERVICE_ACCOUNT`: the whole private key file from Firebase, under Project settings, Service accounts. The Supabase workflow hands it to the server. Never put it in the repository.
+
+Test the sender against a stand-in Google with `npx deno@2 test -A supabase/tests/fcm.test.ts`.
+
 ## Go-live checklist
 
 1. Run `supabase/schema.sql` in the SQL editor.

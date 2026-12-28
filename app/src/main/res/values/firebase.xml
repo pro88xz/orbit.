@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From google-services.json. These name Orbit's project to Google and are not secrets: every copy of the app has them.
+     The key that can send alerts is kept on the server. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:1087342845111:android:4c530458acfc60be1ac132</string>
+    <string name="gcm_defaultSenderId" translatable="false">1087342845111</string>
+    <string name="google_api_key" translatable="false">AIzaSyCmiyVVwRQfnYaUyrzTe5gBi_WdHNfN7eQ</string>
+    <string name="project_id" translatable="false">orbit-e044f</string>
+</resources>

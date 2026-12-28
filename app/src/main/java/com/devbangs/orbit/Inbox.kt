@@ -152,7 +152,10 @@ internal fun InboxScreen(state: OrbitState) {
     fun openTab(i: Int) {
         tab = i
         // Reading them clears the count. The rows keep their mark until the next refresh, so new ones can be spotted.
-        if (i == 1) scope.launch { SupabaseApi.markNotificationsRead(context) }
+        if (i == 1) {
+            Alerts.clear(context) { it.startsWith("post-") }
+            scope.launch { SupabaseApi.markNotificationsRead(context) }
+        }
     }
 
     fun openVideo(post: FeedPost) {
@@ -188,6 +191,10 @@ internal fun InboxScreen(state: OrbitState) {
                 onAction = { state.tab = 1 }
             )
             tab == 0 -> LazyColumn(Modifier.fillMaxSize(), state = dmScroll, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
+                // Asked once, and only after somebody has written. Before that there is nothing to be alerted about.
+                if (!Alerts.on && !Alerts.answered && threads.isNotEmpty() && query.isBlank()) item(key = "alerts") {
+                    AlertsCard(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm))
+                }
                 if (friends.isNotEmpty() && query.isBlank()) item(key = "friends") {
                     InboxFriends(friends) { state.pendingChatHandle = it }
                 }
@@ -404,6 +411,7 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
                 messages = incoming + pending.filter { local -> incoming.none { it.mine && it.body == local.body } }
             }
             SupabaseApi.markConversationRead(context, thread.id)
+            Alerts.clear(context) { it == "chat-${thread.id}" }
             delay(3000)
         }
     }
