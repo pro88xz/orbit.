@@ -514,9 +514,57 @@ alter table public.posts add column if not exists ai_made boolean not null defau
 -- people's choices use these names.
 create or replace function public.known_topic(p_topic text)
 returns text language sql immutable set search_path = public as $$
-  select t from unnest(array['music', 'football', 'cooking', 'comedy', 'tech', 'nature', 'fashion', 'faith', 'learning', 'news']) t
+  select t from unnest(array['music', 'football', 'cooking', 'comedy', 'tech', 'nature', 'fashion', 'faith', 'learning', 'news',
+    'sports', 'dance', 'fitness', 'gaming', 'beauty', 'film', 'art', 'travel', 'animals', 'family', 'health', 'business', 'cars', 'science', 'diy',
+    'daily', 'motivation', 'culture']) t
    where t = lower(trim(p_topic));
 $$;
+-- The topic somebody's own hashtags point to, or null. The first one that says something wins, and a broad one, such as
+-- sports, only when nothing closer is there. The app shows the same guess while posting, from the same words in Discover.kt.
+create or replace function public.topic_from_tags(p_caption text)
+returns text language sql immutable set search_path = public as $$
+  select w.topic from regexp_matches(lower(coalesce(p_caption, '')), '#([[:alnum:]_]+)', 'g') with ordinality m(tag, n)
+    join (values
+      ('music', 'music,musica,song,songs,singer,singing,rap,hiphop,afrobeats,afrobeat,amapiano,gospelmusic,guitar,piano,drums,dj,cover,newmusic'),
+      ('football', 'football,soccer,futbol,footballer,goal,worldcup,afcon,premierleague,championsleague,freestylefootball,futsal'),
+      ('cooking', 'cooking,food,foodie,recipe,recipes,cook,chef,baking,kitchen,jollof,streetfood,foodtok'),
+      ('comedy', 'comedy,funny,joke,jokes,skit,skits,prank,standup,laugh,memes,meme'),
+      ('tech', 'tech,technology,coding,programming,developer,software,gadgets,android,ai,computer,phones'),
+      ('nature', 'nature,ocean,beach,mountains,sunset,sunrise,rain,forest,garden,gardening,farming'),
+      ('fashion', 'fashion,style,outfit,ootd,ankara,streetwear,model,sneakers,tailor,tailoring'),
+      ('faith', 'faith,god,jesus,church,christian,gospel,bible,islam,muslim,quran,ramadan,prayer,worship'),
+      ('learning', 'learning,learn,education,study,studytips,school,student,teacher,tutorial,howto,math,maths,physics,english,language'),
+      ('news', 'news,breaking,breakingnews,politics,currentaffairs'),
+      ('sports', 'sports,sport,basketball,boxing,athletics,running,tennis,cricket,rugby,volleyball,wrestling,swimming'),
+      ('dance', 'dance,dancer,dancing,choreography,breakdance,dancechallenge,ballet'),
+      ('fitness', 'fitness,gym,workout,training,calisthenics,bodybuilding,yoga,abs'),
+      ('gaming', 'gaming,gamer,games,game,gameplay,fifa,pubg,freefire,cod,codm,fortnite,minecraft,roblox,esports'),
+      ('beauty', 'beauty,makeup,skincare,hair,hairstyle,braids,nails,barber,wig'),
+      ('film', 'film,movie,movies,cinema,series,anime,nollywood,acting,actor,tv'),
+      ('art', 'art,artist,drawing,painting,sketch,design,photography,digitalart,animation,sculpture'),
+      ('travel', 'travel,traveling,travelling,trip,tourism,explore,adventure,vacation,holiday'),
+      ('animals', 'animals,animal,pets,pet,dog,dogs,puppy,cat,cats,kitten,wildlife,birds'),
+      ('family', 'family,mom,mum,dad,baby,kids,parenting,marriage,wedding,couple,love,relationship,relationships'),
+      ('health', 'health,wellness,mentalhealth,nutrition,doctor,nurse,healthy'),
+      ('business', 'business,entrepreneur,smallbusiness,money,finance,hustle,marketing,sidehustle,investing,market'),
+      ('cars', 'cars,car,bike,bikes,motorcycle,motorbike,okada,driving,racing,mechanic'),
+      ('science', 'science,stem,space,astronomy,chemistry,biology,engineering,experiment'),
+      ('diy', 'diy,craft,crafts,handmade,woodwork,repair,lifehack,lifehacks,build'),
+      ('daily', 'dailylife,vlog,dayinmylife,lifestyle,minivlog,routine,life'),
+      ('motivation', 'motivation,inspiration,mindset,success,selfimprovement,discipline,quotes,girlpower'),
+      ('culture', 'culture,tradition,traditional,heritage,history,africa,african,sierraleone,salone,festival,masquerade')
+    ) w(topic, tags) on m.tag[1] = any (string_to_array(w.tags, ','))
+   order by m.tag[1] in ('sports', 'sport', 'stem', 'life', 'love', 'africa', 'african', 'cover', 'explore'), m.n
+   limit 1;
+$$;
+-- Who said it: 'maker', also when they said it has none, or 'tags'. Null means nobody has.
+alter table public.posts add column if not exists topic_from text;
+alter table public.posts drop constraint if exists posts_topic_from_ck;
+alter table public.posts add constraint posts_topic_from_ck check (topic_from in ('maker', 'tags'));
+update public.posts set topic_from = 'maker' where topic is not null and topic_from is null;
+-- Videos from before there were topics. Runs again when the words above grow, and never touches what a maker chose.
+update public.posts p set topic = public.topic_from_tags(p.caption), topic_from = 'tags'
+ where p.topic_from is distinct from 'maker' and public.topic_from_tags(p.caption) is not null and p.topic is distinct from public.topic_from_tags(p.caption);
 alter table public.posts add column if not exists mime_type text;
 alter table public.posts add column if not exists size_bytes bigint;
 alter table public.posts add column if not exists geohash text;
@@ -1409,7 +1457,7 @@ begin
   if me is null then raise exception 'Sign in to manage your videos'; end if;
   perform public.assert_not_suspended(me);
   if p_topic is not null and public.known_topic(p_topic) is null then raise exception 'That topic isn''t on Orbit'; end if;
-  update public.posts set topic = public.known_topic(p_topic), ai_made = coalesce(p_ai_made, ai_made)
+  update public.posts set topic = public.known_topic(p_topic), topic_from = 'maker', ai_made = coalesce(p_ai_made, ai_made)
    where id = p_post and author_id = me
    returning * into row;
   if row.id is null then raise exception 'You can only change your own videos'; end if;
@@ -1737,15 +1785,17 @@ begin
   end if;
   insert into public.posts (
     author_id, author_handle, caption, video_url, mime_type, size_bytes, width, height, duration_ms,
-    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms, captions, topic, ai_made
+    moderation_status, status, visibility, watermark_attested, quality_attested, published_via, cover_ms, captions, topic, topic_from, ai_made
   ) values (
     p_author, handle, p_caption, p_video_url, p_mime, p_size, p_width, p_height, p_duration_ms,
     'published', 'published', vis, true, true, 'edge',
     -- A moment the video doesn't have falls back to its opening. It is never a reason to refuse the video.
     case when p_cover_ms between 0 and p_duration_ms then p_cover_ms end,
     public.clean_captions(p_captions, p_duration_ms),
-    -- The same goes for a topic this server doesn't know, from an app newer than it.
-    public.known_topic(p_topic), coalesce(p_ai_made, false)
+    -- The same goes for a topic this server doesn't know, from an app newer than it. 'none' is a maker saying it has none.
+    case when lower(trim(p_topic)) = 'none' then null else coalesce(public.known_topic(p_topic), public.topic_from_tags(p_caption)) end,
+    case when lower(trim(p_topic)) = 'none' or public.known_topic(p_topic) is not null then 'maker' when public.topic_from_tags(p_caption) is not null then 'tags' end,
+    coalesce(p_ai_made, false)
   ) returning * into row;
   if geo is not null then
     insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
@@ -1761,6 +1811,10 @@ create table if not exists public.discover_settings (
   ai_made      boolean not null default true,
   new_creators boolean not null default true
 );
+-- Gravity: whether Discover learns from what somebody does. Null is the default, which is on for grown-ups and off under
+-- 18, where it takes a choice. Nothing from before learns_from counts, so "forget" really forgets.
+alter table public.discover_settings add column if not exists gravity boolean;
+alter table public.discover_settings add column if not exists learns_from timestamptz;
 -- Only what differs from Normal. 0 Never, 1 Less, 3 More.
 create table if not exists public.discover_topics (
   user_id uuid not null references public.orbit_profiles(id) on delete cascade,
@@ -1783,26 +1837,130 @@ create table if not exists public.discover_hidden_videos (
 );
 create index if not exists discover_hidden_videos_post_idx on public.discover_hidden_videos (post_id);
 
+-- How long somebody watched each video. Kept only while Gravity is on, and only its owner's Discover reads it.
+create table if not exists public.gravity_watches (
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  post_id    uuid not null references public.posts(id) on delete cascade,
+  watched_ms int not null default 0 check (watched_ms >= 0),
+  shared     boolean not null default false,
+  seen_at    timestamptz not null default now(),
+  primary key (user_id, post_id)
+);
+create index if not exists gravity_watches_recent_idx on public.gravity_watches (user_id, seen_at desc);
+create index if not exists gravity_watches_post_idx on public.gravity_watches (post_id);
+create index if not exists comments_author_recent_idx on public.comments (author_id, created_at desc);
+
 -- An id sent by a phone, or null when it isn't one.
 create or replace function public.uuid_or_null(p text)
 returns uuid language sql immutable set search_path = public as $$
   select case when p ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then p::uuid end;
 $$;
 
+create or replace function public.gravity_on(p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_user is not null and coalesce((select gravity from public.discover_settings where user_id = p_user), not public.limited_by_age(p_user));
+$$;
+
+-- What a phone noticed: [{"id": video, "ms": how long it played, "share": true when it was really sent to someone}, ...].
+create or replace function public.gravity_learn(p_seen jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); x jsonb; v public.posts; ms int;
+begin
+  if me is null then raise exception 'Sign in to let Gravity learn'; end if;
+  if jsonb_typeof(p_seen) is distinct from 'array' or jsonb_array_length(p_seen) > 100 then raise exception 'That could not be read'; end if;
+  if not public.gravity_on(me) then return; end if;
+  for x in select value from jsonb_array_elements(p_seen) loop
+    select * into v from public.posts where id = public.uuid_or_null(x->>'id');
+    if v.id is null or v.author_id is not distinct from me or not public.can_view_post(v.id) then continue; end if;
+    ms := case when x->>'ms' ~ '^[0-9]{1,8}$' then (x->>'ms')::int else 0 end;
+    -- A video left running overnight is not five hundred times as interesting.
+    ms := least(ms, coalesce(v.duration_ms, 60000) * 3);
+    insert into public.gravity_watches as g (user_id, post_id, watched_ms, shared) values (me, v.id, ms, coalesce(x->>'share', '') = 'true')
+    on conflict (user_id, post_id) do update set
+      watched_ms = least(g.watched_ms + excluded.watched_ms, coalesce(v.duration_ms, 60000) * 3), shared = g.shared or excluded.shared, seen_at = now();
+  end loop;
+  delete from public.gravity_watches where user_id = me and (seen_at < now() - interval '180 days' or post_id in
+    (select post_id from public.gravity_watches where user_id = me order by seen_at desc offset 1000));
+end $$;
+
+-- How strongly each topic and creator pulls somebody, worked out fresh from what they did in the last 90 days.
+--   1. Watching is measured against their own habit for videos of that length. Finishing a short one says little, and
+--      someone who skips a lot isn't treated as someone who dislikes everything. Gone within two seconds counts against.
+--   2. What they did counts by how much it takes: comment 4, share 3, save 2.5, like 0.5. "Not interested" is minus 4.
+--      Once for each video, so ten comments in one argument are not ten times the interest.
+--   3. It fades by half every three weeks, and the last few hours count up to double, so today's mood shows.
+--   4. A few videos prove little: every pull is held back until there is enough behind it. Nothing changes before about
+--      five videos, and it reaches full strength at twenty.
+-- pull is around -1 to 4, with 0 for no opinion. why is what did most of it: talk, keep or watch.
+create or replace function public.gravity_of(p_user uuid)
+returns table (kind text, key text, pull numeric, why text) language sql stable security definer set search_path = public as $$
+  with since as (
+    select greatest(now() - interval '90 days', (select learns_from from public.discover_settings where user_id = p_user)) as t
+  ), watched as (
+    select g.post_id, g.seen_at, g.shared, g.watched_ms, g.watched_ms::numeric / greatest(coalesce(p.duration_ms, 60000), 1000) as rate,
+           width_bucket(coalesce(p.duration_ms, 60000), array[10000, 20000, 45000, 90000]) as len
+      from public.gravity_watches g join public.posts p on p.id = g.post_id, since
+     where g.user_id = p_user and g.seen_at > since.t order by g.seen_at desc limit 500
+  ), habit as (
+    -- Starts from what people usually do with that length, and becomes their own after a handful.
+    select l.len, (coalesce(sum(least(w.rate, 1.5)), 0) + l.usual * 8) / (count(w.post_id) + 8) as rate
+      from (values (0, 0.9), (1, 0.75), (2, 0.55), (3, 0.4), (4, 0.25)) l(len, usual) left join watched w on w.len = l.len group by l.len, l.usual
+  ), did as (
+    select w.post_id, w.seen_at as at, case when w.watched_ms < 2000 and w.rate < 0.5 then -1
+             else greatest(-1, least(1.5, (least(w.rate, 2) - h.rate) / greatest(h.rate, 0.3))) end as hold, 0 as talk, case when w.shared then 3 else 0 end as keep, 0 as other
+      from watched w join habit h on h.len = w.len
+    union all select c.post_id, max(c.created_at), 0, 4, 0, 0 from public.comments c, since where c.author_id = p_user and c.created_at > since.t group by c.post_id
+    union all select s.post_id, s.created_at, 0, 0, 2.5, 0 from public.post_saves s, since where s.user_id = p_user and s.created_at > since.t
+    union all select l.post_id, l.created_at, 0, 0, 0, 0.5 from public.post_likes l, since where l.user_id = p_user and l.created_at > since.t
+    union all select x.post_id, x.created_at, 0, 0, 0, -4 from public.discover_hidden_videos x, since where x.user_id = p_user and x.created_at > since.t
+  ), video as (
+    select p.topic, p.author_id, d.*, power(0.5, extract(epoch from now() - d.at) / 1814400) * (1 + power(0.5, extract(epoch from now() - d.at) / 7200)) as w
+      from (select post_id, max(at) as at, sum(hold) as hold, sum(talk) as talk, sum(keep) as keep, sum(other) as other from did group by post_id) d
+      join public.posts p on p.id = d.post_id where p.author_id is distinct from p_user
+  ), proof as (
+    select greatest(0, least(1, (count(*) - 5) / 15.0)) as n from video
+  ), pulls as (
+    select 'topic' as kind, topic as key, sum(w * (hold + talk + keep + other)) / (sum(w) + 4) as pull, sum(w * talk) as talk, sum(w * keep) as keep, sum(w * greatest(hold, 0)) as watch
+      from video where topic is not null group by topic
+    union all
+    select 'creator', author_id::text, sum(w * (hold + talk + keep + other)) / (sum(w) + 3), sum(w * talk), sum(w * keep), sum(w * greatest(hold, 0))
+      from video where author_id is not null group by author_id
+  )
+  select 'proof', null, n, null from proof
+  union all
+  select x.kind, x.key, round((x.pull * proof.n)::numeric, 4), case when x.talk > 0 and x.talk >= greatest(x.keep, x.watch) then 'talk' when x.keep > 0 and x.keep >= x.watch then 'keep' else 'watch' end
+    from pulls x, proof;
+$$;
+
 -- Everything the caller chose, in the shape the app keeps on the phone. A name is only given for people still here.
-create or replace function public.my_discover()
+create or replace function public.discover_choices()
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare me uuid := auth.uid(); s public.discover_settings;
 begin
-  if me is null then raise exception 'Sign in to keep your Discover choices'; end if;
   select * into s from public.discover_settings where user_id = me;
   return jsonb_build_object(
     'ai', coalesce(s.ai_made, true),
     'new', coalesce(s.new_creators, true),
+    'gravity', public.gravity_on(me),
     'topics', coalesce((select jsonb_object_agg(topic, level) from public.discover_topics where user_id = me), '{}'),
     'creators', coalesce((select jsonb_agg(p.username order by h.created_at desc) from public.discover_hidden_creators h
                            join public.orbit_profiles p on p.id = h.creator_id where h.user_id = me), '[]'),
     'videos', coalesce((select jsonb_agg(post_id order by created_at desc) from public.discover_hidden_videos where user_id = me), '[]'));
+end $$;
+
+-- The same, with what Gravity has learned: how ready it is from 0 to 100, and the topics that pull most.
+create or replace function public.my_discover()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := auth.uid(); mine jsonb;
+begin
+  if me is null then raise exception 'Sign in to keep your Discover choices'; end if;
+  mine := public.discover_choices();
+  if (mine->>'gravity')::boolean then
+    select mine || jsonb_build_object('ready', coalesce(round(100 * max(pull) filter (where kind = 'proof')), 0),
+        'pull', coalesce((array_agg(key order by pull desc) filter (where kind = 'topic' and pull > 0.2))[1:5], '{}'))
+      into mine from public.gravity_of(me);
+  end if;
+  return mine;
 end $$;
 
 -- Applies choices in the order they were made, so a phone that was offline can send all of them at once, and sending
@@ -1810,6 +1968,7 @@ end $$;
 -- never hold up the ones behind it.
 --   {"k":"topic","id":"music","v":0..3}  {"k":"creator","id":"name","v":0|1}  {"k":"video","id":"…","v":0|1}
 --   {"k":"ai","v":0|1}  {"k":"new","v":0|1}  {"k":"reset"}
+--   {"k":"gravity","v":0|1}  {"k":"forget"} drops everything Gravity learned. A reset leaves that alone.
 create or replace function public.discover_choose(p_choices jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); c jsonb; kind text; key text; v int; who uuid;
@@ -1826,10 +1985,17 @@ begin
       delete from public.discover_topics where user_id = me;
       delete from public.discover_hidden_creators where user_id = me;
       delete from public.discover_hidden_videos where user_id = me;
-      update public.discover_settings set ai_made = true, new_creators = true where user_id = me;
+      update public.discover_settings set ai_made = true, new_creators = true, gravity = null where user_id = me;
+    elsif kind = 'forget' then
+      delete from public.gravity_watches where user_id = me;
+      update public.discover_settings set learns_from = clock_timestamp() where user_id = me;
     elsif v is null then continue;
     elsif kind = 'ai' then update public.discover_settings set ai_made = v > 0 where user_id = me;
     elsif kind = 'new' then update public.discover_settings set new_creators = v > 0 where user_id = me;
+    elsif kind = 'gravity' then
+      -- Switched off, it doesn't keep what it no longer uses.
+      update public.discover_settings set gravity = v > 0, learns_from = case when v = 0 then clock_timestamp() else learns_from end where user_id = me;
+      if v = 0 then delete from public.gravity_watches where user_id = me; end if;
     elsif kind = 'topic' and public.known_topic(key) is not null then
       if v = 2 then delete from public.discover_topics where user_id = me and topic = key;
       else insert into public.discover_topics values (me, key, v) on conflict (user_id, topic) do update set level = excluded.level;
@@ -1864,22 +2030,25 @@ end $$;
 -- How it picks:
 --   1. What was turned off is removed first: topics on Never, creators, single videos, and AI-made when that is off.
 --   2. Videos they haven't watched come before ones they have.
---   3. Topics take turns by level: Less 1, Normal 3, More 7, and 4 for a topic they liked something in this month.
+--   3. Topics take turns by level: Less 1, Normal 3, More 7. With Gravity on, Normal moves between 1 and 7.5 by how much
+--      the topic pulls them. What somebody chose themselves always wins, and no topic ever sinks out of sight.
 --      Never the same topic twice in a row while another is waiting. Videos without a topic share one turn.
 --   4. Every fifth place goes to a new creator, unless that is off.
 --   5. Inside a topic the newest goes first, and someone they follow counts as three days newer.
+--      With Gravity on, so do creators who hold them, by up to four days, and videos others comment on and save, by up
+--      to one and a half.
 create or replace function public.discover_feed(p_limit int default 12, p_seen uuid[] default '{}', p_choices jsonb default null, p_session text default null)
 returns table (post public.posts, reason text) language plpgsql stable security definer set search_path = public as $$
 declare
   me uuid := auth.uid(); ch jsonb; ai boolean; fresh_on boolean; seen uuid[] := coalesce(p_seen, '{}'); n int;
   never text[]; no_creators uuid[]; no_videos uuid[];
   ids uuid[]; authors uuid[]; grps int[]; tiers int[]; fresh boolean[]; follows boolean[]; used boolean[];
-  names text[]; weights numeric[]; liked boolean[]; credit numeric[]; waiting boolean[];
+  names text[]; weights numeric[]; levels text[]; whys text[]; near boolean[]; grav boolean; pulls jsonb; creators jsonb; credit numeric[]; waiting boolean[];
   last_grp int; last_author uuid; tier int; total numeric; turn boolean; g int; best int; pick int; i int; k int; cnt int;
 begin
   n := greatest(1, least(coalesce(p_limit, 12), 30));
   if cardinality(seen) > 1000 then seen := seen[cardinality(seen) - 999:]; end if;
-  if me is not null then ch := public.my_discover();
+  if me is not null then ch := public.discover_choices();
   elsif jsonb_typeof(p_choices) = 'object' and pg_column_size(p_choices) < 200000 then ch := p_choices;
   else ch := '{}'; end if;
   ai := coalesce(ch->>'ai', 'true') <> 'false';
@@ -1895,10 +2064,17 @@ begin
       where public.uuid_or_null(x) is not null);
   end if;
 
+  grav := me is not null and (ch->>'gravity')::boolean;
+  if grav then
+    select coalesce(jsonb_object_agg(q.key, jsonb_build_array(q.pull, q.why)) filter (where q.kind = 'topic'), '{}'), coalesce(jsonb_object_agg(q.key, q.pull) filter (where q.kind = 'creator'), '{}')
+      into pulls, creators from public.gravity_of(me) q;
+  end if;
+
   -- Everything that could come next, best first inside each topic. Watched ones are looked for separately, so
   -- somebody who watches a lot still reaches what they haven't seen further back.
   with allowed as not materialized (
     select p.id, p.author_id, p.topic, p.created_at,
+           case when grav then least(1, (4 * p.comment_count + 2.5 * p.save_count + 0.5 * p.like_count) / (p.view_count + 20.0)) else 0 end as good,
            exists (select 1 from public.video_views v where v.post_id = p.id
              and case when me is not null then v.viewer_id = me else v.viewer_id is null and v.session_key = p_session end) as watched
       from public.posts p
@@ -1913,31 +2089,34 @@ begin
     (select * from allowed where watched order by created_at desc limit 200)
   ), who as materialized (
     select a.author_id, public.can_view_author(a.author_id) as ok, public.is_following(me, a.author_id) as followed,
+           case when grav then greatest(-4, least(4, 1.5 * coalesce((creators->>a.author_id::text)::numeric, 0))) else 0 end as closer,
            -- New: first posted in the last 60 days, and all their videos together have fewer than 500 views.
            coalesce(me <> a.author_id, true) and a.author_id is not null and (select min(q.created_at) > now() - interval '60 days' and sum(q.view_count) < 500
               from public.posts q where q.author_id = a.author_id and q.status = 'published') as is_new
       from (select distinct author_id from open) a
   ), ranked as (
-    select o.id, o.author_id, coalesce(o.topic, '') as topic, w.is_new, w.followed,
+    select o.id, o.author_id, coalesce(o.topic, '') as topic, w.is_new, w.followed, w.closer,
            case when o.watched then 1 else 0 end as tier,
-           o.created_at + case when w.followed then interval '3 days' else interval '0' end as at
+           o.created_at + case when w.followed then interval '3 days' else interval '0' end
+             + make_interval(secs => (86400 * (w.closer + 1.5 * o.good))::float8) as at
       from open o join who w on w.author_id is not distinct from o.author_id where w.ok
   ), topics as (
     select topic, row_number() over (order by max(at) desc, topic)::int as g from ranked group by topic
   )
   select array_agg(r.id order by r.at desc, r.id), array_agg(r.author_id order by r.at desc, r.id), array_agg(t.g order by r.at desc, r.id),
          array_agg(r.tier order by r.at desc, r.id), array_agg(coalesce(r.is_new, false) order by r.at desc, r.id),
-         array_agg(coalesce(r.followed, false) order by r.at desc, r.id), array_agg(false),
+         array_agg(coalesce(r.followed, false) order by r.at desc, r.id), array_agg(r.closer > 0.75 order by r.at desc, r.id), array_agg(false),
          (select array_agg(topic order by topics.g) from topics)
-    into ids, authors, grps, tiers, fresh, follows, used, names
+    into ids, authors, grps, tiers, fresh, follows, near, used, names
     from ranked r join topics t on t.topic = r.topic;
   if ids is null then return; end if;
 
-  liked := array(select me is not null and x.topic <> '' and exists (select 1 from public.post_likes l join public.posts p on p.id = l.post_id
-      where l.user_id = me and p.topic = x.topic and p.author_id is distinct from me and l.created_at > now() - interval '30 days')
+  levels := array(select coalesce(ch->'topics'->>x.topic, '2') from unnest(names) with ordinality x(topic, g) order by x.g);
+  weights := array(select case levels[x.g] when '1' then 1 when '3' then 7
+      else 3 * case when grav then greatest(0.35, least(2.5, exp(0.9 * coalesce((pulls->x.topic->>0)::numeric, 0)))) else 1 end end
     from unnest(names) with ordinality x(topic, g) order by x.g);
-  weights := array(select case coalesce(ch->'topics'->>x.topic, '2') when '1' then 1 when '3' then 7 else case when liked[x.g] then 4 else 3 end end
-    from unnest(names) with ordinality x(topic, g) order by x.g);
+  -- Only a pull people would notice is given as a reason.
+  whys := array(select case when grav and levels[x.g] = '2' and weights[x.g] >= 3.6 then pulls->x.topic->>1 end from unnest(names) with ordinality x(topic, g) order by x.g);
   -- Picks up the turns where the last page left them, or a topic on Less would never reach its turn. Held within one
   -- round, so a topic that has just been turned up doesn't then fill the whole feed.
   select sum(w) into total from unnest(weights) w;
@@ -1975,10 +2154,11 @@ begin
       when me = authors[pick] then 'yours'
       when tier = 1 then 'again'
       when turn then 'new'
-      when weights[best] = 7 then 'more'
+      when levels[best] = '3' then 'more'
       when follows[pick] then 'follow'
-      when weights[best] = 1 then 'less'
-      when liked[best] then 'liked'
+      when levels[best] = '1' then 'less'
+      when whys[best] is not null then whys[best]
+      when near[pick] then 'creator'
       when names[best] <> '' then 'topic'
       else 'latest' end;
     return next;
@@ -2455,6 +2635,7 @@ alter table public.discover_settings enable row level security;
 alter table public.discover_topics enable row level security;
 alter table public.discover_hidden_creators enable row level security;
 alter table public.discover_hidden_videos enable row level security;
+alter table public.gravity_watches enable row level security;
 
 -- Profiles: names, photos and bios are public, as Settings says. A private account hides its videos.
 -- People who blocked each other don't see each other at all.
@@ -2566,7 +2747,7 @@ revoke all on public.reports from anon, authenticated, public;
 revoke all on public.moderation_actions from anon, authenticated, public;
 revoke all on public.post_places from anon, authenticated, public;
 revoke all on public.action_pace from anon, authenticated, public;
-revoke all on public.discover_settings, public.discover_topics, public.discover_hidden_creators, public.discover_hidden_videos from anon, authenticated, public;
+revoke all on public.discover_settings, public.discover_topics, public.discover_hidden_creators, public.discover_hidden_videos, public.gravity_watches from anon, authenticated, public;
 
 grant select (id, username, display_name, bio, link, avatar_url, cover_url, pinned, username_claimed, created_at)
   on public.orbit_profiles to anon, authenticated;
@@ -2666,7 +2847,8 @@ begin
     'notify_system(uuid,text,text,uuid)', 'undo_action(uuid)', 'media_to_move(uuid,int)', 'set_media_url(uuid,text,text)',
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
-    'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)'
+    'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)', 'topic_from_tags(text)',
+    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -2679,7 +2861,7 @@ begin
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
     'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
     'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)',
-    'my_discover()', 'discover_choose(jsonb)', 'set_post_about(uuid,text,boolean)'
+    'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'set_post_about(uuid,text,boolean)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
