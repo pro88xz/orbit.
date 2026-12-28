@@ -35,6 +35,37 @@ insert into auth.users (email) values ('plain');
 insert into public.staff values (t.id('rev'));
 
 select t.ok(has_table_privilege('service_role', 'public.posts', 'select') and has_table_privilege('service_role', 'public.orbit_profiles', 'select'), 'the server functions can read what they check');
+\echo '— captions'
+select t.ok(public.clean_captions('[{"s":0,"e":900,"t":" We  open\nat seven "},{"s":900,"e":9000,"t":"Come hungry"}]', 5000)
+  = '[{"s":0,"e":900,"t":"We open at seven"},{"s":900,"e":5000,"t":"Come hungry"}]', 'captions are tidied and end with the video');
+select t.ok(public.clean_captions('[]', 5000) is null and public.clean_captions(null, 5000) is null and public.clean_captions('null', 5000) is null, 'no lines means no captions');
+select t.refused(format('select public.clean_captions(%L, 5000)', c), 'captions with ' || w) from (values
+  ('{"s":0}', 'no list'), ('[1]', 'a number for a line'), ('[{"s":0,"e":900}]', 'no words'), ('[{"s":0,"e":900,"t":"  "}]', 'blank words'),
+  ('[{"s":"0","e":900,"t":"a"}]', 'a time in quotes'), ('[{"s":900,"e":900,"t":"a"}]', 'no length'), ('[{"s":-5,"e":900,"t":"a"}]', 'a time before the start'),
+  ('[{"s":5000,"e":6000,"t":"a"}]', 'a time after the end'), ('[{"s":0,"e":900,"t":"a"},{"s":500,"e":1500,"t":"b"}]', 'two lines at once'),
+  ('[{"s":0,"e":1e30,"t":"a"},{"s":1e29,"e":2e30,"t":"b"}]', 'silly numbers'), ('[{"s":0.5,"e":900,"t":"a"}]', 'half a millisecond'),
+  ('[{"s":0,"e":900,"t":"' || repeat('a', 121) || '"}]', 'a line too long to read')) x(c, w);
+select t.refused('select public.clean_captions((select jsonb_agg(jsonb_build_object(''s'', n, ''e'', n + 1, ''t'', ''a'')) from generate_series(0, 400) n), 5000)', 'captions with 401 lines');
+do $$
+declare u uuid := t.id('ama'); base text := 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('ama') || '/cap-'; r public.posts;
+begin
+  r := public.publish_video(u, 'cc', base || '1.mp4', 'video/mp4', 1000, 720, 1280, 5000, true, true, null, null, 'public', null, '[{"s":0,"e":900,"t":"Hello"}]');
+  perform t.ok(r.captions->0->>'t' = 'Hello', 'a video can be posted with captions');
+  insert into public.posts (author_id, author_handle, caption, video_url) values (null, 'seeded', 'cc', 'https://x/seed-cc.mp4');
+end $$;
+select t.be('ben');
+select t.refused($q$select public.set_captions((select id from public.posts where caption = 'cc' and author_handle = 'ama'), '[{"s":0,"e":900,"t":"Lies"}]')$q$, 'captioning someone else''s video');
+select t.refused('select public.clean_captions(null, 1)', 'calling the inner check');
+select t.refused($q$update public.posts set captions = '[]' where caption = 'cc'$q$, 'writing captions around the check');
+select t.be(null);
+select t.refused($q$select public.set_captions((select id from public.posts where caption = 'cc' limit 1), null)$q$, 'captioning while signed out');
+select t.be('ama');
+select t.ok((public.set_captions((select id from public.posts where caption = 'cc' and author_handle = 'ama'), '[{"s":10,"e":4000,"t":"Fixed"}]')).captions = '[{"s":10,"e":4000,"t":"Fixed"}]', 'the maker can fix them later');
+select t.ok((public.set_captions((select id from public.posts where caption = 'cc' and author_handle = 'ama'), '[]')).captions is null, 'and take them away');
+select t.refused($q$select public.set_captions((select id from public.posts where caption = 'cc' and author_handle = 'seeded'), null)$q$, 'captioning a video with no maker');
+select t.be('server');
+delete from public.posts where caption = 'cc';
+
 \echo '— covers'
 do $$
 declare u uuid := t.id('ama'); base text := 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('ama') || '/cover-'; c int;

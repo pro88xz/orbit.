@@ -33,6 +33,8 @@ type Body = {
   visibility?: string | null;
   /** The moment people see before it plays. Older apps don't send one. */
   cover_ms?: number | null;
+  /** What is said, with its times. The database checks every line. */
+  captions?: unknown;
 };
 
 function json(status: number, body: Record<string, unknown>) {
@@ -187,6 +189,7 @@ Deno.serve(async (req) => {
     p_region: body.region ?? null,
     p_visibility: body.visibility ?? "public",
     p_cover_ms: Number.isInteger(body.cover_ms) ? body.cover_ms : null,
+    p_captions: Array.isArray(body.captions) ? body.captions : null,
   });
   if (publishError) {
     return json(400, { error: publishError.message || "Could not publish that video." });

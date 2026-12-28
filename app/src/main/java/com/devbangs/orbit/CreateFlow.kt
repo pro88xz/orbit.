@@ -145,7 +145,7 @@ internal fun CreateFlow(state: OrbitState) {
     }
     val videoContext = LocalContext.current
     LaunchedEffect(picked) { if (picked != null && state.words == null) rememberLastVideo(videoContext, picked) }
-    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost) OrbitTheme.colors.bg else OrbitVoid)) {
+    Box(Modifier.fillMaxSize().background(if (picked != null && !state.editing && !state.writingPost && !state.captionsOpen) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             state.writingPost -> TextPostScreen(state)
             picked != null && state.editing -> EditorScreen(
@@ -155,6 +155,10 @@ internal fun CreateFlow(state: OrbitState) {
                     val draft = state.openDraft
                     if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
                 }
+            )
+            picked != null && state.captionsOpen -> CaptionsScreen(
+                picked, state.edit, state.edit.captions,
+                onDone = { lines, _ -> state.edit = state.edit.copy(captions = lines); state.captionsOpen = false; true }, onClose = { state.captionsOpen = false }
             )
             picked != null -> PostVideoScreen(state, picked)
             state.draftsOpen -> Box(Modifier.statusBarsPadding()) {

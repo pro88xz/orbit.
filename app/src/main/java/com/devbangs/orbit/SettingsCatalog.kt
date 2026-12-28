@@ -29,7 +29,7 @@ internal object SettingsCatalog {
         SettingEntry("who_message", "Interactions", "Direct messages", "direct messages everyone friends no one", "who_message"),
         SettingEntry("liked_visibility", "Interactions", "Liked videos", "liked videos everyone only you", "liked_visibility"),
         SettingEntry("notifications", "Content & display", "Notifications", "notifications unread counts badge number", "notifications"),
-        SettingEntry("playback", "Content & display", "Playback", "playback autoplay muted sound", "playback"),
+        SettingEntry("playback", "Content & display", "Playback", "playback autoplay muted sound captions subtitles", "playback"),
         SettingEntry("download_mark", "Content & display", "Videos you save", "videos you save download mark watermark orbit gallery", "download_mark"),
         SettingEntry("display", "Content & display", "Display", "display theme light dark system dark mode", "display"),
         SettingEntry("accessibility", "Content & display", "Accessibility", "accessibility reduce motion text size", "accessibility"),
