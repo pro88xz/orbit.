@@ -143,6 +143,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 - Saved copies carry the wordmark and the maker's name in the bottom left corner, drawn by `OrbitMark`. It never moves around the picture.
 - Trim and Cover share the same strip: 8 corners, a Bone outline around what is chosen, Void over what is left out. Nothing sits on top of the picture while a cover is chosen.
 - Captions are Bone on a Void card with 8 corners, always through `CaptionLabel`, above the name in the feed. They are never drawn into the video, so people can switch them off.
+- Templates live in `Template`. A new one has to be something people here would use, keep its words between the tabs and the buttons, and leave empty suggestions out of the video. Words that come and go fade over 160 ms.
 - Next is a Bone button. Post, on the screen after it, is the Signal one.
 
 ## Nothing pretends

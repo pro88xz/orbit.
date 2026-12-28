@@ -56,6 +56,7 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Reads a video's size as it is seen, its length and its weight. Never call it on the main thread. */
@@ -112,7 +113,7 @@ internal object TextPainter {
             if (item.card == TextCard.Plain) setShadowLayer(em * 0.16f, 0f, em * 0.03f, OrbitVoid.copy(alpha = 0.6f).toArgb())
         }
         val room = ceil(w * WIDEST).toInt().coerceAtLeast(1)
-        val layout = StaticLayout.Builder.obtain(item.text, 0, item.text.length, paint, room)
+        val layout = StaticLayout.Builder.obtain(item.shown, 0, item.shown.length, paint, room)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setLineSpacing(0f, 1.08f).build()
         var line = 0f
         for (i in 0 until layout.lineCount) line = maxOf(line, layout.getLineWidth(i))
@@ -130,7 +131,18 @@ internal object TextPainter {
         return FeedCover.hides((it.cx + halfW) / 1000f, (it.cy + halfH) / h)
     }
 
-    fun draw(canvas: Canvas, w: Float, h: Float, items: List<TextItem>) = items.forEach { place(it, w, h).draw(canvas) }
+    /** Draws what is there at [atMs], or everything when no moment is given. With [asks], a template's empty places show faintly. */
+    fun draw(canvas: Canvas, w: Float, h: Float, items: List<TextItem>, atMs: Long? = null, asks: Boolean = false) = items.forEach { item ->
+        val empty = item.text.isBlank()
+        val there = (if (atMs == null) 1f else item.there(atMs)) * (if (!empty) 1f else if (asks) 0.6f else 0f)
+        if (there <= 0f) return@forEach
+        if (there >= 1f) place(item, w, h).draw(canvas)
+        else {
+            canvas.saveLayerAlpha(0f, 0f, w, h, (there * 255).roundToInt())
+            place(item, w, h).draw(canvas)
+            canvas.restore()
+        }
+    }
 }
 
 /** Turns a video and its changes into one finished file, on this phone. */
@@ -244,13 +256,7 @@ internal object VideoMaker {
             effects += RgbMatrix { _, _ -> numbers }
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)
-        if (edit.texts.isNotEmpty() || badge != null) {
-            val over = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(over)
-            TextPainter.draw(canvas, plan.width.toFloat(), plan.height.toFloat(), edit.texts)
-            badge?.let { OrbitMark.stamp(canvas, it, plan.width, plan.height) }
-            effects += OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(over)))
-        }
+        if (edit.said.isNotEmpty() || badge != null) effects += OverlayEffect(ImmutableList.of<TextureOverlay>(WordsOver(plan, edit.said, edit.startMs, badge)))
         val own = edit.voiceVolume
         val video = EditedMediaItem.Builder(item.build()).setRemoveAudio(own <= 0f)
             .setEffects(Effects(if (track != null || own < 1f) listOf(loudness(own)) else emptyList(), effects)).build()
@@ -265,6 +271,26 @@ internal object VideoMaker {
             // Newer phones film in HDR. Everyone else would see it washed out.
             .setHdrMode(hdrMode)
             .build()
+    }
+
+    /** The words and the mark over every frame. One picture, drawn again only when something on it comes, goes or fades. */
+    private class WordsOver(private val plan: MakePlan, private val items: List<TextItem>, private val startMs: Long, private val badge: Bitmap?) : BitmapOverlay() {
+        private val picture = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
+        private val canvas = Canvas(picture)
+        private var drawn: List<Int>? = null
+
+        override fun getBitmap(presentationTimeUs: Long): Bitmap {
+            // The finished video starts at 0. The words are timed from the start of the original.
+            val ms = startMs + presentationTimeUs / 1000
+            val now = items.map { ceil(it.there(ms) * 8).toInt() }
+            if (now != drawn) {
+                picture.eraseColor(0)
+                TextPainter.draw(canvas, plan.width.toFloat(), plan.height.toFloat(), items, ms)
+                badge?.let { OrbitMark.stamp(canvas, it, plan.width, plan.height) }
+                drawn = now
+            }
+            return picture
+        }
     }
 
     private fun clip(startMs: Long, endMs: Long) =
