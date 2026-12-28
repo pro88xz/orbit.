@@ -327,7 +327,7 @@ private fun CameraCapture(state: OrbitState) {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setJpegQuality(95).build() }
+    val imageCapture = remember { CameraQuality.photoCapture() }
     val videoCapture = remember(modeIndex) {
         val recorder = Recorder.Builder()
             .setQualitySelector(
@@ -385,7 +385,7 @@ private fun CameraCapture(state: OrbitState) {
     }
     // Not while recording: the picture would jump.
     LaunchedEffect(camera, light.dim, recording) {
-        if (!recording) camera?.let { CameraQuality.setBrightness(it, light) }
+        if (!recording) camera?.let { CameraQuality.setBrightness(it, light, isPhoto) }
     }
     LaunchedEffect(flashOn, camera, isPhoto) {
         imageCapture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
@@ -427,7 +427,7 @@ private fun CameraCapture(state: OrbitState) {
             photoStep = "Hold still"
             PhotoWork.launch {
                 val saved = try {
-                    val shots = CameraQuality.takeShots(app, imageCapture, night)
+                    val shots = CameraQuality.takeShots(app, camera, imageCapture, night)
                     photoStep = "Finishing your photo"
                     CameraQuality.finish(app, shots, stamp(), night) != null
                 } catch (e: CancellationException) {

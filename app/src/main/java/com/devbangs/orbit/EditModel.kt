@@ -226,6 +226,9 @@ internal object MakeRules {
     const val LONGEST_MS = 600_000L
     const val SHORTEST_MS = 1_000L
 
+    /** Cleaning grain takes about as long as the video, so only short ones wait for it. */
+    const val CLEAN_UP_TO_MS = 65_000L
+
     /** An untouched video that already fits goes up exactly as it is, with nothing lost. */
     fun mustMake(edit: VideoEdit, facts: VideoFacts): Boolean =
         !edit.untouched || facts.bytes > SupabaseApi.MAX_VIDEO_BYTES || facts.durationMs > LONGEST_MS
