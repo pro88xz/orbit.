@@ -192,6 +192,11 @@ internal object LaunchMix {
         return out
     }
 
+    /** Whatever makes it worth looking again. Two that are equal need no second look. */
+    data class Moment(val wants: Boolean, val stretch: Int, val turn: Int, val many: Int)
+
+    fun moment(posts: List<FeedPost>, at: Int, turn: Int) = Moment(wants(posts, at), at / 5, turn, posts.size)
+
     /** Another one is only worth asking for when none is waiting further down. */
     fun wants(posts: List<FeedPost>, at: Int) = posts.size > FIRST && posts.withIndex().none { (i, p) -> i > at && p.launchId != null }
 }
@@ -287,6 +292,9 @@ internal object Launches {
         }
     }
 }
+
+/** Newer news of a video somebody already has. Why it came to them, and that it was promoted, stay as they were. */
+internal fun FeedPost.cameLike(old: FeedPost) = copy(reason = old.reason, launchId = old.launchId, launchGoal = old.launchGoal)
 
 /** Opens who made a video. Coming from a launched one it counts as a visit. */
 internal fun OrbitState.openMaker(c: Context, post: FeedPost) {

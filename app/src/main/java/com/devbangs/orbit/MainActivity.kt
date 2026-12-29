@@ -477,7 +477,7 @@ class OrbitState {
 
     /** Puts the server's new version of a post everywhere this one is shown. */
     fun replacePost(post: FeedPost) {
-        mapPosts { if (it.id == post.id) post.copy(reason = it.reason) else it }
+        mapPosts { if (it.id == post.id) post.cameLike(it) else it }
         profilePlayerPosts = profilePlayerPosts.map { if (it.id == post.id) post else it }
     }
 

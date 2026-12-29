@@ -152,6 +152,11 @@ class PromoteTest {
         LaunchMix.place(with(5), 6, launched("a")).let { l -> assertEquals("nor is one they have just seen brought back", emptyList<Int>(), l.spots()) }
         val twice = LaunchMix.place(plain(30), 0, launched("a", "a")); assertEquals("the same one once", 1, twice.spots().size)
         assertEquals("nobody else's place is lost", plain(30).map { it.key }, twice.filter { it.launchId == null }.map { it.key })
+        // The list on the phone comes first and the fresh one long after it, just as long and without the launched one.
+        val kept = LaunchMix.place(with(15), 0, launched("a")); val fresh = with(15)
+        assertEquals(kept.size, fresh.size); assertFalse(LaunchMix.moment(kept, 0, 1).wants)
+        assertTrue("losing it is noticed", LaunchMix.moment(fresh, 0, 1).let { it.wants && it != LaunchMix.moment(kept, 0, 1) })
+        assertEquals("nothing new, nothing to ask", LaunchMix.moment(fresh, 1, 1), LaunchMix.moment(fresh, 2, 1)); assertTrue(LaunchMix.moment(fresh, 1, 1) != LaunchMix.moment(fresh, 6, 1))
         assertTrue(LaunchMix.wants(plain(30), 0)); assertFalse("one is waiting further down", LaunchMix.wants(twice, 2)); assertTrue("it has been seen", LaunchMix.wants(twice, 5)); assertFalse(LaunchMix.wants(plain(3), 0))
     }
 
@@ -161,6 +166,11 @@ class PromoteTest {
         for (reason in listOf(null, "launch", "follow", "topic", "yours", "more")) assertEquals("Promoted by ${video.handle}", Why.words(video.copy(launchId = "x", reason = reason, topic = "music")))
         assertTrue("a choice made since can't take the mark away", DiscoverMix.arrange(launched("a") + plain(4), DiscoverChoices()).single { it.id == "a" }.let { it.launchId != null && Why.words(it).startsWith("Promoted") })
         assertFalse(Why.words(video).contains("Promoted"))
+        // The list is refreshed while it is on the screen, and its maker fixes the caption.
+        val shown = LaunchMix.place(plain(8), 0, launched("a")); val fresh = shown.map { it.copy(launchId = null, launchGoal = LaunchGoal.Views, reason = "topic", viewCount = 9) }
+        FeedOrder.merge(shown.map { it.copy(launchGoal = LaunchGoal.Follows) }, fresh, shown[5].key).let { l -> assertEquals(listOf(4), l.spots()); assertEquals(LaunchGoal.Follows, l[4].launchGoal); assertEquals("and what is new is taken", 9, l[4].viewCount) }
+        val s = OrbitState().apply { posts = shown; replacePost(shown[4].copy(launchId = null, description = "New words")) }
+        assertTrue(s.posts[4].let { it.launchId != null && it.description == "New words" })
     }
 
     @Test

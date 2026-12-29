@@ -9,12 +9,17 @@ const host = GATE.replace("127.0.0.1", "10.0.2.2");
 const post = async (who, name, caption) => (await q(`select (public.publish_video($1::uuid, $2::text, $4::text || '/storage/v1/object/public/videos/uploads/' || $1::uuid || '/' || $3::text || '.mp4',
   'video/mp4', 1000, 720, 1280, 6000, true, true, null, null, 'public')).id`, [who.id, caption, name, host]))[0].id;
 const track = await post(mak, "track", "Track day");
-// Older than the others, so Discover would only get to it after all of them.
+// Older than the others, and by somebody who has been here for months: Discover gives a new creator an early turn by itself, and
+// then there is nothing left to promote. This way it would only come after all of them.
 await q("update public.posts set created_at = now() - interval '9 days' where id = $1", [track]);
+await q("update public.posts set created_at = now() - interval '90 days' where id = $1", [await post(mak, "first", "My first one")]);
 for (let i = 1; i <= 12; i++) await post(oth, `v${i}`, `Ordinary ${i}`);
 
+const short = process.env.FROM === "feed";
+if (short) await q("insert into public.launches (post_id, owner_id, goal, reach, country, days, state, starts_at, ends_at) values ($1, $2, 'follows', 'country', 'SL', 3, 'run', now(), now() + interval '3 days')", [track, mak.id]);
 const args = ["shell", "am", "instrument", "-w", "-e", "class", "com.devbangs.orbit.PromoteOnDeviceTest"];
 for (const [name, p] of Object.entries({ mak, fan, rev })) args.push("-e", name, `${p.id},${p.jwt}`);
+if (short) args.push("-e", "from", "feed");
 let out = ""; const run = spawn(process.env.ADB, [...args, "com.devbangs.orbit.test/androidx.test.runner.AndroidJUnitRunner"]);
 run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
 const finished = new Promise((r) => run.on("close", r));
@@ -24,8 +29,8 @@ const step = async (what, check, ms = 300_000) => {
 };
 const launch = async () => (await q("select * from public.launches where post_id = $1", [track]))[0];
 try {
-  await step("somebody opens Discover and is counted, without a country beside their name", async () => (await q("select 1 from public.discover_people where user_id = $1", [fan.id])).length === 1);
-  await step("the maker sends a video off from the app", async () => (await launch())?.state === "check");
+  if (!short) await step("somebody opens Discover and is counted, without a country beside their name", async () => (await q("select 1 from public.discover_people where user_id = $1", [fan.id])).length === 1);
+  if (!short) await step("the maker sends a video off from the app", async () => (await launch())?.state === "check");
   const l = await launch(); if (l.reach !== "country" || l.country !== "SL" || l.goal !== "follows" || l.days !== 3) throw new Error(JSON.stringify(l));
   await step("a reviewer lets it through in the app", async () => (await launch()).state === "run");
   await step("it plays in somebody's Discover and is counted once", async () => (await q("select 1 from public.launch_views where launch_id = $1 and viewer_id = $2", [l.id, fan.id])).length === 1);

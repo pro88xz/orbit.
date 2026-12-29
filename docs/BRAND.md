@@ -130,7 +130,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 ## Promote
 
 - **Launching** a video sends it further. Those are the words: take it further, launch, on its way, reach. Never boost, ad, campaign or audience.
-- A promoted video always says Promoted, in the line under its caption, and that word is never cut short. Tapping it says why, and how to see less.
+- A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
 - Every number and every dot was counted by the server. Where there is nobody, it says nobody. Never show an estimate, a range or an example.
 - Signal is the ring, the people it can reach and the launch itself. People it can't reach are Bone at 24%.
 - Launching takes a finger held down. Anything that can't be taken back by accident later may use `HoldButton`. Nothing else should.

@@ -95,9 +95,11 @@ internal fun DiscoverMore(state: OrbitState) {
         delay(1_500)
         Gravity.introduce(context) { state.discover.tuning = true }
     }
-    // Looked for again every few videos. The server says how many there may be.
+    // Looked for again every few videos, and when a fresh list has taken the place of the one it was in. On a slow
+    // connection that comes long after the first videos. The server says how many there may be.
     LaunchedEffect(Unit) {
-        snapshotFlow { Triple(state.posts.size, state.posts.indexOfFirst { it.key == state.discover.at } / 5, state.discover.turn) }.collectLatest { delay(1_000); Launches.bring(context, state) }
+        snapshotFlow { LaunchMix.moment(state.posts, state.posts.indexOfFirst { it.key == state.discover.at }.coerceAtLeast(0), state.discover.turn) }
+            .collectLatest { if (it.wants) { delay(1_000); Launches.bring(context, state) } }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { Discover.wantsMore(state) to state.discover.turn }.collectLatest { (wants, _) ->

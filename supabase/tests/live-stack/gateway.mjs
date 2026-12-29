@@ -20,6 +20,7 @@ http.createServer((req, res) => {
   // Videos for a device to play: whatever their address, the one made for the test.
   if (area === "storage" && VIDEO) {
     const all = readFileSync(VIDEO); const [, from, to] = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "") ?? [];
+    if (+(from ?? 0) >= all.length) { res.writeHead(416, { "Content-Range": `bytes */${all.length}` }); return res.end(); }
     const last = to ? Math.min(+to, all.length - 1) : all.length - 1; const part = all.subarray(+(from ?? 0), last + 1);
     res.writeHead(from ? 206 : 200, { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": part.length, ...(from ? { "Content-Range": `bytes ${from}-${last}/${all.length}` } : {}) });
     return res.end(part);
