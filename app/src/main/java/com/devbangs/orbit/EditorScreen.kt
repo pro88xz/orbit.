@@ -297,14 +297,17 @@ internal suspend fun stills(context: Context, uri: Uri, count: Int, height: Int,
     }
 }
 
+/** A second text starts a little lower, so it never hides the first. */
+private fun newText(edit: VideoEdit) = TextItem(UUID.randomUUID().toString(), "", y = (0.3f + 0.12f * (edit.texts.size % 4)))
+
 internal enum class EditTool(val label: String) { Looks("Looks"), Text("Text"), Templates("Templates"), Trim("Trim"), Sound("Sound"), Cover("Cover") }
 
 @Composable
-internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> Unit, onNext: () -> Unit, onClose: () -> Unit, still: Boolean = false) {
+internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> Unit, onNext: () -> Unit, onClose: () -> Unit, still: Boolean = false, first: EditTool? = null, onPhotos: (() -> Unit)? = null) {
     val context = LocalContext.current
     var edit by remember { mutableStateOf(start) }
-    var tool by remember { mutableStateOf<EditTool?>(null) }
-    var writing by remember { mutableStateOf<TextItem?>(null) }
+    var tool by remember { mutableStateOf(first?.takeIf { it != EditTool.Text }) }
+    var writing by remember { mutableStateOf(if (first == EditTool.Text) newText(start) else null) }
     var leaving by remember { mutableStateOf(false) }
     var comparing by remember { mutableStateOf(false) }
     var playOnAfterwards by remember { mutableStateOf(false) }
@@ -374,7 +377,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         onChoosePart = { part = edit.track; player.playFrom(edit.startMs) },
         onSeek = { player.pause(); player.seekTo(it) },
         onSeekDone = { player.seekTo(edit.startMs); player.play() },
-        onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }
+        onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }, onPhotos = onPhotos
     )
     part?.let { sound ->
         val length = facts?.durationMs ?: 0L
@@ -402,7 +405,7 @@ internal fun EditorPage(
     edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean, still: Boolean,
     preview: @Composable (Modifier) -> Unit,
     onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onHold: (Boolean) -> Unit,
-    onPlay: () -> Unit, onAddSound: () -> Unit, onChoosePart: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
+    onPlay: () -> Unit, onAddSound: () -> Unit, onChoosePart: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, onPhotos: (() -> Unit)? = null
 ) {
     val length = facts?.durationMs ?: 0L
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
@@ -433,14 +436,15 @@ internal fun EditorPage(
                 }
             }
             Row(Modifier.fillMaxWidth().alpha(chrome).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xs)) {
+                if (onPhotos != null) Tool(Ph.ImagesBold, "Photos", false, onClick = onPhotos)
                 Tool(Ph.CircleHalfBold, if (edit.look == Look.Original) "Looks" else edit.look.label, tool == EditTool.Looks) { onTool(if (tool == EditTool.Looks) null else EditTool.Looks) }
                 Tool(Ph.TextTBold, "Text", false) {
                     onTool(null)
-                    // A second text starts a little lower, so it never hides the first.
-                    onWriting(TextItem(UUID.randomUUID().toString(), "", y = (0.3f + 0.12f * (edit.texts.size % 4))))
+                    onWriting(newText(edit))
                 }
                 if (!still) Tool(Ph.StackBold, "Templates", tool == EditTool.Templates) { onTool(if (tool == EditTool.Templates) null else EditTool.Templates) }
-                Tool(Ph.ScissorsBold, "Trim", tool == EditTool.Trim) { onTool(if (tool == EditTool.Trim) null else EditTool.Trim) }
+                // How long photos show is set on each of them.
+                if (onPhotos == null) Tool(Ph.ScissorsBold, "Trim", tool == EditTool.Trim) { onTool(if (tool == EditTool.Trim) null else EditTool.Trim) }
                 val silent = edit.voiceVolume <= 0f && edit.track == null
                 Tool(
                     when { edit.track != null -> Ph.MusicNotesBold; silent -> Ph.SpeakerSlashBold; else -> Ph.SpeakerHighBold }, if (silent) "Sound off" else "Sound",
@@ -555,7 +559,7 @@ private fun FeedGuide(over: Boolean) {
 }
 
 @Composable
-private fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean, tint: Color = OrbitBone, onClick: () -> Unit) {
+internal fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean, tint: Color = OrbitBone, onClick: () -> Unit) {
     Column(Modifier.weight(1f).noRippleClickable(role = Role.Button, onClick = onClick).padding(vertical = OrbitSpace.xxs), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center

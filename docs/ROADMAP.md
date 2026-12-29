@@ -64,6 +64,8 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] The editor itself: see changes live, then make one finished video. Everything below plugs into it. Phone
 - [x] Trim, and sound on or off. Phone
 - [x] Videos over 50 MB are made to fit instead of refused. Phone
+- [x] Photo posts: take or choose up to ten, put them in order, and post them as a video. Phone
+- [ ] Photos people swipe through by hand. Needs the server
 - [x] Looks: eight colour looks with a strength slider, and hold to see the original. Phone
 - [x] Text on video: Orbit's type and colours, with a guide that shows where the name and buttons sit. Phone
 - [x] Cover: choose the moment people see on the profile. One number per video, no extra files. Phone

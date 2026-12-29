@@ -192,6 +192,43 @@ internal object VideoMaker {
         }
     }
 
+    /** Turns photos into a video, each for its own time. Sound, words and looks are added to it like to any other. */
+    suspend fun photos(context: Context, post: PhotoPost, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
+        val plan = MakeRules.photoPlan(post.totalMs, most)
+        val ground = newFile(context, "png")
+        try {
+            withContext(Dispatchers.IO) {
+                val b = Bitmap.createBitmap(plan.width / 8, plan.height / 8, Bitmap.Config.ARGB_8888).apply { eraseColor(OrbitVoid.toArgb()) }
+                ground.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            val item = MediaItem.Builder().setUri(Uri.fromFile(ground)).setMimeType(MimeTypes.IMAGE_PNG).setImageDurationMs(post.totalMs).build()
+            val edited = EditedMediaItem.Builder(item).setFrameRate(if (post.moving) 30 else 15).setEffects(
+                Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT), OverlayEffect(ImmutableList.of<TextureOverlay>(PhotosOver(context, plan, post)))))
+            ).build()
+            export(context, plan, Composition.Builder(EditedMediaItemSequence.Builder(edited).build()).setHdrMode(hdrMode).build(), onProgress)
+        } finally {
+            ground.delete()
+        }
+    }
+
+    /** Every frame, drawn as the preview draws it. A photo at rest is drawn once. */
+    private class PhotosOver(context: Context, private val plan: MakePlan, private val post: PhotoPost) : BitmapOverlay() {
+        private val picture = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
+        private val canvas = Canvas(picture)
+        private val reader = PhotoReader(context, plan.height)
+        private var drawn: Pair<Int, Int>? = null
+
+        override fun getBitmap(presentationTimeUs: Long): Bitmap {
+            val ms = (presentationTimeUs / 1000).coerceIn(0L, post.totalMs - 1); val i = post.indexAt(ms)
+            val now = i to if (post.moving) ms.toInt() else (PhotoPainter.next(post, i, ms) * 1000).toInt()
+            if (now != drawn) {
+                PhotoPainter.draw(canvas, plan.width.toFloat(), plan.height.toFloat(), post, ms) { requireNotNull(reader.get(it)) { "A photo is gone." } }
+                drawn = now
+            }
+            return picture
+        }
+    }
+
     /** Puts two or three clips on one screen, all playing from their start, for as long as the shortest one lasts. */
     suspend fun together(context: Context, layout: ClipLayout, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
         require(layout.full && layout.lengthMs > 0) { "Every place needs a clip." }

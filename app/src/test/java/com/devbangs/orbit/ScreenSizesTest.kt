@@ -117,6 +117,14 @@ class ScreenSizesTest {
         settle()
     }
 
+    @Test fun photos() {
+        val four = Sample.photos(app)
+        draw("photos-all", only = listOf("small", "phone")) { PhotosPage(four, null, null, VideoEdit(), false, {}, {}, {}, {}, {}, {}) }
+        draw("photos-one", only = listOf("small", "phone")) { PhotosPage(four, four.photos[1].id, null, VideoEdit(), false, {}, {}, {}, {}, {}, {}) }
+        draw("photos-making", only = listOf("phone")) { PhotosPage(four, null, 0.4f, VideoEdit(look = Look.Warm, texts = listOf(TextItem("1", "Lumley beach"))), false, {}, {}, {}, {}, {}, {}) }
+        settle()
+    }
+
     /** One video nobody has reacted to, and one by somebody you follow who is live now. */
     @Test fun feed() {
         val quiet = Sample.posts[1].copy(description = "Late session at the keyboard.\n#STEM #tech", likes = "0", comments = "0", likeCount = 0, topic = "tech", reason = "topic")

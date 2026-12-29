@@ -108,10 +108,8 @@ private fun OwnVideoBackdrop(uri: Uri) {
 internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
     val context = LocalContext.current
     val own = remember { ownVideo(context) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.startEditing(uri)
-    }
-    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoPost.MOST)) { state.fromPhone(context, it) }
+    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         // Your own video if you have one, otherwise the best one in the feed.
         val backdrop = own ?: remember(state.posts) {
@@ -129,12 +127,12 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
             Spacer(Modifier.weight(1f))
             Box(Modifier.width(24.dp).height(2.dp).background(OrbitSignal))
             Text("Create an\noriginal video", color = OrbitBone, fontSize = OrbitType.display, lineHeight = 39.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
-            Text("Record here, or import one you already made.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.name, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp))
+            Text("Record here, or choose photos or a video from your phone.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.name, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp))
             if (onAllowCamera != null) {
                 OrbitButton("Record in Orbit", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { onAllowCamera() }
                 Spacer(Modifier.height(OrbitSpace.xs))
             }
-            OrbitButton("Import a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large, Ph.UploadSimpleBold) { choose() }
+            OrbitButton("Choose from your phone", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large, Ph.UploadSimpleBold) { choose() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 listOf("Write a text post" to { state.writingPost = true }, "Combine clips" to { state.layoutOpen = true }).forEach { (label, open) ->
                     Text(label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = open).padding(horizontal = 8.dp, vertical = 14.dp))

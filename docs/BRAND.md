@@ -172,6 +172,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 - Words on a video are Bone, Bone on a Void card, or Void on a Bone card. All three are drawn by `TextPainter`, never anywhere else, so what people see is what gets posted.
 - A text post is always on a Void stage, with the words in Bone or in Void on a Bone card. `PostPainter` keeps them clear of the feed's tabs, buttons, name and caption.
 - Saved copies carry the wordmark and the maker's name in the bottom left corner, drawn by `OrbitMark`. It never moves around the picture.
+- Photos are drawn by `PhotoPainter`, for the preview and the finished video alike. Upright ones fill the screen, wide ones start out whole on Void. They fade over 300 ms and drift by 7%, never more, and that can be switched off.
 - Trim and Cover share the same strip: 8 corners, a Bone outline around what is chosen, Void over what is left out. Nothing sits on top of the picture while a cover is chosen.
 - Captions are Bone on a Void card with 8 corners, always through `CaptionLabel`, above the name in the feed. They are never drawn into the video, so people can switch them off.
 - Templates live in `Template`. A new one has to be something people here would use, keep its words between the tabs and the buttons, and leave empty suggestions out of the video. Words that come and go fade over 160 ms.
