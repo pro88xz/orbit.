@@ -361,6 +361,10 @@ class OrbitState {
     /** The photos behind the picked video, when it was made from photos, and whether they are being arranged now. */
     internal var photos by mutableStateOf<PhotoPost?>(null)
     var arranging by mutableStateOf(false)
+    /** The picked video was recorded with Orbit's camera, just now or before it became a draft. */
+    var ownRecording by mutableStateOf(false)
+        private set
+    internal val originals = Originals()
     val fromPhotos: Boolean get() = photos != null
     /** Photos just taken, waiting for the next one or for the tick. */
     internal var taken by mutableStateOf<List<Photo>>(emptyList())
@@ -385,6 +389,7 @@ class OrbitState {
         arranging = false
         taken = emptyList()
         firstTool = null
+        ownRecording = false
     }
 
     /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
@@ -451,8 +456,9 @@ class OrbitState {
     }
 
     /** A new video from the camera or the gallery starts in the editor. */
-    fun startEditing(uri: android.net.Uri) {
+    fun startEditing(uri: android.net.Uri, recorded: Boolean = false) {
         forgetOwn()
+        ownRecording = recorded
         edit = VideoEdit()
         editing = true
         pickedVideo = uri
@@ -464,6 +470,7 @@ class OrbitState {
         openDraft = draft
         words = draft.words
         photos = draft.photos
+        ownRecording = draft.recorded
         edit = draft.edit
         editing = false
         postCaption = draft.caption
@@ -1253,7 +1260,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                 Text(
                     when (p.status) {
                         "draft" -> "Draft"
-                        "processing" -> "Processing"
+                        "processing" -> "Waiting for a person to look"
                         "removed" -> "Removed from public"
                         else -> p.status.replaceFirstChar { it.uppercase() }
                     },

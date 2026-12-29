@@ -501,7 +501,7 @@ private fun CameraCapture(state: OrbitState) {
                 if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
                 setClips(emptyList())
                 to.used = true
-                state.startEditing(video)
+                state.startEditing(video, recorded = true)
                 state.edit = edit
                 val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
                 if (!prefs.getBoolean("knows_own_voice", false)) {
@@ -519,7 +519,7 @@ private fun CameraCapture(state: OrbitState) {
             else {
                 if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
                 setClips(emptyList())
-                state.startEditing(merged)
+                state.startEditing(merged, recorded = true)
             }
         }
     }
@@ -892,7 +892,7 @@ private fun CameraCapture(state: OrbitState) {
 private suspend fun keepPhoto(state: OrbitState, app: Context, from: Uri) {
     val photo = PhotoFiles.take(app, from)
     if (photo == null) Notice.show("Photo saved to your gallery (Pictures/Orbit)")
-    else if (state.createOpen && state.pickedVideo == null && !state.arranging) state.taken = (state.taken + photo).take(PhotoPost.MOST)
+    else if (state.createOpen && state.pickedVideo == null && !state.arranging) state.taken = (state.taken + photo.copy(taken = true)).take(PhotoPost.MOST)
 }
 
 @Composable

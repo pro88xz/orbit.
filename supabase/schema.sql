@@ -1519,7 +1519,8 @@ begin
     raise exception 'Unknown video status';
   end if;
   update public.posts
-     set status = p_status
+     -- One a person still has to look at can't be put up by its maker.
+     set status = case when p_status = 'published' and moderation_status = 'pending' then 'processing' else p_status end
    where id = p_post and author_id = me
    returning * into row;
   if row.id is null then raise exception 'You can only change your own videos'; end if;
@@ -1834,6 +1835,159 @@ begin
     insert into public.post_places (post_id, geohash, region) values (row.id, geo, left(p_region, 80));
   end if;
   return row;
+end $$;
+
+-- ───────────── Is it somebody else's? ─────────────
+-- The phone finds marks and credits. A clean copy from a stock site has neither, so a few small pictures of a post are
+-- compared with the web. 'off': nothing is sent anywhere. 'watch': it is only written down. 'block': stock is refused.
+
+create table if not exists public.server_settings (name text primary key, value text not null);
+insert into public.server_settings values ('originals_mode', 'off'), ('originals_monthly', '1000') on conflict do nothing;
+
+create table if not exists public.original_checks (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.orbit_profiles(id) on delete cascade,
+  post_id    uuid references public.posts(id) on delete cascade,
+  -- Only until there is an answer.
+  stills     jsonb,
+  state      text not null default 'waiting' check (state in ('waiting', 'clear', 'stock', 'skipped')),
+  site       text,
+  near       text,
+  mine       boolean not null default false,
+  tries      int not null default 0,
+  next_at    timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+create index if not exists original_checks_due_idx on public.original_checks (next_at) where state = 'waiting';
+create index if not exists original_checks_post_idx on public.original_checks (post_id);
+create index if not exists original_checks_user_idx on public.original_checks (user_id, created_at desc);
+create table if not exists public.original_spend (month date primary key, used int not null default 0);
+alter table public.original_checks enable row level security;
+alter table public.original_spend enable row level security;
+
+create or replace function public.originals_mode()
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce((select value from public.server_settings where name = 'originals_mode' and value in ('watch', 'block')), 'off');
+$$;
+create or replace function public.originals_on()
+returns boolean language sql stable security definer set search_path = public as $$ select public.originals_mode() <> 'off'; $$;
+
+-- Takes [p_n] pictures out of this month's allowance, or nothing at all when they don't fit.
+create or replace function public.originals_spend(p_n int)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare most int := coalesce((select case when value ~ '^\d{1,8}$' then value::int end from public.server_settings where name = 'originals_monthly'), 0);
+begin
+  insert into public.original_spend (month) values (date_trunc('month', now())::date) on conflict do nothing;
+  update public.original_spend set used = used + p_n where month = date_trunc('month', now())::date and used + p_n <= most;
+  return found;
+end $$;
+
+-- A post that is about to be made. Says whether to compare it now. One only its maker can see waits until it is shown to somebody.
+create or replace function public.originals_ask(p_user uuid, p_stills jsonb, p_visibility text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare n int; c public.original_checks; go boolean;
+begin
+  if public.originals_mode() = 'off' then return jsonb_build_object('id', null, 'ask', false); end if;
+  perform public.assert_not_suspended(p_user);
+  if jsonb_typeof(p_stills) is distinct from 'array' then raise exception 'Nothing to compare'; end if;
+  n := jsonb_array_length(p_stills);
+  if n not between 1 and 10 then raise exception 'Nothing to compare'; end if;
+  -- Left behind by somebody who closed Orbit before posting.
+  delete from public.original_checks where user_id = p_user and post_id is null and created_at < now() - interval '1 day';
+  if (select count(*) from public.original_checks where user_id = p_user and created_at > now() - interval '1 day') >= 40 then
+    raise exception 'You have posted a lot today. Try again tomorrow.';
+  end if;
+  insert into public.original_checks (user_id, stills) values (p_user, p_stills) returning * into c;
+  if lower(coalesce(p_visibility, 'public')) = 'orbit' then return jsonb_build_object('id', c.id, 'ask', false); end if;
+  go := public.originals_spend(n);
+  -- Nothing left this month. The post goes ahead with what the phone found.
+  if go then update public.original_checks set tries = 1, next_at = now() + interval '10 minutes' where id = c.id;
+  else update public.original_checks set state = 'skipped', stills = null where id = c.id; end if;
+  return jsonb_build_object('id', c.id, 'ask', go);
+end $$;
+
+-- Off the public pages, and in front of a reviewer.
+create or replace function public.originals_hold(p_check uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare c public.original_checks; p public.posts;
+begin
+  select * into c from public.original_checks where id = p_check;
+  update public.posts set moderation_status = 'pending', status = 'processing'
+   where id = c.post_id and moderation_status = 'published' and status = 'published' returning * into p;
+  if p.id is null then return; end if;
+  insert into public.reports (subject_id, target_kind, target_id, reason, details, snapshot)
+  values (p.author_id, 'video', p.id, 'not_original', 'Found on ' || coalesce(c.site, 'a stock site') || '.' || case when c.mine then ' Its maker says it is theirs.' else '' end, left(coalesce(p.caption, ''), 500));
+end $$;
+
+-- What the web said. Null when it didn't answer, which leaves it waiting. True when the post must be refused.
+create or replace function public.originals_answer(p_check uuid, p_state text, p_site text default null, p_near text default null)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare c public.original_checks;
+begin
+  if p_state is null then
+    update public.original_checks set state = 'skipped', stills = null where id = p_check and state = 'waiting' and tries >= 8;
+    return false;
+  end if;
+  update public.original_checks set state = p_state, site = left(p_site, 100), near = left(p_near, 200), stills = null
+   where id = p_check and state = 'waiting' and p_state in ('clear', 'stock') returning * into c;
+  if c.id is null or c.state <> 'stock' or public.originals_mode() <> 'block' then return false; end if;
+  if c.post_id is not null then
+    perform public.originals_hold(c.id);
+    perform public.notify_system(c.user_id, 'report', 'We want to be sure one of your videos is yours, so a person is looking at it. Nobody else can see it until then.', c.post_id);
+  end if;
+  return true;
+end $$;
+
+-- Publishes a post together with its check, so one that has to wait for a reviewer is never public, not even for a moment.
+create or replace function public.publish_checked(p_check uuid, p_mine boolean, p_post jsonb)
+returns public.posts language plpgsql security definer set search_path = public as $$
+declare c public.original_checks; row public.posts; who uuid := (p_post->>'p_author')::uuid;
+begin
+  -- Somebody else's check, or one already used, is no check. Then it is an ordinary post, like one from an older app.
+  select * into c from public.original_checks where id = p_check and user_id = who and post_id is null for update;
+  if c.state = 'stock' and not coalesce(p_mine, false) and public.originals_mode() = 'block' then
+    raise exception 'This is on a stock site. Orbit is for photos and videos you made yourself.';
+  end if;
+  row := public.publish_video(
+    who, p_post->>'p_caption', p_post->>'p_video_url', p_post->>'p_mime', (p_post->>'p_size')::bigint, (p_post->>'p_width')::int, (p_post->>'p_height')::int,
+    (p_post->>'p_duration_ms')::int, (p_post->>'p_watermark_attested')::boolean, (p_post->>'p_quality_attested')::boolean, p_post->>'p_geohash', p_post->>'p_region',
+    coalesce(p_post->>'p_visibility', 'public'), (p_post->>'p_cover_ms')::int, nullif(p_post->'p_captions', 'null'), p_post->>'p_topic', coalesce((p_post->>'p_ai_made')::boolean, false));
+  if c.id is null then return row; end if;
+  update public.original_checks set post_id = row.id, mine = coalesce(p_mine, false) where id = c.id;
+  if c.state = 'stock' and public.originals_mode() = 'block' then
+    perform public.originals_hold(c.id);
+    select * into row from public.posts where id = row.id;
+  end if;
+  return row;
+end $$;
+
+-- Posts the web didn't answer about, and ones that were private until now. Each is handed out once, and again later if nothing comes back.
+create or replace function public.originals_due(p_limit int default 5)
+returns table (id uuid, stills jsonb) language plpgsql security definer set search_path = public as $$
+declare c record;
+begin
+  if public.originals_mode() = 'off' then return; end if;
+  for c in select o.id, o.stills, o.tries from public.original_checks o join public.posts p on p.id = o.post_id
+            where o.state = 'waiting' and o.stills is not null and o.next_at <= now() and p.status = 'published' and p.moderation_status = 'published' and coalesce(p.visibility, 'public') <> 'orbit'
+            order by o.next_at limit greatest(1, least(p_limit, 20)) for update of o skip locked loop
+    if not public.originals_spend(jsonb_array_length(c.stills)) then
+      update public.original_checks o set state = 'skipped', stills = null where o.id = c.id;
+      continue;
+    end if;
+    update public.original_checks o set tries = o.tries + 1, next_at = now() + interval '10 minutes' * power(2, least(o.tries, 8)) where o.id = c.id;
+    id := c.id; stills := c.stills; return next;
+  end loop;
+end $$;
+
+create or replace function public.nudge_originals()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.original_checks where (post_id is null and created_at < now() - interval '1 day') or (state <> 'waiting' and created_at < now() - interval '90 days');
+  if public.originals_mode() = 'off' or to_regnamespace('net') is null then return; end if;
+  if exists (select 1 from public.original_checks o join public.posts p on p.id = o.post_id where o.state = 'waiting' and o.next_at <= now()
+              and p.status = 'published' and p.moderation_status = 'published' and coalesce(p.visibility, 'public') <> 'orbit') then
+    execute $q$ select net.http_post(url := 'https://yfdofrwksaimftitgzkb.supabase.co/functions/v1/check-originals', body := '{}'::jsonb) $q$;
+  end if;
 end $$;
 
 -- ───────────── Discover ─────────────
@@ -2867,6 +3021,11 @@ begin
                           else 'Your account is paused. See why, and appeal, in Account standing.' end;
     perform public.notify_system(r.subject_id, 'penalty', said);
   end if;
+  -- One that waited for this answer goes up, unless it was taken down.
+  if p_kind = 'video' and p_action <> 'remove' then
+    update public.posts set moderation_status = 'published', status = case when status = 'processing' then 'published' else status end where id = p_target and moderation_status = 'pending';
+    if found then perform public.notify_system(r.subject_id, 'report', 'We looked at your video, and it is up now. Thank you for waiting.', p_target); end if;
+  end if;
   insert into public.notifications (recipient_id, kind, body)
   select distinct reporter_id, 'report', case when p_action = 'dismiss' then 'We looked at your report and it does not break Orbit''s rules.'
                                               else 'Thank you. We acted on your report.' end
@@ -2898,7 +3057,7 @@ begin
   if m.action <> 'remove' then return; end if;
   if m.target_kind = 'video' then
     -- The setup script files rejected videos under "removed", so both have to be put back.
-    update public.posts set moderation_status = 'published', status = case when status = 'removed' then 'published' else status end where id = m.target_id;
+    update public.posts set moderation_status = 'published', status = case when status in ('removed', 'processing') then 'published' else status end where id = m.target_id;
   elsif m.target_kind in ('live', 'live_ask') then null; -- The line has moved on, and an ended live can't be started again. The decision itself is what gets undone.
   elsif m.target_kind = 'live_comment' then
     perform 1 from public.live_clock where stream_id = (select stream_id from public.live_messages where id = m.target_id) for update;
@@ -3324,11 +3483,13 @@ begin
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
     'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)', 'topic_from_tags(text)',
-    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()', 'reach_usual()', 'reach_facts(uuid)', 'reach_count(uuid)', 'reach_touch(uuid)', 'launch_blocked(uuid)', 'launch_name(public.posts)', 'launches_sweep()'
+    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()', 'reach_usual()', 'reach_facts(uuid)', 'reach_count(uuid)', 'reach_touch(uuid)', 'launch_blocked(uuid)', 'launch_name(public.posts)', 'launches_sweep()',
+    'originals_mode()', 'originals_spend(int)', 'originals_ask(uuid,jsonb,text)', 'originals_hold(uuid)', 'originals_answer(uuid,text,text,text)', 'publish_checked(uuid,boolean,jsonb)', 'originals_due(int)', 'nudge_originals()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)'] loop
+  foreach f in array array['media_to_move(uuid,int)', 'set_media_url(uuid,text,text)', 'purge_account(uuid)', 'take_alerts(int)', 'drop_phone(text)', 'accounts_to_close(int)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)',
+                           'originals_ask(uuid,jsonb,text)', 'originals_answer(uuid,text,text,text)', 'publish_checked(uuid,boolean,jsonb)', 'originals_due(int)'] loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;
   foreach f in array array[
@@ -3339,7 +3500,7 @@ begin
     'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)',
     'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'video_report(uuid)', 'set_post_about(uuid,text,boolean)',
     'my_country()', 'launch_options(uuid)', 'launch_start(uuid,int,text,text)', 'launch_stop(uuid)', 'launches_next(uuid[])', 'launch_did(uuid,text)',
-    'my_launches()', 'launch_queue(int)', 'launch_decide(uuid,boolean,text,text)'
+    'my_launches()', 'launch_queue(int)', 'launch_decide(uuid,boolean,text,text)', 'originals_on()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -4816,6 +4977,7 @@ do $$ begin
   perform cron.schedule('orbit-live-sweep', '* * * * *', 'select public.live_sweep()');
   perform cron.schedule('orbit-close-accounts', '17 3 * * *', 'select public.nudge_closing()');
   perform cron.schedule('orbit-erase-videos', '*/10 * * * *', 'select public.nudge_erasing()');
+  perform cron.schedule('orbit-originals', '5-55/10 * * * *', 'select public.nudge_originals()');
 exception when others then raise notice 'pg_cron is not available: %', sqlerrm; end $$;
 
 grant select on public.live_clock to service_role;
@@ -4901,6 +5063,7 @@ create policy live_bans_delete on public.live_bans for delete to authenticated
   using (exists (select 1 from public.live_streams s where s.id = stream_id and s.host_id = (select auth.uid())));
 
 revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
+revoke all on public.original_checks, public.original_spend from anon, authenticated, public;
 revoke all on public.live_clock, public.server_keys, public.server_settings from anon, authenticated, public;
 revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges from anon, authenticated, public;
 grant select on public.live_streams to anon, authenticated;

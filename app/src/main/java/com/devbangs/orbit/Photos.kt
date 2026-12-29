@@ -24,7 +24,9 @@ import kotlin.math.roundToInt
  */
 internal data class Photo(
     val file: String, val width: Int, val height: Int, val ms: Int = PhotoPost.USUAL_MS,
-    val zoom: Float = 1f, val cx: Float = 0.5f, val cy: Float = 0.5f, val id: String = UUID.randomUUID().toString()
+    val zoom: Float = 1f, val cx: Float = 0.5f, val cy: Float = 0.5f,
+    /** Taken with Orbit's camera, so it can't be anybody else's. */
+    val taken: Boolean = false, val id: String = UUID.randomUUID().toString()
 ) {
     /** The zoom at which the whole photo can be seen. */
     val whole: Float get() {
@@ -68,7 +70,7 @@ internal data class PhotoPost(val photos: List<Photo>, val moving: Boolean = tru
     fun with(photo: Photo): PhotoPost = copy(photos = photos.map { if (it.id == photo.id) photo else it })
 
     fun encode(): String = JSONObject().put("moving", moving).put("photos", JSONArray().also { all ->
-        photos.forEach { all.put(JSONObject().put("file", it.file).put("w", it.width).put("h", it.height).put("ms", it.ms).put("zoom", it.zoom.toDouble()).put("cx", it.cx.toDouble()).put("cy", it.cy.toDouble())) }
+        photos.forEach { all.put(JSONObject().put("file", it.file).put("w", it.width).put("h", it.height).put("ms", it.ms).put("zoom", it.zoom.toDouble()).put("cx", it.cx.toDouble()).put("cy", it.cy.toDouble()).put("taken", it.taken)) }
     }).toString()
 
     companion object {
@@ -81,7 +83,7 @@ internal data class PhotoPost(val photos: List<Photo>, val moving: Boolean = tru
         fun decode(raw: String?): PhotoPost? = runCatching {
             val o = JSONObject(raw!!); val all = o.getJSONArray("photos")
             PhotoPost(List(all.length()) { i -> all.getJSONObject(i).run {
-                Photo(getString("file").also { require('/' !in it) }, getInt("w").also { require(it > 0) }, getInt("h").also { require(it > 0) }, getInt("ms").coerceIn(LENGTHS.first * 1000, LENGTHS.last * 1000), getDouble("zoom").toFloat(), getDouble("cx").toFloat(), getDouble("cy").toFloat()).settled()
+                Photo(getString("file").also { require('/' !in it) }, getInt("w").also { require(it > 0) }, getInt("h").also { require(it > 0) }, getInt("ms").coerceIn(LENGTHS.first * 1000, LENGTHS.last * 1000), getDouble("zoom").toFloat(), getDouble("cx").toFloat(), getDouble("cy").toFloat(), optBoolean("taken")).settled()
             } }, o.optBoolean("moving", true)).takeIf { it.photos.isNotEmpty() }
         }.getOrNull()
     }

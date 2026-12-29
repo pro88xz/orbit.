@@ -33,7 +33,7 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 
 ## What stays on your phone
 
-Drafts, your camera's pictures before you post, and the check for other apps' marks. That check uses a Google tool that runs on the phone. It never sends the video, but it can send Google technical details such as your phone's model and how fast the check ran.
+Drafts, your camera's pictures before you post, and the check for other apps' marks and stock marks. That check uses a Google tool that runs on the phone. It never sends the video, but it can send Google technical details such as your phone's model and how fast the check ran.
 
 The list of songs and recordings on your phone, if you let Orbit see it when you add a sound. We do not receive the list or what you search for in it. A sound you choose is copied into Orbit on your phone while you edit or keep a draft. Only the part you use is uploaded, as the sound of your video. On Android 12 and earlier, your phone asks about all your files because it has no separate question for music. Orbit looks only at sound files.
 
@@ -46,6 +46,7 @@ These companies handle data for Orbit, and only to run it:
 - Supabase stores accounts, videos, messages and everything else above.
 - LiveKit carries the picture and sound of lives. Orbit doesn't record lives. Comments in a live are kept with it. When you tell a host something quietly, such as Slower, they see how many people asked and never who, and it is deleted when the live ends.
 - Google signs you in if you choose that, and delivers alerts. It learns that something happened and who did it, never what they wrote.
+- Google also helps us find stock. Before you post a photo or video that Orbit's camera didn't take, a few small pictures of it are compared with the web. Google isn't told who you are, and says it doesn't keep the pictures or learn from them. The app tells you before the first time. Something only you can see isn't sent unless you show it to others.
 
 Their computers may be in another country than yours. We also share something when the law really makes us, or to stop someone from being badly hurt.
 
@@ -61,6 +62,7 @@ If you are a parent and your child under 13 has an account, write to us or press
 
 - A video you take off your profile is kept for you alone, until you make it public again or delete it.
 - Videos and comments you delete are gone from Orbit at once. The video's file is removed right after. Copies kept along the way to speed things up can last up to a day, and our storage company's safety copies fade out after that.
+- The small pictures for the stock check are deleted when there is an answer. For a post only you can see, we keep them until you show it to others or delete it. We keep what the answer was for 90 days.
 - What Gravity learned is deleted after 180 days, and at once when you turn it off or press Forget in Your Discover.
 - If someone reported a video before you deleted it, only reviewers can still open it, until they have decided and never longer than 30 days.
 - Deleting your account removes your profile, videos, comments, likes, messages and date of birth. Your conversations go for the other person too.

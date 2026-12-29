@@ -1471,6 +1471,66 @@ select t.be('server'); select t.ok(not exists (select 1 from public.live_nudges)
 select t.be('v1'); select t.says(format('select public.live_nudge(%L, ''again'')', :'qf'), 'This live has ended', 'pressing afterwards');
 select t.be('server'); delete from public.live_streams where id = :'qf'; delete from auth.users where email in ('hal', 'v1', 'v2', 'v3', 'v4');
 
+\echo '— is it somebody else''s'
+select t.be('server'); insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['ola', 'pia']) u;
+create function t.mode(p text) returns void language sql security definer as $$ update public.server_settings set value = p where name = 'originals_mode' $$;
+create function t.checked(p_who text, p_name text, p_check uuid, p_mine boolean default false, p_vis text default 'public') returns public.posts language sql security definer as $$
+  select public.publish_checked(p_check, p_mine, jsonb_build_object('p_author', t.id(p_who), 'p_caption', p_name, 'p_video_url', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id(p_who) || '/' || p_name || '.mp4',
+    'p_mime', 'video/mp4', 'p_size', 1000, 'p_width', 720, 'p_height', 1280, 'p_duration_ms', 5000, 'p_watermark_attested', true, 'p_quality_attested', true, 'p_captions', null, 'p_visibility', p_vis)) $$;
+create function t.ask(p_who text, p_vis text default 'public', p_n int default 3) returns jsonb language sql security definer as $$ select public.originals_ask(t.id(p_who), (select jsonb_agg('pic' || i) from generate_series(1, p_n) i), p_vis) $$;
+create function t.used() returns int language sql security definer as $$ select coalesce(sum(used), 0)::int from public.original_spend $$;
+select t.ok(public.originals_mode() = 'off' and t.ask('ola')->>'id' is null and not exists (select 1 from public.original_checks), 'switched off, nothing is kept');
+select t.ok((t.checked('ola', 'o0', null)).moderation_status = 'published', 'and posting works as it always did');
+select t.mode('watch'); select t.ask('ola') as a \gset
+select (:'a'::jsonb)->>'id' as c \gset
+select t.ok((:'a'::jsonb)->>'ask' = 'true' and t.used() = 3, 'three pictures come out of this month');
+select t.ok(not public.originals_answer(:'c', 'stock', 'pexels.com'), 'while watching, stock is only written down');
+select t.ok((t.checked('ola', 'o1', :'c')).moderation_status = 'published', 'the post goes up');
+select t.ok((select stills is null and site = 'pexels.com' and post_id is not null from public.original_checks where id = :'c'), 'and the pictures are gone');
+select t.mode('block'); select t.ask('ola')->>'id' as c \gset
+select t.ok(public.originals_answer(:'c', 'stock', 'pexels.com'), 'when blocking, stock is refused');
+select t.says(format('select t.checked(''ola'', ''o2'', %L)', :'c'), 'This is on a stock site%', 'posting it anyway');
+select t.ok((t.checked('ola', 'o2', :'c', true)).status = 'processing', 'saying it is mine sends it to a person');
+select id as op from public.posts where caption = 'o2' \gset
+select t.be('pia'); select t.ok(not public.can_view_post(:'op') and t.count(format('select 1 from public.posts where id = %L', :'op')) = 0, 'nobody else can see it until then');
+select t.be('ola'); select t.ok(t.count(format('select 1 from public.posts where id = %L', :'op')) = 1, 'its maker can');
+select public.set_post_status(:'op', 'removed'); select t.ok((public.set_post_status(:'op', 'published')).status = 'processing', 'putting it back up still means waiting'); select t.be('pia'); select t.ok(not public.can_view_post(:'op'), 'and can''t put it up by themselves');
+select t.be('rev'); select t.ok(exists (select 1 from public.review_queue() where target_id = :'op' and details[1] like '%pexels.com%theirs%'), 'a reviewer sees where it was found');
+select public.review_decide('video', :'op', 'dismiss'); select t.be('pia'); select t.ok(public.can_view_post(:'op'), 'when it is theirs it goes up');
+select t.be('ola'); select t.ok(exists (select 1 from public.notifications where recipient_id = t.id('ola') and body like '%it is up now%'), 'and they are told');
+select t.be('server'); select t.ask('ola')->>'id' as c \gset
+select t.ok((select (public.publish_checked(:'c', true, jsonb_build_object('p_author', t.id('pia'), 'p_caption', 'p0', 'p_video_url', 'https://x.supabase.co/storage/v1/object/public/videos/uploads/' || t.id('pia') || '/p0.mp4', 'p_mime', 'video/mp4', 'p_size', 1, 'p_width', 720, 'p_height', 1280, 'p_duration_ms', 5000, 'p_watermark_attested', true, 'p_quality_attested', true))).id is not null), 'with somebody else''s check it is an ordinary post');
+select t.ok((select post_id is null from public.original_checks where id = :'c'), 'and the check is left alone');
+-- No answer: the post goes up, and it is asked again.
+select t.ok(not public.originals_answer(:'c', null) and (t.checked('ola', 'o3', :'c')).status = 'published', 'when the web is silent, the post goes up');
+select t.ok(not exists (select 1 from public.originals_due()), 'it is not asked again at once');
+update public.original_checks set next_at = now() where id = :'c'; select t.ok((select count(*) = 1 and max(jsonb_array_length(stills)) = 3 from public.originals_due()), 'ten minutes later it is');
+select t.ok(not exists (select 1 from public.originals_due()), 'and handed out only once');
+select t.ok(public.originals_answer(:'c', 'stock', 'unsplash.com'), 'found later');
+select t.ok((select moderation_status = 'pending' from public.posts where caption = 'o3'), 'it waits for a person');
+select id as op from public.posts where caption = 'o3' \gset
+select t.be('rev'); select public.review_decide('video', :'op', 'remove', 'not_original'); select t.be('ola'); select id as act from public.my_standing() limit 1 \gset
+select public.appeal_decision(:'act', 'I took it'); select t.be('rev'); select public.review_answer_appeal(:'act', true); select t.be('pia'); select t.ok(public.can_view_post(:'op'), 'taken down, appealed and won: it is back');
+-- Only its maker can see it.
+select t.be('server'); select t.used() as u \gset
+select t.ask('ola', 'orbit') as a \gset
+select (:'a'::jsonb)->>'id' as c \gset
+select t.checked('ola', 'o4', :'c', false, 'orbit') is not null as x \gset
+select t.ok((:'a'::jsonb)->>'ask' = 'false' and t.used() = :u and not exists (select 1 from public.originals_due()), 'a video only its maker sees is sent nowhere');
+update public.posts set visibility = 'public' where caption = 'o4'; select t.ok(exists (select 1 from public.originals_due()), 'until it is shown to others');
+select t.ok(not public.originals_answer(:'c', 'clear'), 'clear');
+select t.ok((select status = 'published' from public.posts where caption = 'o4'), 'clear stays up');
+update public.server_settings set value = (t.used() + 2)::text where name = 'originals_monthly'; select t.ask('ola') as a \gset
+select t.ok((:'a'::jsonb)->>'ask' = 'false' and (select state = 'skipped' and stills is null from public.original_checks where id = ((:'a'::jsonb)->>'id')::uuid), 'past the month''s limit nothing is sent');
+select t.ok((t.checked('ola', 'o5', ((:'a'::jsonb)->>'id')::uuid)).status = 'published', 'and posting goes on');
+select t.refused('select t.ask(''ola'', ''public'', 11)', 'eleven pictures');
+insert into public.original_checks (user_id) select t.id('ola') from generate_series(1, 40); select t.says('select t.ask(''ola'')', 'You have posted a lot%', 'asking all day long');
+select t.be('ola'); select t.ok(public.originals_on(), 'the app can see that it is on');
+select t.refused('select * from public.original_checks', 'reading the checks'); select t.refused('select public.originals_answer(gen_random_uuid(), ''clear'')', 'answering for the web');
+select t.refused('select public.publish_checked(null, true, ''{}'')', 'publishing around the server');
+select t.be('server'); select t.mode('off'); update public.server_settings set value = '1000' where name = 'originals_monthly'; delete from auth.users where email in ('ola', 'pia');
+select t.ok(not exists (select 1 from public.original_checks), 'and it all goes with the account');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
