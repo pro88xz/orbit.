@@ -101,8 +101,15 @@ internal fun OrbitState.bringPhotos(app: Context, uris: List<Uri>, then: (List<P
     if (bringing > 0) return
     bringing = uris.size
     scope?.launch {
-        val all = try { uris.mapNotNull { PhotoFiles.take(app, it) } } finally { bringing = 0 }
-        if (all.size < uris.size) Notice.show(if (all.isEmpty()) "Orbit can't use that. It may be too small." else "${uris.size - all.size} of them couldn't be used. They may be too small.")
+        var refused: String? = null
+        val all = try {
+            uris.mapNotNull { uri ->
+                val mark = try { WatermarkCheck.scan(app, uri) as? WatermarkCheck.Result.Blocked } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (mark != null) { refused = mark.why; null } else PhotoFiles.take(app, uri).also { if (it == null) refused = refused ?: "It may be too small." }
+            }
+        } finally { bringing = 0 }
+        val left = uris.size - all.size
+        if (left > 0) Notice.show(if (uris.size == 1) "That photo can't be used. $refused" else if (left == 1) "One photo can't be used. $refused" else "$left photos can't be used. $refused")
         // Create may have been closed while they were being read.
         if (all.isNotEmpty() && createOpen) then(all)
     }

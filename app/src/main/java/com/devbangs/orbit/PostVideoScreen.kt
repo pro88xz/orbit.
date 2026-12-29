@@ -96,15 +96,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     // Orbit made a text post itself, so there is nobody else's mark to look for and nothing to be blurry.
     val fromWords = state.words != null
     val soundless = (fromWords || state.fromPhotos) && edit.track == null
-    val scan by produceState<WatermarkCheck.Result?>(null, uri) {
-        value = if (fromWords) WatermarkCheck.Result.Clear else try {
-            WatermarkCheck.scan(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            WatermarkCheck.Result.Clear
-        }
-    }
+    val scan = rememberOrigin(state, uri)
     val quality by produceState<String?>(null, uri) {
         // Photos were measured when they were chosen.
         value = if (fromWords || state.fromPhotos) "" else try {
@@ -116,7 +108,6 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         }
     }
     val scanning = scan == null || quality == null
-    val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
     val canPost = scan is WatermarkCheck.Result.Clear && quality == ""
 
     val player = rememberEditPlayer(uri, edit, silent = muted)
@@ -370,16 +361,12 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 }
                 SettingsPostRow(Ph.ShareNetworkBold, "Share", "Send to people or other apps") { sheet = PostSheet.Share }
                 Hairline()
-                SettingsPostRow(Ph.SealCheckBold, "Original only", "No other app watermarks") { sheet = PostSheet.Original }
+                SettingsPostRow(Ph.SealCheckBold, "Original only", "Made by you, without another app's mark") { sheet = PostSheet.Original }
                 if (scanning) {
                     Text("Checking your video…", color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
                 }
-                blockedBrand?.let { brand ->
-                    Text(
-                        "This video looks like it was exported from $brand. Orbit only accepts original uploads, so this file can't be shared. Choose another one.",
-                        color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
+                (scan as? WatermarkCheck.Result.Blocked)?.let {
+                    Text("This video can't be posted. ${it.why}", color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 }
                 quality?.takeIf { it.isNotEmpty() }?.let {
                     Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
@@ -433,7 +420,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             PostSheet.Share -> ShareSheet(shareAfter, { shareAfter = it }, { shareLocal() }) { sheet = null }
             PostSheet.Original -> MessageSheet(
                 "Original only",
-                "Orbit is for original videos. Clips with another app's watermark, like TikTok's, can't be posted."
+                "Orbit is for photos and videos you made yourself. Anything with another app's mark, and stock photos or videos, can't be posted."
             ) { sheet = null }
             null -> Unit
         }

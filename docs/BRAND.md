@@ -152,7 +152,7 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 - Short and plain. Say what happened, then what to do: "Couldn't send. Try again."
 - Sentence case. No full stop on buttons and titles. No exclamation marks.
 - Orbit's words: **sparks** (live reactions), **stage** (people on camera in a live), **Your Orbit** (your own videos), **Share** a video.
-- Never show a vendor name, an error code or a key name to a person using the app.
+- Never show a vendor name, an error code or a key name to a person using the app. That goes for other apps too: "another app's mark", never which one.
 
 ## Known drift
 

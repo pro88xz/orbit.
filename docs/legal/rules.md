@@ -39,7 +39,7 @@ No nudity, no sexual acts and no selling of either. Never share intimate picture
 
 ## Your own videos only
 
-Orbit is for original videos. Don't upload someone else's work, or a copy that carries another app's mark. If you use a part of something with permission, say whose it is.
+Orbit is for original videos. Don't upload someone else's work, stock photos or videos, or a copy that carries another app's mark. If you use a part of something with permission, say whose it is.
 
 ## Promoted videos
 
