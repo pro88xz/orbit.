@@ -241,6 +241,7 @@ begin
     ('live_ask',  5,       interval '1 minute',   100,  'You are asking too fast.',             'You have asked a lot of questions today.'),
     ('live_seat', 5,       interval '5 minutes',  60,   'You are asking too fast.',             'You have asked to join a lot of stages today.'),
     ('live_invite', 10,    interval '1 minute',   200,  'You are inviting too fast.',           'You have invited a lot of people today.'),
+    ('live_nudge', 20,     interval '1 minute',   1000, 'That is a lot at once.',               'You have sent the host a lot today.'),
     ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
     ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.'),
     ('like',      120,     interval '5 minutes',  2000, 'You are liking too fast.',             'You have liked a lot today.'),
@@ -3520,6 +3521,23 @@ alter table public.live_streams add column if not exists rules text not null def
 alter table public.live_streams drop constraint if exists live_streams_rules_ck;
 alter table public.live_streams add constraint live_streams_rules_ck check (char_length(rules) <= 120);
 alter table public.live_streams add column if not exists tell_followers boolean not null default true;
+-- Quiet feedback ("Quiet feedback" in docs/LIVE.md): say it again, slower, show it closer, loving this. The host is told
+-- how many and never who, so nobody but these functions can read the table. Each one counts for two minutes, and all of
+-- them go when the live ends. heard is what the host last said they heard.
+create table if not exists public.live_nudges (
+  stream_id uuid not null references public.live_streams(id) on delete cascade,
+  user_id   uuid not null references public.orbit_profiles(id) on delete cascade,
+  what      text not null check (what in ('again', 'slower', 'closer', 'loving')),
+  at        timestamptz not null default now(),
+  primary key (stream_id, user_id, what)
+);
+create index if not exists live_nudges_user_idx on public.live_nudges (user_id);
+alter table public.live_clock add column if not exists nudged_at timestamptz;
+alter table public.live_streams add column if not exists heard text;
+alter table public.live_streams add column if not exists heard_at timestamptz;
+alter table public.live_streams drop constraint if exists live_streams_heard_ck;
+alter table public.live_streams add constraint live_streams_heard_ck check (heard in ('again', 'slower', 'closer', 'loving'));
+
 -- The stage ("The stage" in docs/LIVE.md). How the people on it are laid out is the host's choice, and the same on every phone.
 alter table public.live_streams add column if not exists layout text not null default 'spotlight';
 alter table public.live_streams drop constraint if exists live_streams_layout_ck;
@@ -3873,12 +3891,13 @@ begin
   if tg_op = 'UPDATE' and old.allow_guests and not new.allow_guests then
     update public.live_guests set status = 'declined' where stream_id = new.id and status in ('requested', 'invited');
   end if;
+  if tg_op = 'UPDATE' and new.status = 'ended' and old.status = 'live' then delete from public.live_nudges where stream_id = new.id; end if;
   if tg_op = 'INSERT' then
     insert into public.live_clock (stream_id) values (new.id) on conflict do nothing;
     -- One live each. A crash can leave an old one behind.
     update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'replaced' where host_id = new.host_id and id <> new.id and status = 'live';
-  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.who_can_comment, new.asks_open, new.cover, new.rules, new.layout, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
-     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.who_can_comment, old.asks_open, old.cover, old.rules, old.layout, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
+  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.who_can_comment, new.asks_open, new.cover, new.rules, new.layout, new.heard_at, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
+     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.who_can_comment, old.asks_open, old.cover, old.rules, old.layout, old.heard_at, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
     perform public.live_note(new.id, p_room => true, p_close => new.status = 'ended' and old.status = 'live');
   end if;
   return null;
@@ -3938,6 +3957,7 @@ begin
   -- The line first. Taking someone off the stage already moves the clock, and whoever has the line is waiting for that.
   perform public.live_asks_lock(p_stream);
   update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'invited', 'approved');
+  delete from public.live_nudges where stream_id = p_stream and user_id = p_user;
   update public.live_asks set state = 'removed' where stream_id = p_stream and user_id = p_user and state in ('waiting', 'held', 'on');
   if found then perform public.live_note(p_stream, p_room => true); end if;
   perform 1 from public.live_clock where stream_id = p_stream for update;
@@ -4063,6 +4083,14 @@ returns jsonb language sql stable security definer set search_path = public as $
   from public.live_streams s where s.id = p_stream;
 $$;
 
+-- What the people watching quietly asked for in the last two minutes. 0 stands for one or two: in a small room the exact
+-- number would say who it was.
+create or replace function public.live_nudges_doc(p_stream uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(x.what, case when x.n < 3 then 0 else x.n end), '{}')
+    from (select what, count(*) n from public.live_nudges where stream_id = p_stream and at > now() - interval '2 minutes' group by what) x;
+$$;
+
 -- The one call a phone makes: here is the last I know, what did I miss? It replaces six that ran all the time.
 -- p_seq and p_rev are the last ticks it has, or null on arrival. A host adds whether they are on air and how many people
 -- their phone sees. The answer says when to ask again: rarely while push works, often while it doesn't.
@@ -4118,13 +4146,51 @@ begin
     'room', case when p_rev is distinct from c.rev then public.live_room_doc(s.id) || jsonb_build_object('asks', public.live_asks_doc(s.id, p_me => me)) end,
     'asking', case when hosting then public.live_asking(s.id) end,
     'desk', case when power is not null then public.live_desk(s.id) end,
+    'nudges', case when hosting then public.live_nudges_doc(s.id) end,
     -- muted is how many milliseconds are left, or -1 for the rest of the live. A phone's clock can be wrong.
     'me', jsonb_build_object('banned', false, 'mod', case when power = 'mod' then true end,
       'muted', case when quiet.user_id is null then null when quiet.until_at is null then -1 else ceil(extract(epoch from quiet.until_at - now()) * 1000) end, 'seat', seat.status, 'seat_id', seat.id,
+      'nudged', (select jsonb_agg(n.what order by n.what) from public.live_nudges n where n.stream_id = s.id and n.user_id = me and n.at > now() - interval '2 minutes'),
       'asks', (select jsonb_agg(jsonb_build_object('id', a.id, 'body', a.body, 'state', a.state) order by a.created_at) from public.live_asks a where a.stream_id = s.id and a.user_id = me and a.state in ('waiting', 'held', 'on')),
       'asked', (select jsonb_agg(v.ask_id) from public.live_ask_votes v join public.live_asks a on a.id = v.ask_id where a.stream_id = s.id and a.state in ('waiting', 'on') and v.user_id = me),
       'vote', (select v.option_index from public.live_poll_votes v join public.live_polls p on p.id = v.poll_id
                 where p.stream_id = s.id and p.is_active and v.user_id = me order by p.created_at desc limit 1))));
+end $$;
+
+-- "Slower", without a word in the chat. Pressing again takes it back.
+create or replace function public.live_nudge(p_stream uuid, p_what text, p_on boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); s public.live_streams;
+begin
+  if me is null then raise exception 'Sign in to tell the host'; end if;
+  select * into s from public.live_streams where id = p_stream;
+  if s.id is null or s.status <> 'live' then raise exception 'This live has ended'; end if;
+  if s.host_id = me then raise exception 'This is for people watching'; end if;
+  if p_what is null or p_what not in ('again', 'slower', 'closer', 'loving') then raise exception 'Update Orbit to send that'; end if;
+  if not coalesce(p_on, true) then
+    delete from public.live_nudges where stream_id = s.id and user_id = me and what = p_what;
+  else
+    perform public.assert_not_suspended(me);
+    if not public.can_view_live(s.host_id, s.visibility) or exists (select 1 from public.live_bans where stream_id = s.id and user_id = me) then raise exception 'You cannot join this live'; end if;
+    perform public.assert_pace(me, 'live_nudge');
+    insert into public.live_nudges (stream_id, user_id, what) values (s.id, me, p_what) on conflict (stream_id, user_id, what) do update set at = now();
+  end if;
+  -- Only the host's phone is told to ask, and at most every two seconds. Whatever comes in between, it hears when it next
+  -- asks by itself. The room hears nothing.
+  update public.live_clock set nudged_at = clock_timestamp() where stream_id = s.id and (nudged_at is null or nudged_at < clock_timestamp() - interval '2 seconds');
+  if found then perform public.live_note(s.id, p_pull => s.host_id); end if;
+end $$;
+
+-- The host heard it. Everyone who asked is told, and the count starts again.
+create or replace function public.live_heard(p_stream uuid, p_what text)
+returns void language plpgsql security definer set search_path = public as $$
+declare s public.live_streams;
+begin
+  -- The live first, as everywhere, or ending it at the same moment could wait for this and this for that.
+  select * into s from public.live_streams where id = p_stream and host_id = auth.uid() and status = 'live' for no key update;
+  if s.id is null then raise exception 'Only the host can do that'; end if;
+  delete from public.live_nudges where stream_id = s.id and what = p_what;
+  update public.live_streams set heard = p_what, heard_at = clock_timestamp() where id = s.id;
 end $$;
 
 -- Who the host could invite, of the people watching (p_present, which the host's phone knows). Only friends, and people
@@ -4613,7 +4679,8 @@ begin
     'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
     'live_asks_lock(uuid)', 'live_asks_doc(uuid,uuid,uuid[])', 'live_ask_add(public.live_streams,uuid,uuid,text)', 'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)',
     'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
-    'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)'
+    'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)',
+    'live_nudges_doc(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -4623,7 +4690,7 @@ begin
   foreach f in array array['live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)',
                            'live_room_set(uuid,int,text)', 'my_live_rules()', 'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
                            'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)', 'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
-                           'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)'] loop
+                           'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
@@ -4646,6 +4713,7 @@ alter table public.live_held enable row level security;
 alter table public.live_actions enable row level security;
 alter table public.live_asks enable row level security;
 alter table public.live_ask_votes enable row level security;
+alter table public.live_nudges enable row level security;
 alter table public.live_clock enable row level security;
 alter table public.server_keys enable row level security;
 alter table public.server_settings enable row level security;
@@ -4720,7 +4788,7 @@ create policy live_bans_delete on public.live_bans for delete to authenticated
 
 revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
 revoke all on public.live_clock, public.server_keys, public.server_settings from anon, authenticated, public;
-revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes from anon, authenticated, public;
+revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges from anon, authenticated, public;
 grant select on public.live_streams to anon, authenticated;
 -- Watching needs an account, so reading the room does too. Otherwise someone removed could sign out and read on.
 grant select on public.live_messages, public.live_polls, public.live_poll_votes to authenticated;

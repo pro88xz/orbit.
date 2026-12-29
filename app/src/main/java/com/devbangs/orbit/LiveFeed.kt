@@ -23,7 +23,9 @@ internal data class LiveMe(
     /** When they may comment again, on this phone's clock. [LiveSafetyLogic.WHOLE_LIVE] for the rest of the live. */
     val mutedUntil: Long? = null,
     /** Their own questions that aren't finished yet, and the ones they voted for. */
-    val asks: List<LiveMyAsk> = emptyList(), val asked: Set<String> = emptySet()
+    val asks: List<LiveMyAsk> = emptyList(), val asked: Set<String> = emptySet(),
+    /** What they told the host quietly, in the last two minutes. */
+    val nudged: Set<LiveNudge> = emptySet()
 )
 
 /** [state] is "waiting", "held" until the host has checked it, or "on" while it is on the screen. */
@@ -65,6 +67,8 @@ internal data class LiveFeed(
     /** What waits for a yes and who did what. Only the host and moderators are ever sent this. */
     val desk: LiveDesk? = null,
     val deskRev: Long = NONE,
+    /** How many people watching asked for something. Only the host is sent this. See [LiveWatchLogic.told]. */
+    val nudges: Map<LiveNudge, Int> = emptyMap(),
     val messages: List<LiveMessage> = emptyList(),
     val me: LiveMe = LiveMe(),
     /** Proves that a packet came from Orbit. Null until the server has told us. */
@@ -92,7 +96,8 @@ internal data class LiveNews(
 /** The answer to "what did I miss?" */
 internal data class LiveCaughtUp(
     val seq: Long, val rev: Long, val reset: Boolean, val chat: List<LiveMessage>, val doc: LiveDoc?, val asking: List<LiveGuest>?,
-    val me: LiveMe, val key: String?, val everyMs: Long, val desk: LiveDesk? = null
+    val me: LiveMe, val key: String?, val everyMs: Long, val desk: LiveDesk? = null,
+    val nudges: Map<LiveNudge, Int>? = null
 )
 
 internal object LiveFeedLogic {
@@ -143,12 +148,13 @@ internal object LiveFeedLogic {
                 me.optString("seat_id").takeIf { it.isNotBlank() }, if (me.has("vote")) me.optInt("vote") else null,
                 me.optBoolean("mod"), if (me.has("muted")) LiveSafetyLogic.until(me.optLong("muted"), now) else null,
                 rows(me.optJSONArray("asks")) { LiveMyAsk(it.getString("id"), it.optString("body"), it.optString("state")) },
-                me.optJSONArray("asked")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty()
+                me.optJSONArray("asked")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty(),
+                me.optJSONArray("nudged")?.let { a -> List(a.length()) { LiveNudge.parse(a.optString(it)) }.filterNotNull().toSet() }.orEmpty()
             ),
             key = o.optString("key").takeIf { it.isNotBlank() },
             // The server sets the pace. Bounded, so a mistake there can't turn every phone into a flood.
             everyMs = o.optLong("every", CALM_MS).coerceIn(2_000L, 120_000L),
-            desk = o.optJSONObject("desk")?.let { LiveSafetyLogic.parseDesk(it, now) }
+            desk = o.optJSONObject("desk")?.let { LiveSafetyLogic.parseDesk(it, now) }, nudges = LiveWatchLogic.parse(o.optJSONObject("nudges"))
         )
     }
 
@@ -178,7 +184,7 @@ internal object LiveFeedLogic {
             feed.copy(
                 seq = if (answer.reset) answer.seq else maxOf(feed.seq, answer.seq),
                 rev = if (newer) answer.rev else feed.rev, doc = if (newer) answer.doc else feed.doc, withheld = withheld,
-                asking = answer.asking ?: feed.asking,
+                asking = answer.asking ?: feed.asking, nudges = answer.nudges.orEmpty(),
                 desk = if (desk) answer.desk else feed.desk, deskRev = if (answer.desk == null) LiveFeed.NONE else if (desk) answer.rev else feed.deskRev,
                 messages = mix(if (answer.reset) emptyList() else feed.messages, answer.chat),
                 me = answer.me, key = answer.key ?: feed.key, everyMs = answer.everyMs, refusal = null

@@ -322,6 +322,8 @@ class OrbitState {
     internal var controls by mutableStateOf<FeedControls?>(null)
     /** Orbit is the small window that floats over other apps. Only the video shows. */
     var floating by mutableStateOf(false)
+    /** What the small window needs to know while a live is open. */
+    internal var liveFloat by mutableStateOf<LiveFloat?>(null)
     /** The player on screen, for moment comments. */
     var player: androidx.media3.exoplayer.ExoPlayer? = null
     val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
@@ -829,7 +831,8 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
                 Notice.show("Blocked @$handle")
             },
-            hostDraft = state.liveHostDraft
+            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username },
+            floating = state.floating, onFloat = { state.liveFloat = it }
         )
         Route.LiveStudio -> LiveStudioScreen(
             onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },

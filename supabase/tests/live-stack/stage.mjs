@@ -1,6 +1,6 @@
 // Behind LiveOnDeviceTest.goesOnStage: a host and a guest with a picture, who invite the device up. See that test for how to run it.
 import { dispose } from "@livekit/rtc-node";
-import { onDevice, sh } from "./android.mjs";
+import { onDevice, received } from "./android.mjs";
 import { db, goLive, hostBeat, newPeople, q, until, wait } from "./phone.mjs";
 
 const { ama, ben, viewer } = await newPeople(["ama", "ben", "viewer"]);
@@ -11,11 +11,6 @@ const seat = async (who) => (await q("select status from public.live_guests wher
 const layout = (l) => ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: l }, "PATCH");
 await set("approved", ben); await ben.room.disconnect(); await ben.join(live, "cohost"); await ben.film([40, 120, 116], true);
 const beat = setInterval(() => hostBeat(ama, 1), 10_000);
-/** What the device itself receives in fifteen seconds. */
-const received = async () => {
-  const total = async () => (await sh("cat /proc/net/dev")).split("\n").filter((l) => /^\s*\w+:/.test(l) && !/^\s*lo:/.test(l)).reduce((a, l) => a + +l.split(":")[1].trim().split(/\s+/)[0], 0);
-  const from = await total(); await wait(15_000); return Math.round((await total() - from) / 1024);
-};
 const { step, shown, passed } = await onDevice("goesOnStage", { live, token: viewer.jwt, user: viewer.id });
 try {
   await step("the device joins the streaming room", () => [...ama.room.remoteParticipants.values()].some((p) => p.identity === viewer.id));

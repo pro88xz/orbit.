@@ -24,7 +24,7 @@ import java.io.File
 /**
  * Watches a real live on the services running on this computer. It only runs from there:
  *   gradle assembleDebug assembleDebugAndroidTest -Porbit.emulator -Porbit.server=http://10.0.2.2:8900, install both, then
- *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs   (or host.mjs, or stage.mjs)
+ *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs   (or host.mjs, stage.mjs or watch.mjs)
  */
 @RunWith(AndroidJUnit4::class)
 class LiveOnDeviceTest {
@@ -163,6 +163,28 @@ class LiveOnDeviceTest {
         until("waiting") { see("You asked to join the stage") != null }; shot("stage-waiting")
         until("being let in") { see("You're next") != null && see("Join now") != null }; shot("stage-next"); tap(see("Not now")!!)
         until("the end") { see("That's the end") != null }
+        tools.runOnMainSync { activity.finish() }
+    }
+
+    /** Watching somebody's way: less data, quiet feedback, sound only behind a locked screen, and Android's small window. The script presses the phone's own buttons. */
+    @Test
+    fun watchesTheirWay() {
+        app.getSharedPreferences("orbit_live", Context.MODE_PRIVATE).edit().clear().commit()
+        val activity = watch()
+        until("the buttons") { see("React") != null && see("View") != null }; SystemClock.sleep(6_000); shot("watch-full")
+        fun view(what: String) {
+            tap(see("View")!!); until("the choices") { see("Watch your way") != null }
+            until(what) { see(what) != null }; see(what)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id); SystemClock.sleep(1_500); shot("watch-view"); tap(see(what)!!)
+        }
+        until("the word for less data") { said("lighter now") != null }; view("Light"); SystemClock.sleep(1_000); tap(see("Close")!!); until("the room") { see("Watch your way") == null }; SystemClock.sleep(3_000); shot("watch-light")
+        until("the word for quiet") { said("tell me quietly") != null }; tap(see("React")!!); until("the four") { see("Slower") != null }; tap(see("Slower")!!)
+        until("it to be pressed") { screen().any { it.text?.toString() == "Slower" && it.isSelected || it.isSelected && all(it).any { t -> t.text?.toString() == "Slower" } } }; shot("watch-react")
+        until("the host's answer") { see("ama is slowing down") != null || screen().none { it.isSelected } }; shot("watch-heard")
+        until("the word for sound") { said("just listen") != null }; view("Listen"); until("no picture") { see("Show the picture") != null }; SystemClock.sleep(2_000); shot("watch-listen")
+        until("the phone unlocked again") { said("welcome back") != null }; tap(see("Show the picture")!!); until("the picture") { see("Show the picture") == null }; SystemClock.sleep(3_000)
+        view("Small window"); SystemClock.sleep(8_000); shot("watch-small")
+        until("Orbit in full again", 240) { said("in full again") != null }; shot("watch-back")
+        until("the end", 240) { see("That's the end") != null }
         tools.runOnMainSync { activity.finish() }
     }
 }

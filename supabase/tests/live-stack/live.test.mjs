@@ -65,6 +65,8 @@ try {
     // The stage: cal is let in, ben is invited, and dee's phone could be invited but only said something that was held back.
     seen.asked = await fresh(ama); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: "grid" }, "PATCH"); await ama.rpc("live_invite", { p_stream: live, p_user: cal.id });
     seen.could = (await ama.rpc("live_could_invite", { p_stream: live, p_present: [ben.id, cal.id, dee.id] })).data; await ama.rpc("live_invite", { p_stream: live, p_user: ben.id });
+    await cal.rpc("live_nudge", { p_stream: live, p_what: "closer" }); for (const p of [cal, dee, fay]) await p.rpc("live_nudge", { p_stream: live, p_what: "slower" }); seen.nudged = await fresh(cal); seen.nudges = await fresh(ama);
+    await ama.rpc("live_heard", { p_stream: live, p_what: "slower" }); seen.heard = await fresh(cal);
     seen.invited = await fresh(ben); seen.stage = await fresh(ama); seen.ben = ben.id; seen.cal = cal.id;
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
@@ -125,6 +127,18 @@ console.log("RECORDED"); process.exit(0);
   ok(true, "and the room sees and hears them");
   await guest.call(`rest/v1/live_guests?stream_id=eq.${live}&user_id=eq.${guest.id}`, { status: "left" }, "PATCH");
   await until("the guest to be off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 0); await guest.room.disconnect(); await guest.join(live);
+  }
+
+  section("quiet feedback");
+  {
+    const mark = ben.packets.length, hears = ama.asked; t0 = performance.now();
+    await Promise.all(fans.slice(0, 5).map((p) => p.rpc("live_nudge", { p_stream: live, p_what: "slower" })));
+    await until("the host to know", () => (ama.nudges?.slower ?? 0) >= 3 || ama.nudges?.slower === 0); ok(true, "the host hears of it by itself", `${Math.round(performance.now() - t0)} ms`);
+    await wait(2300); await fans[5].rpc("live_nudge", { p_stream: live, p_what: "slower" }); await until("the total", () => ama.nudges?.slower === 6); ok(true, "as a total: six people");
+    ok(ama.asked - hears <= 4, "six presses don't make the host's phone ask six times", `${ama.asked - hears}`);
+    ok(ben.packets.length === mark && !fans.slice(0, 6).some((p) => JSON.stringify(ama.last).includes(p.id)), "the room hears nothing, and nothing the host's phone gets says who");
+    await ama.rpc("live_heard", { p_stream: live, p_what: "slower" }); await until("the answer", () => fans[0].doc.stream.heard === "slower" && ben.doc.stream.heard_at); ok(true, "the host heard it, and everyone sees that");
+    await ama.sync(); ok(!ama.nudges.slower && ama.nudges.slower !== 0, "and the count starts again");
   }
 
   section("the count");

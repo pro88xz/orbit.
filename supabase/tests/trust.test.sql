@@ -1378,6 +1378,38 @@ select t.be('sol'); update public.live_streams set status = 'ended' where id = :
 select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('wes')), 'Only the host%', 'inviting people to a live that ended');
 select t.be('server'); delete from public.live_streams where id = :'st'; delete from auth.users where email in ('sol', 'tia', 'uma', 'vic', 'wes', 'xan', 'yas', 'kid');
 
+\echo '— live, quiet feedback'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['hal', 'v1', 'v2', 'v3', 'v4']) u;
+create function t.nudges() returns jsonb language sql as $$ select public.live_sync((select id from public.live_streams where room_name = 'r-hal'))->'nudges' $$;
+grant execute on all functions in schema t to public;
+select t.be('hal'); insert into public.live_streams (host_id, room_name) values (t.id('hal'), 'r-hal') returning id as qf \gset
+select t.ok(t.nudges() = '{}', 'nobody asked for anything yet');
+select t.be('v1'); select public.live_nudge(:'qf', 'slower');
+select t.ok(public.live_sync(:'qf')->'me'->'nudged' = '["slower"]' and not public.live_sync(:'qf') ? 'nudges', 'a phone knows its own, and only the host gets the totals');
+select t.refused('select * from public.live_nudges', 'reading who asked');
+select t.be('hal'); select t.refused('select * from public.live_nudges', 'reading who asked as the host');
+select t.ok(t.nudges() = '{"slower": 0}', 'with one or two the host is told that somebody did, not how few');
+select t.ok(public.live_sync(:'qf')::text not like '%' || t.id('v1') || '%', 'and nothing the host gets names them');
+select t.be('v2'); select public.live_nudge(:'qf', 'slower'); select public.live_nudge(:'qf', 'loving'); select t.be('v3'); select public.live_nudge(:'qf', 'slower'); select public.live_nudge(:'qf', 'slower');
+select t.be('hal'); select t.ok(t.nudges() = '{"slower": 3, "loving": 0}', 'three people are three, and pressing twice is once');
+select t.be('v3'); select public.live_nudge(:'qf', 'slower', false); select t.be('hal'); select t.ok(t.nudges() = '{"slower": 0, "loving": 0}', 'taking it back takes it back');
+select t.be('v3'); select public.live_nudge(:'qf', 'slower'); select t.be('server'); select t.ok(t.id('hal') = any((t.clock(:'qf')).pull) and not t.id('v1') = any((t.clock(:'qf')).pull), 'only the host''s phone is told to look');
+select rev as rev from t.clock(:'qf') \gset
+select t.be('v4'); select public.live_nudge(:'qf', 'closer'); select t.ok((t.clock(:'qf')).rev = :rev, 'the room hears nothing of it');
+select t.refused(format('select public.live_heard(%L, ''slower'')', :'qf'), 'a viewer answering for the host');
+select t.refused(format('select public.live_nudge(%L, ''faster'')', :'qf'), 'a button Orbit doesn''t have');
+select t.be('hal'); select t.says(format('select public.live_nudge(%L, ''slower'')', :'qf'), 'This is for people watching', 'a host pressing their own');
+select public.live_heard(:'qf', 'slower'); select t.ok(t.nudges() = '{"loving": 0, "closer": 0}', 'heard, and the count starts again');
+select t.be('v1'); select t.ok(public.live_sync(:'qf')->'room'->'stream'->>'heard' = 'slower' and not public.live_sync(:'qf')->'me' ? 'nudged', 'whoever asked is told, and can ask again');
+select t.be('server'); update public.live_nudges set at = now() - interval '3 minutes' where what = 'closer'; select t.be('hal'); select t.ok(t.nudges() = '{"loving": 0}', 'after two minutes it no longer counts');
+select public.live_remove(:'qf', t.id('v2')); select t.ok(t.nudges() = '{}', 'someone removed no longer counts');
+select t.be('v2'); select t.says(format('select public.live_nudge(%L, ''slower'')', :'qf'), 'You cannot join%', 'and can''t press either');
+select t.be('v1'); select public.live_nudge(:'qf', 'again'); select t.be('hal'); update public.live_streams set status = 'ended' where id = :'qf';
+select t.be('server'); select t.ok(not exists (select 1 from public.live_nudges), 'when the live ends, nothing is kept of who pressed what');
+select t.be('v1'); select t.says(format('select public.live_nudge(%L, ''again'')', :'qf'), 'This live has ended', 'pressing afterwards');
+select t.be('server'); delete from public.live_streams where id = :'qf'; delete from auth.users where email in ('hal', 'v1', 'v2', 'v3', 'v4');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
