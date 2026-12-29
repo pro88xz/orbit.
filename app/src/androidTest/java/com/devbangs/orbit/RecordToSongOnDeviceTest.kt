@@ -52,13 +52,16 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
         val began = SystemClock.elapsedRealtime(); val n = EncoderDelay.samples(app); Log.i("RecordTest", "held back by $n samples, found in ${SystemClock.elapsedRealtime() - began} ms"); assertEquals(2048.0, n.toDouble(), 2.0)
     }
 
-    /** In the finished video, both the clean song and the microphone have to be where the song itself is. Then they are with the picture. */
-    private fun inPlace(what: String, video: Uri, edit: VideoEdit, atMs: List<Long>): Long = runBlocking {
-        val track = edit.track!!; val song = sound(AddedSounds.file(app, track))
-        val clean = VideoMaker.make(app, video, edit) {}; val mic = VideoMaker.make(app, video, edit.copy(sound = true, track = track.copy(volume = 0.0001f))) {}
-        val a = sound(clean); val b = sound(mic)
-        for (at in atMs) { val s = song.at(track.startIn(edit.startMs) + at, 1_600); near("$what: the song at $at", apart("$what, song at $at", s, a.at(at, 1_600))); near("$what: the microphone at $at", apart("$what, microphone at $at", s, b.at(at, 1_600)), 2.5) }
+    /**
+     * In the finished video the clean song has to be where the song itself is. The microphone's sound has to be what the
+     * recording has [AddedSound.micLateMs] after the same picture, because that is how late it was. Then both are with the picture.
+     */
+    private fun inPlace(what: String, video: File, edit: VideoEdit, atMs: List<Long>): Long = runBlocking {
+        val track = edit.track!!; val song = sound(AddedSounds.file(app, track)); val recorded = sound(video)
+        val clean = VideoMaker.make(app, Uri.fromFile(video), edit) {}; val mic = VideoMaker.make(app, Uri.fromFile(video), edit.copy(sound = true, track = track.copy(volume = 0.0001f))) {}
         clean.copyTo(File(judge, "$what song.mp4".replace(' ', '-')), true); mic.copyTo(File(judge, "$what mic.mp4".replace(' ', '-')), true)
+        val a = sound(clean); val b = sound(mic)
+        for (at in atMs) { val s = song.at(track.startIn(edit.startMs) + at, 1_600); near("$what: the song at $at", apart("$what, song at $at", s, a.at(at, 1_600))); near("$what: the microphone at $at", apart("$what, microphone at $at", recorded.at(edit.startMs + track.micLateMs + at, 1_600), b.at(at, 1_600))) }
         val length = videoFacts(app, Uri.fromFile(clean)).durationMs; clean.delete(); mic.delete(); length
     }
 
@@ -66,10 +69,10 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
 
     @Test
     fun theCleanSongGoesWhereTheMicrophoneHeardIt() {
-        val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 3_500, whole.lengthMs)) }!!; val take = Uri.fromFile(asset("take1.mp4"))
+        val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 3_500, whole.lengthMs)) }!!; val take = asset("take1.mp4")
         AddedSounds.file(app, cut).copyTo(File(judge, "cut.wav"), true)
         val at = heard("take1.mp4", AddedSounds.file(app, cut), cut.fromMs, 480.0); assertEquals(46.4, at.micLateMs, 0.2)
-        val edit = songEdit(cut, Math.round(at.ms), 3_500, videoFacts(app, take).durationMs, Math.round(at.micLateMs))
+        val edit = songEdit(cut, Math.round(at.ms), 3_500, videoFacts(app, Uri.fromFile(take)).durationMs, Math.round(at.micLateMs))
         assertEquals("exactly the part", 3_500.0, inPlace("one take", take, edit, listOf(0, 1_800)).toDouble(), 70.0)
         inPlace("trimmed", take, edit.copy(startMs = edit.startMs + 913), listOf(0))
     }
@@ -81,8 +84,11 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
         fun take(name: String, at: SongSync.Heard) = SongTake(Uri.fromFile(asset(name)), Math.round(at.ms), 4_000, Math.round(at.micLateMs))
         val joined = runBlocking { VideoMaker.joined(app, listOf(take("take1.mp4", a), take("take2.mp4", b)), 2_000_000) {} }
         val length = videoFacts(app, Uri.fromFile(joined)).durationMs; assertEquals(8_000.0, length.toDouble(), 80.0)
+        val all = sound(joined); joined.copyTo(File(judge, "joined.mp4"), true)
+        near("the first take's own sound", apart("joined, first take", sound(asset("take1.mp4")).at(Math.round(a.ms + a.micLateMs) + 500, 1_600), all.at(500, 1_600)))
+        near("the second take's own sound", apart("joined, second take", sound(asset("take2.mp4")).at(Math.round(b.ms + b.micLateMs) + 2_000, 1_600), all.at(6_000, 1_600)))
         // In the first take, right across the join, and in the second.
-        inPlace("two takes", Uri.fromFile(joined), songEdit(cut, 0, 8_000, length), listOf(500, 3_200, 6_000)); joined.delete()
+        inPlace("two takes", joined, songEdit(cut, 0, 8_000, length), listOf(500, 3_200, 6_000)); joined.delete()
     }
 
     /** With the real camera of this phone, from the pill to the editor. */
