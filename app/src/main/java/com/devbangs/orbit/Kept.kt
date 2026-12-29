@@ -56,6 +56,15 @@ internal object Kept {
         return s
     }
 
+    /** One this phone made itself, kept as if it had been fetched. */
+    fun keepPicture(c: Context, address: String, bytes: ByteArray) {
+        runCatching {
+            val part = File.createTempFile("part", null, pictures(c)); part.writeBytes(bytes)
+            if (!part.renameTo(pictureFile(c, address))) part.delete()
+            trim(pictures(c), PICTURES_MAX)
+        }
+    }
+
     /** A picture from the network, kept first and then read, so it is here next time whatever the signal. */
     fun fetchPicture(c: Context, address: String, maxWidth: Int = 0): Bitmap? {
         picture(c, address, maxWidth)?.let { return it }

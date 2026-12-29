@@ -62,25 +62,6 @@ class BlueprintTest {
     }
 
     @Test
-    fun aProfileIsDrawnFromWhatSomebodyMade() {
-        fun video(views: Int, at: String = "2026-01-01T00:00:00Z") = FeedPost("a", "", "", "", "0", "0", videoUrl = "https://v/$views", viewCount = views, createdAt = at)
-        val now = LiveLogic.parseTimeMs("2026-12-28T12:00:00Z")
-        val marks = OrbitPrint.marks(listOf(video(10, "2026-12-27T12:00:00Z"), video(10_000), video(0)), now)
-        assertEquals("the newest is where every satellite is", OrbitNav.CREATE_SATELLITE_DEG, marks[0].degrees, 0f)
-        assertEquals("the most watched is the longest", 1f, marks[1].reach, 0.001f); assertEquals(0f, marks[2].reach, 0f); assertTrue(marks[0].reach in 0.02f..0.2f)
-        assertEquals(listOf(true, false, false), marks.map { it.fresh })
-        assertEquals(15f, marks[0].degrees - marks[1].degrees, 0.001f)
-        assertEquals(listOf(24, 24, 48, 72, 72), listOf(0, 24, 25, 49, 900).map(OrbitPrint::slots)); assertEquals(72, OrbitPrint.marks(List(200) { video(it) }, now).size)
-        assertTrue("nobody has watched yet", OrbitPrint.marks(listOf(video(0)), now).all { it.reach == 0f })
-        val all = listOf(video(5), video(900), video(70), video(3))
-        assertEquals("pinned first, then the most watched", listOf(3, 900, 70), OrbitPath.moons(all, listOf("https://v/3", "https://v/gone"), 3).map { it.viewCount })
-        val front = OrbitPath.spot(90f, 100f, 50f); val back = OrbitPath.spot(270f, 100f, 50f)
-        assertEquals(1f, front.near, 0.001f); assertEquals(0f, back.near, 0.001f); assertTrue(front.y > 0 && back.y < 0)
-        // The near side has to pass clear of the photo, or the video in front would cover the face.
-        assertTrue(OrbitWorld.deep - OrbitWorld.moon / 2 > OrbitPhoto.profile / 2)
-    }
-
-    @Test
     fun theMosaicLosesNothingAndLeadsFromBothSides() {
         for (columns in 3..8) for (n in 0..60) {
             val videos = List(n) { FeedPost("a", "", "", "", "0", "0", videoUrl = "https://v/$it") }

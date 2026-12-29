@@ -50,7 +50,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] A blueprint for every size, button and movement, and tests that hold screens to it
 - [x] The feed never shows another video's picture, on slow or fast swipes. Phone
 - [x] Every screen opens without a connection, and kept videos play. Phone
-- [x] Profiles made of what a person has posted: print, orbit and cover. Phone
+- [x] Profiles with the photo first, on its cover. Phone
 - [x] Comments and the video move together. Phone
 - [x] Screens come and go, and the back gesture carries them. Phone
 - [x] Android 17, tablets, foldables, keyboards and more than one window. Needs a real foldable and tablet

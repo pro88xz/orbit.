@@ -80,7 +80,8 @@ internal object ProfileData {
             if (uploaded.first !in 200..299) return@runCatching null
             // The version number makes phones fetch the new picture instead of a cached one.
             val url = "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/$path?v=${System.currentTimeMillis()}"
-            url.takeIf { patch(c, s, JSONObject().put("${column}_url", url)) }
+            // It is here already, so it is never downloaded again.
+            url.takeIf { patch(c, s, JSONObject().put("${column}_url", url)) }?.also { Kept.keepPicture(c, it, jpeg) }
         }.getOrNull()
     }
 
@@ -131,10 +132,16 @@ internal fun RemotePicture(url: String, modifier: Modifier = Modifier, widest: D
     val pixels = with(LocalDensity.current) { widest.roundToPx() }
     val key = "$url@${Kept.sample(2048, pixels)}"
     // Asked again when the connection returns, so a photo that couldn't load doesn't stay a letter.
-    val picture by produceState(pictureCache.get(key), key, Net.returns) {
-        if (value == null) value = withContext(Dispatchers.IO) { Kept.fetchPicture(app, url, pixels) }?.also { pictureCache.put(key, it) }
+    // Everything before the version number is the same picture's place. While a new version loads, the last one stays. In any
+    // other place nothing stays, or somebody would wear somebody else's face.
+    var picture by remember(url.substringBefore("?v=")) { mutableStateOf<Pair<String, Bitmap>?>(null) }
+    val ready = HeldPictures.of(url) ?: pictureCache.get(key)
+    LaunchedEffect(key, Net.returns) {
+        if (picture?.first == key) return@LaunchedEffect
+        val now = HeldPictures.of(url) ?: pictureCache.get(key) ?: withContext(Dispatchers.IO) { Kept.fetchPicture(app, url, pixels) }?.also { pictureCache.put(key, it) }
+        if (now != null) picture = key to now
     }
-    picture?.let { Image(remember(it) { it.asImageBitmap() }, null, modifier, contentScale = ContentScale.Crop) }
+    (ready ?: picture?.second)?.let { Image(remember(it) { it.asImageBitmap() }, null, modifier, contentScale = ContentScale.Crop) }
 }
 
 /** Other people's photos, looked up by username and remembered for five minutes. */
@@ -149,13 +156,19 @@ internal object Avatars {
         checked[handle] = System.currentTimeMillis()
     }
 
+    /** Asks again the next time they are seen. */
+    fun forget(handle: String) { urls.remove(handle); checked.remove(handle) }
+
     suspend fun refresh(c: Context, handle: String) {
         if (handle.isBlank() || System.currentTimeMillis() - (checked[handle] ?: 0L) < 300_000) return
         fun address(p: JSONObject) = if (p.isNull("avatar_url")) "" else p.optString("avatar_url")
         // The photo from last time shows at once. The server is asked after.
         if (handle !in urls) withContext(Dispatchers.IO) { ProfileData.kept(c, handle) }?.let { urls[handle] = address(it) }
         if (Net.offline) return
-        set(handle, address(ProfileData.fetch(handle, c = c) ?: return))
+        val before = urls[handle]
+        val now = address(ProfileData.fetch(handle, c = c) ?: return)
+        // A photo chosen while the server was answering is newer than its answer.
+        if (urls[handle] == before) set(handle, now)
     }
 }
 
