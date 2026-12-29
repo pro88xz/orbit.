@@ -28,8 +28,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -876,9 +873,6 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
 
 // ───────────────────────────── Feed ─────────────────────────────
 
-private const val FEED_ORBIT = 0
-private const val FEED_NEARBY = 1
-private const val FEED_DISCOVER = 2
 
 @Composable
 internal fun HomeScreen(state: OrbitState) {
@@ -896,6 +890,7 @@ internal fun HomeScreen(state: OrbitState) {
         }
     }
     val stage = LocalCommentStage.current
+    val menu = remember { FeedMenu() }
     Box(Modifier.fillMaxSize().background(Ink)) {
         when {
             state.feed == FEED_ORBIT && !signedIn -> YourOrbitSignedOut(
@@ -928,7 +923,7 @@ internal fun HomeScreen(state: OrbitState) {
             }
         }
         if (!state.floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = stage.chrome }) {
-            HomeHeader(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            HomeHeader(state, menu, Modifier.align(Alignment.TopCenter).statusBarsPadding())
             if (state.feed == FEED_ORBIT && signedIn) {
                 YourOrbitPrivacyChip(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
             }
@@ -939,6 +934,8 @@ internal fun HomeScreen(state: OrbitState) {
                     Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 58.dp)
                 )
             }
+            // Last, so it lies over everything on the page.
+            FeedMenuLayer(state, menu)
         }
         if (state.nearbyControlsOpen) NearbyControlsSheet(state)
         if (state.inDiscover) DiscoverMore(state)
@@ -1522,7 +1519,7 @@ private fun YourOrbitPrivacyChip(modifier: Modifier = Modifier) {
         Icon(Ph.LockBold, null, tint = White.copy(alpha = OrbitAlpha.soft), modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(6.dp))
         Text(
-            "Your Orbit · Only you can see this collection",
+            "Only you can see this collection",
             color = White.copy(alpha = OrbitAlpha.soft),
             fontSize = OrbitType.meta,
             fontWeight = FontWeight.Medium,
@@ -1568,61 +1565,6 @@ private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(22.dp))
         OrbitButton("Create a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.createOpen = true }
-    }
-}
-
-/**
- * The wordmark, the three feeds and search. Everything sits on one centre line in a 56 bar, and all of it fits from 320
- * wide without scrolling. Where the wordmark is already in the side navigation the feeds stand in the middle.
- */
-@Composable
-private fun HomeHeader(state: OrbitState, modifier: Modifier = Modifier) {
-    val rail = orbitWindow.rail && !orbitWindow.short
-    val measure = androidx.compose.ui.text.rememberTextMeasurer()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
-        val someoneLive = state.livesReachable && state.liveCatalog.any { it.live && !it.hostHandle.equals(deviceHandle(LocalContext.current), true) }
-        val choose = { i: Int -> if (i == FEED_DISCOVER && state.feed == i) state.discover.tuning = true else state.feed = i }
-        if (rail) {
-            // The wordmark is in the bar at the side here, so there is room at the start of the line.
-            if (someoneLive) LiveDoor(state, Modifier.align(Alignment.CenterStart).padding(start = OrbitSpace.xs))
-            // The words stand over the middle of the video, which is the middle of the page.
-            OrbitTabs(OrbitNav.homeFilters, state.feed, Modifier.align(Alignment.Center), text = OrbitText.body, gap = OrbitSpace.xl, overVideo = true, onChoose = choose)
-        } else {
-            // As wide as each word is when it is chosen, which is when it is widest.
-            fun set(text: TextStyle) = OrbitNav.homeFilters.map { measure.measure(it, text.copy(fontWeight = FontWeight.Bold), softWrap = false, maxLines = 1) }
-            val body = remember(density, measure) { set(OrbitText.body) }; val label = remember(density, measure) { set(OrbitText.label) }
-            fun wide(of: List<androidx.compose.ui.text.TextLayoutResult>) = with(density) { of.map { it.size.width.toDp().value } }
-            val line = HeaderLine.fit(
-                (maxWidth - OrbitSpace.gutter * 2).value, wide(body), wide(label),
-                OrbitFrame.wordmarkInLine.value * ORBIT_WORDMARK_ASPECT, OrbitFrame.wordmarkInSmallLine.value * ORBIT_WORDMARK_ASPECT, OrbitIcon.bar.value
-            )
-            val words = if (line.small) label else body
-            val whole = maxWidth
-            Row(Modifier.fillMaxSize().padding(start = OrbitSpace.gutter), verticalAlignment = Alignment.CenterVertically) {
-                if (line.mark) {
-                    val high = if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine
-                    // Its letters stand on the line the words stand on.
-                    val down = with(density) { ((OrbitFrame.topBar.toPx() - words[0].size.height) / 2 + words[0].firstBaseline).toDp() } - high * ORBIT_WORDMARK_BASE
-                    // While somebody is live, the way to them stands where the wordmark is. Nothing else moves.
-                    if (someoneLive) LiveDoor(state, Modifier.width(high * ORBIT_WORDMARK_ASPECT).wrapContentWidth(unbounded = true))
-                    else OrbitWordmark(Modifier.align(Alignment.Top).offset(y = down), height = high, onDark = true)
-                }
-                // On a phone lying down the words stand over the middle of the video. Upright, the gaps are what counts.
-                val before = OrbitSpace.gutter + (if (line.mark) (if (line.small) OrbitFrame.wordmarkInSmallLine else OrbitFrame.wordmarkInLine) * ORBIT_WORDMARK_ASPECT else 0.dp)
-                val middle = (whole - (wide(words).sum() + line.between * words.size).dp) / 2 - before
-                Spacer(Modifier.width(if (whole >= 600.dp) middle.coerceAtLeast(0.dp) else if (line.mark) (line.outside - line.between / 2).coerceAtLeast(0f).dp else 0.dp))
-                // Letters set very large can still be wider than the phone, and then the words can be pushed along.
-                Box(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
-                    OrbitTabs(
-                        OrbitNav.homeFilters, state.feed, text = if (line.small) OrbitText.label else OrbitText.body, gap = 0.dp, overVideo = true,
-                        widths = wide(words).map { it.dp + line.between.dp }, onChoose = choose
-                    )
-                }
-            }
-        }
-        // Its picture ends where the page's margin starts.
-        OrbitIconButton(Ph.MagnifyingGlassBold, "Search", Modifier.align(Alignment.CenterEnd).padding(end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), DiscStyle.Shadowed) { state.searchOpen = true }
     }
 }
 

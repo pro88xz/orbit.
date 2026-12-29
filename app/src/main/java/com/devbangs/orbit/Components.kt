@@ -242,16 +242,9 @@ internal fun OrbitTabs(
     counts: List<Int> = emptyList(),
     /** For each tab, its icon when off and when on. */
     icons: List<Pair<ImageVector, ImageVector>> = emptyList(),
-    overVideo: Boolean = false,
-    /** For each tab, how wide it is, when the line it stands in was worked out as a whole. */
-    widths: List<Dp> = emptyList(),
     onChoose: (Int) -> Unit,
 ) {
     val c = OrbitTheme.colors
-    val ink = if (overVideo) OrbitBone else c.ink
-    // Over a video nothing is see-through: the shadow behind a letter would show in the letter. The weight and the satellite tell them apart.
-    val quiet = if (overVideo) OrbitBone else c.muted
-    val shadow = if (overVideo) overVideoShadow() else null
     val middles = remember(labels.size) { mutableStateMapOf<Int, Float>() }
     val target = middles[chosen]
     val at = remember { Animatable(-1f) }
@@ -260,7 +253,7 @@ internal fun OrbitTabs(
         if (at.value < 0f) at.snapTo(target) else at.animateTo(target, tween(OrbitMotion.ROUTE_MS, easing = OrbitMotion.easeOut))
     }
     // On Bone the satellite is Void. Signal can't be seen there.
-    val mark = if (overVideo || c.isDark) OrbitSignal else c.ink
+    val mark = if (c.isDark) OrbitSignal else c.ink
     Row(
         modifier.height(OrbitFrame.tab).drawBehind {
             if (at.value < 0f) return@drawBehind
@@ -275,9 +268,9 @@ internal fun OrbitTabs(
         labels.forEachIndexed { i, label ->
             val on = i == chosen
             val lit by animateFloatAsState(if (on) 1f else 0f, OrbitMotion.component(), label = "tab")
-            val color = lerp(quiet, ink, lit)
+            val color = lerp(c.muted, c.ink, lit)
             Box(
-                Modifier.then(if (even) Modifier.weight(1f) else widths.getOrNull(i)?.let { Modifier.width(it) } ?: Modifier.defaultMinSize(minWidth = OrbitSpace.touch))
+                Modifier.then(if (even) Modifier.weight(1f) else Modifier.defaultMinSize(minWidth = OrbitSpace.touch))
                     .height(OrbitFrame.tab)
                     .onPlaced { middles[i] = it.boundsInParent().center.x }
                     .noRippleClickable(role = Role.Tab) { onChoose(i) }
@@ -289,9 +282,7 @@ internal fun OrbitTabs(
                         Icon(if (on) full else off, null, tint = color, modifier = Modifier.size(OrbitIcon.button))
                         Spacer(Modifier.width(OrbitSpace.xs))
                     }
-                    // The weight only changes where the width is fixed, so choosing one never pushes the others along.
-                    val weight = if (!overVideo || widths.isEmpty()) FontWeight.SemiBold else if (on) FontWeight.Bold else FontWeight.Medium
-                    Text(label, color = color, maxLines = 1, softWrap = false, style = text.copy(fontWeight = weight, shadow = shadow))
+                    Text(label, color = color, maxLines = 1, softWrap = false, style = text.copy(fontWeight = FontWeight.SemiBold))
                     val count = counts.getOrElse(i) { 0 }
                     if (count > 0) Text(if (count > 99) "99+" else "$count", color = color, style = OrbitText.micro.merge(OrbitType.tabular), modifier = Modifier.padding(start = OrbitSpace.xxs))
                 }

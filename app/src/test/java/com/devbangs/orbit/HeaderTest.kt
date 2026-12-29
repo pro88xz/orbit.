@@ -5,29 +5,29 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The top of Home: one gap for the whole line, and only as much shade as the video under it needs. */
+/** The top of Home: one word as large as there is room for, and only as much shade as the video under it needs. */
 @RunWith(RobolectricTestRunner::class)
 class HeaderTest {
-    private val words = listOf(70f, 49f, 60f); private val small = listOf(61f, 43f, 52f)
-    private fun fit(phone: Float, large: Float = 1f) = HeaderLine.fit(phone - 40f, words.map { it * large }, small.map { it * large }, 42f, 36f, 24f)
+    /** The widest of the three words and its height, in each size, as Android measures them on a phone. */
+    private val words = listOf(107f to 28f, 88f to 24f, 79f to 20f, 74f to 20f)
+    private fun room(phone: Float, large: Float) = phone - HeaderWord.others.value - maxOf(48f, 26f * large + 12f)
+    private fun fit(phone: Float, large: Float = 1f) = HeaderWord.fit(room(phone, large), words.map { (w, h) -> w * large to h * large })
 
     @Test
-    fun everyGapInTheLineIsTheSame() {
-        for (phone in listOf(360f, 375f)) fit(phone).let { assertTrue("$phone: $it", kotlin.math.abs(it.between - it.outside) < 4f && !it.small && it.mark) }
-        for (phone in 320..599) for (large in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) fit(phone.toFloat(), large).let { l ->
-            val w = (if (l.small) small else words).sum() * large; val mark = if (!l.mark) 0f else if (l.small) 36f else 42f
-            if (l.between >= 14f) assertEquals("$phone at $large fills the line exactly", phone - 40f, mark + w + 24f + l.between * 2 + l.outside * (if (l.mark) 2 else 1), 0.1f)
-            assertTrue("$phone at $large: $l", l.outside >= 0f && l.between in 0f..24f)
+    fun theWordIsATitleWhereverThereIsRoom() {
+        for (phone in 320..1400) assertEquals("$phone", 0, fit(phone.toFloat()))
+        for (phone in 320..599) for (large in listOf(1f, 1.15f, 1.3f, 1.5f, 1.7f, 2f)) {
+            val size = fit(phone.toFloat(), large); val (w, h) = words[size]
+            assertTrue("$phone at $large", w * large <= room(phone.toFloat(), large) && h * large <= 48f)
+            assertTrue("no smaller than it has to be: $phone at $large", size == 0 || words[size - 1].let { (a, b) -> a * large > room(phone.toFloat(), large) || b * large > 48f })
         }
-        assertTrue("small phones keep the wordmark", fit(320f).mark)
-        assertFalse("very large letters come before the wordmark", fit(360f, 2f).mark)
+        assertEquals("the smallest is the last thing there is", words.lastIndex, HeaderWord.fit(10f, words))
     }
 
     private fun video(w: Int, h: Int, paint: (Canvas, Paint) -> Unit) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { paint(Canvas(it), Paint()) }

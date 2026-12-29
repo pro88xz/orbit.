@@ -69,7 +69,7 @@ If you are a parent and your child under 13 has an account, write to us or press
 ## Your choices
 
 - See and change your profile, your settings and who sees your videos, in the app.
-- Turn Gravity off, see which topics it has learned, or make it forget: tap Discover twice.
+- Turn Gravity off, see which topics it has learned, or make it forget: Settings, Your Discover.
 - Correct your date of birth in Settings, under Account.
 - Delete your account in Settings, under Account. No waiting and no questions.
 - Depending on where you live, you may also have the right to a copy of your data, or to complain to a data protection office. Write to us and we will help.
