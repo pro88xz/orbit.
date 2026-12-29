@@ -3887,11 +3887,12 @@ end $$;
 create or replace function public.live_stream_changed()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- Quiet feedback before anything that moves the clock, as everywhere.
+  if tg_op = 'UPDATE' and new.status = 'ended' and old.status = 'live' then delete from public.live_nudges where stream_id = new.id; end if;
   -- Closing the stage to guests answers whoever was waiting. The people on it stay until the host takes them off.
   if tg_op = 'UPDATE' and old.allow_guests and not new.allow_guests then
     update public.live_guests set status = 'declined' where stream_id = new.id and status in ('requested', 'invited');
   end if;
-  if tg_op = 'UPDATE' and new.status = 'ended' and old.status = 'live' then delete from public.live_nudges where stream_id = new.id; end if;
   if tg_op = 'INSERT' then
     insert into public.live_clock (stream_id) values (new.id) on conflict do nothing;
     -- One live each. A crash can leave an old one behind.
@@ -3956,8 +3957,9 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   -- The line first. Taking someone off the stage already moves the clock, and whoever has the line is waiting for that.
   perform public.live_asks_lock(p_stream);
-  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'invited', 'approved');
+  -- Before the stage for the same reason. The host saying "I heard" has these rows and waits for the clock.
   delete from public.live_nudges where stream_id = p_stream and user_id = p_user;
+  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'invited', 'approved');
   update public.live_asks set state = 'removed' where stream_id = p_stream and user_id = p_user and state in ('waiting', 'held', 'on');
   if found then perform public.live_note(p_stream, p_room => true); end if;
   perform 1 from public.live_clock where stream_id = p_stream for update;

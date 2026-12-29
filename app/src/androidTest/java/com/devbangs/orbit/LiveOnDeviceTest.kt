@@ -157,7 +157,7 @@ class LiveOnDeviceTest {
         tap(see("Mic on")!!); until("the microphone off") { see("Mic off") != null }; tap(see("Camera on")!!); until("the camera off") { see("Camera off") != null }; shot("stage-silent")
         tap(screen().last { it.text?.toString() == "Go on stage" }); until("the stage") { see("Leave stage") != null && see("Unmute") != null && place("viewer") != null && place("ben") != null }; SystemClock.sleep(8_000); shot("stage-on")
         tap(see("Stage")!!); until("who is up here") { see("You're on stage") != null && see("Host") != null }; shot("stage-who"); tap(see("Close")!!); until("the room") { see("Host") == null }
-        tap(see("Leave stage")!!); until("being off it") { see("Leave stage") == null && see("Ask") != null || see("Leave stage") == null && see("Sound") != null }; SystemClock.sleep(3_000); shot("stage-off")
+        tap(see("Leave stage")!!); until("being off it") { see("Leave stage") == null && see("View") != null }; SystemClock.sleep(3_000); shot("stage-off")
         tap(see("Stage")!!); until("asking") { see("Ask to join") != null }; say("My aunt's recipe", "Ask to join")
         until("waiting") { see("You asked to join the stage") != null }; shot("stage-waiting")
         until("being let in") { see("You're next") != null && see("Join now") != null }; shot("stage-next"); tap(see("Not now")!!)

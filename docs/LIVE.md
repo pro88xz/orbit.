@@ -164,6 +164,7 @@ Four buttons for people watching (`live_nudge`): say it again, slower, show it c
 
 - **Nobody can find out who.** Only functions can read `live_nudges`. It never goes through the streaming service, where a changed app could see the sender. With one or two people the host isn't even told the number (`live_nudges_doc` says 0, the app "someone watching"): in a small room it would name them. All of it is deleted when the live ends.
 - A press counts for two minutes. Pressing again takes it back.
+- **Lock order:** `live_streams`, then `live_nudges`, then anything that moves the clock, also the stage. Removing someone once took the stage first, and the host saying "I heard" at that moment could undo the removal. Half of `storm.sh` now does nothing but this.
 - The room hears nothing. Only the host's phone is told to ask, at most every two seconds (`live_clock.nudged_at`), so a crowd pressing at once costs a call or two.
 - **OK** (`live_heard`) starts the count again and tells everyone, so whoever asked reads "ama is slowing down" and their button comes up.
 
