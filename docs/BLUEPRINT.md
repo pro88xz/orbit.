@@ -11,7 +11,7 @@ This was counted in the app on 28 December 2026, before the blueprint and after 
 | | Before | Now |
 |---|---|---|
 | Corner sizes typed by hand | 15 | 0. Three sizes and a pill |
-| Text sizes typed by hand | 19 | 0. Eight sizes, and two for big numbers |
+| Text sizes typed by hand | 19 | 0. Eight sizes, and four for big numbers |
 | Weights | 6 | 4 |
 | See-through steps of Bone and Void | 71 | 11, and two the camera was measured with |
 | Tap area of Follow in the feed | 20 × 20 | 44 × 44 |
@@ -51,6 +51,28 @@ No two look alike, because the top of a profile is drawn from what that person h
 7. **The mosaic.** One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
 
 Your own page and other people's use the same `ProfileHead`. Never build a second one.
+
+## Promote
+
+A video goes out into the world, so the page is a map of it. The video is in the middle, and **every dot is one person** who came to Discover in the last seven days.
+
+1. **The ring** is how far it goes. Pull the satellite, at the usual −38°, outwards to go from the maker's country to everywhere. The view draws back as it does. Two tabs under it do the same.
+2. **A dot is lit** when the chosen days and distance reach that person. Past 300 people a dot stands for more than one, and the page says how many. The same people keep the same places, so nothing jumps while the days change.
+3. **One number** says it in figures: `OrbitText.reach`, 80. It keeps its size when letters are set large and gives way when it gets long. On a poster it is `OrbitText.poster`, 56.
+4. **Two dials**: the days, on a ruler of seven, and what the video asks people for.
+5. **Afterwards** the same map shows the people it reached.
+
+| Part | Size (`OrbitMap`) |
+|---|---|
+| The map | 200 to 380, whatever the words leave. 150 on a very short screen |
+| A person | 9, down to two fifths of it in a crowd |
+| The satellite you pull | 24 |
+| The ring, in halves of the video | 3.2 for the country, 6 for everywhere, 4.4 when the country isn't known |
+| The card on a profile | 132 high |
+
+A phone on its side has the map at the left and everything else at the right. The page takes its colours from the video: the glow has a brightness of 35% and the rest 13%, which is the most that keeps small words at 4.5:1 on any video. `PromoteTest` measures it on every hue.
+
+A launched video has reached somebody once it has **played** for two seconds. In Discover the first is fifth at the earliest, the next is ten further on, and it is never the one right after the video on screen (`LaunchMix`). How many there may be is decided on the server.
 
 ## Colour on buttons
 
@@ -101,7 +123,7 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 **Widest:** a button 400, words 560, a sheet 640. Past that they only get harder to use.
 
-**Words** (`OrbitText`): display 28/32, title 22/28, section 18/24, name 16/20, body 15/20, label 13/16, meta 12/16, micro 11/16. The second number is the line and is part of the role. Weights are Normal, Medium, SemiBold and Bold. The gap between letters is 0 or less: Google's own +0.5 is switched off in `Themed`.
+**Words** (`OrbitText`): display 28/32, title 22/28, section 18/24, name 16/20, body 15/20, label 13/16, meta 12/16, micro 11/16. Three are only for one large number: poster 56, reach 80 and countdown 96. The second number is the line and is part of the role. Weights are Normal, Medium, SemiBold and Bold. The gap between letters is 0 or less: Google's own +0.5 is switched off in `Themed`.
 
 **See-through** (`OrbitAlpha`): ink on the page is wash 6, fill 10, line 14, edge 24, off 40, muted 60, soft 80. Void over a picture is shade 24, control 55, panel 72, cover 88.
 

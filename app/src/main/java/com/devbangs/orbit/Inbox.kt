@@ -237,6 +237,11 @@ internal fun InboxScreen(state: OrbitState) {
                                 if (n.kind == "penalty") { state.settingsPage = "standing"; state.settingsOpen = true }
                                 else if (n.kind == "age") { state.settingsPage = "birthday"; state.settingsOpen = true }
                                 else if (n.kind == "report") Unit
+                                else if (n.kind == "launch") scope.launch {
+                                    Launches.refresh(context)
+                                    val launch = Launches.mine?.firstOrNull { it.post.id == n.postId }
+                                    if (launch == null) state.promote(PromoteAt.Deck) else state.promote(PromoteAt.Deck, PromoteAt.Results(launch.id))
+                                }
                                 else if (post != null) state.play(post, listOf(post)) else state.openProfile(n.actorHandle, deviceHandle(context))
                             },
                             onProfile = { if (n.fromOrbit) return@NoticeRow state.openProfile(n.actorHandle, deviceHandle(context)) },

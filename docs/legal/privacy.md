@@ -4,7 +4,7 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 
 ## The short version
 
-- We don't sell what we know about you, and there are no ads.
+- We don't sell what we know about you, and there are no paid ads. People can send their own videos further with Promote, which is free. Those always say Promoted.
 - There is no tracking tool in Orbit that follows you to other apps or websites.
 - Nobody else on Orbit can see your date of birth, and we never store your exact place.
 - Deleting your account deletes what is in it.
@@ -22,7 +22,10 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 
 - Which videos you shared, to count each person once. Only the number is shown, never who.
 - Which videos you watched and when, to count views. Without an account it is a random number made on your phone.
-- With Gravity on, how long you watched each video and whether you shared it. Together with your comments, saves and likes this decides what Discover shows you, and nothing else. Nobody else can see it, and we don't use it for ads.
+- With Gravity on, how long you watched each video and whether you shared it. Together with your comments, saves and likes this decides what Discover shows you, and nothing else. Nobody else can see it, and we don't use it for ads or for Promote.
+- The last day you opened Discover, to tell somebody who promotes a video how many people it could reach. They get a number, never a name.
+- Which promoted videos you watched, and whether you opened the maker's profile from one, so you get each one once and its maker learns how many people it reached. They never learn who watched. It goes with your account.
+- Which country requests come from, added up for each day and each promoted video. Only the totals are kept, not which country you were in. If you promote a video in your own country only, that country is kept with it.
 - Your choices in Settings, and how often you do things like comment or follow, to stop scripts.
 - Your phone's address for alerts, only after you turn alerts on.
 - Your area, about 5 km wide, only after you turn on Nearby. It is never shown on your videos. Your phone's map service turns it into a name.
@@ -48,7 +51,7 @@ Their computers may be in another country than yours. We also share something wh
 
 ## Younger people
 
-Under 13, there is no account. From 13 to 17, only friends can message you, you can't be on camera in a live, and Nearby stays off. Gravity is off until you turn it on. Orbit doesn't tell other people that you are under 18.
+Under 13, there is no account. From 13 to 17, only friends can message you, you can't be on camera in a live, and Nearby stays off. Gravity is off until you turn it on. You aren't shown promoted videos and can't promote one. Orbit doesn't tell other people that you are under 18.
 
 If an account says its owner is under 13, nobody else can see it from that moment. It is deleted after 14 days, unless the owner asks us to correct the date.
 

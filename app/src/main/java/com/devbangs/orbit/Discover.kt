@@ -170,13 +170,16 @@ internal data class Learned(val ready: Int = 0, val pull: List<Topic> = emptyLis
 
 /** Why a video is in Discover, in plain words. The server says which reason it really used. */
 internal object Why {
+    const val PROMOTED = "Promoted"
     private val telling = setOf("new", "follow", "creator", "talk", "keep", "watch", "more", "less")
 
-    /** Only a reason that says something about this person stands on the video. The rest is in the menu. */
-    fun worthSaying(post: FeedPost): Boolean = post.reason in telling
+    /** Only a reason that says something about this person stands on the video. The rest is in the menu. A promoted video always says so. */
+    fun worthSaying(post: FeedPost): Boolean = post.launchId != null || post.reason in telling
 
     fun words(post: FeedPost): String {
         val topic = Topic.of(post.topic)?.label
+        // Said before anything else. A launched video never looks like one Discover picked.
+        if (post.launchId != null) return "$PROMOTED by ${post.handle}"
         return when (post.reason) {
             "yours" -> "This is your video"
             "new" -> "New creator, finding first viewers"
@@ -412,7 +415,8 @@ internal object Discover {
         state.discover.turn++
         if (!onlyOff) {
             val seen = watched(state)
-            state.posts = seen + DiscoverMix.arrange(state.posts.drop(seen.size), choices, seen.lastOrNull(), deviceHandle(c))
+            // Launched ones further down are asked for again, so they keep their distance.
+            state.posts = seen + DiscoverMix.arrange(state.posts.drop(seen.size).filter { it.launchId == null }, choices, seen.lastOrNull(), deviceHandle(c))
             state.discover.stale = true
         } else if (state.posts.size < posts.size) state.discover.more = true
         state.scope?.launch { sync(c) }

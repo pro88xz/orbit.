@@ -22,6 +22,12 @@ You keep every right to what you make. For Orbit to work, you allow us to store 
 
 You can take a video off your profile and keep it for yourself, or delete it for good. Deleting a video, or your account, ends our permission. Copies other people saved to their phones before that are out of our reach. Saved copies carry the Orbit mark and your name.
 
+## Sending a video further
+
+Promote shows your video to more people in Discover for a few days. It is free. A reviewer looks at each one first and can say no. We can't promise how many people it reaches: the number you see before is how many came to Discover, not how many will watch. It always says Promoted, and you can stop it at any time.
+
+Nobody can pay to be placed in Discover.
+
 ## What you post
 
 - Post only videos you made, or that you have permission to use. That includes the music.

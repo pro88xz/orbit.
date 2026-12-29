@@ -6,7 +6,7 @@ Read this before changing anything a person can see. It describes the app as it 
 
 ## Colour
 
-Six colours. There is no seventh.
+Six colours. There is no seventh. One page borrows: Promote takes the colour of the video being sent (`VideoTint`), always darkened until Bone reads on it. Nothing else may.
 
 | Name | Hex | In code | Use it for |
 |---|---|---|---|
@@ -47,7 +47,7 @@ The feed, camera, video player and everything in Live are **always Void**, whate
 
 - Controls: Void at 55% behind Bone icons. Panels with text to read: Void at 72%.
 - Hairlines: Bone at 14%, 1 dp.
-- Fade to Void at the bottom under text. No blur, no glass, no colour gradients. A profile cover fades into the page.
+- Fade to Void at the bottom under text. No blur, no glass, no colour gradients, except the glow behind a video in Promote. A profile cover fades into the page.
 
 ## Type
 
@@ -126,6 +126,15 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - Never is a Clay outline. Less, Gravity or Normal, and More are Bone when chosen.
 - Whatever takes a video away says so with Undo, and nobody is told they were turned off.
 - Topics are in `Topic` and in `known_topic` on the server. Only add to them.
+
+## Promote
+
+- **Launching** a video sends it further. Those are the words: take it further, launch, on its way, reach. Never boost, ad, campaign or audience.
+- A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
+- Every number and every dot was counted by the server. Where there is nobody, it says nobody. Never show an estimate, a range or an example.
+- Signal is the ring, the people it can reach and the launch itself. People it can't reach are Bone at 24%.
+- Launching takes a finger held down. Anything that can't be taken back by accident later may use `HoldButton`. Nothing else should.
+- A no from a reviewer is said to the person, not about them, with its reason, and that it doesn't count against them.
 
 ## Lists of people
 
