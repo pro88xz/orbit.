@@ -362,18 +362,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 SettingsPostRow(Ph.ShareNetworkBold, "Share", "Send to people or other apps") { sheet = PostSheet.Share }
                 Hairline()
                 SettingsPostRow(Ph.SealCheckBold, "Original only", "Made by you, without another app's mark") { sheet = PostSheet.Original }
-                if (scanning) {
-                    Text("Checking your video…", color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
-                }
-                (scan as? WatermarkCheck.Result.Blocked)?.let {
-                    Text("This video can't be posted. ${it.why}", color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                }
-                quality?.takeIf { it.isNotEmpty() }?.let {
-                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                }
-                error?.let {
-                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                }
+                PostProblems(scan, quality, error)
                 Spacer(Modifier.height(16.dp))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -450,6 +439,15 @@ private fun TopicSheet(state: OrbitState, onClose: () -> Unit) {
         // Closing the sheet hands back what was already there, and that isn't a choice.
         if (it != shown) state.postTopic = it
         onClose()
+    }
+}
+
+/** Why this can't be posted, or that Orbit is still looking. */
+@Composable
+private fun PostProblems(scan: WatermarkCheck.Result?, quality: String?, error: String?) {
+    if (scan == null || quality == null) Text("Checking your video…", color = OrbitTheme.colors.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
+    listOfNotNull((scan as? WatermarkCheck.Result.Blocked)?.let { "This video can't be posted. ${it.why}" }, quality?.ifEmpty { null }, error).forEach {
+        Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
     }
 }
 
