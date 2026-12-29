@@ -26,7 +26,8 @@ internal object AddedSounds {
         data class Refused(val why: String) : Taken
     }
 
-    suspend fun take(c: Context, from: Uri): Taken = withContext(Dispatchers.IO) {
+    /** [title] is what the song list called it. A file from anywhere else goes by its own name. */
+    suspend fun take(c: Context, from: Uri, title: String? = null): Taken = withContext(Dispatchers.IO) {
         val ending = MimeTypeMap.getSingleton().getExtensionFromMimeType(c.contentResolver.getType(from)) ?: "audio"
         val target = File(folder(c), "${UUID.randomUUID()}.$ending")
         var kept = false
@@ -49,7 +50,7 @@ internal object AddedSounds {
             val length = playableMs(target)
             if (length < 500) return@withContext Taken.Refused("Orbit can't play that file. Pick an MP3, M4A or WAV.")
             kept = true
-            Taken.Ready(AddedSound(target.name, nameOf(c, from), length))
+            Taken.Ready(AddedSound(target.name, title?.take(80) ?: nameOf(c, from), length))
         } catch (e: CancellationException) {
             throw e
         } catch (_: IOException) {

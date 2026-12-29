@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
@@ -129,6 +130,19 @@ class ScreenSizesTest {
     }
     @Test fun parts() { for (dark in listOf(true, false)) draw("parts", dark, listOf("phone")) { BlueprintSheet() }; settle() }
     @Test fun machine() { for (dark in listOf(true, false)) draw("machine", dark, listOf("phone")) { MachineSheet() } }
+
+    @Test fun songs() {
+        draw("songs") { SongsPage(true, false, Sample.songs, "", SongShelf.All, Sample.songs[2], true, { 83_000 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-artists", only = listOf("phone")) { SongsPage(true, false, Sample.songs, "", SongShelf.Artists, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-ask") { SongsPage(false, false, null, "", SongShelf.All, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-none", only = listOf("small", "phone")) { SongsPage(true, false, emptyList(), "", SongShelf.All, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        settle()
+    }
+    @Test fun choosingThePart() {
+        draw("part") { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000, 0.5f, 61_000), 18_000, Sample.shape(214_000), true, { 7_000 }, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
+        draw("part-reading", only = listOf("phone")) { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000), 18_000, null, false, { 0 }, { m -> Box(m.aspectRatio(16f / 9f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
+        settle()
+    }
 
     private fun settle() = assertTrue(report.distinct().joinToString("\n"), report.isEmpty())
 }

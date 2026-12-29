@@ -95,7 +95,10 @@ class NothingPretendsTest {
     @Test
     fun postingNeedsNoAccessToTheGallery() {
         val manifest = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml").map { File(it) }.first { it.isFile }.readText()
-        assertFalse(manifest.contains("READ_MEDIA_") || manifest.contains("READ_EXTERNAL_STORAGE"))
-        nowhere("Android's picker needs no permission", Regex("READ_MEDIA_|READ_EXTERNAL_STORAGE"))
+        assertFalse(Regex("READ_MEDIA_(IMAGES|VIDEO|VISUAL)").containsMatchIn(manifest))
+        nowhere("Android's picker needs no permission", Regex("READ_MEDIA_(IMAGES|VIDEO|VISUAL)"))
+        // Songs are the one thing Orbit lists itself. Before Android 13 the only question for that is about all files, so it stops there.
+        assertTrue(Regex("READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\"").containsMatchIn(manifest))
+        nowhere("Only the song list asks", Regex("READ_MEDIA_AUDIO|READ_EXTERNAL_STORAGE"), except = setOf("Songs.kt"))
     }
 }

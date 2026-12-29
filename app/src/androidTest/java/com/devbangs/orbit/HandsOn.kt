@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.fail
 import java.io.File
@@ -46,7 +47,7 @@ abstract class HandsOn(private val name: String) {
             tools.uiAutomation.injectInputEvent(MotionEvent.obtain(down, SystemClock.uptimeMillis(), a, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }, true); SystemClock.sleep(ms)
         }
     }
-    protected fun tap(what: String) { until(what) { see(what) != null }; SystemClock.sleep(400); press(see(what)!!) }
+    protected fun tap(what: String) { until(what, 120) { see(what) != null }; SystemClock.sleep(400); press(see(what)!!) }
     protected fun type(vararg said: String) {
         said.forEachIndexed { i, text ->
             screen().filter { it.isEditable }[i].performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
@@ -70,6 +71,10 @@ abstract class HandsOn(private val name: String) {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         activity = checkNotNull(watch.waitForActivityWithTimeout(45_000)) { "Orbit didn't open" } as MainActivity
         tools.removeMonitor(watch)
+    }
+    /** Puts one screen of Orbit in place of the whole app. */
+    protected fun show(content: @androidx.compose.runtime.Composable () -> Unit) = tools.runOnMainSync {
+        checkNotNull(activity).setContent { OrbitTheme(true) { androidx.compose.material3.MaterialTheme(colorScheme = orbitColorScheme(OrbitTheme.colors)) { content() } } }
     }
     protected fun close() { activity?.let { a -> tools.runOnMainSync { a.finish() }; SystemClock.sleep(800) }; activity = null }
 }
