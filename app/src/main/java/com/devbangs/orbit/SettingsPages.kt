@@ -204,11 +204,13 @@ internal fun PermissionsPage() {
     SettingsPart("What Orbit may use", "Tap one to change it in your phone's settings. Orbit asks the first time you need one, never before.") {
         one(Ph.VideoCameraBold, "Camera", "To record videos and to show yourself in a live", Manifest.permission.CAMERA); Line()
         one(Ph.MicrophoneBold, "Microphone", "For the sound of your videos and lives", Manifest.permission.RECORD_AUDIO); Line()
+        one(Ph.MusicNotesBold, "Music", "To list your songs when you add a sound. The list stays on this phone.", Songs.permission); Line()
         one(Ph.MapPinBold, "Location", "Only for Nearby, and only roughly", Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) { Line(); one(Ph.BellBold, "Notifications", "For the alerts you turn on", Manifest.permission.POST_NOTIFICATIONS) }
     }
     SettingsPart("What Orbit never asks for") {
-        PageRow("Your whole gallery", "You pick each video or picture yourself, and Orbit gets only that one.", icon = Ph.ImageBold); Line()
+        // Before Android 13 the phone has one question for songs and pictures together.
+        PageRow("Your whole gallery", if (Build.VERSION.SDK_INT >= 33) "You pick each video or picture yourself, and Orbit gets only that one." else "You pick each video or picture yourself. Your phone counts pictures as part of Music, but Orbit never looks at them.", icon = Ph.ImageBold); Line()
         PageRow("Contacts, calls and text messages", "Orbit has no way to read them.", icon = Ph.LockBold)
     }
 }

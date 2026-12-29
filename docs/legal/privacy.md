@@ -1,6 +1,6 @@
 # Privacy
 
-What Orbit keeps about you, why, who else is involved, and how to make it go away. MEBS Software runs Orbit and answers for all of it. Last changed on 28 December 2026.
+What Orbit keeps about you, why, who else is involved, and how to make it go away. MEBS Software runs Orbit and answers for all of it. Last changed on 29 December 2026.
 
 ## The short version
 
@@ -34,6 +34,8 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 ## What stays on your phone
 
 Drafts, your camera's pictures before you post, and the check for other apps' marks. That check uses a Google tool that runs on the phone. It never sends the video, but it can send Google technical details such as your phone's model and how fast the check ran.
+
+The list of songs and recordings on your phone, if you let Orbit see it when you add a sound. We do not receive the list or what you search for in it. A sound you choose is copied into Orbit on your phone while you edit or keep a draft. Only the part you use is uploaded, as the sound of your video. On Android 12 and earlier, your phone asks about all your files because it has no separate question for music. Orbit looks only at sound files.
 
 If your phone makes backups, they can include Orbit's settings. That is between you and your phone's maker.
 

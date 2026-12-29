@@ -26,7 +26,7 @@ A line is ticked when it is built and its automatic tests pass. "Phone" means it
 - [x] Limits on how fast an account can comment, message, start new chats, follow and report. Phone
 - [x] A limit on likes and saves, and one notice for each, so liking over and over can't fill someone's notifications. Phone
 - [x] Emails carry a code to type in Orbit instead of a link that led nowhere. "Forgot password" works with it, and so does confirming an email, which stays off until the owner switches it on. Phone
-- [ ] A mail sender of our own (SMTP), so emails reach everybody and not a few an hour
+- [x] A mail sender of our own (SMTP), so emails reach everybody and not a few an hour. It allows 30 an hour, and a sender on Orbit's own domain would allow more. Server
 - [ ] Originality checked on the server too, not only by the app
 
 ## Stage 3: Nothing that pretends
@@ -71,6 +71,8 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 
 **2. Sound and words**
 - [x] Add sound: a sound from the phone, with separate volume for it and the video, and a choice of where it starts. Orbit asks people to use only sound they made or may use, and cannot check it yet. Phone
+- [x] The songs on the phone inside Orbit: search them, listen, and choose the part while the video plays along. Orbit asks for the music on the phone only after Add a sound, and the list never leaves it. Phone
+- [ ] Sync video: match the moments in a video to the beat of the chosen part
 - [x] Text posts: words on Void or on a Bone card, posted as a short video. Drafts keep the words so they can be changed. Phone
 - [x] Captions typed by the maker, before or after posting, that viewers can switch off. Phone
 
