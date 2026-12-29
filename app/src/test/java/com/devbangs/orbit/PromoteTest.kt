@@ -256,4 +256,23 @@ class PromoteTest {
         s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertTrue(it.dark); assertFalse(it.bar || it.top || it.bottom) }
         s.go(2); assertEquals("another place closes it", listOf("tab:2"), s.openRoutes().map { it.key })
     }
+
+    /** The first person who looked for it had an account the server took for under 18. The card was simply not there, and nothing said why. */
+    @Test
+    fun whereItIsClosedSomethingSaysSo() {
+        val prefs = app.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+        fun shell(edit: OrbitState.() -> Unit): @Composable () -> Unit = { val s = remember { OrbitState().apply { yourOrbitPosts = Sample.posts; yourOrbitReady = true; tab = 3; loadState = 2; edit() } }; OrbitShell(s, true, true) { OrbitScreen(s, it, true) } }
+        fun shows(words: String) = rule.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        Launches.show(emptyList())
+        try {
+            prefs.edit().putString("age_group", "teen").commit(); Ages.load(app); assertTrue(Ages.limited)
+            open(page = shell {}); assertFalse("no card on the profile", shows("Take it further"))
+            open(page = shell { settingsOpen = true }); picture("settings-closed"); assertTrue("but Settings has it, and says for whom", shows("Promote a video") && shows("18 and over"))
+            rule.onNode(hasText("Promote a video")).performClick(); step(6); picture("settings-why"); assertTrue("and why, on the page where a wrong date is corrected", shows("Promote is closed") && shows("Correct it"))
+            prefs.edit().putString("age_group", "adult").commit(); Ages.load(app); assertFalse(Ages.limited)
+            open(page = shell {}); assertTrue(shows("Take it further"))
+            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Which one goes further?"))
+        } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
+        assertTrue(TEEN_LIMITS.any { "Promote" in it })
+    }
 }

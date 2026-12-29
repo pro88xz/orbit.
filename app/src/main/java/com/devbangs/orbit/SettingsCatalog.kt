@@ -19,6 +19,7 @@ internal object SettingsCatalog {
         SettingEntry("account", "You", "Account", "account information email username password sign-in delete", "account"),
         SettingEntry("edit_profile", "You", "Edit profile", "edit profile name bio photo", "edit_profile"),
         SettingEntry("share_profile", "You", "Share profile", "share profile", "share_profile"),
+        SettingEntry("promote", "You", "Promote a video", "promote take it further launch boost reach more people views", "promote"),
         SettingEntry("standing", "You", "Account standing", "account standing warnings removed appeal rules paused", "standing"),
         SettingEntry("password", "You", "Password", "password change", "account"),
         SettingEntry("sign_in_methods", "You", "Signed in with", "email google sign in", "account"),
@@ -55,7 +56,7 @@ internal object SettingsCatalog {
     )
 
     val topLevelIds = setOf(
-        "account", "edit_profile", "share_profile", "standing",
+        "account", "edit_profile", "share_profile", "promote", "standing",
         "privacy", "blocked", "permissions",
         "notifications", "watching", "look", "storage",
         "review", "help", "guidelines", "child_safety", "privacy_policy", "terms",

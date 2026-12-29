@@ -138,6 +138,8 @@ internal fun SettingsScreen(state: OrbitState) {
             "terms" -> OrbitWeb.open(context, OrbitWeb.TERMS)
             "deletion" -> OrbitWeb.open(context, OrbitWeb.DELETION)
             "discover" -> state.discover.tuning = true
+            // It is on the profile. Where it is closed, this is the page that says why, and how to correct a wrong date.
+            "promote" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else if (Ages.limited) go("birthday") else { state.settingsOpen = false; state.tab = 3; state.promote(PromoteAt.Deck) }
             "delete" -> if (email == null) { state.settingsOpen = false; state.authOpen = true } else go("delete")
             else -> go(entry.destination)
         }
@@ -304,7 +306,7 @@ private fun SettingsHome(
                             when (entry.id) {
                                 "logout" -> email != null
                                 "signin" -> email == null
-                                "standing" -> email != null
+                                "standing", "promote" -> email != null
                                 "review" -> reviewing != null
                                 else -> true
                             }
@@ -323,6 +325,7 @@ private fun SettingsHome(
                                 iconFor(entry.id),
                                 if (entry.id == "signin") "Log in" else entry.title,
                                 if (entry.id == "review") reviewing?.takeIf { it > 0 }?.toString().orEmpty()
+                                else if (entry.id == "promote") (if (Ages.limited) "$GROWN_UP and over" else "")
                                 else valueFor(entry, state, privacy, blockedCount, cacheLabel, email),
                                 web = entry.id in SettingsCatalog.onTheWeb
                             ) { onOpen(entry) }
@@ -440,7 +443,8 @@ internal fun BirthdayPage(age: MyAge, onFix: () -> Unit) {
     if (age.group == "adult") SettingsPart("What it opens for you", "If the date is wrong, correct it. A person may need to look at the change first.") {
         FactRow(Ph.VideoCameraBold, "Lives", "You can host one, join one on camera, and watch lives for adults only."); Line()
         FactRow(Ph.EnvelopeSimpleBold, "Messages", "You choose who can write to you, everyone included."); Line()
-        FactRow(Ph.MapPinBold, "Nearby", "You can turn it on in Privacy and safety.")
+        FactRow(Ph.MapPinBold, "Nearby", "You can turn it on in Privacy and safety."); Line()
+        FactRow(Ph.TargetBold, "Promote", "You can send your own videos further, from your profile.")
     }
     else Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
         Text("Until you are $GROWN_UP", color = OrbitTheme.colors.ink, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
@@ -588,6 +592,7 @@ private fun iconFor(id: String): ImageVector = when (id) {
     "privacy_policy" -> Ph.ShieldCheckBold
     "terms" -> Ph.FileTextBold
     "birthday" -> Ph.CakeBold
+    "promote" -> Ph.TargetBold
     "logout" -> Ph.SignOutBold
     else -> Ph.UserBold
 }
