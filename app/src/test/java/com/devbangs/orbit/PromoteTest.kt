@@ -275,4 +275,29 @@ class PromoteTest {
         } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
         assertTrue(TEEN_LIMITS.any { "Promote" in it })
     }
+
+    /** Discover comes to a launched video by itself as well. There it had no mark at all, and that is how it was found. */
+    @Test
+    fun itSaysPromotedAlsoWhenDiscoverCameToItByItself() {
+        val itself = Sample.posts[1].copy(reason = "launch", launchId = null, launchGoal = LaunchGoal.Follows)
+        assertTrue(itself.promoted && Why.worthSaying(itself)); assertEquals("Promoted by ${itself.handle}", Why.words(itself))
+        assertEquals("choices made since don't take it off", "launch", DiscoverMix.arrange(listOf(itself.copy(topic = "music")), DiscoverChoices().with(Choice.topic(Topic.Music, Level.More))).single().reason)
+        open { FeedPager(remember { OrbitState() }, listOf(itself) + Sample.posts.drop(2).take(3), discover = true) }; picture("feed-itself")
+        assertEquals(1, rule.onAllNodes(hasText("Promoted by", substring = true)).fetchSemanticsNodes().size)
+        assertTrue("it wasn't brought here by the launch, so it asks for nothing", rule.onAllNodes(hasText("Follow")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun yourOwnVideoSaysWhereItsLaunchStands() {
+        val mine = Sample.posts.take(2).mapIndexed { i, p -> p.copy(id = "own$i", handle = "ama.k") }
+        lateinit var s: OrbitState
+        try {
+            Launches.show(listOf(run().copy(post = mine[0])))
+            open { s = remember { OrbitState().apply { tab = 3; profilePlayerPosts = mine } }; OrbitShell(s, true, true) { OrbitScreen(s, it, true) } }; picture("own-video")
+            rule.onNode(hasText("You're promoting this. Day 4 of 5")).performClick(); step(8)
+            assertTrue("it opens what came of it", s.promoting.isNotEmpty() && s.profilePlayerPosts.isEmpty())
+            Launches.show(listOf(run().copy(post = mine[0], state = LaunchState.Check))); open { FeedPager(remember { OrbitState() }, mine) }; assertEquals(1, rule.onAllNodes(hasText("Promote: being checked")).fetchSemanticsNodes().size)
+            Launches.show(listOf(run().copy(post = mine[0], state = LaunchState.Done))); open { FeedPager(remember { OrbitState() }, mine) }; assertTrue("nothing once it is over", rule.onAllNodes(hasText("romot", substring = true)).fetchSemanticsNodes().isEmpty())
+        } finally { Launches.show(emptyList()) }
+    }
 }

@@ -132,6 +132,8 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 - **Launching** a video sends it further. Those are the words: take it further, launch, on its way, reach. Never boost, ad, campaign or audience.
 - A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
+- That holds however somebody comes to it in Discover: brought by the launch, or by itself while it is out. Only what the launch brought is counted for its maker.
+- While it is out, Discover doesn't show it to its maker or to anyone under 18. The maker's own page of the video says "You're promoting this", with the day, and leads to what came of it.
 - Every number and every dot was counted by the server. Where there is nobody, it says nobody. Never show an estimate, a range or an example.
 - Signal is the ring, the people it can reach and the launch itself. People it can't reach are Bone at 24%.
 - Launching takes a finger held down. Anything that can't be taken back by accident later may use `HoldButton`. Nothing else should.
