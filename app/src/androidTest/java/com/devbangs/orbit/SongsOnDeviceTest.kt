@@ -46,16 +46,16 @@ class SongsOnDeviceTest : HandsOn("songs") {
             if (!Songs.allowed(app)) { until("Orbit's own question") { see("Your music, right here") != null }; shot("ask"); tap("Show my music"); until("the phone's question") { words().any { it.equals("Allow", true) } }; press(screen().first { it.text?.toString().equals("Allow", true) }) }
             until("the songs") { see("Palm Wine Sunday") != null && see("Night Bus Home") != null && see("Copper Wire") != null }
             assertEquals("nothing plays by itself", 0, sounding())
-            tap("Night Bus Home"); until("it to be heard") { sounding() == 1 && see("Use it") != null }; shot("listen")
+            tap("Night Bus Home"); until("it to be heard") { sounding() == 1 && see("Pause") != null && see("Use it") != null }; SystemClock.sleep(2500); shot("listen")
             type("palm"); until("only the one looked for") { see("Palm Wine Sunday") != null && screen().none { it.text?.toString() == "Copper Wire" } }; shot("search")
             tap("Palm Wine Sunday"); until("the next song") { screen().count { it.text?.toString() == "Palm Wine Sunday" } == 2 }
             tap("Use it"); until("the parts") { see("Choose the part") != null }
             until("the song to be read") { screen().firstOrNull { it.text?.toString() == "Strongest part" || it.contentDescription?.toString() == "Strongest part" }?.let { n -> generateSequence(n) { it.parent }.take(3).all { it.isEnabled } } == true }; SystemClock.sleep(1500); shot("part")
             tap("Strongest part"); until("the loud part") { see("0:20 to") != null || see("0:19 to") != null }; SystemClock.sleep(1500); shot("strong")
             assertEquals("nothing is changed before it is used", null, edit.track)
-            tap("Use this part"); until("it on the video") { edit.track != null && see("Change") != null }; shot("added")
+            tap("Use it"); until("it on the video") { edit.track != null && see("Change") != null }; shot("added")
             val track = edit.track!!; assertEquals("Palm Wine Sunday", track.name); assertTrue("${track.fromMs}", abs(track.fromMs - 20_000) <= 300); assertEquals(45_000L, track.lengthMs)
-            tap("Part: "); until("the part again") { see("Choose the part") != null }; tools.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); until("the editor") { see("Use this part") == null && see("Change") != null }
+            tap("Part: "); until("the part again") { see("Choose the part") != null }; tools.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); until("the editor") { see("Choose the part") == null && see("Change") != null }
             assertEquals("going back changes nothing", track, edit.track)
             close(); assertEquals(3, runBlocking { Songs.load(app) }.count { it.title in setOf("Palm Wine Sunday", "Night Bus Home", "Copper Wire") })
         } finally { made.forEach { app.contentResolver.delete(it, null, null) } }

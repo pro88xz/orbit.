@@ -28,6 +28,11 @@ internal object Sample {
         )
     }
 
+    val songs = listOf("Palm Wine Sunday" to "Kofi Lan\u00e9", "Copper Wire" to "Mara Quist", "Night Bus Home (the long version from the album nobody bought)" to "Mara Quist", "\u00c1bel" to "", "Lumley Beach" to "The Tide Tables", "Seven Rivers" to "Kofi Lan\u00e9", "Harmattan" to "Zainab K")
+        .mapIndexed { i, (t, a) -> Song(i + 1L, t, a, "", i + 1L, 150_000L + 17_000 * i, i.toLong(), false) } + Song(99, "Voice 004", "", "", 99, 9_000, 99, true)
+    /** Quiet, then louder, with a beat in it. */
+    fun shape(lengthMs: Long) = SoundShape(FloatArray((lengthMs / SoundShape.STEP_MS).toInt()) { i -> val s = i / 20f; (if (s < 40) 0.35f else if (s < 100) 0.85f else 0.55f) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.31f + kotlin.math.sin(i * 0.07f)))) }, lengthMs, true)
+
     private fun json(p: FeedPost) = org.json.JSONObject().put("author_handle", p.handle).put("caption", p.description).put("video_url", p.videoUrl).put("id", p.id).put("view_count", p.viewCount).put("like_count", p.likeCount)
         .put("status", "published").put("created_at", p.createdAt).put("cover_ms", org.json.JSONObject.NULL)
 

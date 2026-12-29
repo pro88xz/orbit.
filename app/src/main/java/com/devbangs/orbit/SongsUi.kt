@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,10 +24,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,10 +40,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -104,7 +111,8 @@ internal class SongListener(context: Context) {
 
     init {
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            // What the button shows is what a tap undoes, also in the moment before a song can be heard.
+            override fun onEvents(p: Player, events: Player.Events) { playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED }
             override fun onPlayerError(error: PlaybackException) { Notice.show("Orbit can't play that file. Try another one."); song = null }
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) { player.pause(); player.seekTo(0) } }
         })
@@ -165,7 +173,7 @@ internal fun SongsPage(
     Column(Modifier.fillMaxSize().background(c.bg).noFeedbackClickable("Add a sound") { focus.clearFocus() }.statusBarsPadding().navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         OrbitTopBar("Add a sound", if (busy) null else onClose)
         when {
-            !allowed -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            !allowed -> Middle(Modifier.weight(1f)) {
                 EmptyState(
                     "Your music, right here",
                     "Orbit can list the songs on this phone, so you can search and listen without leaving your video. The list stays on your phone." +
@@ -175,12 +183,12 @@ internal fun SongsPage(
                 )
             }
             all == null -> SkeletonList("Looking for your songs", modifier = Modifier.weight(1f))
-            all.isEmpty() -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            all.isEmpty() -> Middle(Modifier.weight(1f)) {
                 EmptyState("No songs on this phone", "Orbit lists sound files saved on the phone. Songs kept inside a music app can't be used here.", "Pick a file", onFile, icon = Ph.MusicNotesBold)
             }
             else -> {
                 val shown = remember(all, shelf, words) { Songs.pick(all, shelf, words) }
-                OrbitField(words, onWords, "Search songs and artists", Modifier.padding(horizontal = OrbitSpace.gutter).column(), Ph.MagnifyingGlassBold, trailing = if (words.isEmpty()) null else ({ OrbitIconButton(Ph.XBold, "Clear the search", glyph = OrbitIcon.small) { onWords("") } }))
+                OrbitField(words, onWords, "Search songs and artists", Modifier.column().padding(horizontal = OrbitSpace.gutter), Ph.MagnifyingGlassBold, trailing = if (words.isEmpty()) null else ({ OrbitIconButton(Ph.XBold, "Clear the search", glyph = OrbitIcon.small) { onWords("") } }))
                 Row(Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                     // Older phones don't tell a recording from a song, so there the shelf would always be empty.
                     SongShelf.entries.filter { s -> s != SongShelf.Recordings || all.any { it.recording } }.forEach { s -> OrbitChip(s.label, s == shelf) { onShelf(s) } }
@@ -204,6 +212,12 @@ internal fun SongsPage(
             }
         }
     }
+}
+
+/** In the middle of what is left, and it scrolls where that is too low, as on a phone turned sideways. */
+@Composable
+private fun Middle(modifier: Modifier, content: @Composable () -> Unit) = BoxWithConstraints(modifier) {
+    Box(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
@@ -271,16 +285,37 @@ private fun NowListening(song: Song, playing: Boolean, at: Long, busy: Boolean, 
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     Column(Modifier.column().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
-        var held by remember(song.id) { mutableStateOf<Float?>(null) }
-        Bar(held ?: at.toFloat().coerceIn(0f, song.lengthMs.toFloat()), 0f..song.lengthMs.toFloat(), "Where in the song", onDone = { held?.let { onSeek(it.toLong()) }; held = null }) { held = it }
+        var held by remember(song.id) { mutableStateOf<Long?>(null) }
+        SongLine(held ?: at, song.lengthMs, held != null, { held = it }) { held?.let(onSeek); held = null }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
             OrbitIconButton(if (playing) Ph.PauseFill else Ph.PlayFill, if (playing) "Pause" else "Play", style = DiscStyle.Quiet, enabled = !busy, onClick = onToggle)
             Column(Modifier.weight(1f)) {
                 Text(song.title, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${formatScrubTime(held?.toLong() ?: at)} of ${formatScrubTime(song.lengthMs)}", color = c.muted, style = OrbitText.label.merge(OrbitType.tabular))
+                Text("${formatScrubTime(held ?: at)} of ${formatScrubTime(song.lengthMs)}", color = c.muted, style = OrbitText.label.merge(OrbitType.tabular))
             }
-            OrbitButton("Use it", role = ButtonRole.Solid, busy = busy, onClick = onUse)
+            OrbitButton("Use it", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, busy = busy, onClick = onUse)
         }
+    }
+}
+
+/** The same thin line as under a video. It thickens while a finger is on it, and the song jumps once it lifts. */
+@Composable
+private fun SongLine(at: Long, lengthMs: Long, held: Boolean, onHold: (Long) -> Unit, onDone: () -> Unit) {
+    val c = OrbitTheme.colors
+    val hold by rememberUpdatedState(onHold); val done by rememberUpdatedState(onDone)
+    val thick by animateDpAsState(if (held) 8.dp else 3.dp, tween(OrbitMotion.COMPONENT_MS), label = "songLine")
+    Canvas(
+        Modifier.fillMaxWidth().height(OrbitSpace.xxl).semantics {
+            contentDescription = "Where in the song"
+            progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..lengthMs.toFloat())
+            setProgress { onHold(it.toLong().coerceIn(0L, lengthMs)); onDone(); true }
+        }
+            .pointerInput(lengthMs) { detectTapGestures { hold((lengthMs * (it.x / size.width).coerceIn(0f, 1f)).toLong()); done() } }
+            .pointerInput(lengthMs) { detectHorizontalDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { change, _ -> hold((lengthMs * (change.position.x / size.width).coerceIn(0f, 1f)).toLong()) } }
+    ) {
+        val h = thick.toPx(); val y = (size.height - h) / 2; val x = size.width * (at.toFloat() / lengthMs).coerceIn(0f, 1f)
+        drawRoundRect(c.ink.copy(alpha = OrbitAlpha.edge), Offset(0f, y), Size(size.width, h), CornerRadius(h / 2))
+        drawRoundRect(OrbitSignal, Offset(0f, y), Size(x.coerceAtLeast(h), h), CornerRadius(h / 2))
     }
 }
 
@@ -302,15 +337,16 @@ internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playi
     // Moves with the finger. The sound follows once the finger lifts, or it would stutter all the way.
     var from by remember(sound.file, sound.fromMs) { mutableLongStateOf(sound.fromMs.coerceIn(0L, spare)) }
     val move = { ms: Long -> from = ms.coerceIn(0L, spare) }
-    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        OrbitTopBar("Choose the part", onBack) { OrbitButton("Use this part", Modifier.padding(end = OrbitSpace.xs), ButtonRole.Solid, onClick = onUse) }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
+    val watch: @Composable (Modifier) -> Unit = { m ->
+        Box(m.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
             Box(Modifier.clip(RoundedCornerShape(OrbitRadius.sheet)).noRippleClickable(role = Role.Button, onClickLabel = if (playing) "Pause" else "Play", onClick = onPlay), contentAlignment = Alignment.Center) {
                 preview(Modifier)
-                if (!playing) Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)), contentAlignment = Alignment.Center) { Icon(Ph.PlayFill, "Play", tint = OrbitBone, modifier = Modifier.size(OrbitIcon.feed)) }
+                if (!playing) Box(Modifier.size(64.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)), contentAlignment = Alignment.Center) { Icon(Ph.PlayFill, "Play", tint = OrbitBone, modifier = Modifier.size(OrbitIcon.feed)) }
             }
         }
-        Column(Modifier.column().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm)) {
+    }
+    val choose: @Composable (Modifier) -> Unit = { m ->
+        Column(m.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = OrbitSpace.sm)) {
                     Text(sound.name, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -323,6 +359,19 @@ internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playi
             Spacer(Modifier.height(OrbitSpace.xs))
             WholeSong(sound.lengthMs, from, needMs, shape, move) { onFrom(from) }
             Text("Drag the frame across the song.", color = c.muted, style = OrbitText.meta, modifier = Modifier.padding(top = OrbitSpace.xs))
+        }
+    }
+    Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        OrbitTopBar("Choose the part", onBack) { OrbitButton("Use it", Modifier.padding(end = OrbitSpace.xs).width(IntrinsicSize.Max), ButtonRole.Solid, onClick = onUse) }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // On a phone turned sideways the video and the song stand beside each other, or the video would be a thumbnail.
+            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                watch(Modifier.weight(1f).fillMaxHeight())
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { choose(Modifier.column()) }
+            } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                watch(Modifier.weight(1f).fillMaxWidth())
+                choose(Modifier.column())
+            }
         }
     }
 }
