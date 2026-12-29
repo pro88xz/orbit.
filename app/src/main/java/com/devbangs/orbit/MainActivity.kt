@@ -473,7 +473,7 @@ class OrbitState {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
         publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null; promoting = emptyList()
         liveRoom = null
-        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.forgetting = false
+        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.reachFor = null; discover.forgetting = false
         dropPicked(); draftsOpen = false; createOpen = false
     }
 
@@ -1311,32 +1311,13 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
     val saved = post.key in state.savedPosts
     Column(modifier.width(OrbitFrame.feedAction), horizontalAlignment = Alignment.CenterHorizontally) {
         val mine = post.handle == deviceHandle(context)
-        val following = post.handle in state.following
         val live = if (mine) null else state.liveBy(post.handle)
-        // One-way Follow. Friendship is mutual and lives on the Friends tab. The small mark is 24, and what takes the
-        // tap for it is 44 and starts just under the middle of the photo.
+        // The place for Follow stays when it is gone, so the photo never moves under a thumb.
         // While they are live the photo leads there, and following them is one step away on their profile.
         if (live != null) LivePhoto(post.handle, Modifier.padding(bottom = OrbitSpace.xs)) { state.watchLive(live) }
         else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
             OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openMaker(context, post) }
-            if (!mine) Box(
-                Modifier.align(Alignment.BottomCenter).size(44.dp).noRippleClickable(
-                    onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"
-                ) {
-                    if (Auth.email(context) == null) {
-                        state.promptSignIn("Sign in to follow people")
-                        return@noRippleClickable
-                    }
-                    val next = !following
-                    if (next) state.following.add(post.handle) else state.following.remove(post.handle)
-                    Notice.show(if (next) "Following ${post.handle}" else "Unfollowed ${post.handle}")
-                },
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(if (following) OrbitVoid else OrbitBone).border(2.dp, OrbitVoid, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(if (following) Ph.CheckBold else Ph.PlusBold, null, tint = if (following) OrbitBone else OrbitVoid, modifier = Modifier.size(12.dp))
-                }
-            }
+            if (!mine) FollowPlus(state, post.handle, Modifier.align(Alignment.BottomCenter))
         }
         DockAction(
             icon = Ph.HeartFill,

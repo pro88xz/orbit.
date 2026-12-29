@@ -137,6 +137,7 @@ internal fun DiscoverSheets(state: OrbitState) {
         }
     }
     d.aboutFor?.let { post -> AboutSheet(state, post) { d.aboutFor = null } }
+    d.reachFor?.let { post -> ReachSheet(post) { d.reachFor = null } }
     if (d.tuning) {
         LaunchedEffect(Unit) { Discover.refresh(context) }
         YourDiscoverSheet(Discover.choices, Discover.learned.takeIf { Auth.email(context) != null }, onForget = { d.forgetting = true }, onReset = {
@@ -233,7 +234,7 @@ private fun GravityStatus(learned: Learned) {
         Box(Modifier.fillMaxWidth(learned.ready.coerceAtLeast(3) / 100f).height(3.dp).background(OrbitSignal))
     }
     Text(words, color = OrbitBone, fontSize = OrbitType.label)
-    Text("Comments and shares count most, likes least.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(top = OrbitSpace.xxs))
+    Text("Comments and shares count most, likes least. Added up with everybody else's, they also decide how far a video travels.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(top = OrbitSpace.xxs))
 }
 
 /** One line for each topic, so a long list stays quick to read. Tapping it opens the four choices. */

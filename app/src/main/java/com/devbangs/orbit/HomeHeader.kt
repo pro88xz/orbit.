@@ -3,7 +3,6 @@ package com.devbangs.orbit
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,12 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -60,10 +66,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.onClick
@@ -74,6 +82,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -94,6 +103,9 @@ internal class FeedMenu {
     var over by mutableStateOf<Int?>(null)
     /** Opened with a key or by somebody who listens to the screen, so the first line has to be found for them. */
     var byKey = false
+    /** How the word looks right now and how much room it takes. The panel starts as exactly that. */
+    var text by mutableStateOf(OrbitText.title)
+    var word by mutableStateOf(IntSize.Zero)
     private val lines = arrayOfNulls<LayoutCoordinates>(LINE_TUNE + 1)
 
     fun placed(line: Int, at: LayoutCoordinates) { lines[line] = at }
@@ -102,10 +114,10 @@ internal class FeedMenu {
 
 /** The word at the top of Home is the name of the page, so it is as large as a title while there is room for it. */
 internal object HeaderWord {
-    val sizes = listOf(OrbitText.title, OrbitText.section, OrbitText.name.copy(fontWeight = FontWeight.Bold), OrbitText.body.copy(fontWeight = FontWeight.Bold))
+    val sizes = listOf(OrbitText.title, OrbitText.section, OrbitText.name.copy(fontWeight = FontWeight.Bold), OrbitText.body.copy(fontWeight = FontWeight.Bold), OrbitText.label.copy(fontWeight = FontWeight.Bold))
     val edge = OrbitSpace.gutter - OrbitSpace.sm
     /** Everything else in the line but LIVE, which grows with the letters. */
-    val others = edge + OrbitSpace.sm * 2 + OrbitSpace.xxs + OrbitIcon.small + OrbitSpace.touch + OrbitSpace.xs
+    val others = edge + OrbitSpace.sm * 2 + OrbitSpace.xxs + OrbitIcon.button + OrbitSpace.touch + OrbitSpace.xs
 
     /** The largest that fits. [words] is the widest of the three words in each size, and its height, so every feed gets the same one. */
     fun fit(room: Float, words: List<Pair<Float, Float>>): Int = words.indexOfFirst { (wide, high) -> wide <= room && high <= OrbitSpace.touch.value }.let { if (it < 0) words.lastIndex else it }
@@ -133,6 +145,7 @@ internal fun HomeHeader(state: OrbitState, menu: FeedMenu, modifier: Modifier = 
         val text = HeaderWord.sizes[HeaderWord.fit((maxWidth - HeaderWord.others - live).value, words)]
         // The picture of search ends where the page's margin starts.
         Row(Modifier.fillMaxSize().padding(start = HeaderWord.edge, end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), verticalAlignment = Alignment.CenterVertically) {
+            SideEffect { menu.text = text }
             Box(Modifier.weight(1f)) { FeedWord(state, menu, text) }
             if (someoneLive) LiveDoor(state)
             OrbitIconButton(Ph.MagnifyingGlassBold, "Search", style = DiscStyle.Shadowed) { state.searchOpen = true }
@@ -145,8 +158,6 @@ private fun FeedWord(state: OrbitState, menu: FeedMenu, text: TextStyle) {
     val haptic = LocalHapticFeedback.current
     val reduced = rememberReducedMotion()
     var here by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val turn by animateFloatAsState(if (menu.open) 180f else 0f, OrbitMotion.component(), label = "arrow")
-    val behind by animateColorAsState(OrbitVoid.copy(alpha = if (menu.open) 1f else 0f), tween(OrbitMotion.MICRO_MS), label = "behindTheWord")
     val shadow = overVideoShadow()
     Box(
         Modifier.heightIn(min = OrbitSpace.touch).onPlaced { here = it }
@@ -159,7 +170,7 @@ private fun FeedWord(state: OrbitState, menu: FeedMenu, text: TextStyle) {
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
-            Modifier.clip(RoundedCornerShape(OrbitRadius.input)).background(behind).heightIn(min = 40.dp).padding(horizontal = OrbitSpace.sm),
+            Modifier.onSizeChanged { menu.word = it }.heightIn(min = OrbitSpace.touch).padding(horizontal = OrbitSpace.sm),
             horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xxs), verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedContent(
@@ -169,7 +180,7 @@ private fun FeedWord(state: OrbitState, menu: FeedMenu, text: TextStyle) {
                     (fadeIn(still) + slideInVertically(tween(if (reduced) 0 else OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut)) { it / 4 }) togetherWith fadeOut(tween(0)) using SizeTransform(clip = false)
                 }
             ) { feed -> Text(OrbitNav.homeFilters[feed], color = OrbitBone, style = text.copy(shadow = shadow), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-            OverVideoIcon(Ph.CaretDownBold, OrbitBone, Modifier.size(OrbitIcon.small).graphicsLayer { rotationZ = turn })
+            OverVideoIcon(Ph.CaretDownBold, OrbitBone, Modifier.size(OrbitIcon.button))
         }
     }
 }
@@ -211,28 +222,49 @@ internal fun FeedMenuLayer(state: OrbitState, menu: FeedMenu) {
     if (!menu.open && shown == 0f) return
     Box(Modifier.fillMaxSize().then(if (!menu.open) Modifier else Modifier.semantics { onClick("Close") { menu.open = false; true } }.pointerInput(menu) { awaitEachGesture { awaitFirstDown().consume(); menu.open = false } })) {
         Column(
-            Modifier.statusBarsPadding().padding(start = HeaderWord.edge, top = OrbitFrame.topBar - OrbitSpace.xxs, end = HeaderWord.edge, bottom = OrbitSpace.xs)
-                .graphicsLayer {
-                    alpha = shown
-                    if (!reduced) { scaleX = 0.92f + 0.08f * shown; scaleY = scaleX }
-                    // It grows out of the arrow's corner of the word.
-                    transformOrigin = TransformOrigin(0.2f, 0f)
-                }
+            Modifier.statusBarsPadding().padding(start = HeaderWord.edge, top = (OrbitFrame.topBar - OrbitSpace.touch) / 2, end = HeaderWord.edge, bottom = OrbitSpace.xs)
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
                 .semantics { paneTitle = "Feeds" }
-                .clip(RoundedCornerShape(OrbitRadius.sheet))
-                // Solid, because words can lie behind these words. On a page with no video it is Void on Void, and the line is its edge.
-                .background(OrbitVoid)
-                .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), RoundedCornerShape(OrbitRadius.sheet))
-                .verticalScroll(rememberScrollState()).padding(OrbitSpace.xs).width(IntrinsicSize.Max).widthIn(min = OrbitFrame.menuMin)
+                .opensOutOf({ menu.word }, { shown }, still = reduced)
+                .verticalScroll(rememberScrollState()).width(IntrinsicSize.Max).widthIn(min = OrbitFrame.menuMin)
         ) {
+            // The same word in the same place, so the panel is seen to open around it. The one underneath is the one that is read out.
+            Row(
+                Modifier.clearAndSetSemantics {}.noFeedbackClickable("Close") { menu.open = false }.heightIn(min = OrbitSpace.touch).padding(horizontal = OrbitSpace.sm),
+                horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xxs), verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(OrbitNav.homeFilters[state.feed], color = OrbitBone, style = menu.text, maxLines = 1, softWrap = false)
+                Icon(Ph.CaretDownBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button).graphicsLayer { rotationZ = 180f * shown })
+            }
             FeedLine(state, menu, FEED_ORBIT) { RingPicture() }
             FeedLine(state, menu, FEED_NEARBY) { LinePicture(Ph.MapPinBold) }
             FeedLine(state, menu, FEED_DISCOVER) { LinePicture(Ph.CompassBold) }
-            Box(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
+            Box(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xxs).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
             FeedLine(state, menu, LINE_TUNE) { LinePicture(Ph.SlidersHorizontalBold) }
+            Spacer(Modifier.height(OrbitSpace.xs))
         }
     }
+}
+
+/**
+ * One solid panel that starts as large as the word and opens to its full size. Only the drawing changes, so nothing is laid
+ * out again while it moves, and a finger already on its way finds every line where it will be.
+ */
+private fun Modifier.opensOutOf(word: () -> IntSize, shown: () -> Float, still: Boolean): Modifier = drawWithContent {
+    val at = shown()
+    val from = word()
+    val open = if (still) 1f else at
+    val wide = from.width + (size.width - from.width) * open
+    val high = from.height + (size.height - from.height) * open
+    val round = CornerRadius(OrbitRadius.sheet.toPx())
+    val part = Size(wide, high)
+    // Solid, because words can lie behind these words. The word is there already, so the panel may come in quickly behind it.
+    val solid = if (still) at else (at * 4f).coerceAtMost(1f)
+    drawRoundRect(OrbitVoid, size = part, cornerRadius = round, alpha = solid)
+    clipPath(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, part), round)) }) { this@drawWithContent.drawContent() }
+    // On a page with no video it is Void on Void, and this line is its edge.
+    val line = 1.dp.toPx()
+    drawRoundRect(OrbitBone, Offset(line / 2, line / 2), Size(wide - line, high - line), CornerRadius(round.x - line / 2), Stroke(line), alpha = OrbitAlpha.line * solid)
 }
 
 @Composable
@@ -242,12 +274,13 @@ private fun FeedLine(state: OrbitState, menu: FeedMenu, line: Int, picture: @Com
     val focus = remember { FocusRequester() }
     if (on) LaunchedEffect(menu.open) { if (menu.open && menu.byKey) runCatching { focus.requestFocus() } }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = OrbitSpace.touch).onPlaced { menu.placed(line, it) }
+        Modifier.padding(horizontal = OrbitSpace.xs).fillMaxWidth().heightIn(min = OrbitSpace.touch).onPlaced { menu.placed(line, it) }
             .clip(RoundedCornerShape(OrbitRadius.input)).background(if (menu.over == line) OrbitBone.copy(alpha = OrbitAlpha.line) else Color.Transparent)
             .focusRequester(focus)
             .noRippleClickable(role = if (feed) Role.RadioButton else Role.Button) { if (menu.open) { menu.open = false; state.choose(line) } }
             .then(if (feed) Modifier.semantics { selected = on } else Modifier)
-            .padding(start = OrbitSpace.xs, end = OrbitSpace.sm),
+            // Its picture stands under the first letter of the word.
+            .padding(start = OrbitSpace.xxs, end = OrbitSpace.xs),
         horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically
     ) {
         picture()

@@ -25,7 +25,7 @@ import org.json.JSONObject
  */
 internal object Gravity {
     /** One video since the last time this was sent. */
-    data class Seen(val id: String, val ms: Long, val shared: Boolean = false)
+    data class Seen(val id: String, val ms: Long, val shared: Boolean = false, /** May be added up with everybody else's. */ val total: Boolean = false)
 
     private const val WAITING = "gravity_waiting"
     private const val MOST = 300
@@ -35,32 +35,40 @@ internal object Gravity {
 
     private fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
     private const val TOLD = "gravity_told"
+    private const val TOLD_TOTAL = "gravity_told_total"
     private fun on(c: Context) = Auth.email(c) != null && Discover.choices.gravity && prefs(c).getBoolean(TOLD, false)
 
     /** Our privacy page promises to say so first. Nothing is timed until this has been on screen. */
     fun introduce(c: Context, onOpen: () -> Unit) {
-        if (Auth.email(c) == null || !Discover.choices.gravity || prefs(c).getBoolean(TOLD, false)) return
-        prefs(c).edit().putBoolean(TOLD, true).apply()
-        Notice.show("Discover now learns from what you watch", "See how", onOpen)
+        if (Auth.email(c) == null || !Discover.choices.gravity) return
+        // One at a time: whoever hears the first one today hears the second the next time Orbit is opened.
+        if (!prefs(c).getBoolean(TOLD, false)) {
+            prefs(c).edit().putBoolean(TOLD, true).apply()
+            Notice.show("Discover now learns from what you watch", "See how", onOpen)
+        } else if (!prefs(c).getBoolean(TOLD_TOTAL, false)) {
+            prefs(c).edit().putBoolean(TOLD_TOTAL, true).apply()
+            Notice.show("How long people watch now helps good videos travel. Only totals, never who", "See how", onOpen)
+        }
     }
 
-    fun encode(all: List<Seen>): String = JSONArray().apply { all.forEach { put(JSONObject().put("id", it.id).put("ms", it.ms).put("share", it.shared)) } }.toString()
+    fun encode(all: List<Seen>): String = JSONArray().apply { all.forEach { put(JSONObject().put("id", it.id).put("ms", it.ms).put("share", it.shared).put("total", it.total)) } }.toString()
 
     fun decode(raw: String?): List<Seen> = runCatching {
         val all = JSONArray(raw ?: "[]")
-        List(all.length()) { all.getJSONObject(it).run { Seen(getString("id"), getLong("ms"), optBoolean("share")) } }
+        List(all.length()) { all.getJSONObject(it).run { Seen(getString("id"), getLong("ms"), optBoolean("share"), optBoolean("total")) } }
     }.getOrDefault(emptyList())
 
     /** Going back to a video adds to it. The oldest go first when a phone has been offline for long. */
     fun add(waiting: List<Seen>, one: Seen): List<Seen> {
         val had = waiting.firstOrNull { it.id == one.id }
-        val sum = if (had == null) one else Seen(one.id, had.ms + one.ms, had.shared || one.shared)
+        val sum = if (had == null) one else Seen(one.id, had.ms + one.ms, had.shared || one.shared, had.total && one.total)
         return (waiting.filter { it.id != one.id } + sum).takeLast(MOST)
     }
 
     @Synchronized
-    fun note(c: Context, seen: Seen) {
+    fun note(c: Context, watched: Seen) {
         if (!on(c)) return
+        val seen = watched.copy(total = prefs(c).getBoolean(TOLD_TOTAL, false))
         prefs(c).edit().putString(WAITING, encode(add(decode(prefs(c).getString(WAITING, null)), seen))).apply()
     }
 
@@ -68,7 +76,7 @@ internal object Gravity {
     fun forget(c: Context) = prefs(c).edit().remove(WAITING).apply()
 
     /** The next person to sign in here is told too. */
-    fun signedOut(c: Context) { forget(c); prefs(c).edit().remove(TOLD).apply() }
+    fun signedOut(c: Context) { forget(c); prefs(c).edit().remove(TOLD).remove(TOLD_TOTAL).apply() }
 
     @Synchronized
     private fun take(c: Context): List<Seen> {
