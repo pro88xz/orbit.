@@ -67,13 +67,13 @@ internal fun WhyLine(post: FeedPost, modifier: Modifier = Modifier, onClick: () 
         modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Change what Discover shows", role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        OverVideoIcon(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), OrbitBone, Modifier.size(14.dp))
+        OverVideoIcon(if (post.promoted) Ph.TargetBold else reasonIcon(post.reason), OrbitBone, Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         // Where there is no room for who promoted it, that it was promoted is still said whole.
         var cramped by remember(post.key) { mutableStateOf(false) }
         Text(
             if (cramped) Why.PROMOTED else Why.words(post), color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (post.launchId != null && !cramped && it.hasVisualOverflow && it.getLineEnd(0, visibleEnd = true) <= Why.PROMOTED.length + 3) cramped = true }
+            onTextLayout = { if (post.promoted && !cramped && it.hasVisualOverflow && it.getLineEnd(0, visibleEnd = true) <= Why.PROMOTED.length + 3) cramped = true }
         )
     }
 }
@@ -157,8 +157,8 @@ internal fun WhySheet(
 ) = LiveSheet("Why you're seeing this", onClose) {
     val topic = Topic.of(post.topic)
     val level = choices.level(topic)
-    Fact(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), Why.words(post))
-    if (post.launchId != null) Fact(Ph.ShieldCheckBold, "Somebody at Orbit looked at it first. About one in ten videos at most is promoted")
+    Fact(if (post.promoted) Ph.TargetBold else reasonIcon(post.reason), Why.words(post))
+    if (post.promoted) Fact(Ph.ShieldCheckBold, "Somebody at Orbit looked at it first. About one in ten videos at most is promoted")
     if (topic != null) Fact(Ph.SquaresFourBold, if (level == Level.Normal && choices.gravity) "Gravity decides how much ${topic.label} you see" else "${topic.label} is set to ${level.name}")
     else Fact(Ph.SquaresFourBold, if (mine) "You haven't given it a topic" else "Its maker hasn't given it a topic")
     if (post.aiMade) Fact(Ph.RobotBold, "Its maker marked it as AI-made")

@@ -401,6 +401,19 @@ internal fun LaunchMeter(launch: () -> String?, player: () -> androidx.media3.co
     }
 }
 
+/** On your own video, outside Discover, while it is being checked or is out: where it stands, and the way to what came of it. */
+@Composable
+internal fun OwnLaunchLine(state: OrbitState, post: FeedPost, modifier: Modifier = Modifier) {
+    val launch = Launches.of(post) ?: return
+    Row(
+        modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "See what came of it", role = Role.Button) { state.promote(PromoteAt.Deck, PromoteAt.Results(launch.id)); state.profilePlayerPosts = emptyList(); state.profilePlayerKey = null },
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        OverVideoIcon(Ph.TargetBold, OrbitBone, Modifier.size(14.dp))
+        Text(if (launch.state == LaunchState.Check) "Promote: being checked" else "You're promoting this. ${LaunchWords.state(launch)}", color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** The button a launched video carries. Looking at who made it counts as a visit. */
 @Composable
 internal fun LaunchAsk(state: OrbitState, post: FeedPost) {

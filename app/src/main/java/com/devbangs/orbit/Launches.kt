@@ -293,6 +293,12 @@ internal object Launches {
     }
 }
 
+/**
+ * It is being promoted to the people here, and always says so. Either a launch brought it, and then it has a [FeedPost.launchId] and
+ * counts for the maker, or Discover came to it by itself while it is out, and then it is marked and not counted.
+ */
+internal val FeedPost.promoted: Boolean get() = launchId != null || reason == "launch"
+
 /** Newer news of a video somebody already has. Why it came to them, and that it was promoted, stay as they were. */
 internal fun FeedPost.cameLike(old: FeedPost) = copy(reason = old.reason, launchId = old.launchId, launchGoal = old.launchGoal)
 
