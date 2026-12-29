@@ -22,7 +22,7 @@ Who may watch, speak, come on stage or be removed is decided in one place, in th
 | The hook | `functions/live-hook` | Hears from the streaming service that a room closed |
 | The feed | `LiveFeed.kt` | Keeps one phone up to date, and notices when it isn't |
 | The engine | `LiveEngine.kt` | Camera, microphone, screen and the streaming connection |
-| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
+| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt`, `LiveRoomWatch.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
 
 ## The clock
 
@@ -158,6 +158,32 @@ One row in `live_guests` per person and live says where they stand: `requested`,
 
 People stand on the stage once their phone may send (`LiveEngineState.stage`), not when they are let in. Until then the host sees "Getting ready".
 
+## Quiet feedback
+
+Four buttons for people watching (`live_nudge`): say it again, slower, show it closer, loving this. The host sees how many, and never who.
+
+- **Nobody can find out who.** Only functions can read `live_nudges`. It never goes through the streaming service, where a changed app could see the sender. With one or two people the host isn't even told the number (`live_nudges_doc` says 0, the app "someone watching"): in a small room it would name them. All of it is deleted when the live ends.
+- A press counts for two minutes. Pressing again takes it back.
+- **Lock order:** `live_streams`, then `live_nudges`, then anything that moves the clock, also the stage. Removing someone once took the stage first, and the host saying "I heard" at that moment could undo the removal. Half of `storm.sh` now does nothing but this.
+- The room hears nothing. Only the host's phone is told to ask, at most every two seconds (`live_clock.nudged_at`), so a crowd pressing at once costs a call or two.
+- **OK** (`live_heard`) starts the count again and tells everyone, so whoever asked reads "ama is slowing down" and their button comes up.
+
+## Watching your way
+
+What someone chose (`LiveChoices`) is kept on their phone and is the same in every live. The server isn't told.
+
+| | What happens |
+|---|---|
+| Full, Clean | Everything, or only the picture. A swipe does the same |
+| **Small window** | Android's own, over other apps. Only the host is in it, and the button there turns the sound off. With "Small window when I leave Orbit" it opens by itself |
+| **Listen** | No picture is drawn, so none is received. `LiveService` keeps the sound going behind a locked screen, with a notice that has Stop on it |
+
+**Leaving Orbit silences a live at once** and lets go of it after 20 seconds (`AWAY_MS`), unless it is in the small window, somebody listens, or they are on stage. Before this, its sound played on with no way to stop it.
+
+**Data.** `LiveSight` tells the streaming service how large the picture is drawn, and never more than the cap: none on Wi-Fi, 720p on a connection people pay for, 360p on Light or with Data Saver on. The figures people read come from what the host really sends (`LiveWatchLogic.perHour`), and a test fails when the two part ways. A shared screen isn't capped, or nobody could read what is on it.
+
+**Comments** from everyone, people you follow, friends, or none. The host and your own words always show. Hiding someone's comments is for this live and this phone. All of that only changes what is shown here: what you write still goes to everyone.
+
 ## Who can watch
 
 `visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
@@ -186,13 +212,12 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 - `supabase/tests/run.sh` checks the rules in seconds, in an empty Postgres.
 - `supabase/tests/live-stack/run.sh` runs the real streaming server, database API and functions on your machine, with real clients in the room. The pipeline runs it before anything reaches the live project.
 - `supabase/tests/storm.sh` is a very busy live for 20 seconds. Run it after changing anything that locks: it once found 219 deadlocks that every other test missed.
-- On a device or emulator, `live-stack/run.sh device.mjs` watches a live, `host.mjs` goes back into one and `stage.mjs` goes on somebody's stage, all through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. The device receives real pictures from the test host and guest. Its own camera and microphone are more than a software one can work through, so sending those still needs a real phone.
+- On a device or emulator, `live-stack/run.sh device.mjs` watches a live, `host.mjs` goes back into one and `stage.mjs` goes on somebody's stage and `watch.mjs` watches with less data, a locked screen and the small window, all through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. The device receives real pictures from the test host and guest. Its own camera and microphone are more than a software one can work through, so sending those still needs a real phone.
 - `LiveFeedTest` checks the app against packets recorded from that run. Record them again after changing what is sent: `FIXTURE=$PWD/app/src/test/resources/live.json supabase/tests/live-stack/run.sh`.
 
 ## What comes next, and what it stands on
 
 | Step | Builds on |
 |---|---|
-| 3. Watching: quiet feedback, lighter data, watch your way, comment choices | Feedback is counted by the server and shown to the host as one line |
 | 4. Bringing people in: schedule, share link, friends-only chat, search in the list | The link needs a web address |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

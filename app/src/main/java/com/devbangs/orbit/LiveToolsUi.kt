@@ -110,14 +110,13 @@ internal fun LiveSheet(title: String, onClose: () -> Unit, onBack: (() -> Unit)?
                 .navigationBarsPadding()
                 .padding(OrbitSpace.gutter)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) {
-                    Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.noRippleClickable(onClick = onBack).padding(end = OrbitSpace.sm).size(22.dp))
-                }
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Drawn where they were, with room for a finger around them.
+                if (onBack != null) Box(Modifier.size(48.dp).noRippleClickable(onClick = onBack), contentAlignment = Alignment.CenterStart) { Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
                 Text(title, color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.noRippleClickable(onClick = onClose).padding(4.dp).size(20.dp))
+                Box(Modifier.size(48.dp).noRippleClickable(onClick = onClose), contentAlignment = Alignment.CenterEnd) { Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.padding(end = 4.dp).size(20.dp)) }
             }
-            Spacer(Modifier.height(OrbitSpace.md))
+            Spacer(Modifier.height(OrbitSpace.xs))
             Column(Modifier.verticalScroll(rememberScrollState()), content = content)
         }
     }

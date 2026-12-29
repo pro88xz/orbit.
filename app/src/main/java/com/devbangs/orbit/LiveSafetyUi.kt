@@ -123,7 +123,7 @@ internal fun LivePersonSheet(
     message: LiveMessage, mine: Boolean, power: LivePower, canAct: Boolean, isMod: Boolean, mutedUntil: Long?, now: Long,
     onPin: () -> Unit, onTakeDown: () -> Unit, onMute: (Int?) -> Unit, onUnmute: () -> Unit, onRemove: () -> Unit, onModerator: (Boolean) -> Unit,
     onProfile: () -> Unit, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit,
-    about: LiveAbout = LiveAbout.Comment, onInvite: (() -> Unit)? = null
+    about: LiveAbout = LiveAbout.Comment, onInvite: (() -> Unit)? = null, onHide: (() -> Unit)? = null
 ) {
     val question = about == LiveAbout.Question
     val thing = if (question) "question" else "comment"
@@ -156,6 +156,7 @@ internal fun LivePersonSheet(
         }
         if (!mine) {
             if (power != LivePower.Host) LiveSheetRow(Ph.UserBold, "Open profile", "You leave this live", onClick = then(onProfile))
+            if (onHide != null) LiveSheetRow(Ph.EyeSlashBold, "Hide their comments", "Only for you, in this live", onClick = then(onHide))
             LiveSheetRow(Ph.FlagBold, if (about == LiveAbout.Guest) "Report ${message.authorHandle}" else "Report $thing", "A person at Orbit looks at every report", onClick = then(onReport))
             LiveSheetRow(Ph.ProhibitBold, "Block ${message.authorHandle}", danger = true, onClick = then(onBlock))
         }

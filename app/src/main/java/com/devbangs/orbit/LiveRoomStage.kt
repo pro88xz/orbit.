@@ -65,7 +65,9 @@ private fun LiveRoom.acceptInvitation() {
 /** The camera and microphone start here, with what was picked on the way. */
 private fun LiveRoom.stepUp() {
     panel = LivePanel.None
-    ui = ui.copy(role = LiveRole.Cohost)
+    // Up there you have to see each other.
+    listening = false
+    ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(false)).copy(role = LiveRole.Cohost)
     Notice.show("You're on stage")
 }
 
@@ -101,7 +103,7 @@ private val leaving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 internal fun LiveRoom.WayOff(onStanding: (Boolean) -> Unit) {
     val standing = ui.role == LiveRole.Cohost && !ui.ended
     LaunchedEffect(standing) { onStanding(standing) }
-    BackHandler(enabled = standing) { panel = LivePanel.Leave }
+    BackHandler(enabled = standing || stillAsking != null) { panel = if (standing) LivePanel.Leave else LivePanel.Going }
     DisposableEffect(this) {
         // Turning the phone closes this screen too, and that is no reason to lose a place. They come back to "You're next".
         onDispose { if ((context as? Activity)?.isChangingConfigurations != true) giveUpSeat(); onStanding(false) }

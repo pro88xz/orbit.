@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,7 +217,8 @@ internal fun LiveChatFeed(
     messages: List<LiveMessage>,
     pinnedText: String?,
     onOpen: (LiveMessage) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: LiveTextSize = LiveTextSize.Medium, friends: Set<String> = emptySet()
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -252,7 +254,7 @@ internal fun LiveChatFeed(
                 verticalArrangement = Arrangement.Bottom
             ) {
                 itemsIndexed(messages, key = { idx, msg -> msg.id.ifBlank { "msg-$idx" } }) { _, msg ->
-                    LiveChatRow(msg, onOpen)
+                    LiveChatRow(msg, size, msg.authorHandle.lowercase() in friends, onOpen)
                 }
             }
             if (behind) {
@@ -273,8 +275,8 @@ internal fun LiveChatFeed(
 }
 
 @Composable
-private fun LiveChatRow(msg: LiveMessage, onOpen: (LiveMessage) -> Unit) {
-    val badge = when (msg.authorRole.lowercase()) { "host" -> "Host"; "mod" -> "Mod"; "cohost" -> "Guest"; else -> null }
+private fun LiveChatRow(msg: LiveMessage, size: LiveTextSize, friend: Boolean, onOpen: (LiveMessage) -> Unit) {
+    val badge = when (msg.authorRole.lowercase()) { "host" -> "Host"; "mod" -> "Mod"; "cohost" -> "Guest"; else -> if (friend) "Friend" else null }
     val shadow = TextStyle(shadow = androidx.compose.ui.graphics.Shadow(OrbitVoid, Offset(0f, 2f), 6f))
     Column(
         Modifier.fillMaxWidth().noRippleCombinedClickable(onClickLabel = "Report, block and more", onLongClick = { onOpen(msg) }, onClick = { onOpen(msg) })
@@ -289,7 +291,7 @@ private fun LiveChatRow(msg: LiveMessage, onOpen: (LiveMessage) -> Unit) {
                 androidx.compose.ui.text.buildAnnotatedString {
                     pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append(msg.authorHandle); pop(); append("  "); append(msg.body)
                 },
-                color = OrbitBone, fontSize = 14.sp, lineHeight = 19.sp, style = shadow
+                color = OrbitBone, fontSize = size.sp.sp, lineHeight = (size.sp * 1.36f).sp, style = shadow
             )
         }
         if (msg.held) Text("Only you can see this. The host checks it first.", color = OrbitBone.copy(alpha = 0.7f), fontSize = OrbitType.meta, style = shadow)
@@ -434,7 +436,9 @@ internal fun LiveCommandDock(
     cameraOn: Boolean,
     micOn: Boolean,
     torch: Boolean,
+    /** False when somebody turned the sound of this live off. */
     listening: Boolean,
+    reacting: Boolean,
     pendingGuests: Int,
     waitingAsks: Int,
     asksLabel: String,
@@ -447,7 +451,8 @@ internal fun LiveCommandDock(
     onMic: () -> Unit,
     onCamera: () -> Unit,
     onTorch: () -> Unit,
-    onListen: () -> Unit,
+    onReact: () -> Unit,
+    onView: () -> Unit,
     onTools: () -> Unit,
     onStage: () -> Unit,
     onAsk: () -> Unit,
@@ -458,7 +463,7 @@ internal fun LiveCommandDock(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -471,7 +476,11 @@ internal fun LiveCommandDock(
         } else {
             // A guest's own microphone and camera are in LiveOnStageControls, right above.
             if (ask != null) DockIcon(ask.icon, if (ask == LiveTool.Requests) "Request" else "Ask", onAsk)
-            if (performing) DockIcon(Ph.CameraRotateBold, "Flip", onFlip) else DockIcon(if (listening) Ph.SpeakerHighBold else Ph.SpeakerSlashBold, if (listening) "Sound" else "Muted", onListen, off = !listening)
+            if (performing) DockIcon(Ph.CameraRotateBold, "Flip", onFlip) else {
+                DockIcon(Ph.ChatCircleBold, "React", onReact, active = reacting)
+                // The sound is chosen in there. While it is off, the button says so.
+                if (listening) DockIcon(Ph.EyeBold, "View", onView) else DockIcon(Ph.SpeakerSlashBold, "Muted", onView, off = true)
+            }
             if (performing && held == null) DockIcon(Ph.LightningBold, "Light", onTorch, active = torch)
             if (held != null) DockIcon(Ph.ShieldCheckBold, "Safety", onSafety, count = held)
             if (guests || performing) DockIcon(Ph.UsersThreeBold, "Stage", onStage, active = performing)
@@ -502,6 +511,17 @@ private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
         Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
+
+/**
+ * How text stands in everything about Live. Google's own style gives every line the height of large text, which pushed
+ * small labels out of line. Here one line takes only its own height, and several get the room to be read.
+ */
+@Composable
+internal fun LiveText(content: @Composable () -> Unit) = androidx.compose.material3.ProvideTextStyle(
+    androidx.compose.material3.LocalTextStyle.current.copy(
+        lineHeight = 1.4.em, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)
+    ), content
+)
 
 /** A line of advice during a live. */
 @Composable
