@@ -118,6 +118,17 @@ class LiveWatchScreensTest {
     }
 
     @Test
+    fun choosingAPictureWhileListeningBringsItBack() {
+        val room = live { show(LiveWatchMode.Listen); panel = LivePanel.View }
+        open { room.WatchPanels(doors) }
+        rule.onNodeWithText("Auto").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("Auto was the choice all along", LiveWatchMode.Full, room.mode); assertEquals(LivePanel.None, room.panel)
+        rule.runOnUiThread { room.show(LiveWatchMode.Listen); room.panel = LivePanel.View }; rule.waitForIdle()
+        rule.onNodeWithText("Light").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals(LiveWatchMode.Full, room.mode); assertEquals(LiveData.Light, LiveChoices.read(rule.activity).data)
+    }
+
+    @Test
     fun theHostsAnswerReachesWhoeverAsked() {
         val room = live()
         fun news(heard: String?, at: String, mine: Set<LiveNudge> = emptySet()) = LiveFeed(doc = LiveDoc(room.stream.copy(heard = LiveNudge.parse(heard), heardAt = at), null, emptyList(), emptyList()), me = LiveMe(nudged = mine))

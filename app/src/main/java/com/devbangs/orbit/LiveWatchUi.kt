@@ -138,7 +138,8 @@ internal fun LiveViewSheet(
             LiveData.Light -> "A smaller picture, about ${LiveWatchLogic.perHour(LiveWatchLogic.cap(d, metered, false))} an hour"
             LiveData.SoundOnly -> "No picture, about ${LiveWatchLogic.soundPerHour()} an hour"
         }
-        Column(Modifier.noRippleClickable(role = Role.RadioButton) { onChoose(choices.copy(data = d)) }.semantics { selected = d == now }) {
+        // Out of Listen, a choice with a picture brings the picture back, also when it is the one from before.
+        Column(Modifier.noRippleClickable(role = Role.RadioButton) { onChoose(choices.copy(data = d)); if (mode == LiveWatchMode.Listen && d != LiveData.SoundOnly) onMode(LiveWatchMode.Full) }.semantics { selected = d == now }) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(OrbitBone.copy(alpha = 0.14f)))
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
