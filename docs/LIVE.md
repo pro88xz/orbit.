@@ -22,7 +22,7 @@ Who may watch, speak, come on stage or be removed is decided in one place, in th
 | The hook | `functions/live-hook` | Hears from the streaming service that a room closed |
 | The feed | `LiveFeed.kt` | Keeps one phone up to date, and notices when it isn't |
 | The engine | `LiveEngine.kt` | Camera, microphone, screen and the streaming connection |
-| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
+| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
 
 ## The clock
 
@@ -131,6 +131,33 @@ The line belongs to the server (`live_asks`, `live_ask_votes`), so it is the sam
 
 `live_story` says what was answered and when, for the end screens. Only the host is told how many were left and how many people followed during the live. The times are what chapters in a replay would be made of.
 
+## The stage
+
+Up to four guests stand next to the host. Nobody is on it without having said yes themselves, and nothing of theirs is sent before that.
+
+| Way up | What happens |
+|---|---|
+| **They ask** | They look at themselves first, say what they want to talk about, and wait. The host lets them in. Their phone asks once more ("You're next"), then connects |
+| **They are invited** | A bar appears in their live. It opens nothing by itself: they tap it, look at themselves, and only "Go on stage" (`live_go_on`) lets them up |
+
+One row in `live_guests` per person and live says where they stand: `requested`, `invited`, `approved`, `declined`, `left` or `removed`. Every change, from any version of the app, goes through one trigger (`stamp_live_guest`), and that is where the rules are:
+
+- `approved` only follows `requested`, or `invited` when the person themselves says so.
+- **Four places.** An invitation holds one, so a yes always fits. The host can take it back. The trigger takes the live's clock before it counts, so two changes at once can't both get the last place.
+- **One no is enough** (`said_no`). Someone who said not now can't be invited again in that live. They can still ask.
+- What someone wants to talk about (`about`) is for the host, is checked against the blocked words, and is emptied the moment they are let in, because everyone can read who is on stage.
+- Closing the stage to guests answers everyone who was waiting. Whoever is on it stays.
+
+**Who the host can invite** (`live_could_invite`): friends who are watching, and people who have commented. Nobody who only watches is pointed out to the host. When someone can't come up (their age, a block, a paused account) the host is told "They can't come on stage right now" and never why.
+
+**A look at yourself** (`LiveEngine.check`) is a camera picture on this phone's own screen and a microphone meter. Nobody else gets either. What is switched off there is off on stage.
+
+**Layouts** (`live_streams.layout`): Spotlight, Grid, Side by side and Full, the same on every phone. `LiveStageLogic.places` holds the measures from the prototype. Names stay above the comments. In Full only the host is drawn, and the guests are still heard.
+
+**Data.** Every viewer receives every guest, so a guest sends a smaller picture than a host (`LivePictureSize`), phones receive a picture as large as they draw it, and one that isn't drawn isn't received (`adaptiveStream`). Eight guests only after half an hour with eight on a low-cost phone.
+
+People stand on the stage once their phone may send (`LiveEngineState.stage`), not when they are let in. Until then the host sees "Getting ready".
+
 ## Who can watch
 
 `visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
@@ -159,14 +186,13 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 - `supabase/tests/run.sh` checks the rules in seconds, in an empty Postgres.
 - `supabase/tests/live-stack/run.sh` runs the real streaming server, database API and functions on your machine, with real clients in the room. The pipeline runs it before anything reaches the live project.
 - `supabase/tests/storm.sh` is a very busy live for 20 seconds. Run it after changing anything that locks: it once found 219 deadlocks that every other test missed.
-- On a device or emulator, `live-stack/run.sh device.mjs` watches a live and `host.mjs` goes back into one, both through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. Live sound and picture need a real phone: a software one freezes on them.
+- On a device or emulator, `live-stack/run.sh device.mjs` watches a live, `host.mjs` goes back into one and `stage.mjs` goes on somebody's stage, all through `LiveOnDeviceTest`. Run them after changing the room: `FunctionSizeTest` catches one function growing past what Android will load, `LoadsOnDeviceTest` asks a real Android about every screen, and only a device shows the rest. The device receives real pictures from the test host and guest. Its own camera and microphone are more than a software one can work through, so sending those still needs a real phone.
 - `LiveFeedTest` checks the app against packets recorded from that run. Record them again after changing what is sent: `FIXTURE=$PWD/app/src/test/resources/live.json supabase/tests/live-stack/run.sh`.
 
 ## What comes next, and what it stands on
 
 | Step | Builds on |
 |---|---|
-| 3. Hosting: invitations, layouts, four guests, a look at yourself before going on stage | An invitation is a `live_guests` row the host makes. Eight guests only after a test on a low-cost phone |
 | 3. Watching: quiet feedback, lighter data, watch your way, comment choices | Feedback is counted by the server and shown to the host as one line |
 | 4. Bringing people in: schedule, share link, friends-only chat, search in the list | The link needs a web address |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

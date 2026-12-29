@@ -19,7 +19,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Which panel is open over the live. Only one at a time. */
-internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Poll, Details, EndLive, Invite, Person, Safety, About, Block }
+internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Check, Waiting, Next, Leave, Poll, Details, EndLive, Person, Safety, About, Block }
+
+/** What the open person sheet is about: something they said, a question of theirs, or their place on the stage. */
+internal enum class LiveAbout { Comment, Question, Guest }
 
 /** The ways out of a live, into the rest of Orbit. */
 @Stable
@@ -69,12 +72,20 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     var hiddenPoll by mutableStateOf("")
     /** The comment or question someone tapped, and who they are about to block. */
     var about by mutableStateOf<LiveMessage?>(null)
-    var aboutQuestion by mutableStateOf(false)
+    var aboutKind by mutableStateOf(LiveAbout.Comment)
     var blocking by mutableStateOf("")
     /** The question and the comment that didn't get an answer, with their ids. Sending the same words again must not say them twice. */
     var unasked: Pair<String, String>? = null
     var unsent: Pair<String, String>? = null
     var mySeat by mutableStateOf<LiveGuestStatus?>(null)
+    var seatBusy by mutableStateOf(false)
+    var stageAbout by mutableStateOf("")
+    /** The host's side of the stage: who could be invited (null until the server said), who is being changed right now, and whose invitation was taken back. */
+    var invitees by mutableStateOf<List<LiveInvitee>?>(null)
+    var invitesFailed by mutableStateOf(false)
+    var inviteTick by mutableIntStateOf(0)
+    var stageBusy by mutableStateOf(emptySet<String>())
+    var takenBack by mutableStateOf(emptySet<String>())
     var hostAway by mutableStateOf(false)
     var ending by mutableStateOf(false)
     var asked by mutableStateOf(false)
@@ -109,10 +120,15 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     val situation get() = LiveSituation(connected, onAir = asHost && connected, present = audience.takeIf { asHost && connected })
     val seats by derivedStateOf {
         buildList {
-            add(LiveSeat(current.hostId, current.hostHandle, true, asHost && !ui.cameraOn, asHost && !ui.micOn, current.hostId in engineState.speakingIds))
-            approved.filter { it.userId in engineState.present || (it.userId == me && ui.role == LiveRole.Cohost) }
-                .forEach { g -> add(LiveSeat(g.userId, g.userHandle, false, cameraOff = false, micOff = false, speaking = g.userId in engineState.speakingIds)) }
-        }.take(4)
+            add(LiveSeat(current.hostId, current.hostHandle, true, asHost && !ui.cameraOn, if (asHost) !ui.micOn else current.hostId in engineState.silent, current.hostId in engineState.speakingIds))
+            // Let in isn't on stage yet. They stand there once their phone may send a picture or a voice.
+            approved.forEach { g ->
+                val mine = g.userId == me
+                if (if (mine) ui.role == LiveRole.Cohost else g.userId in engineState.stage) add(
+                    LiveSeat(g.userId, g.userHandle, false, mine && !ui.cameraOn, if (mine) !ui.micOn else g.userId in engineState.silent, g.userId in engineState.speakingIds)
+                )
+            }
+        }.take(LiveStageLogic.GUESTS + 1)
     }
 
     /** The clock on the screen, and everything Android doesn't tell us about. */

@@ -93,6 +93,7 @@ What the measuring found, and what follows from it:
 
 - Signal on Bone is **1.0:1**. A Signal shape on a light page can only be seen by its shadow, and Signal is never a line, a dot or a word on Bone.
 - Clay words on Bone are 3.2:1 and Signal Dark ones 2.8:1. Both need 4.5. On light they are laid over Void (`colors.clay`, `colors.signalText`), which keeps the colour and passes. **Use those, not `OrbitClay`, for words on a page that follows the theme.**
+- The phone's own clock and buttons are drawn over Orbit, and only `OrbitState.barShades` says whether they are light or dark. A screen that is Void whatever the theme has to be known there, or the back button vanishes on it. Add it to `SystemBarsTest`, which draws every screen and looks.
 - Muted on light is 62%, not 55%, which was 4.2:1.
 - A Bone icon over a white video needs 55% Void behind it to reach 3:1. 45% gave 2.7.
 

@@ -200,7 +200,7 @@ class LayoutRegressionTest {
     @Test
     fun liveStageDropsHostBadgeOnSingleSeat() {
         val overlays = source("LiveOverlays.kt")
-        val grid = overlays.substringAfter("internal fun LiveStageGrid")
+        val grid = source("LiveStage.kt").substringAfter("internal fun LiveStage(")
         assertTrue(grid.contains("if (seats.size > 1)"))
         assertFalse(grid.contains("if (seat.host) \"HOST\""))
         assertTrue(overlays.contains("LiveDetailsSheet"))

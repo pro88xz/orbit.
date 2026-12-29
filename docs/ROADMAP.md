@@ -132,10 +132,11 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [x] A prepared poll, and "what to do next"
    - [x] Going back into a live after Orbit stopped
    - [x] What the live came to, for the host and for viewers
-   - [ ] Invited guests, layouts, four guests
+   - [x] Invited guests, four layouts, four guests, and a look at yourself before going on stage
+   - [ ] Eight guests, after half an hour with eight on a low-cost phone
 4. **Viewers**. Phone
    - [x] Place in line, and repeated questions become votes
-   - [ ] Quiet feedback, full, clean, small window or listen, lighter data, comment choices, private preview before joining the stage
+   - [ ] Quiet feedback, full, clean, small window or listen, lighter data, comment choices
 5. **Bringing people in**
    - [x] Follower alerts, and lives as pictures
    - [ ] Share link, scheduled lives, friends-only chat, next live with its reason
