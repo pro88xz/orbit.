@@ -128,6 +128,15 @@ class ScreenSizesTest {
         draw("comments", dark = false, only = listOf("phone")) { val s = remember { state(0).apply { comments[posts[0].key] = all; commentsFor = posts[0] } }; OrbitShell(s, true, false) { HomeScreen(s) } }
         settle()
     }
+    /** Watching a live your own way, on a small phone, sideways, folded and on a tablet. */
+    @Test fun watching() {
+        val told = mapOf(LiveNudge.Again to 5, LiveNudge.Slower to 0, LiveNudge.Loving to 21)
+        draw("watch-view") { LiveText { LiveViewSheet(LiveWatchMode.Full, LiveChoices(), true, canFloat = true, metered = true, {}, {}, {}, {}, {}) } }
+        draw("watch-told") { LiveText { androidx.compose.foundation.layout.Column { LiveToldBar(told, {}, {}); LiveNudgeRow(setOf(LiveNudge.Slower), {}) }; LiveToldSheet(told, {}, {}) } }
+        draw("watch-leave") { LiveText { LiveBeforeYouGo("Can I use brown rice instead of the long one?", true, {}, {}, {}) } }
+        draw("watch-listen") { LiveText { androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { LiveListenPage("mamaj.pots", true, maxHeight, {}) } } }
+        settle()
+    }
     @Test fun parts() { for (dark in listOf(true, false)) draw("parts", dark, listOf("phone")) { BlueprintSheet() }; settle() }
     @Test fun machine() { for (dark in listOf(true, false)) draw("machine", dark, listOf("phone")) { MachineSheet() } }
 

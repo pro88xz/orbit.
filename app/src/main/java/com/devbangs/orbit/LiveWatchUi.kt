@@ -58,7 +58,7 @@ internal fun LiveNudgeRow(pressed: Set<LiveNudge>, onPress: (LiveNudge) -> Unit,
 private fun Pill(text: String, on: Boolean, back: Float = 0f, onClick: () -> Unit) {
     val shape = RoundedCornerShape(OrbitRadius.pill)
     Box(
-        Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) OrbitBone else OrbitVoid.copy(alpha = back)).then(if (on) Modifier else Modifier.border(1.dp, OrbitBone.copy(alpha = 0.14f), shape))
+        Modifier.heightIn(min = 48.dp).clip(shape).background(if (on) OrbitBone else OrbitVoid.copy(alpha = back)).then(if (on) Modifier else Modifier.border(1.dp, OrbitBone.copy(alpha = 0.14f), shape))
             .noRippleClickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center
     ) { Text(text, color = if (on) OrbitVoid else OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
@@ -70,10 +70,9 @@ internal fun LiveToldBar(nudges: Map<LiveNudge, Int>, onHeard: (LiveNudge) -> Un
     val what = LiveWatchLogic.first(nudges) ?: return
     LiveCard(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                LiveWatchLogic.told(what, nudges.getValue(what)), color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular,
-                modifier = Modifier.weight(1f).noRippleClickable(role = Role.Button, onClickLabel = "See all", onClick = onOpen)
-            )
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).noRippleClickable(role = Role.Button, onClickLabel = "See all", onClick = onOpen), contentAlignment = Alignment.CenterStart) {
+                Text(LiveWatchLogic.told(what, nudges.getValue(what)), color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+            }
             LiveButton("OK") { onHeard(what) }
         }
     }
