@@ -23,7 +23,8 @@ if (short) args.push("-e", "from", "feed");
 let out = ""; const run = spawn(process.env.ADB, [...args, "com.devbangs.orbit.test/androidx.test.runner.AndroidJUnitRunner"]);
 run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
 const finished = new Promise((r) => run.on("close", r));
-const step = async (what, check, ms = 300_000) => {
+// A software device takes half a minute for each video.
+const step = async (what, check, ms = 700_000) => {
   await Promise.race([until(what, check, ms), finished.then(async () => { if (!await check()) throw new Error(`the device stopped before ${what}\n${out.slice(0, 3500)}`); })]);
   console.log(`ok  ${what}`);
 };
@@ -38,5 +39,6 @@ try {
   await Promise.race([finished, until("the device to finish", () => /OK \(|FAILURES/.test(out), 300_000)]);
   if (!/OK \(1 test\)/.test(out)) throw new Error(out.slice(0, 4000));
   console.log("PROMOTE WORKS ON ANDROID");
-} finally { await dispose(); await db.end(); }
+} catch (e) { console.log("counted so far:", JSON.stringify(await q("select (select count(*) from public.launch_views) as reached, (select count(*) from public.video_views) as watched")), "\n", out.slice(0, 1500)); throw e; }
+finally { await dispose(); await db.end(); }
 process.exit(0);

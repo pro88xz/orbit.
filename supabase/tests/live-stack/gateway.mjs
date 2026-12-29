@@ -46,7 +46,10 @@ http.createServer((req, res) => {
   const headers = { ...req.headers }; delete headers.host;
   // The network in front of the real project says which country a request came from.
   headers["cf-ipcountry"] = "SL";
-  const out = http.request(target, { method: req.method, headers }, (back) => { res.writeHead(back.statusCode, back.headers); back.pipe(res); });
+  const out = http.request(target, { method: req.method, headers }, (back) => {
+    console.log(new Date().toISOString().slice(11, 19), back.statusCode, req.method, req.url.slice(0, 90)); // Read it when a device test stops: logs/gateway.log
+    res.writeHead(back.statusCode, back.headers); back.pipe(res);
+  });
   out.on("error", () => { res.statusCode = 503; res.end("{}"); });
   req.pipe(out);
 }).listen(+PORT);
