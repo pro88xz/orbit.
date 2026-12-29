@@ -137,8 +137,17 @@ internal data class TextItem(
 /**
  * A sound someone added from their phone. [file] names Orbit's own copy of it, because the address a music app hands
  * out stops working later. [fromMs] is the point in the sound where the video starts.
+ *
+ * A video recorded to a song is tied to it: [anchorMs] is the moment in the original video where [fromMs] was heard, so
+ * trimming never pulls the two apart. [lateMs] is how much later someone moved the song by ear. [micLateMs] is how far the
+ * video's own sound is behind its picture, which only matters once it is heard beside the song.
  */
-internal data class AddedSound(val file: String, val name: String, val lengthMs: Long, val volume: Float = 0.5f, val fromMs: Long = 0L)
+internal data class AddedSound(val file: String, val name: String, val lengthMs: Long, val volume: Float = 0.5f, val fromMs: Long = 0L, val anchorMs: Long? = null, val lateMs: Long = 0L, val micLateMs: Long = 0L) {
+    /** The point in the sound that goes with the first picture when the video starts at [startMs]. */
+    fun startIn(startMs: Long): Long = if (anchorMs == null) fromMs else (fromMs + startMs - anchorMs - lateMs).coerceAtLeast(0L)
+
+    companion object { const val MOST_LATE = 250L }
+}
 
 /** Everything someone changed about a video. The video itself is never touched until the finished one is made. */
 internal data class VideoEdit(
@@ -162,6 +171,9 @@ internal data class VideoEdit(
     /** The cover, counted from the start of what is posted. Null when none was chosen, or when it was trimmed away. */
     fun coverInPost(durationMs: Long): Int? = coverMs?.let { it - startMs }?.takeIf { it >= 0 && it < keptMs(durationMs) }?.toInt()
 
+    /** Before this there was no song yet, only someone waiting for it. */
+    val floorMs: Long get() = track?.anchorMs ?: 0L
+
     val voiceVolume: Float get() = if (sound) voice else 0f
     val tint: Tint get() = if (look == Look.Original) Tint.NONE else look.tint.at(strength)
     val untouched: Boolean get() = (look == Look.Original || strength <= 0f) && said.isEmpty() && startMs <= 0L && endMs <= 0L && sound && voice >= 1f && track == null
@@ -170,7 +182,7 @@ internal data class VideoEdit(
 
     fun encode(): String = JSONObject()
         .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound).put("voice", voice.toDouble())
-        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs) })
+        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs).put("anchor", it.anchorMs).put("late", it.lateMs).put("micLate", it.micLateMs) })
         .put("texts", JSONArray().also { all ->
             texts.forEach { t ->
                 all.put(
@@ -204,7 +216,8 @@ internal data class VideoEdit(
                 track = o.optJSONObject("track")?.takeIf { it.optString("file").isNotBlank() && '/' !in it.optString("file") && it.optLong("length") > 0 }?.let { t ->
                     AddedSound(
                         t.optString("file"), t.optString("name"), t.optLong("length"), t.share("volume", 0.5f).coerceIn(0f, 1f),
-                        t.optLong("from").coerceIn(0L, t.optLong("length"))
+                        t.optLong("from").coerceIn(0L, t.optLong("length")), if (t.isNull("anchor")) null else t.optLong("anchor", -1).takeIf { it >= 0 },
+                        t.optLong("late").coerceIn(-AddedSound.MOST_LATE, AddedSound.MOST_LATE), t.optLong("micLate").coerceIn(0L, 200L)
                     )
                 }
             )
@@ -274,7 +287,7 @@ internal fun trimTo(startMs: Long, endMs: Long, durationMs: Long, movedStart: Bo
 }
 
 /** Where an added sound should be when the video is at [videoMs], or null when it should be quiet. */
-internal fun AddedSound.at(videoMs: Long, startMs: Long): Long? = (fromMs + videoMs - startMs).takeIf { it >= fromMs && it < lengthMs }
+internal fun AddedSound.at(videoMs: Long, startMs: Long): Long? = (startIn(startMs) + videoMs - startMs).takeIf { videoMs >= startMs && it < lengthMs }
 
 /** Words posted on their own, as a short video. */
 internal data class TextPost(val text: String = "", val card: TextCard = TextCard.Dark) {

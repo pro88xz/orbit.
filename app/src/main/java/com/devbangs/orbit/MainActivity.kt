@@ -359,6 +359,8 @@ class OrbitState {
     /** The clips behind the picked video, when it was put together from several, and whether that screen is open. */
     internal var layout by mutableStateOf<ClipLayout?>(null)
     var layoutOpen by mutableStateOf(false)
+    /** The song that plays while the camera records. It stays for another try, until Create is closed. */
+    internal var songToRecord by mutableStateOf<SongToRecord?>(null)
     /** The picked video, when Orbit made it here from words or clips. */
     private var ownFile: java.io.File? = null
 
