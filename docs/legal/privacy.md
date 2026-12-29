@@ -24,8 +24,8 @@ What Orbit keeps about you, why, who else is involved, and how to make it go awa
 - Which videos you watched and when, to count views. Without an account it is a random number made on your phone.
 - With Gravity on, how long you watched each video and whether you shared it. Together with your comments, saves and likes this decides what Discover shows you, and nothing else. Nobody else can see it, and we don't use it for ads or for Promote.
 - The last day you opened Discover, to tell somebody who promotes a video how many people it could reach. They get a number, never a name.
-- Which promoted videos you watched, and whether you opened the maker's profile from one, so you get each one once and its maker learns how many people it reached. They never learn who.
-- Which country requests come from, added up for each day and each promoted video. Only the totals are kept, not which country you were in.
+- Which promoted videos you watched, and whether you opened the maker's profile from one, so you get each one once and its maker learns how many people it reached. They never learn who watched. It goes with your account.
+- Which country requests come from, added up for each day and each promoted video. Only the totals are kept, not which country you were in. If you promote a video in your own country only, that country is kept with it.
 - Your choices in Settings, and how often you do things like comment or follow, to stop scripts.
 - Your phone's address for alerts, only after you turn alerts on.
 - Your area, about 5 km wide, only after you turn on Nearby. It is never shown on your videos. Your phone's map service turns it into a name.
