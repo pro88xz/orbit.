@@ -44,7 +44,9 @@ try {
   if (process.env.FIXTURE) {
     // Real answers and real packets, for LiveFeedTest in the app. Run with FIXTURE=app/src/test/resources/live.json.
     const poll = (await ama.call("rest/v1/live_polls", { stream_id: live, host_id: ama.id, question: "Rice?", options: ["Yes", "No"] }, "POST", { Prefer: "return=representation" })).data[0];
-    await cal.call("rest/v1/live_guests", { stream_id: live, user_id: cal.id, user_handle: "x", status: "requested" });
+    // The way the app asks: one call, whether or not there was a row before.
+    const asking = await cal.call("rest/v1/live_guests?on_conflict=stream_id,user_id", { stream_id: live, user_id: cal.id, user_handle: "", status: "requested", about: "my aunt's recipe" }, "POST", { Prefer: "resolution=merge-duplicates,return=representation" });
+    if (!asking.ok || asking.data[0].user_handle !== "cal") throw new Error(JSON.stringify(asking));
     await ben.call("rest/v1/live_poll_votes", { poll_id: poll.id, user_id: ben.id, option_index: 1 }); await wait(1500);
     const from = ben.packets.length; await cal.say("Kushɛ-o 👋🏾 “rice”"); await until("it", () => ben.packets.length > from);
     await ama.call(`rest/v1/live_polls?id=eq.${poll.id}`, { is_active: true, question: "Rice or cassava?" }, "PATCH"); await until("it", () => ben.packets.length > from + 1);
@@ -60,6 +62,10 @@ try {
     await hostBeat(ama, 3); await wait(900); await ben.rpc("block_user", { p_handle: "dee", p_on: true }); await wait(900); const quiet = cal.packets.length;
     const salt = await dee.ask("Salt first?"); const hushed = () => cal.packets.slice(quiet).find((p) => JSON.parse(p.raw).b.includes('"hush":true')); await until("the hush", hushed); seen.hush = hushed().raw;
     seen.line = await fresh(cal); seen.blocked = await fresh(ben); seen.salt = salt.id; seen.pot = pot.id;
+    // The stage: cal is let in, ben is invited, and dee's phone could be invited but only said something that was held back.
+    seen.asked = await fresh(ama); await ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: "grid" }, "PATCH"); await ama.rpc("live_invite", { p_stream: live, p_user: cal.id });
+    seen.could = (await ama.rpc("live_could_invite", { p_stream: live, p_present: [ben.id, cal.id, dee.id] })).data; await ama.rpc("live_invite", { p_stream: live, p_user: ben.id });
+    seen.invited = await fresh(ben); seen.stage = await fresh(ama); seen.ben = ben.id; seen.cal = cal.id;
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }
@@ -103,6 +109,23 @@ console.log("RECORDED"); process.exit(0);
   await ama.call(`rest/v1/live_guests?id=eq.${seat}`, { status: "removed" }, "PATCH");
   await until("the guest to be cut off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === cal.id)?.trackPublications.size === 0);
   ok(true, "taking someone off stage stops their microphone from the server");
+  // An invitation: only the two of them know, nothing opens before the yes, and the yes is all it takes.
+  {
+  const [guest] = fans; const mark = ben.packets.length;
+  await ama.call(`rest/v1/live_streams?id=eq.${live}`, { layout: "grid" }, "PATCH"); await until("the layout", () => [ben, cal, guest].every((p) => p.doc.stream.layout === "grid"));
+  ok(true, "the host's layout is the same on every phone");
+  const could = (await ama.rpc("live_could_invite", { p_stream: live, p_present: [guest.id, fay.id] })).data;
+  ok(could.length === 1 && could[0].name === guest.name && !could[0].friend, "the host can invite someone who has commented", `${could.map((c) => c.name)}`);
+  t0 = performance.now(); await ama.rpc("live_invite", { p_stream: live, p_user: guest.id }); await until("the invitation", () => guest.me?.seat === "invited");
+  ok(true, "the invitation arrives by itself", `${Math.round(performance.now() - t0)} ms`); await wait(900);
+  ok(ama.asking.some((g) => g.user_id === guest.id && g.status === "invited") && !JSON.stringify(ben.packets.slice(mark)).includes("invited") && !ben.doc.guests.length, "and nobody else hears of it");
+  ok((await guest.pass("cohost")).status === 403, "it opens nothing before they say yes");
+  ok((await guest.rpc("live_go_on", { p_stream: live })).data === "approved", "yes"); await guest.room.disconnect(); await guest.join(live, "cohost"); await guest.talk();
+  await until("the invited guest", () => ben.doc.guests.some((g) => g.user_id === guest.id) && [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 1);
+  ok(true, "and the room sees and hears them");
+  await guest.call(`rest/v1/live_guests?stream_id=eq.${live}&user_id=eq.${guest.id}`, { status: "left" }, "PATCH");
+  await until("the guest to be off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 0); await guest.room.disconnect(); await guest.join(live);
+  }
 
   section("the count");
   await hostBeat(ama, 14);

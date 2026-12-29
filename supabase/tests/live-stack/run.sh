@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries Live for real: the streaming server, the database API, the Edge Functions and real clients, all on this machine.
-# With a script name it runs that instead: device.mjs hosts a live for LiveOnDeviceTest, ages.mjs, delete.mjs and code.mjs are behind the device tests with those names.
+# With a script name it runs that instead: device.mjs, host.mjs and stage.mjs are behind LiveOnDeviceTest, ages.mjs, delete.mjs and code.mjs are behind the device tests with those names.
 # Needs psql, node and PG* variables for a throwaway server. Downloads the rest once into $LIVE_STACK.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/../../.." && pwd)"
@@ -24,10 +24,12 @@ sql -f "$here/../stub.sql"; sql -f "$here/net.sql"; sql -1 -f "$root/supabase/sc
 sql -c "update public.server_settings set value = '$gate/functions/v1/live-push' where name = 'live_push_url'; alter role service_role login;"
 url="postgres://${PGUSER:-postgres}:${PGPASSWORD:-}@${PGHOST:-localhost}:${PGPORT:-5432}/$db"
 
+# An emulator reaches this machine as 10.0.2.2, and what it sends arrives on 127.0.0.1. Without this it never gets a picture or a sound.
+loop=false; [ "$host" = 127.0.0.1 ] || loop=true
 cat >"$log/livekit.yaml" <<Y
 port: 7880
 bind_addresses: [$listen]
-rtc: { tcp_port: 7881, port_range_start: 52000, port_range_end: 52200, use_external_ip: false, node_ip: $host }
+rtc: { tcp_port: 7881, port_range_start: 52000, port_range_end: 52200, use_external_ip: false, node_ip: $host, enable_loopback_candidate: $loop }
 keys: { $LIVEKIT_API_KEY: $LIVEKIT_API_SECRET }
 webhook: { api_key: $LIVEKIT_API_KEY, urls: ["$gate/functions/v1/live-hook"] }
 logging: { level: warn }

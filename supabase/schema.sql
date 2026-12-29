@@ -239,6 +239,8 @@ begin
     ('message',   30,      interval '1 minute',   1000, 'You are sending messages too fast.',   'You have sent a lot of messages today.'),
     ('live_say',  15,      interval '15 seconds', 3000, 'You are commenting too fast.',         'You have sent a lot of live comments today.'),
     ('live_ask',  5,       interval '1 minute',   100,  'You are asking too fast.',             'You have asked a lot of questions today.'),
+    ('live_seat', 5,       interval '5 minutes',  60,   'You are asking too fast.',             'You have asked to join a lot of stages today.'),
+    ('live_invite', 10,    interval '1 minute',   200,  'You are inviting too fast.',           'You have invited a lot of people today.'),
     ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
     ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.'),
     ('like',      120,     interval '5 minutes',  2000, 'You are liking too fast.',             'You have liked a lot today.'),
@@ -318,7 +320,7 @@ begin
   delete from public.post_places where post_id in (select id from public.posts where author_id = new.user_id);
   if to_regclass('public.live_streams') is not null then
     update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'host' where host_id = new.user_id and status = 'live';
-    update public.live_guests set status = 'removed' where user_id = new.user_id and status in ('requested', 'approved');
+    update public.live_guests set status = 'removed' where user_id = new.user_id and status in ('requested', 'invited', 'approved');
   end if;
   return new;
 end $$;
@@ -3518,6 +3520,17 @@ alter table public.live_streams add column if not exists rules text not null def
 alter table public.live_streams drop constraint if exists live_streams_rules_ck;
 alter table public.live_streams add constraint live_streams_rules_ck check (char_length(rules) <= 120);
 alter table public.live_streams add column if not exists tell_followers boolean not null default true;
+-- The stage ("The stage" in docs/LIVE.md). How the people on it are laid out is the host's choice, and the same on every phone.
+alter table public.live_streams add column if not exists layout text not null default 'spotlight';
+alter table public.live_streams drop constraint if exists live_streams_layout_ck;
+alter table public.live_streams add constraint live_streams_layout_ck check (layout in ('spotlight', 'grid', 'side', 'full'));
+alter table public.live_guests drop constraint if exists live_guests_status_check;
+alter table public.live_guests add constraint live_guests_status_check check (status in ('requested', 'invited', 'approved', 'declined', 'left', 'removed'));
+-- What someone who asks wants to talk about. Only the host reads it, and it is gone once they are let in: everyone can
+-- read who is on stage.
+alter table public.live_guests add column if not exists about text not null default '';
+-- They said no to an invitation. One no is enough for the whole live. They can still ask to join.
+alter table public.live_guests add column if not exists said_no boolean not null default false;
 alter table public.live_streams drop constraint if exists live_streams_visibility_check;
 alter table public.live_streams add constraint live_streams_visibility_check check (visibility in ('public', 'followers', 'friends', 'adults'));
 
@@ -3700,22 +3713,52 @@ begin
   return new;
 end $$;
 
+-- Whether the host can have this person on stage. Never say why not: it could be their age, or that they blocked the host.
+create or replace function public.live_can_stand(s public.live_streams, p_user uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_user is distinct from s.host_id and exists (select 1 from public.orbit_profiles where id = p_user)
+     and not public.blocked_between(s.host_id, p_user) and public.suspended_until(p_user) is null and not public.limited_by_age(p_user)
+     and not exists (select 1 from public.live_bans where stream_id = s.id and user_id = p_user)
+     and (not (public.privacy_of(s.host_id)).private_account or public.is_following(p_user, s.host_id))
+     and case s.visibility when 'public' then true when 'followers' then public.is_following(p_user, s.host_id) when 'friends' then public.is_mutual_friend(p_user, s.host_id)
+         when 'adults' then coalesce(public.age_group(p_user) = 'adult', false) else false end;
+$$;
+
+-- Every way onto the stage ends here, from any version of the app: asking and being let in, or being invited and saying
+-- yes. Nobody stands on it without having said yes themselves.
 create or replace function public.stamp_live_guest()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare s public.live_streams;
+declare s public.live_streams; was text; others int;
 begin
-  if tg_op = 'UPDATE' then new.user_id := old.user_id; new.stream_id := old.stream_id; end if;
+  if tg_op = 'UPDATE' then new.user_id := old.user_id; new.stream_id := old.stream_id; was := old.status; end if;
   new.user_handle := coalesce(public.handle_of(new.user_id), 'orbit');
   select avatar_url into new.user_avatar_url from public.orbit_profiles where id = new.user_id;
   new.updated_at := now();
-  if new.status = 'requested' and (tg_op = 'INSERT' or old.status is distinct from 'requested') then
-    select * into s from public.live_streams where id = new.stream_id;
+  -- The host sees people in the order they asked, so nobody picks their own moment.
+  new.requested_at := case when tg_op = 'INSERT' or (new.status is distinct from was and new.status in ('requested', 'invited')) then now() else old.requested_at end;
+  new.about := case when new.status = 'requested' then left(trim(regexp_replace(coalesce(new.about, ''), '\s+', ' ', 'g')), 80) else '' end;
+  new.said_no := case when new.status in ('requested', 'invited', 'approved') then false when was = 'invited' then new.status = 'left'
+                      when tg_op = 'UPDATE' then old.said_no else false end;
+  if new.status in ('declined', 'left', 'removed') or (new.status is not distinct from was and new.status <> 'requested') then return new; end if;
+  select * into s from public.live_streams where id = new.stream_id for key share;
+  if new.status = 'requested' then
+    if new.about <> '' and public.live_caught(s.host_id, new.about) is not null then raise exception 'The host blocks some of those words. Change them and ask again.'; end if;
+    if was is not distinct from 'requested' then return new; end if;
     perform public.live_may_act(new.user_id);
     if s.status <> 'live' or not s.allow_guests or not public.can_view_live(s.host_id, s.visibility)
        or exists (select 1 from public.live_bans where stream_id = s.id and user_id = new.user_id) then
       raise exception 'You cannot join this stage';
     end if;
+    perform public.assert_pace(new.user_id, 'live_seat');
+    return new;
   end if;
+  if new.status = 'approved' and (was is null or was not in ('requested', 'invited') or (was = 'invited' and new.user_id is distinct from auth.uid())) then
+    raise exception 'They have to say yes first';
+  end if;
+  -- An invitation holds a place, so a yes always fits. The clock is what changes to the stage wait in line for anyway.
+  perform 1 from public.live_clock where stream_id = new.stream_id for update;
+  select count(*) into others from public.live_guests where stream_id = new.stream_id and user_id <> new.user_id and status in ('approved', 'invited');
+  if others >= 4 then raise exception 'The stage is full'; end if;
   return new;
 end $$;
 
@@ -3826,12 +3869,16 @@ end $$;
 create or replace function public.live_stream_changed()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  -- Closing the stage to guests answers whoever was waiting. The people on it stay until the host takes them off.
+  if tg_op = 'UPDATE' and old.allow_guests and not new.allow_guests then
+    update public.live_guests set status = 'declined' where stream_id = new.id and status in ('requested', 'invited');
+  end if;
   if tg_op = 'INSERT' then
     insert into public.live_clock (stream_id) values (new.id) on conflict do nothing;
     -- One live each. A crash can leave an old one behind.
     update public.live_streams set status = 'ended', ended_at = now(), end_reason = 'replaced' where host_id = new.host_id and id <> new.id and status = 'live';
-  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.who_can_comment, new.asks_open, new.cover, new.rules, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
-     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.who_can_comment, old.asks_open, old.cover, old.rules, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
+  elsif (new.status, new.title, new.topic, new.visibility, new.allow_guests, new.slow_mode_seconds, new.who_can_comment, new.asks_open, new.cover, new.rules, new.layout, new.pinned_message_id, new.pinned_message_text, new.viewer_count, new.host_handle)
+     is distinct from (old.status, old.title, old.topic, old.visibility, old.allow_guests, old.slow_mode_seconds, old.who_can_comment, old.asks_open, old.cover, old.rules, old.layout, old.pinned_message_id, old.pinned_message_text, old.viewer_count, old.host_handle) then
     perform public.live_note(new.id, p_room => true, p_close => new.status = 'ended' and old.status = 'live');
   end if;
   return null;
@@ -3890,7 +3937,7 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   -- The line first. Taking someone off the stage already moves the clock, and whoever has the line is waiting for that.
   perform public.live_asks_lock(p_stream);
-  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'approved');
+  update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'invited', 'approved');
   update public.live_asks set state = 'removed' where stream_id = p_stream and user_id = p_user and state in ('waiting', 'held', 'on');
   if found then perform public.live_note(p_stream, p_room => true); end if;
   perform 1 from public.live_clock where stream_id = p_stream for update;
@@ -3959,14 +4006,14 @@ returns jsonb language sql stable security definer set search_path = public as $
                select jsonb_agg((select count(*) from public.live_poll_votes v where v.poll_id = p.id and v.option_index = i) order by i)
                  from generate_series(0, jsonb_array_length(p.options) - 1) i))
                from public.live_polls p where p.stream_id = s.id and p.is_active order by p.created_at desc limit 1),
-    'guests', coalesce((select jsonb_agg(to_jsonb(g) order by g.requested_at) from public.live_guests g where g.stream_id = s.id and g.status = 'approved'), '[]'))
+    'guests', coalesce((select jsonb_agg(to_jsonb(g) - 'about' - 'said_no' order by g.requested_at) from public.live_guests g where g.stream_id = s.id and g.status = 'approved'), '[]'))
   from public.live_streams s where s.id = p_stream;
 $$;
 
--- People asking to come on stage. For whoever runs the live.
+-- People asking to come on stage, and people the host invited who haven't answered. For whoever runs the live.
 create or replace function public.live_asking(p_stream uuid)
 returns jsonb language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(to_jsonb(g) order by g.requested_at), '[]') from public.live_guests g where g.stream_id = p_stream and g.status = 'requested';
+  select coalesce(jsonb_agg(to_jsonb(g) - 'said_no' order by g.requested_at), '[]') from public.live_guests g where g.stream_id = p_stream and g.status in ('requested', 'invited');
 $$;
 
 create or replace function public.live_message_json(m public.live_messages)
@@ -4078,6 +4125,63 @@ begin
       'asked', (select jsonb_agg(v.ask_id) from public.live_ask_votes v join public.live_asks a on a.id = v.ask_id where a.stream_id = s.id and a.state in ('waiting', 'on') and v.user_id = me),
       'vote', (select v.option_index from public.live_poll_votes v join public.live_polls p on p.id = v.poll_id
                 where p.stream_id = s.id and p.is_active and v.user_id = me order by p.created_at desc limit 1))));
+end $$;
+
+-- Who the host could invite, of the people watching (p_present, which the host's phone knows). Only friends, and people
+-- who have said something in this live: nobody who watches quietly is pointed out to the host.
+create or replace function public.live_could_invite(p_stream uuid, p_present uuid[])
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.username, 'friend', x.friend, 'no', x.said_no) order by x.said_no, x.friend desc, x.spoke desc nulls last, x.username), '[]') from (
+    select p.id, p.username, public.is_mutual_friend(p.id, s.host_id) friend, coalesce(g.said_no, false) said_no,
+           (select max(m.seq) from public.live_messages m where m.stream_id = s.id and m.user_id = p.id and m.state = 'shown') spoke
+      from public.live_streams s
+      join public.orbit_profiles p on p.id = any(p_present[1:300])
+      left join public.live_guests g on g.stream_id = s.id and g.user_id = p.id
+     where s.id = p_stream and s.host_id = auth.uid() and s.status = 'live' and s.allow_guests
+       and coalesce(g.status, 'left') not in ('requested', 'invited', 'approved') and public.live_can_stand(s, p.id)
+     order by 3 desc, 5 desc nulls last limit 40) x
+   where x.friend or x.spoke is not null;
+$$;
+
+-- The host asks someone up. Says how it stands now: 'invited', or 'approved' when they had already asked to join.
+create or replace function public.live_invite(p_stream uuid, p_user uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); s public.live_streams; g public.live_guests;
+begin
+  select * into s from public.live_streams where id = p_stream and host_id = me and status = 'live';
+  if s.id is null then raise exception 'Only the host can invite people'; end if;
+  if not s.allow_guests then raise exception 'Turn on guests first'; end if;
+  select * into g from public.live_guests where stream_id = s.id and user_id = p_user for update;
+  if g.status in ('approved', 'invited') then return g.status; end if;
+  if not public.live_can_stand(s, p_user) then raise exception 'They can''t come on stage right now'; end if;
+  if g.status = 'requested' then
+    update public.live_guests set status = 'approved' where id = g.id;
+    return 'approved';
+  end if;
+  if g.said_no then raise exception 'They said not now. They can still ask to join.'; end if;
+  if not public.is_mutual_friend(p_user, me) and not exists (select 1 from public.live_messages where stream_id = s.id and user_id = p_user and state = 'shown') then
+    raise exception 'You can invite friends, and people who have commented';
+  end if;
+  perform public.assert_pace(me, 'live_invite');
+  insert into public.live_guests (stream_id, user_id, user_handle, status) values (s.id, p_user, '', 'invited')
+  on conflict (stream_id, user_id) do update set status = 'invited';
+  return 'invited';
+end $$;
+
+-- "Go on stage", from the person who was invited. Whether they may be on camera is looked at now, not when they were invited.
+create or replace function public.live_go_on(p_stream uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); s public.live_streams; g public.live_guests;
+begin
+  select * into g from public.live_guests where stream_id = p_stream and user_id = me for update;
+  if g.status = 'approved' then return 'approved'; end if;
+  if g.status is distinct from 'invited' then raise exception 'That invitation has ended'; end if;
+  select * into s from public.live_streams where id = p_stream;
+  if s.status <> 'live' then raise exception 'This live has ended'; end if;
+  perform public.live_may_act(me);
+  if not s.allow_guests or not public.can_view_live(s.host_id, s.visibility) then raise exception 'You cannot join this stage'; end if;
+  update public.live_guests set status = 'approved' where id = g.id;
+  return 'approved';
 end $$;
 
 -- Says something in a live. The phone picks the id, so sending again after a lost answer never says it twice.
@@ -4508,7 +4612,8 @@ begin
     'live_guard(uuid,uuid)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)', 'live_room_set(uuid,int,text)', 'my_live_rules()',
     'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
     'live_asks_lock(uuid)', 'live_asks_doc(uuid,uuid,uuid[])', 'live_ask_add(public.live_streams,uuid,uuid,text)', 'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)',
-    'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)'
+    'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
+    'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -4517,7 +4622,8 @@ begin
   end loop;
   foreach f in array array['live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)',
                            'live_room_set(uuid,int,text)', 'my_live_rules()', 'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
-                           'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)', 'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)'] loop
+                           'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)', 'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
+                           'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;

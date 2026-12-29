@@ -61,6 +61,15 @@ is "$(rpc "$TB" live_ask "{\"p_stream\":\"$room\",\"p_id\":\"$q1\",\"p_body\":\"
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.room.asks.top[0].body')" "Is this a check?" "and the host sees it"
 rpc "$TA" live_ask_set "{\"p_ask\":\"$q1\",\"p_act\":\"show\"}" >/dev/null
 is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -r .room.asks.on.id)" "$q1" "one tap puts it on every screen"
+# The stage: an invitation, a yes, and off again. Following back makes the second account a friend, who may be invited.
+rest "$TA" "live_streams?id=eq.$room" -X PATCH -d '{"layout":"side"}'; rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":true}" >/dev/null
+is "$(rpc "$TA" live_could_invite "{\"p_stream\":\"$room\",\"p_present\":[\"$IB\"]}" | jq -r '.[0].name')" "$B" "a host sees which friend could come up"
+is "$(rpc "$TA" live_invite "{\"p_stream\":\"$room\",\"p_user\":\"$IB\"}" | jq -r .)" invited "and invites them"
+is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.me.seat + " " + .room.stream.layout + " " + (.room.guests | length | tostring)')" "invited side 0" "they are told, and nobody is on stage yet"
+is "$(rpc "$TB" live_go_on "{\"p_stream\":\"$room\"}" | jq -r .)" approved "their yes puts them there"
+rest "$TB" "live_guests?stream_id=eq.$room&user_id=eq.$IB" -X PATCH -d '{"status":"left"}'
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.room.guests | length')" 0 "and they can step off again"
+rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":false}" >/dev/null
 rpc "$TA" live_mute "{\"p_stream\":\"$room\",\"p_user\":\"$IB\",\"p_minutes\":5}" >/dev/null
 is "$(curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/live_say" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"hello\"}" | jq -r .message)" "You can't comment for 5 minutes." "someone muted can't comment"
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.log[0].what')" mute "and it is written down"

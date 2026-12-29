@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import { AudioFrame, AudioSource, LocalAudioTrack, Room, RoomEvent, TrackPublishOptions, TrackSource } from "@livekit/rtc-node";
+import { AudioFrame, AudioSource, LocalAudioTrack, LocalVideoTrack, Room, RoomEvent, TrackPublishOptions, TrackSource, VideoBufferType, VideoFrame, VideoSource } from "@livekit/rtc-node";
 import { sign } from "./keys.mjs";
 
 export const { GATE, DB } = process.env;
@@ -95,6 +95,23 @@ export class Phone {
     const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_MICROPHONE;
     await this.room.localParticipant.publishTrack(track, options);
     await source.captureFrame(AudioFrame.create(48000, 1, 480));
+  }
+  /** A moving picture in one colour, so a screen shows who is where. Slow, because software phones have to keep up. In more than one size, like the app's: this server reads a single one with its repair data as something else and hangs up. A busy one has snow in it, which takes a lot of data, until [calm]. */
+  async film([r, g, b], busy = false, width = 360, height = 640) {
+    const source = new VideoSource(width, height), track = LocalVideoTrack.createVideoTrack("camera", source);
+    const options = new TrackPublishOptions(); options.source = TrackSource.SOURCE_CAMERA; options.simulcast = true;
+    await this.room.localParticipant.publishTrack(track, options);
+    const data = new Uint8Array(width * height * 4), ink = new Uint32Array(data.buffer), room = this.room; let n = 0;
+    const colour = (0xff000000 | b << 16 | g << 8 | r) >>> 0;
+    const timer = setInterval(() => {
+      if (this.room !== room || this.gone) return clearInterval(timer);
+      if (this.calm) { busy = false; if (n % 5) return n++; }
+      const bar = (n++ * 12) % (height - 20);
+      ink.fill(colour).fill(0xffffffff, bar * width, (bar + 20) * width);
+      if (busy) for (let i = 0; i < ink.length / 4; i++) ink[i] = (0xff000000 | Math.random() * 0xffffff) >>> 0;
+      source.captureFrame(new VideoFrame(data, width, height, VideoBufferType.RGBA));
+    }, 200);
+    timer.unref();
   }
 }
 

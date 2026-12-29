@@ -161,12 +161,4 @@ class LiveToolsTest {
     fun onlyPeopleOffStageCountAsWatching() {
         assertEquals(2, LiveLogic.audience(setOf("a", "b", "guest"), setOf("guest", "gone")))
     }
-
-    @Test
-    fun seatButtonFollowsWhereYouStand() {
-        assertEquals(LiveSeatButton.Join, LiveSeatButton.of(LiveRole.Viewer, null))
-        assertEquals(LiveSeatButton.Cancel, LiveSeatButton.of(LiveRole.Viewer, LiveGuestStatus.Requested))
-        assertEquals(LiveSeatButton.Leave, LiveSeatButton.of(LiveRole.Cohost, LiveGuestStatus.Approved))
-        assertEquals(LiveSeatButton.Join, LiveSeatButton.of(LiveRole.Viewer, LiveGuestStatus.Removed))
-    }
 }

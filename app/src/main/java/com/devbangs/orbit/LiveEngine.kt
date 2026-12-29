@@ -42,6 +42,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.camera.core.Camera
@@ -128,11 +129,26 @@ internal data class LiveEngineState(
     val remoteVideo: Map<String, VideoTrack> = emptyMap(),
     val remoteScreens: Map<String, VideoTrack> = emptyMap(),
     val present: Set<String> = emptySet(),
+    /** Who may send a picture or a voice right now, so who really stands on the stage. Kept while reconnecting, so nobody jumps away and back. */
+    val stage: Set<String> = emptySet(),
+    /** Of those, whose microphone is off. */
+    val silent: Set<String> = emptySet(),
     val localVideo: VideoTrack? = null,
     val sharingScreen: Boolean = false,
     val keysConfigured: Boolean = false,
     val error: String? = null
 )
+
+/** How large a camera picture is sent, and the smaller ones sent along for phones that show it smaller. Tried in order. */
+internal class LivePictureSize private constructor(val preset: VideoPreset169, val bitrate: Int, val fps: Int, vararg smaller: VideoPreset169) {
+    val also: List<VideoPreset169> = smaller.toList()
+
+    companion object {
+        val HOST = listOf(LivePictureSize(VideoPreset169.H1080, 3_000_000, 30, VideoPreset169.H720, VideoPreset169.H360), LivePictureSize(VideoPreset169.H720, 1_800_000, 30))
+        /** A guest never fills a screen, and everyone watching receives all of them. */
+        val GUEST = listOf(LivePictureSize(VideoPreset169.H540, 800_000, 24, VideoPreset169.H180), LivePictureSize(VideoPreset169.H360, 450_000, 24))
+    }
+}
 
 /** A message from another phone in the live, and the account the server says sent it. */
 internal data class LiveIncoming(val from: String, val signal: LiveSignal)
@@ -175,6 +191,7 @@ internal class LiveEngine(context: Context) {
         private set
     private var tokens: (suspend () -> LiveTokenReply)? = null
     private var publishing = false
+    private var guest = false
     private var music = false
     private var opening = false
     private var droppedWhileOpening = false
@@ -208,16 +225,37 @@ internal class LiveEngine(context: Context) {
         }
     }
 
+    /**
+     * A look at yourself while watching, before going on stage. Only this screen shows the picture and only the meter
+     * hears the microphone. Someone who is on stage already has the real thing, so this does nothing then.
+     */
+    fun check(open: Boolean, camera: Boolean = false, mic: Boolean = false) {
+        if (publishing) return
+        checking = if (open) camera to mic else null
+        _state.update { it.copy(previewActive = open && camera && it.cameraOn, torch = false) }
+        if (open && mic && _state.value.micOn) startMicMeter(beside = true) else stopMicMeter()
+    }
+
+    /** What to take along to the stage. Nothing is sent yet. */
+    fun choose(camera: Boolean = _state.value.cameraOn, mic: Boolean = _state.value.micOn) {
+        if (publishing) return
+        _state.update { it.copy(cameraOn = camera, micOn = mic) }
+        checking?.let { (canCamera, canMic) -> check(true, canCamera, canMic) }
+    }
+
+    private var checking: Pair<Boolean, Boolean>? = null
+
     // Joining and leaving
 
     /**
      * Joins the live and stays joined, asking for a fresh pass each time the connection has to be rebuilt.
      * Returns once connected, or once it is clear it will not work. The reason is then in [LiveEngineState.error].
      */
-    suspend fun join(publish: Boolean, music: Boolean, tokens: suspend () -> LiveTokenReply) {
+    suspend fun join(publish: Boolean, music: Boolean, guest: Boolean = false, tokens: suspend () -> LiveTokenReply) {
         recoverJob?.cancel()
         this.tokens = tokens
         this.publishing = publish
+        this.guest = guest
         this.music = music
         run(++generation, recovering = false)
     }
@@ -319,6 +357,8 @@ internal class LiveEngine(context: Context) {
             return t.message ?: "Couldn't reach the live"
         } finally {
             opening = false
+            // The connection was rebuilt under someone looking at themselves.
+            checking?.let { (camera, mic) -> check(true, camera, mic) }
         }
     }
 
@@ -332,6 +372,10 @@ internal class LiveEngine(context: Context) {
     private fun createRoom(): Room = LiveKit.create(
         appContext,
         options = RoomOptions(
+            // Each phone receives a picture as large as it is drawn, and none at all of someone it doesn't draw. A phone on
+            // stage stops sending sizes nobody is watching. With four guests this is most of the data.
+            adaptiveStream = true,
+            dynacast = true,
             audioTrackCaptureDefaults = LocalAudioTrackOptions(
                 noiseSuppression = !music,
                 echoCancellation = true,
@@ -494,18 +538,18 @@ internal class LiveEngine(context: Context) {
         }
     }
 
-    /** Null when the picture is out. 720p is the fallback for phones that cannot do 1080p. */
+    /** Null when the picture is out. The smaller size is for phones that cannot do the first. */
     private suspend fun publishCamera(room: Room): String? {
         _state.update { it.copy(previewActive = false) }
         // CameraX takes the camera over from the preview by itself. Without it the preview has to let go first.
         if (cameraProvider == null) delay(450)
         var problem: String? = null
-        for (fullHd in listOf(true, false)) {
-            if (!fullHd) {
+        for ((n, size) in (if (guest) LivePictureSize.GUEST else LivePictureSize.HOST).withIndex()) {
+            if (n > 0) {
                 quietly { room.localParticipant.setCameraEnabled(false) }
                 delay(400)
             }
-            problem = tryCamera(room, _state.value.frontCamera, fullHd)
+            problem = tryCamera(room, _state.value.frontCamera, size)
             val track = localCameraTrack(room)
             if (problem == null && track != null) {
                 followLiveCamera(track)
@@ -515,18 +559,18 @@ internal class LiveEngine(context: Context) {
         return problem ?: "The camera didn't start"
     }
 
-    private suspend fun tryCamera(room: Room, front: Boolean, fullHd: Boolean): String? = try {
+    private suspend fun tryCamera(room: Room, front: Boolean, size: LivePictureSize): String? = try {
         val position = if (front) CameraPosition.FRONT else CameraPosition.BACK
         val me = room.localParticipant
         me.videoTrackCaptureDefaults = LocalVideoTrackOptions(
             position = position,
-            captureParams = if (fullHd) VideoPreset169.H1080.capture else VideoPreset169.H720.capture
+            captureParams = size.preset.capture
         )
         me.videoTrackPublishDefaults = VideoTrackPublishDefaults(
-            videoEncoding = VideoEncoding(maxBitrate = if (fullHd) 3_000_000 else 1_800_000, maxFps = 30),
-            simulcast = fullHd,
+            videoEncoding = VideoEncoding(maxBitrate = size.bitrate, maxFps = size.fps),
+            simulcast = size.also.isNotEmpty(),
             videoCodec = "VP8",
-            simulcastLayers = if (fullHd) listOf(VideoPreset169.H720, VideoPreset169.H360) else null
+            simulcastLayers = size.also.ifEmpty { null }
         )
         val published = me.setCameraEnabled(true)
         val track = localCameraTrack(room)
@@ -630,9 +674,9 @@ internal class LiveEngine(context: Context) {
         if (now != _state.value.howling) _state.update { it.copy(howling = now) }
     }
 
-    /** Mic level before going live. Never runs alongside the live's own microphone. */
-    fun startMicMeter() {
-        if (meterJob?.isActive == true || room != null) return
+    /** Mic level before going live. Never runs alongside the live's own microphone. [beside] a live someone watches, it leaves out what the speaker plays. */
+    fun startMicMeter(beside: Boolean = false) {
+        if (meterJob?.isActive == true || (room != null && !beside)) return
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         meterJob = scope.launch(Dispatchers.IO) {
             val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -641,6 +685,8 @@ internal class LiveEngine(context: Context) {
                 AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2)
             }.getOrNull() ?: return@launch
             val buf = ShortArray(min)
+            // Next to a live that is playing, leave out what comes from this phone's own speaker.
+            val echo = if (beside) runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
             try {
                 recorder.startRecording()
                 while (isActive) {
@@ -654,6 +700,7 @@ internal class LiveEngine(context: Context) {
                 throw e
             } catch (_: Throwable) {
             } finally {
+                runCatching { echo?.release() }
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
             }
@@ -783,8 +830,12 @@ internal class LiveEngine(context: Context) {
         val video = mutableMapOf<String, VideoTrack>()
         val screens = mutableMapOf<String, VideoTrack>()
         val voices = mutableMapOf<String, RemoteAudioTrack>()
+        val stage = mutableSetOf<String>()
+        val silent = mutableSetOf<String>()
         room.remoteParticipants.values.forEach { p ->
             val who = p.identity?.value ?: return@forEach
+            if (p.permissions?.canPublish == true || p.trackPublications.isNotEmpty()) stage += who
+            if (!p.isMicrophoneEnabled) silent += who
             p.getTrackPublication(Track.Source.CAMERA)?.takeIf { !it.muted }?.let { pub -> (pub.track as? VideoTrack)?.let { video[who] = it } }
             (p.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack)?.let { screens[who] = it }
             p.audioTrackPublications.forEach { (pub, track) -> (track as? RemoteAudioTrack)?.let { voices[pub.sid] = it } }
@@ -800,7 +851,7 @@ internal class LiveEngine(context: Context) {
         val sharing = room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track != null
         _state.update {
             it.copy(
-                localVideo = mine, remoteVideo = video, remoteScreens = screens, sharingScreen = sharing,
+                localVideo = mine, remoteVideo = video, remoteScreens = screens, sharingScreen = sharing, stage = stage, silent = silent,
                 present = room.remoteParticipants.values.mapNotNull { p -> p.identity?.value }.toSet()
             )
         }
