@@ -182,7 +182,8 @@ internal fun SongsPage(
                 val shown = remember(all, shelf, words) { Songs.pick(all, shelf, words) }
                 OrbitField(words, onWords, "Search songs and artists", Modifier.padding(horizontal = OrbitSpace.gutter).column(), Ph.MagnifyingGlassBold, trailing = if (words.isEmpty()) null else ({ OrbitIconButton(Ph.XBold, "Clear the search", glyph = OrbitIcon.small) { onWords("") } }))
                 Row(Modifier.column().horizontalScroll(rememberScrollState()).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-                    SongShelf.entries.forEach { s -> OrbitChip(s.label, s == shelf) { onShelf(s) } }
+                    // Older phones don't tell a recording from a song, so there the shelf would always be empty.
+                    SongShelf.entries.filter { s -> s != SongShelf.Recordings || all.any { it.recording } }.forEach { s -> OrbitChip(s.label, s == shelf) { onShelf(s) } }
                 }
                 val list = rememberLazyListState()
                 LaunchedEffect(shelf, words) { list.scrollToItem(0) }
