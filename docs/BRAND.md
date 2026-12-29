@@ -19,7 +19,7 @@ Six colours. There is no seventh. One page borrows: Promote takes the colour of 
 
 ### When Signal is allowed
 
-- Publish, record, Go LIVE, and the main sign-in or follow button on a screen
+- Publish, record, Go LIVE, and the main sign-in or follow button on a screen. In the feed that is the plus under a photo, until you follow them
 - The LIVE badge, and the ring around someone who is speaking
 - Progress: seek bar, upload, loader, a live goal
 - A saved bookmark, a spark, and a small dot that says something is waiting
