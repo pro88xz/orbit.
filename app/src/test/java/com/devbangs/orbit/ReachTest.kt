@@ -40,6 +40,7 @@ class ReachTest {
         val list = listOf(post(0), post(1, likes = 9), post(2, launch = "l")) + (3..15).map { post(it) }
         assertEquals(listOf("1", "0"), FeedRound.next(list, "v13", most = 3)!!.takeLast(2).map { it.id })
         assertFalse(FeedRound.next(list, "v13", most = 3)!!.any { it.launchId != null })
+        assertFalse("nor one that is out and came by itself", FeedRound.next(list.map { if (it.id == "1") it.copy(reason = "launch") else it }, "v13", most = 3)!!.drop(list.size - 3).any { it.id == "1" })
     }
 
     @Test
