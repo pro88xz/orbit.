@@ -31,6 +31,8 @@ class SongsOnDeviceTest : HandsOn("songs") {
         app.contentResolver.update(at, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
         return at
     }
+    /** Whether there is a picture where the video belongs, and not an empty stage. */
+    private fun lit() = tools.uiAutomation.takeScreenshot()?.let { b -> android.graphics.Color.luminance(b.copy(android.graphics.Bitmap.Config.ARGB_8888, false).getPixel(b.width / 2, b.height / 3)) > 0.05f } == true
     private fun step(what: String) { android.util.Log.i("SongsTest", "done: $what") }
     private fun sounding() = app.getSystemService(AudioManager::class.java).activePlaybackConfigurations.size
 
@@ -51,13 +53,14 @@ class SongsOnDeviceTest : HandsOn("songs") {
             assertEquals("nothing plays by itself", 0, sounding())
             // From here on something is always moving, and a software phone can need half a minute just to read its own screen.
             tap("Night Bus Home"); until("it to be heard", 200) { sounding() == 1 && see("Pause") != null && see("Use it") != null }; SystemClock.sleep(2500); shot("listen")
+            tap("Pause"); until("it to stop", 200) { sounding() == 0 }; assertTrue("a tap on Pause pauses", see("Play") != null)
             type("palm"); until("only the one looked for", 200) { see("Palm Wine Sunday") != null && screen().none { it.text?.toString() == "Copper Wire" } }; shot("search")
             step("search"); tap("Palm Wine Sunday"); until("the next song", 200) { screen().count { it.text?.toString() == "Palm Wine Sunday" } == 2 }
             tap("Use it"); until("the parts", 200) { see("Choose the part") != null }
-            until("the song to be read", 200) { screen().firstOrNull { it.text?.toString() == "Strongest part" || it.contentDescription?.toString() == "Strongest part" }?.let { n -> generateSequence(n) { it.parent }.take(3).all { it.isEnabled } } == true }; SystemClock.sleep(1500); shot("part")
+            until("the song to be read", 200) { screen().firstOrNull { it.text?.toString() == "Strongest part" || it.contentDescription?.toString() == "Strongest part" }?.let { n -> generateSequence(n) { it.parent }.take(3).all { it.isEnabled } } == true }; SystemClock.sleep(1500); until("the video beside the song", 200) { lit() }; shot("part")
             step("part"); tap("Strongest part"); until("the loud part", 200) { see("0:20 to") != null || see("0:19 to") != null }; SystemClock.sleep(1500); shot("strong")
             assertEquals("nothing is changed before it is used", null, edit.track)
-            step("strongest"); tap("Use it"); until("it on the video", 200) { edit.track != null && see("Change") != null }; until("the video to be back in the editor", 200) { tools.uiAutomation.takeScreenshot()?.let { b -> val p = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false).getPixel(b.width / 2, b.height / 3); android.graphics.Color.luminance(p) > 0.05f } == true }; shot("added")
+            step("strongest"); tap("Use it"); until("it on the video", 200) { edit.track != null && see("Change") != null }; until("the video to be back in the editor", 200) { lit() }; shot("added")
             val track = edit.track!!; assertEquals("Palm Wine Sunday", track.name); assertTrue("${track.fromMs}", abs(track.fromMs - 20_000) <= 300); assertEquals(45_000L, track.lengthMs)
             tap("Part: "); until("the part again", 200) { see("Choose the part") != null }; tools.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); until("the editor", 200) { see("Choose the part") == null && see("Change") != null }
             assertEquals("going back changes nothing", track, edit.track)

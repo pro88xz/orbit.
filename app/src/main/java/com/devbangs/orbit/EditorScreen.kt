@@ -112,6 +112,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.annotation.OptIn
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -128,6 +129,27 @@ import kotlinx.coroutines.withContext
 private val Faint = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val Line = OrbitBone.copy(alpha = OrbitAlpha.line)
 
+/** Plays from [ms], also after the video was put away with stop() or its decoder gave up. */
+internal fun ExoPlayer.playFrom(ms: Long) { if (playbackState == Player.STATE_IDLE) prepare(); seekTo(ms); play() }
+
+/** Stops a video that plays, and plays one that doesn't. */
+internal fun ExoPlayer.playOrPause() { if (playWhenReady && playbackState != Player.STATE_IDLE) pause() else playFrom(currentPosition) }
+
+/**
+ * Phones have few decoders and take them away, for another app or while a video changes its place on the screen. The
+ * video would stay black from then on, so it is started again. A file that really can't be played is given up on.
+ */
+private class DecoderCare(private val player: ExoPlayer) : Player.Listener {
+    private var tries = 0; private var last = 0L
+    override fun onPlayerError(error: PlaybackException) {
+        if (error.errorCode !in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - last > 5_000) tries = 0
+        last = now
+        if (tries++ < 3) player.prepare()
+    }
+}
+
 /** Plays the part of a video that is kept, over and over unless [loop] is off. Stops when the app is left. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -143,6 +165,7 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = 0f
             playWhenReady = true
+            addListener(DecoderCare(this))
             prepare()
         }
     }
@@ -281,7 +304,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     var adding by remember { mutableStateOf(false) }
     // What was searched for is still there when someone listens to a part and comes back for another song.
     val kept = rememberSaveableStateHolder()
-    fun closeSongs() { songs = false; part = null; kept.removeState("songs"); player.seekTo(edit.startMs); player.play() }
+    fun closeSongs() { songs = false; part = null; kept.removeState("songs"); player.playFrom(edit.startMs) }
     fun useSound(from: Uri, title: String?) {
         if (adding) return
         adding = true
@@ -292,7 +315,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
                     // Under people talking it starts at half. With nothing to compete with, it starts at full.
                     val sound = taken.sound.copy(volume = edit.track?.volume ?: if (edit.voiceVolume > 0f) 0.5f else 1f)
                     // A sound no longer than the video has no part to choose.
-                    if (sound.lengthMs - edit.keptMs(facts?.durationMs ?: 0L) > 500) { part = sound; player.seekTo(edit.startMs); player.play() }
+                    if (sound.lengthMs - edit.keptMs(facts?.durationMs ?: 0L) > 500) { part = sound; player.playFrom(edit.startMs) }
                     else { change(edit.copy(track = sound)); closeSongs() }
                 }
             }
@@ -327,9 +350,10 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         onHold = { holding ->
             if (holding) { playOnAfterwards = player.playWhenReady; player.pause() } else if (playOnAfterwards) player.play()
         },
-        onPlay = { if (player.playWhenReady) player.pause() else player.play() },
-        onAddSound = { player.pause(); songs = true },
-        onChoosePart = { part = edit.track; player.seekTo(edit.startMs); player.play() },
+        onPlay = { player.playOrPause() },
+        // The song list has no place for the video, and a decoder with nowhere to draw fails on some phones.
+        onAddSound = { player.stop(); songs = true },
+        onChoosePart = { part = edit.track; player.playFrom(edit.startMs) },
         onSeek = { player.pause(); player.seekTo(it) },
         onSeekDone = { player.seekTo(edit.startMs); player.play() },
         onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }
@@ -339,11 +363,11 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         PartScreen(
             sound, edit.keptMs(length), playing, { at - edit.startMs },
             { modifier -> EditPreview(player, edit, facts?.aspect ?: (9f / 16f), modifier) },
-            onFrom = { part = sound.copy(fromMs = it); player.seekTo(edit.startMs); player.play() },
-            onPlay = { if (player.playWhenReady) player.pause() else player.play() },
+            onFrom = { part = sound.copy(fromMs = it); player.playFrom(edit.startMs) },
+            onPlay = { player.playOrPause() },
             onUse = { change(edit.copy(track = part)); closeSongs() },
             // Back to the list if that is where it came from.
-            onBack = { part = null; if (songs) player.pause() else { player.seekTo(edit.startMs); player.play() } }
+            onBack = { part = null; if (songs) player.stop() else player.playFrom(edit.startMs) }
         )
     } ?: run { if (songs) kept.SaveableStateProvider("songs") { SongsScreen(adding, { from, title -> useSound(from, title) }, { pickSound.launch("audio/*") }, ::closeSongs) } }
     if (leaving) AlertDialog(
