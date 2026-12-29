@@ -132,4 +132,24 @@ class HomeHeaderTest {
             for (l in OrbitNav.homeFilters) at(line(l)).let { assertTrue("$name: $l", it.right <= app.resources.displayMetrics.widthPixels && it.width > 100 * dp) }
         }
     }
+
+    /** The letters stopped growing and the line they stand on didn't, so with large text half of every name was gone. */
+    @Test
+    fun theBarKeepsItsNamesWithLargeText() {
+        val names = OrbitNav.bottomTabs - "Create"
+        fun lines(): List<Rect> = names.map { name ->
+            val n = rule.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.positionInRoot.y }
+            // As it was laid out, and as much of it as can be seen.
+            assertEquals("$name is whole", n.size.height.toFloat(), n.boundsInRoot.height, 0.6f); assertEquals("$name is whole", n.size.width.toFloat(), n.boundsInRoot.width, 0.6f)
+            n.boundsInRoot
+        }
+        for (size in listOf("w320dp-h568dp-port", "w360dp-h780dp-port", "w673dp-h841dp-port", "w852dp-h393dp-land")) {
+            open(size); val normal = lines()
+            for (scale in listOf(0.85f, 1.15f, 1.3f, 1.5f, 1.8f, 2f)) {
+                open(size, scale); if (size.startsWith("w3")) picture("bar-${size.substringBefore("dp")}-$scale")
+                lines().zip(normal).forEachIndexed { i, (now, was) -> assertEquals("${names[i]} at $scale in $size stands where it always does", was.center.y, now.center.y, 0.6f) }
+                lines().zipWithNext().forEach { (a, b) -> assertTrue("names don't meet at $scale in $size", a.right <= b.left || a.bottom <= b.top + 1) }
+            }
+        }
+    }
 }
