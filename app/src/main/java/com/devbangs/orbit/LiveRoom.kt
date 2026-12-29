@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Which panel is open over the live. Only one at a time. */
-internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Check, Waiting, Next, Leave, Poll, Details, EndLive, Person, Safety, About, Block }
+internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Check, Waiting, Next, Leave, View, Told, Going, Poll, Details, EndLive, Person, Safety, About, Block }
 
 /** What the open person sheet is about: something they said, a question of theirs, or their place on the stage. */
 internal enum class LiveAbout { Comment, Question, Guest }
@@ -79,6 +79,22 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     var unsent: Pair<String, String>? = null
     var mySeat by mutableStateOf<LiveGuestStatus?>(null)
     var seatBusy by mutableStateOf(false)
+    /** Watching your own way. What was chosen is the same in every live; the rest is about this one. */
+    var choices by mutableStateOf(LiveChoices.read(context))
+    var listening by mutableStateOf(!asHost && choices.data == LiveData.SoundOnly)
+    var metered by mutableStateOf(false)
+    /** Orbit is in front, or in its small window. [away] once it has been gone for a while. */
+    var onScreen by mutableStateOf(true)
+    var away by mutableStateOf(false)
+    var follows by mutableStateOf(emptySet<String>())
+    var friends by mutableStateOf(emptySet<String>())
+    var hiddenHere by mutableStateOf(emptySet<String>())
+    /** The four quiet buttons, and when each was pressed. */
+    var reacting by mutableStateOf(false)
+    var pressedAt by mutableStateOf(emptyMap<LiveNudge, Long>())
+    val nudged by derivedStateOf { pressedAt.filterValues { it + LiveWatchLogic.NUDGE_MS > now }.keys }
+    var toldQuiet by mutableStateOf(false)
+    var heardAt by mutableStateOf<String?>(null)
     var stageAbout by mutableStateOf("")
     /** The host's side of the stage: who could be invited (null until the server said), who is being changed right now, and whose invitation was taken back. */
     var invitees by mutableStateOf<List<LiveInvitee>?>(null)
