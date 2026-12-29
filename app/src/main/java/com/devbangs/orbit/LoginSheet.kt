@@ -46,11 +46,17 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         return
     }
     var confirming by remember { mutableStateOf(false) }
+    var googleFailed by remember { mutableStateOf(false) }
+    var showGoogleLog by remember { mutableStateOf(false) }
     if (resetMode || confirming) {
         CodeSteps(email, if (confirming) CodeFor.Confirm else CodeFor.Reset, onSignedIn) { resetMode = false; confirming = false }
         return
     }
-    fun back() { if (mode == null) onClose() else { create = null; message = null; fieldErrors = AuthFieldErrors() } }
+    if (showGoogleLog) {
+        GoogleSignInLogSheet { showGoogleLog = false }
+        return
+    }
+    fun back() { if (mode == null) onClose() else { create = null; message = null; googleFailed = false; fieldErrors = AuthFieldErrors() } }
     BackHandler { back() }
 
     val ready = mode != null && !busy
@@ -59,7 +65,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
         val errors = AuthValidation.validate(mode, email, password, username)
         fieldErrors = errors
         if (errors.any) return
-        busy = true; message = null
+        busy = true; message = null; googleFailed = false
         scope.launch {
             born?.takeIf { mode }?.let { Ages.wait(context, email, it) }
             message = Auth.submit(context, mode, email, password, username)
@@ -73,11 +79,14 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
     }
     fun google() {
         if (busy) return
-        busy = true; message = null
+        busy = true; message = null; googleFailed = false
         scope.launch {
             val result = Auth.google(context)
             busy = false
-            if (result == null) onSignedIn() else message = result.ifEmpty { null }
+            if (result == null) onSignedIn() else {
+                message = result.ifEmpty { null }
+                googleFailed = !result.isNullOrEmpty()
+            }
         }
     }
     LaunchedEffect(mode) {
@@ -103,7 +112,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
             Spacer(Modifier.height(40.dp))
             if (mode == null) {
                 SheetButton("Continue with Google", filled = true, enabled = !busy) { google() }
-                SheetButton("Log in with email", filled = false, enabled = !busy) { create = false; message = null }
+                SheetButton("Log in with email", filled = false, enabled = !busy) { create = false; message = null; googleFailed = false }
             } else {
                 if (mode) {
                     SheetField(username, { v -> username = v.lowercase().filter { it.isLetterOrDigit() || it == '.' || it == '_' }.take(24); fieldErrors = fieldErrors.copy(username = null) }, "Username")
@@ -120,6 +129,7 @@ internal fun LoginSheet(onClose: () -> Unit, onSignedIn: () -> Unit) {
                 }
             }
             message?.let { Text(it, color = c.clay, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
+            if (googleFailed) GoogleSignInDetailsLink { showGoogleLog = true }
             Spacer(Modifier.height(40.dp))
             Text(
                 if (mode == true) "I already have an account" else "Create an account",

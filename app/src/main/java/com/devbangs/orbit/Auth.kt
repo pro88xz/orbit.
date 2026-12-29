@@ -16,6 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -61,22 +62,44 @@ internal object Auth {
 
     /** Shows Google's account sheet, then hands the token to Supabase. Null means signed in; "" means cancelled. */
     suspend fun google(c: Context): String? {
-        if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) return "Google sign-in isn't set up yet."
-        val nonce = UUID.randomUUID().toString()
-        val hashed = MessageDigest.getInstance("SHA-256").digest(nonce.toByteArray()).joinToString("") { "%02x".format(it) }
-        val token = try {
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_CLIENT_ID).setNonce(hashed).build())
-                .build()
-            val credential = CredentialManager.create(c).getCredential(c, request).credential
-            GoogleIdTokenCredential.createFrom(credential.data).idToken
-        } catch (e: GetCredentialCancellationException) {
-            return ""
-        } catch (e: Exception) {
-            android.util.Log.e("OrbitAuth", "Google sign-in failed", e)
-            return "Google sign-in failed (${e.javaClass.simpleName}: ${e.message?.take(120) ?: "no detail"}). Use email instead."
+        val attempt = GoogleSignInLog.begin(c)
+        try {
+            if (BuildConfig.GOOGLE_CLIENT_ID.isBlank()) {
+                attempt.fail("GOOGLE_CLIENT_ID is blank")
+                return "Google sign-in isn't set up yet."
+            }
+            val nonce = UUID.randomUUID().toString()
+            val hashed = MessageDigest.getInstance("SHA-256").digest(nonce.toByteArray()).joinToString("") { "%02x".format(it) }
+            attempt.step("request built: GetSignInWithGoogleOption, hashed nonce length ${hashed.length}")
+            val host = GoogleSignInLog.hostContext(c)
+            attempt.step("Credential Manager host: ${host.javaClass.name} activity=${host is Activity}")
+            val token = try {
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_CLIENT_ID).setNonce(hashed).build())
+                    .build()
+                attempt.step("calling Credential Manager getCredential")
+                val credential = CredentialManager.create(host).getCredential(host, request).credential
+                attempt.step("credential type received: ${credential.type}")
+                GoogleIdTokenCredential.createFrom(credential.data).idToken.also {
+                    attempt.step("token parse: ok, length ${it.length}, ${GoogleSignInLog.idTokenClaims(it)}")
+                }
+            } catch (e: CancellationException) {
+                attempt.fail(e)
+                throw e
+            } catch (e: GetCredentialCancellationException) {
+                attempt.fail(e)
+                // Play SHA-1 mismatches often arrive as a cancel with "Account reauth failed".
+                return if (GoogleSignInLog.isUserCancel(e)) "" else GoogleSignInLog.userMessage(e)
+            } catch (e: Exception) {
+                attempt.fail(e)
+                return GoogleSignInLog.userMessage(e)
+            }
+            val result = post(c, "token?grant_type=id_token", JSONObject().put("provider", "google").put("id_token", token).put("nonce", nonce), attempt)
+            if (result == null) attempt.ok() else attempt.fail(result)
+            return result
+        } finally {
+            attempt.save()
         }
-        return post(c, "token?grant_type=id_token", JSONObject().put("provider", "google").put("id_token", token).put("nonce", nonce))
     }
 
     /** Offers to keep the password in the phone's password manager. Declining is fine. */
@@ -100,10 +123,11 @@ internal object Auth {
         null
     }
 
-    private suspend fun post(c: Context, path: String, body: JSONObject): String? =
+    private suspend fun post(c: Context, path: String, body: JSONObject, attempt: GoogleSignInLog.Attempt? = null): String? =
         withContext(Dispatchers.IO) {
             var conn: HttpURLConnection? = null
             try {
+                attempt?.step("Supabase POST /auth/v1/$path")
                 conn = URL("${BuildConfig.SUPABASE_URL}/auth/v1/$path").openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 10_000
@@ -112,8 +136,12 @@ internal object Auth {
                 conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(body.toString().toByteArray()) }
-                val ok = conn.responseCode in 200..299
-                val json = JSONObject((if (ok) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() })
+                val code = conn.responseCode
+                val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                attempt?.step("Supabase HTTP $code")
+                attempt?.step("Supabase body: ${GoogleSignInLog.redactSecrets(raw)}")
+                val ok = code in 200..299
+                val json = JSONObject(raw.ifBlank { "{}" })
                 if (!ok) return@withContext AuthWords.refusal(json)
                 if (json.optString("access_token").isBlank()) {
                     return@withContext AuthWords.notSignedIn(json)
@@ -150,6 +178,7 @@ internal object Auth {
                 }.apply()
                 null
             } catch (e: Exception) {
+                attempt?.fail(e)
                 "Can't reach Orbit. Check your connection."
             } finally {
                 conn?.disconnect()
@@ -229,8 +258,14 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         return
     }
     var confirming by remember { mutableStateOf(false) }
+    var googleFailed by remember { mutableStateOf(false) }
+    var showGoogleLog by remember { mutableStateOf(false) }
     if (resetMode || confirming) {
         OrbitTheme(true) { CodeSteps(email, if (confirming) CodeFor.Confirm else CodeFor.Reset, { onDone(true) }) { resetMode = false; confirming = false } }
+        return
+    }
+    if (showGoogleLog) {
+        OrbitTheme(true) { GoogleSignInLogSheet { showGoogleLog = false } }
         return
     }
     androidx.activity.compose.BackHandler(mode != null) { create = null; message = null; fieldErrors = AuthFieldErrors() }
@@ -261,11 +296,14 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
     }
     fun google() {
         if (busy) return
-        busy = true; message = null
+        busy = true; message = null; googleFailed = false
         scope.launch {
             val result = Auth.google(context)
             busy = false
-            if (result == null) onDone(true) else message = result.ifEmpty { null }
+            if (result == null) onDone(true) else {
+                message = result.ifEmpty { null }
+                googleFailed = !result.isNullOrEmpty()
+            }
         }
     }
 
@@ -308,7 +346,8 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                     shape = RoundedCornerShape(OrbitRadius.input)
                 ) { Text("Sign up with email", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Bold) }
                 message?.let { Text(it, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
-                TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
+                if (googleFailed) OrbitTheme(true) { GoogleSignInDetailsLink { showGoogleLog = true } }
+                TextButton(onClick = { create = false; message = null; googleFailed = false }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }
                 OrbitTheme(true) { AgreeLine(Modifier.padding(top = 8.dp), TextAlign.Center) }
             } else {
