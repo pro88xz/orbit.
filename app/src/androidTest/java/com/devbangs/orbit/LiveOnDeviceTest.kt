@@ -24,7 +24,7 @@ import java.io.File
 /**
  * Watches a real live on the services running on this computer. It only runs from there:
  *   gradle assembleDebug assembleDebugAndroidTest -Porbit.emulator -Porbit.server=http://10.0.2.2:8900, install both, then
- *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs   (or host.mjs, or stage.mjs)
+ *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs   (or host.mjs, stage.mjs or watch.mjs)
  */
 @RunWith(AndroidJUnit4::class)
 class LiveOnDeviceTest {
@@ -101,14 +101,13 @@ class LiveOnDeviceTest {
     private fun watch(): MainActivity {
         val live = given.getString("live"); assumeTrue("only with the local services", live != null)
         app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("auth_access", given.getString("token")).putString("auth_uid", given.getString("user"))
-            .putString("auth_email", "viewer").putString("auth_refresh", "none").putString("handle", "viewer").commit()
+            .putString("auth_email", "viewer").putString("auth_refresh", "none").putString("handle", "viewer").putBoolean("onboarded", true).putBoolean("has_name", true).commit()
         tools.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close(); tools.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
         val stream = runBlocking { LiveRepository.fetchStream(app, live!!) }; assertNotNull("the live can be read", stream)
-        val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        SystemClock.sleep(8_000)
-        tools.runOnMainSync {
-            activity.setContent { OrbitTheme(true) { LiveRoomScreen(stream!!, listOf(stream), asHost = false, following = emptySet(), onFollow = { _, _ -> }, onOpenProfile = {}, onClose = {}, onNeedSignIn = {}, onReport = {}, onBlock = {}) } }
-        }
+        // The way the launcher opens Orbit, so that opening it again comes back to this one.
+        val activity = tools.startActivitySync(app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        until("the app itself") { see("Home") != null && see("Inbox") != null }
+        tools.runOnMainSync { activity.state!!.liveRoom = stream }
         return activity
     }
 
@@ -158,11 +157,35 @@ class LiveOnDeviceTest {
         tap(see("Mic on")!!); until("the microphone off") { see("Mic off") != null }; tap(see("Camera on")!!); until("the camera off") { see("Camera off") != null }; shot("stage-silent")
         tap(screen().last { it.text?.toString() == "Go on stage" }); until("the stage") { see("Leave stage") != null && see("Unmute") != null && place("viewer") != null && place("ben") != null }; SystemClock.sleep(8_000); shot("stage-on")
         tap(see("Stage")!!); until("who is up here") { see("You're on stage") != null && see("Host") != null }; shot("stage-who"); tap(see("Close")!!); until("the room") { see("Host") == null }
-        tap(see("Leave stage")!!); until("being off it") { see("Leave stage") == null && see("Ask") != null || see("Leave stage") == null && see("Sound") != null }; SystemClock.sleep(3_000); shot("stage-off")
+        tap(see("Leave stage")!!); until("being off it") { see("Leave stage") == null && see("View") != null }; SystemClock.sleep(3_000); shot("stage-off")
         tap(see("Stage")!!); until("asking") { see("Ask to join") != null }; say("My aunt's recipe", "Ask to join")
         until("waiting") { see("You asked to join the stage") != null }; shot("stage-waiting")
         until("being let in") { see("You're next") != null && see("Join now") != null }; shot("stage-next"); tap(see("Not now")!!)
         until("the end") { see("That's the end") != null }
+        tools.runOnMainSync { activity.finish() }
+    }
+
+    /** Watching somebody's way: less data, quiet feedback, sound only behind a locked screen, and Android's small window. The script presses the phone's own buttons. */
+    @Test
+    fun watchesTheirWay() {
+        app.getSharedPreferences("orbit_live", Context.MODE_PRIVATE).edit().clear().commit()
+        val activity = watch()
+        until("the buttons") { see("React") != null && see("View") != null }; SystemClock.sleep(6_000); shot("watch-full")
+        fun view(what: String) {
+            tap(see("View")!!); until("the choices") { see("Watch your way") != null }
+            until(what) { see(what) != null }; see(what)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id); SystemClock.sleep(1_500); shot("watch-view"); tap(see(what)!!)
+        }
+        // Android calls a button that stays down checked.
+        fun down() = screen().any { (it.isChecked || it.isSelected) && all(it).any { t -> t.text?.toString() == "Slower" } }
+        until("the word for less data") { said("lighter now") != null }; view("Light"); SystemClock.sleep(1_000); tap(see("Close")!!); until("the room") { see("Watch your way") == null }; SystemClock.sleep(3_000); shot("watch-light")
+        until("the word for quiet") { said("tell me quietly") != null }; tap(see("React")!!); until("the four") { see("Slower") != null }; tap(see("Slower")!!)
+        until("it to be pressed") { down() }; shot("watch-react")
+        until("the host's answer") { !down() }; shot("watch-heard")
+        until("the word for sound") { said("just listen") != null }; view("Listen"); until("no picture") { see("Show the picture") != null }; SystemClock.sleep(2_000); shot("watch-listen")
+        until("the phone unlocked again") { said("welcome back") != null }; tap(see("Show the picture")!!); until("the picture") { see("Show the picture") == null }; SystemClock.sleep(3_000)
+        view("Small window"); SystemClock.sleep(8_000); shot("watch-small")
+        until("Orbit in full again", 240) { said("in full again") != null }; shot("watch-back")
+        until("the end", 240) { see("That's the end") != null }
         tools.runOnMainSync { activity.finish() }
     }
 }

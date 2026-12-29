@@ -129,6 +129,7 @@ internal object OrbitKeys {
 /** More than one window, a full one, and a small one that floats. */
 internal object Windows {
     private const val ACTION = "com.devbangs.orbit.FLOAT"
+    private const val LIVE_SOUND = 4
 
     fun canFloat(c: Context): Boolean = Build.VERSION.SDK_INT >= 26 && c.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
@@ -157,9 +158,26 @@ internal object Windows {
         )).build()
     }
 
+    /** A live can't be paused or skipped, only silenced. */
+    @RequiresApi(26)
+    private fun look(activity: Activity, live: LiveFloat): PictureInPictureParams {
+        val name = if (live.sound) "Turn sound off" else "Turn sound on"
+        val button = RemoteAction(
+            Icon.createWithResource(activity, if (live.sound) R.drawable.ic_float_sound else R.drawable.ic_float_silent), name, name,
+            PendingIntent.getBroadcast(activity, LIVE_SOUND, Intent(ACTION).setPackage(activity.packageName).putExtra("do", LIVE_SOUND), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+        return PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).setActions(listOf(button)).also { if (Build.VERSION.SDK_INT >= 31) it.setAutoEnterEnabled(live.auto) }.build()
+    }
+
+    fun floatLive(activity: Activity, live: LiveFloat) {
+        if (Build.VERSION.SDK_INT >= 26 && canFloat(activity)) runCatching { activity.enterPictureInPictureMode(look(activity, live)) }
+    }
+
     fun float(activity: Activity, playing: Boolean) {
         if (Build.VERSION.SDK_INT >= 26 && canFloat(activity)) runCatching { activity.enterPictureInPictureMode(look(activity, playing)) }
     }
+
+    private var autoSet = false
 
     /** Keeps the small window's buttons working and showing the truth, for as long as there is one. */
     @Composable
@@ -170,14 +188,26 @@ internal object Windows {
             activity.addOnPictureInPictureModeChangedListener(changed)
             val buttons = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
-                    when (i.getIntExtra("do", 0)) { 1 -> state.controls?.move(-1); 2 -> state.controls?.toggle(); 3 -> state.controls?.move(1) }
+                    when (i.getIntExtra("do", 0)) { 1 -> state.controls?.move(-1); 2 -> state.controls?.toggle(); 3 -> state.controls?.move(1); LIVE_SOUND -> state.liveFloat?.onSound?.invoke() }
                 }
             }
             ContextCompat.registerReceiver(activity, buttons, IntentFilter(ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
             onDispose { activity.removeOnPictureInPictureModeChangedListener(changed); activity.unregisterReceiver(buttons) }
         }
         val playing = state.controls?.playing == true
-        LaunchedEffect(state.floating, playing) { if (state.floating && Build.VERSION.SDK_INT >= 26) runCatching { activity.setPictureInPictureParams(look(activity, playing)) } }
+        val live = state.liveFloat
+        LaunchedEffect(state.floating, playing, live) {
+            if (Build.VERSION.SDK_INT < 26 || !canFloat(activity)) return@LaunchedEffect
+            // Set again when a live is over, or leaving Orbit from anywhere would still open the small window.
+            if (state.floating || live != null || autoSet) runCatching { activity.setPictureInPictureParams(if (live != null) look(activity, live) else look(activity, playing)) }
+            autoSet = live?.auto == true
+        }
+        // Before Android 12 nobody opens it by themselves when somebody leaves.
+        if (Build.VERSION.SDK_INT in 26..30) DisposableEffect(activity) {
+            val left = Runnable { state.liveFloat?.takeIf { it.auto }?.let { floatLive(activity, it) } }
+            activity.addOnUserLeaveHintListener(left)
+            onDispose { activity.removeOnUserLeaveHintListener(left) }
+        }
     }
 }
 

@@ -79,7 +79,10 @@ data class LiveStream(
     val cover: String = "",
     /** A line people read once, when they come in. */
     val rules: String = "",
-    val layout: LiveLayout = LiveLayout.Spotlight
+    val layout: LiveLayout = LiveLayout.Spotlight,
+    /** What the host last said they heard of the quiet feedback, and when. */
+    val heard: LiveNudge? = null,
+    val heardAt: String = ""
 ) {
     val live: Boolean get() = status == "live"
 }
@@ -256,7 +259,9 @@ internal object LiveLogic {
         asksOpen = if (o.isNull("asks_open")) null else o.optBoolean("asks_open"),
         cover = o.optString("cover").takeIf { it != "null" }.orEmpty(),
         rules = o.optString("rules").takeIf { it != "null" }.orEmpty(),
-        layout = LiveLayout.parse(o.optString("layout"))
+        layout = LiveLayout.parse(o.optString("layout")),
+        heard = LiveNudge.parse(o.optString("heard")),
+        heardAt = o.optString("heard_at").takeIf { it != "null" }.orEmpty()
     )
 
     fun parseMessage(o: JSONObject) = LiveMessage(

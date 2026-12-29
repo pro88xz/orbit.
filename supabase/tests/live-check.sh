@@ -70,6 +70,11 @@ is "$(rpc "$TB" live_go_on "{\"p_stream\":\"$room\"}" | jq -r .)" approved "thei
 rest "$TB" "live_guests?stream_id=eq.$room&user_id=eq.$IB" -X PATCH -d '{"status":"left"}'
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.room.guests | length')" 0 "and they can step off again"
 rpc "$TA" set_follow "{\"p_followed\":\"$B\",\"p_on\":false}" >/dev/null
+# Quiet feedback: the host learns that somebody asked, and not who or how few.
+rpc "$TB" live_nudge "{\"p_stream\":\"$room\",\"p_what\":\"slower\"}" >/dev/null
+is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -c .nudges)" '{"slower":0}' "somebody asked the host to go slower"
+rpc "$TA" live_heard "{\"p_stream\":\"$room\",\"p_what\":\"slower\"}" >/dev/null
+is "$(rpc "$TB" live_sync "{\"p_stream\":\"$room\"}" | jq -r .room.stream.heard)" slower "and is told that the host heard"
 rpc "$TA" live_mute "{\"p_stream\":\"$room\",\"p_user\":\"$IB\",\"p_minutes\":5}" >/dev/null
 is "$(curl -s -X POST "$SUPABASE_URL/rest/v1/rpc/live_say" "${PUB[@]}" -H "Authorization: Bearer $TB" -H "Content-Type: application/json" -d "{\"p_stream\":\"$room\",\"p_id\":\"$(cat /proc/sys/kernel/random/uuid)\",\"p_body\":\"hello\"}" | jq -r .message)" "You can't comment for 5 minutes." "someone muted can't comment"
 is "$(rpc "$TA" live_sync "{\"p_stream\":\"$room\"}" | jq -r '.desk.log[0].what')" mute "and it is written down"

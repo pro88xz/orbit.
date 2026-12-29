@@ -20,6 +20,7 @@ import io.livekit.android.room.track.DataPublishReliability
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.RemoteVideoTrack
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import io.livekit.android.room.track.video.CameraCapturerUtils
 import kotlinx.coroutines.channels.BufferOverflow
@@ -245,6 +246,21 @@ internal class LiveEngine(context: Context) {
 
     private var checking: Pair<Boolean, Boolean>? = null
 
+    /** The longest side of a picture to ask for. Null for as large as it is drawn. */
+    private val _cap = MutableStateFlow<Int?>(null)
+    val cap: StateFlow<Int?> = _cap
+    fun limit(to: Int?) { _cap.value = to }
+
+    /** Somebody listens with the phone locked, and [LiveService] is what lets the sound go on. A new connection leaves it be. */
+    var soundOnly = false
+
+    /** Silent because nobody is there to hear it. Apart from [setListening], which is somebody's own choice and stays. */
+    private var hushed = false
+    fun hush(on: Boolean) {
+        hushed = on
+        ears.values.forEach { it.apply() }
+    }
+
     // Joining and leaving
 
     /**
@@ -319,7 +335,7 @@ internal class LiveEngine(context: Context) {
                 return null
             }
             _state.update { it.copy(keysConfigured = true) }
-            if (publishing) useCameraX() else LiveService.stop(appContext)
+            if (publishing) useCameraX() else if (!soundOnly) LiveService.stop(appContext)
             created = createRoom()
             room = created
             listen(created)
@@ -404,7 +420,8 @@ internal class LiveEngine(context: Context) {
         stopMicMeter()
         LiveService.stop(appContext)
         previewCamera = null
-        _state.value = LiveEngineState()
+        // Whoever turned the sound off wants it off when they come back, too.
+        _state.value = LiveEngineState(listening = _state.value.listening)
     }
 
     private fun closeRoom() {
@@ -660,7 +677,7 @@ internal class LiveEngine(context: Context) {
         }
 
         fun apply() {
-            val volume = if (_state.value.listening) wanted else 0f
+            val volume = if (_state.value.listening && !hushed) wanted else 0f
             if (volume == applied) return
             applied = volume
             runCatching { track.setVolume(volume.toDouble()) }
@@ -991,6 +1008,8 @@ internal fun LiveKitVideo(
         Box(modifier.background(OrbitVoid))
         return
     }
+    val cap by engine.cap.collectAsState()
+    val sight = remember(room, track) { arrayOfNulls<LiveSight>(1) }
     // A renderer belongs to one track. A new track, as after a reconnect, needs a new one or the picture freezes.
     key(room, track) {
         AndroidView(
@@ -1002,11 +1021,12 @@ internal fun LiveKitVideo(
                         setScalingType(
                             if (fit) RendererCommon.ScalingType.SCALE_ASPECT_FIT else RendererCommon.ScalingType.SCALE_ASPECT_FILL
                         )
-                        track.addRenderer(this)
+                        // A shared screen is never made smaller: what is written on it has to stay readable.
+                        if (track is RemoteVideoTrack) LiveSight(this, cap.takeIf { !fit }).let { sight[0] = it; track.addRenderer(this, it) } else track.addRenderer(this)
                     }
                 }
             },
-            update = { view -> runCatching { view.setMirror(mirror) } },
+            update = { view -> runCatching { view.setMirror(mirror) }; if (!fit) sight[0]?.limit(cap) },
             onRelease = { view ->
                 runCatching { track.removeRenderer(view) }
                 runCatching { view.release() }

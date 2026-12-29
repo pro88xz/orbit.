@@ -26,7 +26,7 @@ export class Phone {
     this.asked++;
     const r = await this.rpc("live_sync", { p_stream: this.live, p_seq: this.seq, p_rev: this.unsaid.length ? null : this.rev, ...more });
     if (!r.ok) return (this.refused = r.data.message, r);
-    const d = r.data; this.me = d.me; this.every = d.every;
+    const d = r.data; this.me = d.me; this.every = d.every; this.last = d; if (d.nudges) this.nudges = d.nudges;
     if (d.me.banned) return r;
     if (d.key) this.key = d.key;
     if (d.reset) this.chat.clear();

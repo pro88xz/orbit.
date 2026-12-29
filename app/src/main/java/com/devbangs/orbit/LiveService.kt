@@ -15,6 +15,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
@@ -26,8 +28,11 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) { stopped.tryEmit(Unit); stopSelf(); return START_NOT_STICKY }
+        val host = intent?.getStringExtra("listen")
         val started = runCatching {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this, "You're live on Orbit"), types(this))
+            if (host != null) ServiceCompat.startForeground(this, NOTIFICATION_ID, listening(this, host, intent.getStringExtra("title").orEmpty()), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+            else ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this, "You're live on Orbit"), types(this))
         }.isSuccess
         if (!started) stopSelf()
         return START_NOT_STICKY
@@ -64,11 +69,29 @@ class LiveService : Service() {
             runCatching { ContextCompat.startForegroundService(c, Intent(c, LiveService::class.java)) }
         }
 
+        /** Somebody only listens. The sound of a live goes on with the phone locked, and a notice says so. */
+        fun listen(c: Context, host: String, title: String) {
+            runCatching { ContextCompat.startForegroundService(c, Intent(c, LiveService::class.java).putExtra("listen", host).putExtra("title", title)) }
+        }
+
+        private const val STOP = "com.devbangs.orbit.STOP_LISTENING"
+        private val stopped = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        /** Stop, pressed on that notice. */
+        val stops: SharedFlow<Unit> = stopped
+
+        private fun listening(c: Context, host: String, title: String): Notification {
+            val stop = PendingIntent.getService(c, 1, Intent(c, LiveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            return builder(c, "Listening to $host").setContentText(title.ifBlank { "Live on Orbit" }).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .addAction(R.drawable.ic_float_pause, "Stop", stop).build()
+        }
+
         fun stop(c: Context) {
             runCatching { c.stopService(Intent(c, LiveService::class.java)) }
         }
 
-        fun notification(c: Context, title: String): Notification {
+        fun notification(c: Context, title: String): Notification = builder(c, title).setContentText("Tap to go back to your live.").setCategory(NotificationCompat.CATEGORY_CALL).build()
+
+        private fun builder(c: Context, title: String): NotificationCompat.Builder {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 c.getSystemService(NotificationManager::class.java)
                     .createNotificationChannel(NotificationChannel(CHANNEL, "Live", NotificationManager.IMPORTANCE_LOW))
@@ -79,12 +102,9 @@ class LiveService : Service() {
             return NotificationCompat.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_orbit)
                 .setContentTitle(title)
-                .setContentText("Tap to go back to your live.")
                 .setContentIntent(open)
                 .setOngoing(true)
-                .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .build()
         }
     }
 }
