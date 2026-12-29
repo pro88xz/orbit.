@@ -97,7 +97,9 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Gravity: Discover learns from watching, comments, shares and saves, and can be switched off or made to forget
 - [x] Topics from hashtags, also for older videos
 - [x] Discover mixes topics, gives new creators a turn, and loads more as you scroll
-- [ ] How your video did, with a plain reason when it slowed down
+- [x] Reach: every video earns how far it travels, in steps
+- [x] Discover has no end
+- [x] How your video did, with a plain reason when it slowed down
 - [ ] Topics in search
 
 ## Stage 5: Reach and comfort
