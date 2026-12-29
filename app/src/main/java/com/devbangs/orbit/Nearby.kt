@@ -379,7 +379,7 @@ internal fun NearbyGate(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Ph.PlanetBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
+        Icon(Ph.MapPinBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
         when {
             !signedIn -> {

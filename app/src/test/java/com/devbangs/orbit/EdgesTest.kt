@@ -86,7 +86,8 @@ class EdgesTest {
 
     private fun nodes(what: SemanticsMatcher) = rule.onAllNodes(what, useUnmergedTree = true).fetchSemanticsNodes().filter { it.boundsInRoot.width > 0 && it.boundsInRoot.height > 0 }
     private fun SemanticsNode.says() = (config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() ?: "something").take(40)
-    private fun SemanticsNode.scrolls(): Boolean = generateSequence(this) { it.parent }.any { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+    /** Somebody can bring it clear by scrolling. Videos that are swiped through one by one never are: the words on one stay where they are. */
+    private fun SemanticsNode.scrolls(): Boolean = generateSequence(this) { it.parent }.any { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.PageDown) == null && it.config.getOrNull(SemanticsActions.PageUp) == null }
     private val words = SemanticsMatcher("words or a button") { it.config.getOrNull(SemanticsProperties.Text) != null || it.config.getOrNull(SemanticsActions.OnClick) != null && it.config.getOrNull(SemanticsProperties.ContentDescription) != null }
 
     private val chat = SemanticsMatcher("the field of a chat") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("Message kofi") } == true }
