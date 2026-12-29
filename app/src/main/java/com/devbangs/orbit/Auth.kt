@@ -73,7 +73,8 @@ internal object Auth {
         } catch (e: GetCredentialCancellationException) {
             return ""
         } catch (e: Exception) {
-            return "Google sign-in didn't work on this phone. Use email instead."
+            android.util.Log.e("OrbitAuth", "Google sign-in failed", e)
+            return "Google sign-in failed (${e.javaClass.simpleName}: ${e.message?.take(120) ?: "no detail"}). Use email instead."
         }
         return post(c, "token?grant_type=id_token", JSONObject().put("provider", "google").put("id_token", token).put("nonce", nonce))
     }
