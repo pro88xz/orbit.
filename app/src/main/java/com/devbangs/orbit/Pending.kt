@@ -24,8 +24,8 @@ internal object FeedOrder {
     fun merge(shown: List<FeedPost>, fresh: List<FeedPost>, onScreen: String?): List<FeedPost> {
         val at = if (onScreen == null) -1 else shown.indexOfFirst { it.key == onScreen }
         if (at < 0) return fresh
-        // The reason stays the one it was shown with.
-        val seen = shown.take(at + 1).map { old -> fresh.firstOrNull { it.same(old) }?.copy(reason = old.reason) ?: old }
+        // The reason stays the one it was shown with, and a promoted one stays marked.
+        val seen = shown.take(at + 1).map { old -> fresh.firstOrNull { it.same(old) }?.cameLike(old) ?: old }
         return seen + fresh.filter { new -> seen.none { it.same(new) } }
     }
 

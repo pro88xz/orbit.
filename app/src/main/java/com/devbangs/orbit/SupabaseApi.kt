@@ -413,6 +413,11 @@ object SupabaseApi {
         parseDiscover(text).also { keepDiscover(context, text, first = seen.isEmpty()) }
     }
 
+    /** Your launches as they were last time when there is no connection. Null when nothing is known. */
+    internal suspend fun myLaunches(context: Context): List<Launch>? = withContext(Dispatchers.IO) {
+        TrustApi.rows(shownRpc(context, "my_launches", JSONObject()), Launch::from)
+    }
+
     /** What the account chose for Discover, with the answer's code. */
     internal suspend fun myDiscover(context: Context): Pair<Int, DiscoverReply?> = withContext(Dispatchers.IO) {
         choicesIn(rpc(context, "my_discover", JSONObject()))

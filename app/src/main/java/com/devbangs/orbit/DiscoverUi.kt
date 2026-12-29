@@ -67,9 +67,14 @@ internal fun WhyLine(post: FeedPost, modifier: Modifier = Modifier, onClick: () 
         modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Change what Discover shows", role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        OverVideoIcon(reasonIcon(post.reason), OrbitBone, Modifier.size(14.dp))
+        OverVideoIcon(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), OrbitBone, Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(Why.words(post), color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Where there is no room for who promoted it, that it was promoted is still said whole.
+        var cramped by remember(post.key) { mutableStateOf(false) }
+        Text(
+            if (cramped) Why.PROMOTED else Why.words(post), color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (post.launchId != null && !cramped && it.hasVisualOverflow && it.getLineEnd(0, visibleEnd = true) <= Why.PROMOTED.length + 3) cramped = true }
+        )
     }
 }
 
@@ -89,6 +94,12 @@ internal fun DiscoverMore(state: OrbitState) {
         if (!Discover.pulled) return@LaunchedEffect
         delay(1_500)
         Gravity.introduce(context) { state.discover.tuning = true }
+    }
+    // Looked for again every few videos, and when a fresh list has taken the place of the one it was in. On a slow
+    // connection that comes long after the first videos. The server says how many there may be.
+    LaunchedEffect(Unit) {
+        snapshotFlow { LaunchMix.moment(state.posts, state.posts.indexOfFirst { it.key == state.discover.at }.coerceAtLeast(0), state.discover.turn) }
+            .collectLatest { if (it.wants) { delay(1_000); Launches.bring(context, state) } }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { Discover.wantsMore(state) to state.discover.turn }.collectLatest { (wants, _) ->
@@ -145,7 +156,8 @@ internal fun WhySheet(
 ) = LiveSheet("Why you're seeing this", onClose) {
     val topic = Topic.of(post.topic)
     val level = choices.level(topic)
-    Fact(reasonIcon(post.reason), Why.words(post))
+    Fact(if (post.launchId != null) Ph.TargetBold else reasonIcon(post.reason), Why.words(post))
+    if (post.launchId != null) Fact(Ph.ShieldCheckBold, "Somebody at Orbit looked at it first. About one in ten videos at most is promoted")
     if (topic != null) Fact(Ph.SquaresFourBold, if (level == Level.Normal && choices.gravity) "Gravity decides how much ${topic.label} you see" else "${topic.label} is set to ${level.name}")
     else Fact(Ph.SquaresFourBold, if (mine) "You haven't given it a topic" else "Its maker hasn't given it a topic")
     if (post.aiMade) Fact(Ph.RobotBold, "Its maker marked it as AI-made")

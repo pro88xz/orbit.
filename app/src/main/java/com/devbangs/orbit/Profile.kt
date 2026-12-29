@@ -167,6 +167,7 @@ internal fun ProfileScreen(state: OrbitState) {
         val orbitResult = runCatching { SupabaseApi.fetchYourOrbit(context) }
         orbitResult.getOrNull()?.let { state.yourOrbitPosts = it }
         orbitFailed = orbitResult.isFailure
+        if (!Ages.limited) launch { Launches.refresh(context) }
         state.yourOrbitReady = true
         likedRemote = runCatching { SupabaseApi.fetchLikedPosts(context) }.getOrDefault(likedRemote)
         savedRemote = runCatching { SupabaseApi.fetchSavedPosts(context) }.getOrDefault(savedRemote)
@@ -299,7 +300,7 @@ internal fun ProfileScreen(state: OrbitState) {
         verticalArrangement = Arrangement.spacedBy(OrbitFrame.gridGap)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
-            Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
                 val disc = if (cover.isBlank()) DiscStyle.Bare else DiscStyle.OverVideo
                 ProfileHead(
                     handle, name, avatar, cover, aboutMe, link, mine, pins,
@@ -325,6 +326,7 @@ internal fun ProfileScreen(state: OrbitState) {
                         )
                     }
                 )
+                if (signedIn && !Ages.limited) PromoteCard(mine) { launch -> if (launch == null) state.promote(PromoteAt.Deck) else state.promote(PromoteAt.Deck, PromoteAt.Results(launch.id)) }
                 ProfileTabs(tab) { tab = it }
             }
         }
@@ -584,8 +586,9 @@ private val thumbCache = object : android.util.LruCache<String, Bitmap>((Runtime
 }
 private val thumbGate = Semaphore(3)
 
+/** The picture of a video, shared by everything on screen that shows it. */
 @Composable
-internal fun VideoThumb(url: String, modifier: Modifier = Modifier, coverMs: Int? = null) {
+internal fun rememberThumb(url: String, coverMs: Int? = null): Bitmap? {
     val context = LocalContext.current
     val key = VideoThumbs.key(url, coverMs)
     val frame by produceState<Bitmap?>(thumbCache.get(key), key) {
@@ -595,7 +598,12 @@ internal fun VideoThumb(url: String, modifier: Modifier = Modifier, coverMs: Int
             }?.also { thumbCache.put(key, it) }
         }
     }
-    frame?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
+    return frame
+}
+
+@Composable
+internal fun VideoThumb(url: String, modifier: Modifier = Modifier, coverMs: Int? = null) {
+    rememberThumb(url, coverMs)?.let { Image(it.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High) }
 }
 
 @Composable

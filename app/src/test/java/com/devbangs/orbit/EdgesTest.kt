@@ -151,6 +151,9 @@ class EdgesTest {
         open(shell { followingListOpen = true }); look("following")
         open(shell { searchOpen = true }); look("search"); type("search")
         open(shell { tab = 3; editingProfile = true }); look("edit profile"); type("edit profile")
+        Launches.show(listOf(Launch("l", LaunchState.Run, LaunchGoal.Views, null, 3, 2, Sample.posts[1], people = 9, byDay = listOf(5, 4), ownByDay = listOf(1, 2)), Launch("m", LaunchState.Done, LaunchGoal.Views, null, 3, 3, Sample.posts[2], people = 4, byDay = listOf(3, 1, 0))))
+        for ((n, at) in listOf("deck" to PromoteAt.Deck, "past" to PromoteAt.Past, "results" to PromoteAt.Results("l"), "sent" to PromoteAt.Sent("l"), "look" to PromoteAt.Look(Sample.posts[0]))) { open(shell { promoting = listOf(at) }); step(12); look("promote $n") }
+        Launches.show(null)
         open(shell { tab = 2; pendingChatHandle = "kofi.films" }); run { var n = 0; while (nodes(chat).isEmpty() && n++ < 60) { step(2); Thread.sleep(30) } }; bars(typing = false); look("chat"); if (nodes(chat).isEmpty()) wrong += "chat: it never opened"; type("chat")
         settle()
     }

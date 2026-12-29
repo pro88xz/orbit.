@@ -57,6 +57,10 @@ internal object OrbitText {
     val meta = role(12, 16, FontWeight.Medium)
     /** Counts inside badges and on tiles only. */
     val micro = role(11, 16, FontWeight.SemiBold)
+    /** The one number a launch is about. One on a screen, and only there. */
+    val reach = role(80, 80, FontWeight.Bold, -4f)
+    /** The number on a poster in Promote. */
+    val poster = role(56, 56, FontWeight.Bold, -2.5f)
     /** The countdown before a recording or a live. */
     val countdown = role(96, 100, FontWeight.Bold, -2f)
 }
@@ -157,6 +161,26 @@ internal object OrbitFrame {
     val gridGap = 4.dp
     /** A video in a grid. The lead video of a block is two of these each way. */
     const val tile = 4f / 5f
+}
+
+/**
+ * The map in Promote. The video is in the middle and each dot is one person. Distances are in halves of the video: the
+ * nearer band is the maker's country and the outer one everywhere else.
+ */
+internal object OrbitMap {
+    /** How far the ring is out when only the country is reached, everywhere, and when the country isn't known. */
+    const val COUNTRY = 3.2f
+    const val EVERYWHERE = 6f
+    const val ALONE = 4.4f
+    /** Past this many, a dot stands for more than one person and the page says how many. */
+    const val DOTS = 300
+    val least = 200.dp
+    val most = 380.dp
+    /** One person when there are few. Two fifths of it in a full crowd. */
+    val dot = 9.dp
+    /** The satellite you pull, and the part of it that takes the finger. */
+    val pull = 24.dp
+    val card = 132.dp
 }
 
 /** The top of a profile: a photo, its print, and the videos that go round it. */

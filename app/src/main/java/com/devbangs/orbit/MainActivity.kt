@@ -224,7 +224,10 @@ data class FeedPost(
     /** Why Discover picked it. See [Why]. */
     val reason: String? = null,
     /** When it was posted, as the server writes it. */
-    val createdAt: String = ""
+    val createdAt: String = "",
+    /** Somebody promoted this one, and it came here because of that. Always marked. See [Launches]. */
+    val launchId: String? = null,
+    val launchGoal: LaunchGoal = LaunchGoal.Views,
 ) {
     /** Stable identity of one post, so a creator with several posts keeps separate like/save state. */
     val key: String get() = videoUrl ?: "$handle|$title"
@@ -436,6 +439,9 @@ class OrbitState {
         postTopic = null
         postAiMade = false
     }
+    /** Where someone is in Promote and how they got there, the last one on top. Empty when it is closed. */
+    internal var promoting by mutableStateOf<List<PromoteAt>>(emptyList())
+    internal var launchPlan by mutableStateOf(LaunchPlan())
     /** Handle of another person's public profile, or null when that screen is closed. */
     var publicProfileHandle by mutableStateOf<String?>(null)
     var profilePlayerPosts by mutableStateOf<List<FeedPost>>(emptyList())
@@ -465,7 +471,7 @@ class OrbitState {
     /** Closes whatever covers the tabs. */
     fun clearTheWay() {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
-        publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null
+        publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null; promoting = emptyList()
         liveRoom = null
         discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.forgetting = false
         dropPicked(); draftsOpen = false; createOpen = false
@@ -473,7 +479,7 @@ class OrbitState {
 
     /** Puts the server's new version of a post everywhere this one is shown. */
     fun replacePost(post: FeedPost) {
-        mapPosts { if (it.id == post.id) post.copy(reason = it.reason) else it }
+        mapPosts { if (it.id == post.id) post.cameLike(it) else it }
         profilePlayerPosts = profilePlayerPosts.map { if (it.id == post.id) post else it }
     }
 
@@ -855,6 +861,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
         Route.Settings -> SettingsScreen(state)
         Route.Create -> CreateFlow(state)
         Route.Following -> FollowingListScreen(state)
+        Route.Promote -> PromoteScreen(state)
         is Route.Tab -> when (route.index) {
             0 -> HomeScreen(state)
             1 -> if (signedIn) FriendsScreen(state) else SignedOutScreen("Friends", "Connect with friends to view their posts", Ph.UsersBold) { state.authOpen = true }
@@ -1045,6 +1052,7 @@ internal fun FeedPager(state: OrbitState, posts: List<FeedPost>, modifier: Modif
             SupabaseApi.recordView(context, url, sessionKey)?.let { state.setViews(url, it) }
         }
     }
+    if (discover) LaunchMeter({ shown.getOrNull(pagerState.settledPage)?.launchId }, { state.player }) { Launches.tell(context, state, it, "seen") }
     GravityMeter({ shown.getOrNull(pagerState.settledPage).takeIf { pagerState.currentPage == pagerState.settledPage } }, { state.player })
     var menuFor by remember { mutableStateOf<FeedPost?>(null) }
     menuFor?.let { post ->
@@ -1185,10 +1193,11 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                 if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
                 if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
                 if (discover && Why.worthSaying(p)) WhyLine(p, Modifier.closeSet(OrbitText.label.lineHeight)) { state.discover.whyFor = p }
-                Box(Modifier.padding(top = OrbitSpace.xxs).closeSet(OrbitText.name.lineHeight).heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openProfile(p.handle, deviceHandle(context)) }, contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.padding(top = OrbitSpace.xxs).closeSet(OrbitText.name.lineHeight).heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openMaker(context, p) }, contentAlignment = Alignment.CenterStart) {
                     Text(p.handle, color = White, style = OrbitText.name.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (p.description.isNotBlank()) Box(Modifier.padding(top = OrbitSpace.xxs)) { FeedCaption(state, p) }
+                if (discover && p.launchId != null) LaunchAsk(state, p)
             }
             if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
             if (p.status != "published") {
@@ -1309,7 +1318,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // While they are live the photo leads there, and following them is one step away on their profile.
         if (live != null) LivePhoto(post.handle, Modifier.padding(bottom = OrbitSpace.xs)) { state.watchLive(live) }
         else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
-            OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openProfile(post.handle, deviceHandle(context)) }
+            OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openMaker(context, post) }
             if (!mine) Box(
                 Modifier.align(Alignment.BottomCenter).size(44.dp).noRippleClickable(
                     onClickLabel = if (following) "Unfollow ${post.handle}" else "Follow ${post.handle}"

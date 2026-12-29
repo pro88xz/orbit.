@@ -41,6 +41,10 @@ No nudity, no sexual acts and no selling of either. Never share intimate picture
 
 Orbit is for original videos. Don't upload someone else's work, or a copy that carries another app's mark. If you use a part of something with permission, say whose it is.
 
+## Promoted videos
+
+Sending a video further with Promote is free, for people 18 and over. Every rule here holds for it, and a reviewer looks at it first. If the answer is no, you are told why. It isn't a penalty, and your video stays where it is.
+
 ## Made with AI
 
 If AI made a person, a voice or a scene that people could take for real, say so in the caption. Never use it to make someone appear to say or do something they didn't.
