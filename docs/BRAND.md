@@ -19,7 +19,7 @@ Six colours. There is no seventh. One page borrows: Promote takes the colour of 
 
 ### When Signal is allowed
 
-- Publish, record, Go LIVE, and the main sign-in or follow button on a screen. In the feed that is the plus under a photo, until you follow them
+- Publish, record, Go LIVE, and the main sign-in or follow button on a screen. In the feed and in a live that is the plus by the photo, until you follow them
 - The LIVE badge, and the ring around someone who is speaking
 - Progress: seek bar, upload, loader, a live goal
 - A saved bookmark, a spark, and a small dot that says something is waiting
@@ -84,7 +84,7 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 - **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
 - **App icon**: the wordmark on Void, 80% as wide and 37% as tall as the part a phone shows. Don't shrink it. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use one drawing, made by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
-- **The machine**: Create, Follow and the shutter are that ring at 1, 1.5 and 2 times the size. See the blueprint.
+- **The machine**: Create and, while you film, the shutter are that ring at 1 and 2 times the size. See the blueprint.
 - **Orbit print and orbit**: what a profile is made of. See the blueprint.
 - **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.
 - **Home filters**: Your Orbit, Nearby, Discover. Also frozen. Home shows the one you are in as a word with an arrow, and the rest are in its menu. No wordmark, no icon beside the word and no three dots there.

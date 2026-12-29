@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The shutter. It is the Create button at twice the size, so pressing Create and then filming feels like one part
- * growing. The satellite waits at its place on the ring, and while you film it travels round and leaves the ring lit
- * behind it: once around is the whole length. A photo has no length, so its ring is Bone and has no satellite.
+ * growing. It waits with a plain Bone ring, for a video as for a photo. Filming brings the satellite out: it travels
+ * round and leaves the ring lit behind it, and once around is the whole length. A photo has no length, so none comes.
  */
 @Composable
 internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean = false, progress: Float, onClick: () -> Unit) {
@@ -56,13 +56,13 @@ internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean =
             drawCircle(OrbitVoid.copy(alpha = OrbitAlpha.off), radius + stroke)
             val at = OrbitNav.CREATE_SATELLITE_DEG
             val turn = 360f * progress.coerceIn(0f, 1f)
-            if (isPhoto) drawCircle(OrbitBone, radius, style = Stroke(stroke))
+            if (isPhoto || !session) drawCircle(OrbitBone, radius, style = Stroke(stroke))
             else {
-                drawCircle(if (session) OrbitBone.copy(alpha = OrbitAlpha.edge) else OrbitSignal, radius, style = Stroke(stroke))
-                if (session && turn > 0f) drawArc(
+                drawCircle(OrbitBone.copy(alpha = OrbitAlpha.edge), radius, style = Stroke(stroke))
+                if (turn > 0f) drawArc(
                     OrbitSignal, at, turn, false, Offset(center.x - radius, center.y - radius), Size(radius * 2, radius * 2), style = Stroke(stroke * 1.5f, cap = StrokeCap.Round)
                 )
-                val (x, y) = orbitCreateSatelliteOffset(radius, at + if (session) turn else 0f)
+                val (x, y) = orbitCreateSatelliteOffset(radius, at + turn)
                 val satellite = Offset(center.x + x, center.y + y)
                 drawCircle(OrbitVoid, OrbitShutter.halo.dp.toPx(), satellite)
                 drawCircle(OrbitSignal, OrbitShutter.satellite.dp.toPx(), satellite)

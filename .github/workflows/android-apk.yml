@@ -83,7 +83,8 @@ jobs:
         run: |
           set +e
           # Shown at the end of Settings, so people can tell which build they have.
-          gradle :app:assembleRelease --stacktrace -Porbit.build="build ${{ github.run_number }}, $(date -u +'%-d %B %Y')" 2>&1 | tee build.log
+          # The APK is for downloading. The bundle (AAB) is the same app for Google Play.
+          gradle :app:assembleRelease :app:bundleRelease --stacktrace -Porbit.number=${{ github.run_number }} -Porbit.build="build ${{ github.run_number }}, $(date -u +'%-d %B %Y')" 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ $rc -ne 0 ]; then
             msg=$(grep -E '^e: |What went wrong|error:|Could not' -A2 build.log | head -14 | cut -c1-260 | sed 's/%/%25/g' | paste -sd'~' -)
@@ -100,6 +101,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload the signed bundle for Google Play
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-play-aab
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Keep the map that makes crash reports readable
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
@@ -109,13 +119,15 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # Started by hand on another branch, it must not replace the app people download.
       - name: Publish APK to release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/*.apk orbit-release.apk
-          gh release upload v0.1.0-debug orbit-release.apk --clobber
+          cp app/build/outputs/bundle/release/*.aab orbit-play.aab
+          gh release upload v0.1.0-debug orbit-release.apk orbit-play.aab --clobber
 
       - name: Publish PR preview APK
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

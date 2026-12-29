@@ -272,10 +272,10 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                         else -> "Follow"
                                     }
                                     if (other) {
-                                        ProfileDock(DockSide(Ph.ChatCircleBold, "Message") { message() }, DockSide(Ph.ShareNetworkBold, "Share") { share() }) {
-                                            FollowRing(follow, on = followingThem || asked) { toggleFollow() }
-                                        }
-                                        Text(follow, color = look.ink, style = OrbitText.label, modifier = Modifier.padding(top = OrbitSpace.xs))
+                                        ProfileDock(
+                                            DockSide(Ph.ChatCircleBold, "Message") { message() }, DockSide(Ph.ShareNetworkBold, "Share") { share() },
+                                            DockFollow(follow, on = followingThem || asked) { toggleFollow() }
+                                        )
                                     }
                                 }
                             )

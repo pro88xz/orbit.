@@ -152,6 +152,9 @@ internal object LiveRepository {
         Session.authedCall(context, "POST", "rest/v1/rpc/$name", "application/json", body.toString().toByteArray())
     }.getOrDefault(0 to "")
 
+    /** For what can also be seen without an account. */
+    internal suspend fun anyone(context: Context, name: String, body: JSONObject): Pair<Int, String> = withContext(Dispatchers.IO) { rest("POST", "rpc/$name", body.toString(), token(context)) }
+
     suspend fun launchPoll(context: Context, streamId: String, question: String, options: List<String>): LivePoll? =
         withContext(Dispatchers.IO) {
             val s = session(context) ?: return@withContext null
