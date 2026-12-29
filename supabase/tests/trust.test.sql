@@ -745,7 +745,8 @@ select t.be('cal'); insert into public.live_guests (stream_id, user_id, user_han
 select t.be('dee'); select t.ok(public.live_sync(:'l3')->'asking'->0->>'user_handle' = 'cal', 'the host is told who asks to come on stage');
 update public.live_guests set status = 'approved' where stream_id = :'l3'; update public.live_guests set status = 'removed' where stream_id = :'l3';
 select t.be('server'); select t.ok(public.live_take(:'l3', gen_random_uuid())->'demote' = jsonb_build_array(t.id('cal')), 'someone taken off stage may no longer broadcast');
-select t.be('dee'); update public.live_guests set status = 'approved' where stream_id = :'l3';
+select t.be('dee'); select t.says(format('update public.live_guests set status = ''approved'' where stream_id = %L', :'l3'), 'They have to say yes first', 'putting someone back on stage who hasn''t asked');
+select t.be('cal'); update public.live_guests set status = 'requested' where stream_id = :'l3' and user_id = t.id('cal'); select t.be('dee'); update public.live_guests set status = 'approved' where stream_id = :'l3';
 select t.be('server'); update public.live_clock set pump = null, awake_until = null where stream_id = :'l3'; select t.ok(public.live_take(:'l3', gen_random_uuid())->'demote' = '[]', 'unless they were let back in');
 select t.ok(public.live_counted(:'l3', array[t.id('dee'), t.id('cal'), t.id('zed'), t.id('zed')]) = 1, 'the host and the stage aren''t counted as watching');
 select t.be('dee'); select public.block_user('zed', true); select t.ok(t.id('zed') = any((t.clock(:'l3')).kick), 'blocking someone puts them out of your live'); select public.block_user('zed', false);
@@ -1096,6 +1097,24 @@ select public.discover_choose('[{"k":"gravity","v":1}]'); select t.ok((public.my
 select t.be('server'); delete from auth.users where email in ('gia', 'hal', 'ivy'); delete from public.posts where id in (select id from g); delete from public.notifications where body like '%omment%' and actor_id is null;
 select t.ok(not exists (select 1 from public.gravity_watches), 'what it learned goes with the account');
 
+\echo '— counting shares'
+select t.be('server'); insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['shay', 'shot']) u;
+select t.post('dee', 'sent') as sent \gset
+select t.post('dee', 'close', 'friends') as close \gset
+select t.be('shay');
+select t.ok(public.record_share(:'sent') = 1 and public.record_share(:'sent') = 1, 'one person counts once, however often they share');
+select t.refused('select * from public.post_shares', 'reading who shared what');
+select t.refused(format('update public.posts set share_count = 99 where id = %L', :'sent'), 'writing the number yourself');
+select t.ok(public.record_share(:'close') = 0 and public.record_share(gen_random_uuid()) = 0, 'a video they can''t see, or that isn''t there, counts nothing');
+select t.be('shot'); select t.ok(public.record_share(:'sent') = 2, 'somebody else counts too');
+select t.be(null); select t.ok(public.record_share(:'sent', 'a-phone-1') = 3 and public.record_share(:'sent', 'a-phone-1') = 3 and public.record_share(:'sent', 'x') = 3 and public.record_share(:'sent') = 3, 'signed out, a phone counts once, and nothing without one');
+select t.be('dee'); select t.ok(public.record_share(:'sent') = 3 and public.record_share(:'close') = 0, 'a maker sharing their own video counts nothing');
+select t.refused('select * from public.post_shares', 'a maker asking who shared their video');
+select t.be('server'); select public.purge_account(t.id('shot')); delete from auth.users where email = 'shot';
+select t.ok((select share_count = 2 from public.posts where id = :'sent'), 'somebody who deletes their account takes their share with them');
+delete from public.posts where id in (:'sent', :'close'); delete from auth.users where email = 'shay';
+select t.ok(not exists (select 1 from public.post_shares), 'and a deleted video takes its shares');
+
 \echo '— topics from hashtags'
 select t.ok(public.topic_from_tags('Live guitar solo. #MUSIC #creators') = 'music' and public.topic_from_tags('#sports #football') = 'football' and public.topic_from_tags('#sports #community') = 'sports'
   and public.topic_from_tags('#dance #music') = 'dance' and public.topic_from_tags('#stem #tech') = 'tech' and public.topic_from_tags('football, no tag') is null and public.topic_from_tags(null) is null, 'the closest hashtag decides');
@@ -1272,6 +1291,92 @@ select t.be('server'); select t.from(null);
 delete from public.posts where caption in ('one', 'two', 'three', 'four', 'five', 'six', 'close', 'mums', 'kids', 'plain'); delete from public.notifications where kind = 'launch'; delete from public.discover_days;
 delete from auth.users where email in ('lia', 'max', 'nia', 'oba', 'pia', 'kid', 'mum');
 select t.ok(not exists (select 1 from public.launches) and not exists (select 1 from public.discover_people) and not exists (select 1 from public.launch_places), 'launches go with the account');
+\echo '— live, the stage'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['sol', 'tia', 'uma', 'vic', 'wes', 'xan', 'yas', 'kid']) u;
+insert into public.birth_dates (user_id, born) values (t.id('kid'), current_date - interval '16 years');
+-- tia and kid are friends of sol, who hosts. The others only watch.
+insert into public.follows (follower_id, follower_handle, followed_id, followed_handle)
+  select t.id(a), a, t.id(b), b from (values ('sol', 'tia'), ('tia', 'sol'), ('sol', 'kid'), ('kid', 'sol')) x(a, b);
+create function t.seat(p_who text) returns text language sql security definer as $$ select status from public.live_guests where user_id = t.id(p_who) $$;
+create function t.here() returns uuid[] language sql security definer as $$ select array_agg(id) from auth.users where email in ('sol', 'tia', 'uma', 'vic', 'wes', 'xan', 'yas', 'kid') $$;
+create function t.names(p jsonb) returns text language sql as $$ select coalesce(string_agg(x->>'name', ' ' order by n), '') from jsonb_array_elements(p) with ordinality y(x, n) $$;
+grant execute on all functions in schema t to public;
+select t.be('sol'); insert into public.live_streams (host_id, room_name) values (t.id('sol'), 'r-sol') returning id as st \gset
+select t.ok((select layout = 'spotlight' from public.live_streams where id = :'st'), 'a live starts with the host large');
+select rev as rev from t.clock(:'st') \gset
+update public.live_streams set layout = 'side' where id = :'st';
+select t.ok(public.live_sync(:'st')->'room'->'stream'->>'layout' = 'side' and (t.clock(:'st')).rev > :rev, 'the host picks a layout and everyone is told');
+select t.refused(format('update public.live_streams set layout = ''round'' where id = %L', :'st'), 'a layout Orbit doesn''t have');
+select t.be('tia'); update public.live_streams set layout = 'full' where id = :'st'; select t.be('sol');
+select t.ok((select layout = 'side' from public.live_streams where id = :'st'), 'nobody else can change it');
+
+-- Who can be invited.
+select t.ok(t.names(public.live_could_invite(:'st', t.here())) = 'tia', 'a host sees which friends are watching, and nobody who only watches');
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('uma')), 'You can invite friends%', 'inviting somebody who hasn''t said anything');
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('kid')), 'They can''t come on stage right now', 'inviting a friend under 18, without saying why');
+select t.be('uma'); select public.live_say(:'st', gen_random_uuid(), 'hello'); select t.be('vic'); select public.live_say(:'st', gen_random_uuid(), 'hi'); select t.be('kid'); select public.live_say(:'st', gen_random_uuid(), 'hey');
+select t.be('sol'); select t.ok(t.names(public.live_could_invite(:'st', t.here())) = 'tia vic uma', 'people who have commented can be invited too, friends first');
+select t.ok(t.names(public.live_could_invite(:'st', array[t.id('uma')])) = 'uma', 'only of the people who are there');
+select t.be('tia'); select t.ok(public.live_could_invite(:'st', t.here()) = '[]', 'nobody but the host is told');
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('uma')), 'Only the host%', 'a viewer inviting people');
+select t.refused(format('insert into public.live_guests (stream_id, user_id, user_handle, status) values (%L, t.id(''tia''), ''x'', ''invited'')', :'st'), 'inviting yourself');
+select t.refused(format('select public.live_can_stand(s, t.id(''kid'')) from public.live_streams s where id = %L', :'st'), 'asking why somebody can''t be invited');
+
+-- An invitation, a no and a yes.
+select t.be('sol'); select t.ok(public.live_invite(:'st', t.id('tia')) = 'invited' and public.live_invite(:'st', t.id('tia')) = 'invited', 'a host invites a friend, and twice is once');
+select t.ok(public.live_sync(:'st')->'asking'->0->>'status' = 'invited' and public.live_sync(:'st')->'room'->'guests' = '[]', 'the host sees it waiting, and nobody is on stage yet');
+select t.says(format('update public.live_guests set status = ''approved'' where stream_id = %L', :'st'), 'They have to say yes first', 'saying yes for somebody else');
+select t.be('uma'); select t.ok(public.live_sync(:'st')::text not like '%invited%', 'the room isn''t told who was invited');
+select t.says(format('select public.live_go_on(%L)', :'st'), 'That invitation has ended', 'going on without an invitation');
+select t.be('tia'); select t.ok(public.live_sync(:'st')->'me'->>'seat' = 'invited', 'the person is told');
+update public.live_guests set status = 'left' where stream_id = :'st' and user_id = t.id('tia');
+select t.be('sol'); select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('tia')), 'They said not now%', 'one no is enough');
+select t.ok(public.live_could_invite(:'st', array[t.id('tia')])->0->>'no' = 'true', 'and the host can see it');
+select t.be('tia'); insert into public.live_guests (stream_id, user_id, user_handle, about) values (:'st', t.id('tia'), 'x', '  my   aunt''s recipe ')
+  on conflict (stream_id, user_id) do update set status = 'requested', about = excluded.about;
+update public.live_guests set requested_at = now() - interval '1 day' where stream_id = :'st' and user_id = t.id('tia');
+select t.ok((select requested_at > now() - interval '1 minute' from public.live_guests where stream_id = :'st' and user_id = t.id('tia')), 'nobody can pretend to have asked earlier');
+select t.be('sol'); select t.ok(public.live_sync(:'st')->'asking'->0->>'about' = 'my aunt''s recipe', 'they can still ask, and say what they want to talk about');
+select t.ok(public.live_invite(:'st', t.id('tia')) = 'approved', 'inviting somebody who is asking lets them in');
+select t.ok(public.live_sync(:'st')->'room'->'guests'->0->>'user_handle' = 'tia' and public.live_sync(:'st')::text not like '%recipe%', 'and what they wrote to the host stays with the host');
+select t.be('uma'); select t.ok(not exists (select 1 from public.live_guests where about <> '' or said_no), 'also in the table behind it');
+select t.be('sol'); select public.live_invite(:'st', t.id('uma')); select t.be('uma'); select t.ok(public.live_go_on(:'st') = 'approved' and public.live_go_on(:'st') = 'approved', 'a yes puts them on stage');
+
+-- Four places. An invitation holds one.
+select t.be('server'); insert into public.live_messages (stream_id, user_id, author_handle, body) select :'st', t.id(u), 'x', 'hi' from unnest(array['wes', 'xan', 'yas']) u;
+select t.be('sol'); select public.live_invite(:'st', t.id('vic')); select public.live_invite(:'st', t.id('wes'));
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('xan')), 'The stage is full', 'a fifth guest');
+select t.be('xan'); insert into public.live_guests (stream_id, user_id, user_handle) values (:'st', t.id('xan'), 'x');
+select t.be('sol'); select t.says(format('update public.live_guests set status = ''approved'' where stream_id = %L and user_id = %L', :'st', t.id('xan')), 'The stage is full', 'letting a fifth in from an older app');
+update public.live_guests set status = 'declined' where stream_id = :'st' and user_id = t.id('wes');
+select t.be('wes'); select t.says(format('select public.live_go_on(%L)', :'st'), 'That invitation has ended', 'an invitation the host took back');
+select t.be('sol'); update public.live_guests set status = 'approved' where stream_id = :'st' and user_id = t.id('xan'); select t.ok(t.seat('xan') = 'approved', 'taking one back makes room');
+select t.ok(public.live_could_invite(:'st', t.here())::text not like '%"no": true%' and t.names(public.live_could_invite(:'st', t.here())) = 'yas wes', 'being taken back isn''t a no');
+
+-- Everything that changes between the invitation and the yes.
+select t.be('server'); insert into public.birth_dates (user_id, born) values (t.id('vic'), current_date - interval '15 years');
+select t.ok(t.seat('vic') = 'removed', 'saying you are 15 ends the invitation');
+select t.be('sol'); update public.live_guests set status = 'removed' where stream_id = :'st' and user_id = t.id('uma'); select public.live_invite(:'st', t.id('uma'));
+select public.live_remove(:'st', t.id('uma')); select t.ok(t.seat('uma') = 'removed', 'so does being removed from the live');
+select t.be('uma'); select t.says(format('select public.live_go_on(%L)', :'st'), 'That invitation has ended', 'and there is no way round it');
+select t.be('sol'); select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('uma')), 'They can''t come on stage right now', 'inviting somebody you removed');
+select public.live_word('rotten', true);
+select t.be('yas'); select t.says(format('insert into public.live_guests (stream_id, user_id, user_handle, about) values (%L, t.id(''yas''), ''x'', ''R0tten eggs'')', :'st'), 'The host blocks some%', 'a reason with a blocked word');
+insert into public.live_guests (stream_id, user_id, user_handle, about) values (:'st', t.id('yas'), 'x', 'fresh eggs');
+select t.be('sol'); select public.live_invite(:'st', t.id('wes'));
+update public.live_streams set allow_guests = false where id = :'st';
+select t.ok(t.seat('wes') = 'declined' and t.seat('yas') = 'declined' and t.seat('tia') = 'approved' and t.seat('xan') = 'approved', 'closing the stage answers everyone waiting, and nobody is thrown off it');
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('wes')), 'Turn on guests first', 'inviting while guests are off');
+update public.live_streams set allow_guests = true where id = :'st'; select t.be('yas');
+update public.live_guests set status = 'requested' where stream_id = :'st' and user_id = t.id('yas');
+do $$ begin for i in 1..12 loop
+  update public.live_guests set status = 'left' where user_id = t.id('yas'); update public.live_guests set status = 'requested' where user_id = t.id('yas');
+end loop; raise exception 'FAILED: asking again and again was allowed'; exception when others then if sqlerrm not like 'You are asking too fast%' then raise; end if; end $$;
+select t.ok(true, 'asking again and again is slowed down');
+select t.be('sol'); update public.live_streams set status = 'ended' where id = :'st';
+select t.says(format('select public.live_invite(%L, %L)', :'st', t.id('wes')), 'Only the host%', 'inviting people to a live that ended');
+select t.be('server'); delete from public.live_streams where id = :'st'; delete from auth.users where email in ('sol', 'tia', 'uma', 'vic', 'wes', 'xan', 'yas', 'kid');
 
 \echo '— moving files and deleting an account'
 select t.be('server');

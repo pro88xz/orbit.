@@ -54,12 +54,12 @@ internal object LiveNextLogic {
 
 /** Where this person's own question is. Tapping it opens the line. */
 @Composable
-internal fun LivePlace(text: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+internal fun LivePlace(text: String, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector = Ph.QuestionBold, onOpen: () -> Unit) {
     Row(
         modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Icon(Ph.QuestionBold, null, tint = OrbitVoid, modifier = Modifier.size(OrbitSpace.md))
+        Icon(icon, null, tint = OrbitVoid, modifier = Modifier.size(OrbitSpace.md))
         Text(text, color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular)
     }
 }

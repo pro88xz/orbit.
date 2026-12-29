@@ -158,6 +158,9 @@ internal fun goesBack(from: Route, to: Route): Boolean = from.arrives != Arrives
 /** What a route needs around it. The same screen can want different things as it changes, such as the camera and then the editor. */
 internal data class RouteFrame(val bar: Boolean, val top: Boolean, val bottom: Boolean, val dark: Boolean)
 
+/** Making a video is Void from the camera to the captions. Only the page that posts it follows the theme. */
+internal val OrbitState.onPostPage: Boolean get() = pickedVideo != null && !editing && !captionsOpen && !writingPost && !layoutOpen
+
 internal fun OrbitState.frameOf(route: Route, signedIn: Boolean, themedDark: Boolean): RouteFrame {
     val onTab = route is Route.Tab
     val index = (route as? Route.Tab)?.index ?: -1
@@ -169,8 +172,24 @@ internal fun OrbitState.frameOf(route: Route, signedIn: Boolean, themedDark: Boo
         bar = bar,
         top = !fills,
         bottom = !(bar || route.alwaysDark || (index == 3 && editingProfile) || (route === Route.Create && picked)),
-        dark = themedDark || feed || route.alwaysDark || (route === Route.Create && !picked)
+        dark = themedDark || feed || route.alwaysDark || (route === Route.Create && !onPostPage)
     )
+}
+
+/** Whether the phone's own clock ([top]) and buttons ([bottom]) stand on something dark, and so have to be light. */
+internal data class BarShades(val top: Boolean, val bottom: Boolean)
+
+/**
+ * One answer for the whole app. Dark buttons on Void can't be seen, and neither can light ones on Bone, so whatever covers
+ * the edge of the screen has to be known here. SystemBarsTest holds it against pictures of every screen. [gate] is a dark
+ * page before the app itself: the launch, signing up, or a question about age.
+ */
+internal fun OrbitState.barShades(signedIn: Boolean, themedDark: Boolean, commentsBeside: Boolean, gate: Boolean): BarShades {
+    val route = openRoutes().first()
+    val dark = gate || frameOf(route, signedIn, themedDark).dark
+    val cover = coverUnderStatus && ((route is Route.Tab && route.index == 3 && signedIn && !editingProfile) || route is Route.Profile)
+    val sheet = authOpen || (commentsFor != null && !commentsBeside && !floating)
+    return BarShades(top = dark || cover || authOpen, bottom = if (sheet && !gate) themedDark else dark)
 }
 
 /**

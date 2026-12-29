@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -23,7 +24,7 @@ import java.io.File
 /**
  * Watches a real live on the services running on this computer. It only runs from there:
  *   gradle assembleDebug assembleDebugAndroidTest -Porbit.emulator -Porbit.server=http://10.0.2.2:8900, install both, then
- *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs
+ *   LIVE_HOST=10.0.2.2 ADB=adb supabase/tests/live-stack/run.sh device.mjs   (or host.mjs, or stage.mjs)
  */
 @RunWith(AndroidJUnit4::class)
 class LiveOnDeviceTest {
@@ -82,8 +83,13 @@ class LiveOnDeviceTest {
         until("their live, with what was on it") { see("End live") != null && see("Back in a minute") != null }
         until("the first suggestion") { see("Your first question is ready") != null }; shot("host-first"); tap(see("Show")!!)
         until("their question on the screen") { see("What is everyone cooking?") != null && see("Done") != null }; tap(see("Done")!!)
+        until("someone asking to come up") { see("ben wants to join you") != null }; tap(see("Review")!!); until("the stage") { see("Salt and patience") != null && see("Side by side") != null }; shot("host-stage")
+        tap(see("Side by side")!!); tap(see("Let in")!!); until("them on it") { see("On stage") != null && see("Asking to join") == null }; tap(see("Close")!!)
+        until("their name in the picture") { screen().any { it.contentDescription?.toString()?.startsWith("ben, on stage") == true } && see("On stage") == null }; SystemClock.sleep(5_000); shot("host-side")
         until("a question from someone watching") { see("1 question waiting") != null }; shot("host-next"); tap(see("Answer top")!!)
         until("it on the screen") { see("How long does the rice take?") != null && see("Asked by ben") != null }; shot("host-answer"); tap(see("Done")!!)
+        // Someone on stage isn't watching, and a poll is only worth suggesting to more than one.
+        tap(see("Stage")!!); until("who is on it") { see("Remove") != null }; shot("host-on"); tap(see("Remove")!!); until("them off it") { see("On stage") == null && see("Remove") == null }; tap(see("Close")!!)
         until("the poll") { see("Your poll is ready") != null }; tap(see("Start")!!); until("it running") { see("End poll") != null }; shot("host-poll")
         tap(see("Tools")!!); until("the toolbox") { see("Comment safety") != null }; shot("host-tools"); tap(see("Close")!!); until("it to close") { see("Comment safety") == null }
         tap(see("End live")!!); until("being asked") { see("Keep going") != null }; shot("host-end")
@@ -91,8 +97,8 @@ class LiveOnDeviceTest {
         tools.runOnMainSync { activity.finish() }
     }
 
-    @Test
-    fun watchesALive() {
+    /** Opens a live as someone watching. */
+    private fun watch(): MainActivity {
         val live = given.getString("live"); assumeTrue("only with the local services", live != null)
         app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("auth_access", given.getString("token")).putString("auth_uid", given.getString("user"))
             .putString("auth_email", "viewer").putString("auth_refresh", "none").putString("handle", "viewer").commit()
@@ -103,6 +109,12 @@ class LiveOnDeviceTest {
         tools.runOnMainSync {
             activity.setContent { OrbitTheme(true) { LiveRoomScreen(stream!!, listOf(stream), asHost = false, following = emptySet(), onFollow = { _, _ -> }, onOpenProfile = {}, onClose = {}, onNeedSignIn = {}, onReport = {}, onBlock = {}) } }
         }
+        return activity
+    }
+
+    @Test
+    fun watchesALive() {
+        val activity = watch()
         until("the room") { see("ama") != null }
         until("a comment that came by itself") { said("hello from ben") != null }; shot("live-comment")
         say("hello from Android"); until("it in the chat") { said("hello from Android") != null }
@@ -124,6 +136,33 @@ class LiveOnDeviceTest {
         until("it to go when ben is removed") { said("take this down") == null && said("hello from ben") == null }; shot("live-gone")
         until("the last words") { said("goodbye") != null }; shot("live-later")
         until("the end") { see("That's the end") != null }; shot("live-ended")
+        tools.runOnMainSync { activity.finish() }
+    }
+
+    /** Someone else's stage: the host's layouts, an invitation, a look at yourself, going on, leaving, and asking. */
+    @Test
+    fun goesOnStage() {
+        val activity = watch()
+        val width = app.resources.displayMetrics.widthPixels; val height = app.resources.displayMetrics.heightPixels
+        // Each person's place says who stands there.
+        fun place(name: String) = screen().firstOrNull { it.contentDescription?.toString()?.startsWith("$name, ") == true }
+        fun at(name: String) = Rect().also { r -> place(name)?.getBoundsInScreen(r) }
+        until("the guest below the host") { at("ben").let { it.top > height * 0.45 && it.left < width / 2 } }; SystemClock.sleep(6_000); shot("stage-spotlight")
+        until("the two side by side") { at("ben").let { it.left >= width / 2 } }; SystemClock.sleep(3_000); shot("stage-side")
+        until("only the host") { place("ben") == null }; SystemClock.sleep(2_000); shot("stage-full")
+        until("both again") { place("ben") != null }; say("hello from Android")
+        until("the invitation") { see("ama invited you on stage") != null }; SystemClock.sleep(2_000)
+        assertNull("nothing opens by itself", see("Mic on")); shot("stage-invited"); tap(see("Get ready")!!)
+        until("a look at themselves") { see("Mic on") != null && see("Camera on") != null }; SystemClock.sleep(8_000); shot("stage-check")
+        // Live sound and picture are more than a software device can work through. A real phone has to try those.
+        tap(see("Mic on")!!); until("the microphone off") { see("Mic off") != null }; tap(see("Camera on")!!); until("the camera off") { see("Camera off") != null }; shot("stage-silent")
+        tap(screen().last { it.text?.toString() == "Go on stage" }); until("the stage") { see("Leave stage") != null && see("Unmute") != null && place("viewer") != null && place("ben") != null }; SystemClock.sleep(8_000); shot("stage-on")
+        tap(see("Stage")!!); until("who is up here") { see("You're on stage") != null && see("Host") != null }; shot("stage-who"); tap(see("Close")!!); until("the room") { see("Host") == null }
+        tap(see("Leave stage")!!); until("being off it") { see("Leave stage") == null && see("Ask") != null || see("Leave stage") == null && see("Sound") != null }; SystemClock.sleep(3_000); shot("stage-off")
+        tap(see("Stage")!!); until("asking") { see("Ask to join") != null }; say("My aunt's recipe", "Ask to join")
+        until("waiting") { see("You asked to join the stage") != null }; shot("stage-waiting")
+        until("being let in") { see("You're next") != null && see("Join now") != null }; shot("stage-next"); tap(see("Not now")!!)
+        until("the end") { see("That's the end") != null }
         tools.runOnMainSync { activity.finish() }
     }
 }

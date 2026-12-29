@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A busy live, all at once: 30 connections asking, voting, answering, removing, commenting and joining for 20 seconds.
+# A busy live, all at once: 30 connections asking, voting, answering, removing, commenting, inviting and joining for 20 seconds.
 # Run it after changing anything that locks. Actions taking the same locks in a different order only fail here.
 # Needs psql, pgbench and PG* variables for a throwaway server.
 set -euo pipefail
@@ -14,9 +14,9 @@ insert into public.live_streams (host_id, host_handle, room_name, asks_open) sel
 insert into public.live_words (host_id, word, fold) select id, 'rotten', 'rotten' from auth.users where email = 'u1';
 create table tally (k int, ok boolean, why text);
 create function public.storm(p int) returns void language plpgsql security definer as $$
-declare s public.live_streams; me uuid := (select id from auth.users where email = 'u' || p); k int := floor(random() * 16); q uuid;
+declare s public.live_streams; me uuid := (select id from auth.users where email = 'u' || p); k int := floor(random() * 21); q uuid;
 begin
-  select * into s from public.live_streams limit 1; perform set_config('request.jwt.claim.sub', case when k in (4, 5, 6, 7, 8, 9, 10, 11) then s.host_id::text else me::text end, true);
+  select * into s from public.live_streams limit 1; perform set_config('request.jwt.claim.sub', case when k in (4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17) then s.host_id::text else me::text end, true);
   select id into q from public.live_asks where state = (array['waiting', 'waiting', 'held', 'on'])[1 + floor(random() * 4)] order by random() limit 1;
   if k < 2 then perform public.live_ask(s.id, gen_random_uuid(), (array['Rice', 'Salt', 'Which pot', 'r0tten'])[1 + floor(random() * 4)] || floor(random() * 30));
   elsif k < 4 then perform public.live_ask_vote(q);
@@ -31,7 +31,14 @@ begin
   elsif k = 12 then perform public.live_say(s.id, gen_random_uuid(), (array['x', 'r0tten'])[1 + floor(random() * 2)]);
   elsif k = 13 then perform public.live_take(s.id, s.id, null);
   elsif k = 14 then insert into public.live_guests (stream_id, user_id, user_handle) values (s.id, me, 'x') on conflict (stream_id, user_id) do update set status = 'requested';
+  elsif k = 15 then perform public.live_invite(s.id, me);
+  elsif k = 16 then update public.live_guests set status = (array['approved', 'declined', 'removed'])[1 + floor(random() * 3)] where stream_id = s.id and user_id = me;
+  elsif k = 17 then if random() < 0.2 then update public.live_streams set allow_guests = false where id = s.id; end if; update public.live_streams set allow_guests = true, layout = (array['grid', 'side'])[1 + floor(random() * 2)] where id = s.id;
+  elsif k = 18 then perform public.live_go_on(s.id);
+  elsif k = 19 then update public.live_guests set status = 'left' where stream_id = s.id and user_id = me;
   else perform public.live_sync(s.id); end if;
+  -- Looked at after every change, because it only has to be wrong for a moment.
+  if (select count(*) from public.live_guests where stream_id = s.id and status in ('approved', 'invited')) > 4 then insert into tally values (k, false, '00000 more than four on stage'); end if;
   insert into tally values (k, true);
 exception when deadlock_detected then raise; when raise_exception then insert into tally values (k, false, sqlerrm); when others then insert into tally values (k, false, sqlstate || ' ' || sqlerrm); end $$;
 E

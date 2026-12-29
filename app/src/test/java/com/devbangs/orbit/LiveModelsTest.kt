@@ -39,14 +39,6 @@ class LiveModelsTest {
     }
 
     @Test
-    fun stageLayoutMatchesSpeakerCount() {
-        assertEquals(1 to 1, LiveLogic.stageLayout(1))
-        assertEquals(1 to 2, LiveLogic.stageLayout(2))
-        assertEquals(2 to 2, LiveLogic.stageLayout(3))
-        assertEquals(2 to 2, LiveLogic.stageLayout(4))
-    }
-
-    @Test
     fun validPollRequiresTwoToFourDistinctOptions() {
         assertTrue(LiveLogic.validPoll("Ship it?", listOf("Yes", "No")))
         assertFalse(LiveLogic.validPoll("", listOf("Yes", "No")))

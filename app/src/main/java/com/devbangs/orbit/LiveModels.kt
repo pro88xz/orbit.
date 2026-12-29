@@ -32,11 +32,12 @@ enum class LiveRole { Host, Cohost, Viewer;
     }
 }
 
-enum class LiveGuestStatus { Requested, Approved, Declined, Left, Removed;
+enum class LiveGuestStatus { Requested, Invited, Approved, Declined, Left, Removed;
     val wire: String get() = name.lowercase()
     companion object {
         fun parse(raw: String?): LiveGuestStatus = when (raw?.lowercase()) {
             "approved" -> Approved
+            "invited" -> Invited
             "declined" -> Declined
             "left" -> Left
             "removed" -> Removed
@@ -77,7 +78,8 @@ data class LiveStream(
     /** Where the cover is, see [LiveCover]. Blank without one. */
     val cover: String = "",
     /** A line people read once, when they come in. */
-    val rules: String = ""
+    val rules: String = "",
+    val layout: LiveLayout = LiveLayout.Spotlight
 ) {
     val live: Boolean get() = status == "live"
 }
@@ -115,7 +117,9 @@ internal data class LiveGuest(
     val userAvatarUrl: String,
     val status: LiveGuestStatus,
     val requestedAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    /** What they want to talk about. Only the host gets it. */
+    val about: String = ""
 )
 
 internal data class LiveToken(
@@ -251,7 +255,8 @@ internal object LiveLogic {
         commentsOn = o.optString("who_can_comment") != "none",
         asksOpen = if (o.isNull("asks_open")) null else o.optBoolean("asks_open"),
         cover = o.optString("cover").takeIf { it != "null" }.orEmpty(),
-        rules = o.optString("rules").takeIf { it != "null" }.orEmpty()
+        rules = o.optString("rules").takeIf { it != "null" }.orEmpty(),
+        layout = LiveLayout.parse(o.optString("layout"))
     )
 
     fun parseMessage(o: JSONObject) = LiveMessage(
@@ -295,7 +300,8 @@ internal object LiveLogic {
         userAvatarUrl = o.optString("user_avatar_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
         status = LiveGuestStatus.parse(o.optString("status")),
         requestedAt = o.optString("requested_at"),
-        updatedAt = o.optString("updated_at")
+        updatedAt = o.optString("updated_at"),
+        about = o.optString("about").takeIf { it != "null" }.orEmpty()
     )
 
     fun parseToken(text: String): LiveToken {
@@ -405,15 +411,9 @@ internal object LiveLogic {
         return q.isNotEmpty() && q.length <= 140 && opts.size in 2..4 && opts.distinct().size == opts.size
     }
 
-    fun approvedGuests(guests: List<LiveGuest>) = guests.filter { it.status == LiveGuestStatus.Approved }.take(3)
+    fun approvedGuests(guests: List<LiveGuest>) = guests.filter { it.status == LiveGuestStatus.Approved }.take(LiveStageLogic.GUESTS)
 
     fun requestedGuests(guests: List<LiveGuest>) = guests.filter { it.status == LiveGuestStatus.Requested }
-
-    fun stageLayout(speakerCount: Int): Pair<Int, Int> = when (speakerCount.coerceIn(1, 4)) {
-        1 -> 1 to 1
-        2 -> 1 to 2
-        else -> 2 to 2
-    }
 
     fun mergeMessages(existing: List<LiveMessage>, incoming: List<LiveMessage>): List<LiveMessage> {
         val map = LinkedHashMap<String, LiveMessage>()
