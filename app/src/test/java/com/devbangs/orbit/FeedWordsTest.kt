@@ -46,7 +46,7 @@ class FeedWordsTest {
     @Test
     fun onlyAReasonThatSaysSomethingStandsOnTheVideo() {
         fun post(reason: String?) = FeedPost("ama", "", "", "", "0", "0", reason = reason)
-        listOf("follow", "creator", "talk", "keep", "watch", "more", "less", "new").forEach { assertTrue(it, Why.worthSaying(post(it))) }
-        listOf("topic", "latest", "again", "opened", "yours", null).forEach { assertFalse("$it", Why.worthSaying(post(it))) }
+        listOf("again", "follow", "creator", "talk", "keep", "watch", "more", "less", "new").forEach { assertTrue(it, Why.worthSaying(post(it))) }
+        listOf("topic", "latest", "opened", "yours", null).forEach { assertFalse("$it", Why.worthSaying(post(it))) }
     }
 }

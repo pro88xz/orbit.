@@ -171,7 +171,7 @@ internal data class Learned(val ready: Int = 0, val pull: List<Topic> = emptyLis
 /** Why a video is in Discover, in plain words. The server says which reason it really used. */
 internal object Why {
     const val PROMOTED = "Promoted"
-    private val telling = setOf("new", "follow", "creator", "talk", "keep", "watch", "more", "less")
+    private val telling = setOf("again", "new", "follow", "creator", "talk", "keep", "watch", "more", "less")
 
     /** Only a reason that says something about this person stands on the video. The rest is in the menu. A promoted video always says so. */
     fun worthSaying(post: FeedPost): Boolean = post.launchId != null || post.reason in telling
@@ -184,7 +184,7 @@ internal object Why {
             "yours" -> "This is your video"
             "new" -> "New creator, finding first viewers"
             "follow" -> "You follow ${post.handle}"
-            "again" -> "Seen before. You're all caught up"
+            "again" -> "You've seen this one"
             "opened" -> "You opened this video"
             "more" -> topic?.let { "You asked for more $it" }
             "less" -> topic?.let { "A little $it, as you asked" }
@@ -245,6 +245,7 @@ internal class DiscoverState {
     var tuning by mutableStateOf(false)
     var whyFor by mutableStateOf<FeedPost?>(null)
     var aboutFor by mutableStateOf<FeedPost?>(null)
+    var reachFor by mutableStateOf<FeedPost?>(null)
     var forgetting by mutableStateOf(false)
 }
 
@@ -360,7 +361,7 @@ internal object Discover {
     fun wantsMore(state: OrbitState): Boolean {
         val d = state.discover
         val left = state.posts.size - 1 - state.posts.indexOfFirst { it.key == d.at }
-        return d.stale || (d.more && left < AHEAD)
+        return d.stale || (left < AHEAD && (d.more || (state.discover.at != null && FeedRound.next(state.posts, d.at) != null)))
     }
 
     /** Adds the next videos. False when it should be tried again later. */
@@ -368,6 +369,11 @@ internal object Discover {
         val d = state.discover
         val turn = d.turn
         val fresh = d.stale
+        if (!fresh && !d.more) {
+            // Everything has been shown. The oldest come round again, and then the server is asked if there is news.
+            comeRound(state)
+            return true
+        }
         if (waiting(c).isNotEmpty()) sync(c)
         val asked = if (fresh) watched(state) else state.posts
         val next = try { pick(c, state, asked) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
@@ -375,9 +381,23 @@ internal object Discover {
         // They may have swiped on while this was coming.
         val keep = if (fresh) watched(state) else state.posts
         val had = keep.mapTo(HashSet()) { it.key }
-        state.posts = keep + next.filter { it.key !in had }
+        // What is new goes before what has come round again.
+        val news = next.filter { it.key !in had }
+        val after = keep.indexOfFirst { it.key == d.at } + 1
+        val again = keep.drop(after).takeLastWhile { it.reason == "again" }
+        state.posts = keep.dropLast(again.size) + news + again
         d.stale = false
+        // The last page can be nearly empty. Nobody would ask again, because the end was already near before it came.
+        comeRound(state)
         return true
+    }
+
+    /** Near the end and nothing new to come: what was seen longest ago follows. After that the server is asked for news again. */
+    internal fun comeRound(state: OrbitState) {
+        val d = state.discover
+        val here = state.posts.indexOfFirst { it.key == d.at }
+        if (d.more || d.stale || here < 0 || state.posts.size - 1 - here >= AHEAD) return
+        FeedRound.next(state.posts, d.at)?.let { state.posts = it; d.more = true }
     }
 
     private fun watched(state: OrbitState) = state.posts.take(state.posts.indexOfFirst { it.key == state.discover.at } + 1)
