@@ -789,7 +789,7 @@ private fun SoundPanel(edit: VideoEdit, length: Long, at: Long, onEdit: (VideoEd
         else if (edit.sync?.fits(edit) == true) SyncResult(edit.sync, { at - edit.startMs }) { m -> onEdit(edit.copy(sync = edit.sync.copy(mode = m))) }
         else {
             if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
-            OrbitButton("Sync video", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), ButtonRole.Solid, icon = Ph.MetronomeBold, onClick = onSync)
+            OrbitButton("Sync video", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), ButtonRole.Solid, icon = Ph.MetronomeBold, enabled = length > 0, onClick = onSync)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = Faint, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
