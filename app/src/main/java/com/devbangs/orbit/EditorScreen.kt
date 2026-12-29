@@ -271,23 +271,32 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         value = stills(context, uri, 8, 160, exactly = false)
         stills(context, uri, 8, 160, exactly = true).let { if (it.size >= value.size) value = it }
     }
-    val player = rememberEditPlayer(uri, edit, silent = false)
+    // While a part is being chosen, the video plays along with it. Nothing is changed until it is used.
+    var songs by remember { mutableStateOf(false) }
+    var part by remember { mutableStateOf<AddedSound?>(null) }
+    val player = rememberEditPlayer(uri, part?.let { edit.copy(track = it) } ?: edit, silent = false)
     fun change(next: VideoEdit) { edit = next; onChange(next) }
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
-    val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { from ->
-        if (from != null && !adding) {
-            adding = true
-            scope.launch {
-                when (val taken = AddedSounds.take(context.applicationContext, from)) {
-                    is AddedSounds.Taken.Refused -> Notice.show(taken.why)
+    fun closeSongs() { songs = false; part = null; player.seekTo(edit.startMs); player.play() }
+    fun useSound(from: Uri, title: String?) {
+        if (adding) return
+        adding = true
+        scope.launch {
+            when (val taken = AddedSounds.take(context.applicationContext, from, title)) {
+                is AddedSounds.Taken.Refused -> Notice.show(taken.why)
+                is AddedSounds.Taken.Ready -> {
                     // Under people talking it starts at half. With nothing to compete with, it starts at full.
-                    is AddedSounds.Taken.Ready -> change(edit.copy(track = taken.sound.copy(volume = if (edit.voiceVolume > 0f) 0.5f else 1f)))
+                    val sound = taken.sound.copy(volume = edit.track?.volume ?: if (edit.voiceVolume > 0f) 0.5f else 1f)
+                    // A sound no longer than the video has no part to choose.
+                    if (sound.lengthMs - edit.keptMs(facts?.durationMs ?: 0L) > 500) { part = sound; player.seekTo(edit.startMs); player.play() }
+                    else { change(edit.copy(track = sound)); closeSongs() }
                 }
-                adding = false
             }
+            adding = false
         }
     }
+    val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { from -> if (from != null) useSound(from, null) }
     var at by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(true) }
     LaunchedEffect(facts) {
@@ -315,11 +324,24 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
             if (holding) { playOnAfterwards = player.playWhenReady; player.pause() } else if (playOnAfterwards) player.play()
         },
         onPlay = { if (player.playWhenReady) player.pause() else player.play() },
-        onAddSound = { pickSound.launch("audio/*") },
+        onAddSound = { player.pause(); songs = true },
+        onChoosePart = { part = edit.track; player.seekTo(edit.startMs); player.play() },
         onSeek = { player.pause(); player.seekTo(it) },
         onSeekDone = { player.seekTo(edit.startMs); player.play() },
         onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }
     )
+    part?.let { sound ->
+        val length = facts?.durationMs ?: 0L
+        PartScreen(
+            sound, edit.keptMs(length), playing, at - edit.startMs,
+            { modifier -> EditPreview(player, edit, facts?.aspect ?: (9f / 16f), modifier) },
+            onFrom = { part = sound.copy(fromMs = it); player.seekTo(edit.startMs); player.play() },
+            onPlay = { if (player.playWhenReady) player.pause() else player.play() },
+            onUse = { change(edit.copy(track = part)); closeSongs() },
+            // Back to the list if that is where it came from.
+            onBack = { part = null; if (songs) player.pause() else { player.seekTo(edit.startMs); player.play() } }
+        )
+    } ?: run { if (songs) SongsScreen(adding, { from, title -> useSound(from, title) }, { pickSound.launch("audio/*") }, ::closeSongs) }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
         title = { Text("Leave without these changes?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },
@@ -334,7 +356,7 @@ internal fun EditorPage(
     edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean, still: Boolean,
     preview: @Composable (Modifier) -> Unit,
     onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onHold: (Boolean) -> Unit,
-    onPlay: () -> Unit, onAddSound: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
+    onPlay: () -> Unit, onAddSound: () -> Unit, onChoosePart: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
 ) {
     val length = facts?.durationMs ?: 0L
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
@@ -363,7 +385,7 @@ internal fun EditorPage(
                     EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
                     EditTool.Templates -> if (length > 0) TemplatesPanel(edit, length, frames.getOrNull(frames.size / 2), facts?.aspect ?: (9f / 16f)) { onEdit(it); onSeekDone() }
                     EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
-                    EditTool.Sound -> SoundPanel(edit, length, adding, onEdit, onAddSound, onSeekDone)
+                    EditTool.Sound -> SoundPanel(edit, length, onEdit, onAddSound, onChoosePart)
                     else -> Unit
                 }
             }
@@ -646,7 +668,7 @@ private fun CoverPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, aspe
 
 /** How loud the video is, and a sound from the phone to go with it. */
 @Composable
-private fun SoundPanel(edit: VideoEdit, length: Long, adding: Boolean, onEdit: (VideoEdit) -> Unit, onAdd: () -> Unit, onListen: () -> Unit) {
+private fun SoundPanel(edit: VideoEdit, length: Long, onEdit: (VideoEdit) -> Unit, onAdd: () -> Unit, onPart: () -> Unit) {
     val track = edit.track
     Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
         Loudness(
@@ -654,30 +676,16 @@ private fun SoundPanel(edit: VideoEdit, length: Long, adding: Boolean, onEdit: (
             onIcon = { onEdit(if (edit.voiceVolume > 0f) edit.copy(sound = false) else edit.copy(sound = true, voice = if (edit.voice > 0f) edit.voice else 1f)) }
         ) { v -> onEdit(if (v < 0.01f) edit.copy(sound = false, voice = 0f) else edit.copy(sound = true, voice = v)) }
         if (track == null) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = OrbitSpace.xs).height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
-                    .noRippleClickable(enabled = !adding, role = Role.Button, onClick = onAdd),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ph.MusicNotesBold, null, tint = OrbitBone, modifier = Modifier.size(18.dp))
-                Text(if (adding) "Adding it" else "Add a sound", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = OrbitSpace.xs))
-            }
+            OrbitButton("Add a sound", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.MusicNotesBold, onClick = onAdd)
             Text("From this phone. Only use sound you made or have permission to use.", color = Faint, fontSize = OrbitType.meta, modifier = Modifier.padding(top = OrbitSpace.xs, bottom = OrbitSpace.xxs))
             return@Column
         }
         Loudness(Ph.MusicNotesBold, "Added", null, track.volume, onIcon = null) { v -> onEdit(edit.copy(track = track.copy(volume = v))) }
-        val spare = track.lengthMs - edit.keptMs(length)
-        if (spare > 500) {
-            // Heard from its new place once the finger lifts, not at every step on the way.
-            var from by remember(track.file, track.fromMs) { mutableFloatStateOf(track.fromMs.toFloat()) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Starts at", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
-                Bar(from.coerceIn(0f, spare.toFloat()), 0f..spare.toFloat(), "Where the added sound starts", Modifier.weight(1f), onDone = { onEdit(edit.copy(track = track.copy(fromMs = from.toLong()))); onListen() }) { from = it }
-                Text(formatScrubTime(from.toLong()), color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
-            }
-        }
+        val kept = edit.keptMs(length)
+        if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = Faint, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("Change", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onAdd).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm))
             Text("Remove", color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button) { onEdit(edit.copy(track = null)) }.padding(start = OrbitSpace.md, top = OrbitSpace.sm, bottom = OrbitSpace.sm))
         }
     }
