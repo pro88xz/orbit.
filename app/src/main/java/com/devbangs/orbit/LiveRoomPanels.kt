@@ -65,7 +65,8 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
                 onModerator = { safety.moderator(who, it) }, onProfile = { go.onOpenProfile(msg.authorHandle) },
                 onReport = { go.onReport(if (aboutKind == LiveAbout.Guest) ReportTarget("person", msg.authorHandle, msg.authorHandle) else ReportTarget(if (aboutKind == LiveAbout.Question) "live_ask" else "live_comment", msg.id, msg.authorHandle)) },
                 onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }, about = aboutKind,
-                onInvite = if (asHost && current.allowGuests && ui.guests.none { it.userId == msg.userId }) ({ invite(msg.userId, msg.authorHandle) }) else null
+                onInvite = if (asHost && current.allowGuests && ui.guests.none { it.userId == msg.userId }) ({ invite(msg.userId, msg.authorHandle) }) else null,
+                onHide = if (!asHost && aboutKind == LiveAbout.Comment && msg.userId != stream.hostId) ({ hiddenHere = hiddenHere + msg.authorHandle.lowercase(); Notice.show("${msg.authorHandle} is hidden for you") }) else null
             )
         }
         LivePanel.Safety -> LiveSafetySheet(desk, power, current, feed.desk ?: LiveDesk(), now, safety, rules.takeIf { asHost }, onBack = if (asHost) ({ panel = LivePanel.Tools }) else null) { panel = LivePanel.None }
@@ -118,6 +119,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
             LiveLogic.connectionWords(ui.quality, ui.link == LiveLinkState.Reconnecting, ui.error)
         ) { panel = LivePanel.None }
         LivePanel.Stage, LivePanel.Check, LivePanel.Waiting, LivePanel.Next, LivePanel.Leave -> StagePanels(go, askFor)
+        LivePanel.View, LivePanel.Told, LivePanel.Going -> WatchPanels(go)
         LivePanel.Poll -> LivePollComposer(
             question = pollQuestion,
             options = pollOptions,

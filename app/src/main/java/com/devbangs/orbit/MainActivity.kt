@@ -320,6 +320,8 @@ class OrbitState {
     internal var controls by mutableStateOf<FeedControls?>(null)
     /** Orbit is the small window that floats over other apps. Only the video shows. */
     var floating by mutableStateOf(false)
+    /** What the small window needs to know while a live is open. */
+    internal var liveFloat by mutableStateOf<LiveFloat?>(null)
     /** The player on screen, for moment comments. */
     var player: androidx.media3.exoplayer.ExoPlayer? = null
     val comments = mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<OrbitComment>>()
@@ -845,7 +847,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
     val context = LocalContext.current
     when (route) {
         is Route.Captioning -> PostedCaptionsScreen(state, route.post)
-        is Route.LiveRoom -> LiveRoomScreen(
+        is Route.LiveRoom -> LiveText { LiveRoomScreen(
             start = route.stream,
             catalog = state.liveCatalog,
             asHost = state.liveAsHost,
@@ -873,9 +875,10 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
                 Notice.show("Blocked @$handle")
             },
-            hostDraft = state.liveHostDraft
-        )
-        Route.LiveStudio -> LiveStudioScreen(
+            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username },
+            floating = state.floating, onFloat = { state.liveFloat = it }
+        ) }
+        Route.LiveStudio -> LiveText { LiveStudioScreen(
             onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
             onLive = { stream, draft ->
                 state.liveStudioOpen = false
@@ -884,7 +887,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveRoom = stream
                 state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
             }
-        )
+        ) }
         Route.LiveHub -> LiveDiscoverySheet(
             streams = state.liveCatalog,
             signedIn = signedIn,

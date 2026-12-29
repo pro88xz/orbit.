@@ -143,7 +143,9 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [ ] Eight guests, after half an hour with eight on a low-cost phone
 4. **Viewers**. Phone
    - [x] Place in line, and repeated questions become votes
-   - [ ] Quiet feedback, full, clean, small window or listen, lighter data, comment choices
+   - [x] Quiet feedback: the host sees how many and never who
+   - [x] Full, clean, a small window over other apps, or listening with the phone locked
+   - [x] Lighter data, whose comments you see, and how large they are
 5. **Bringing people in**
    - [x] Follower alerts, and lives as pictures
    - [ ] Share link, scheduled lives, friends-only chat, next live with its reason
