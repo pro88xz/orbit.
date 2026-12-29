@@ -44,7 +44,7 @@ If your phone makes backups, they can include Orbit's settings. That is between 
 These companies handle data for Orbit, and only to run it:
 
 - Supabase stores accounts, videos, messages and everything else above.
-- LiveKit carries the picture and sound of lives. Orbit doesn't record lives. Comments in a live are kept with it. When you tell a host something quietly, such as Slower, they see how many people asked and never who, and it is deleted when the live ends.
+- LiveKit carries the picture and sound of lives. Orbit doesn't record lives. Comments in a live are kept with it. When you tell a host something quietly, such as Slower, they see how many people asked and never who, and it is deleted when the live ends. When you ask to be told about a planned live, its host sees how many people asked and never who, and the list is deleted when the live starts or is called off.
 - Google signs you in if you choose that, and delivers alerts. It learns that something happened and who did it, never what they wrote.
 
 Their computers may be in another country than yours. We also share something when the law really makes us, or to stop someone from being badly hurt.
