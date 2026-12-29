@@ -21,6 +21,7 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SpeedChangingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.Size
@@ -31,6 +32,7 @@ import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.effect.VideoCompositorSettings
 import androidx.media3.transformer.Composition
@@ -163,10 +165,10 @@ internal object VideoMaker {
     suspend fun make(context: Context, source: Uri, edit: VideoEdit, mark: String? = null, grain: Float = 0f, onProgress: (Float) -> Unit): File {
         val facts = withContext(Dispatchers.IO) { videoFacts(context, source) }
         require(facts.width > 0 && facts.durationMs > 0) { "This video can't be read." }
-        val track = edit.track?.takeIf { it.volume > 0f }?.let { it to withContext(Dispatchers.IO) { AddedSounds.file(context, it) } }
+        val track = edit.heard?.takeIf { it.volume > 0f }?.let { it to withContext(Dispatchers.IO) { AddedSounds.file(context, it) } }
         require(track == null || withContext(Dispatchers.IO) { track.second.isFile }) { "The added sound is gone." }
         return twice(onProgress) { most, hdrMode ->
-            val plan = MakeRules.plan(facts, edit.keptMs(facts.durationMs), most)
+            val plan = MakeRules.plan(facts, edit.postMs(facts.durationMs), most)
             val badge = mark?.let { withContext(Dispatchers.Default) { OrbitMark.picture(context, it, plan.width, plan.height) } }
             export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge, grain, if (track == null && edit.voiceVolume >= 1f) 0L else heldBack(context, source, edit, track?.second)), onProgress)
         }
@@ -317,12 +319,14 @@ internal object VideoMaker {
         }
         effects += Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)
         if (edit.said.isNotEmpty() || badge != null) effects += OverlayEffect(ImmutableList.of<TextureOverlay>(WordsOver(plan, edit.said, edit.startMs, badge)))
-        val own = edit.voiceVolume
+        val own = edit.voiceVolume; val speeds = edit.bend?.let(::BendSpeeds)
+        // Last, so that words and looks still go by the time of the original.
+        if (speeds != null) effects += SpeedChangeEffect(speeds)
         val video = EditedMediaItem.Builder(item.build()).setRemoveAudio(own <= 0f)
-            .setEffects(Effects(if (track != null || own < 1f) listOf(SoundInPlace(heldBackUs + (track?.first?.micLateMs ?: 0L) * 1000), loudness(own)) else emptyList(), effects)).build()
+            .setEffects(Effects(if (track != null || own < 1f) listOfNotNull(SoundInPlace(heldBackUs + (track?.first?.micLateMs ?: 0L) * 1000), speeds?.let(::SpeedChangingAudioProcessor), loudness(own)) else emptyList(), effects)).build()
         val sequences = arrayListOf(EditedMediaItemSequence.Builder(video).build())
         track?.takeIf { (sound, _) -> sound.startIn(edit.startMs) < sound.lengthMs }?.let { (sound, file) ->
-            val kept = (if (end > 0L) end else facts.durationMs) - edit.startMs; val first = sound.startIn(edit.startMs)
+            val kept = edit.bend?.lengthMs ?: ((if (end > 0L) end else facts.durationMs) - edit.startMs); val first = sound.startIn(edit.startMs)
             val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(first, minOf(sound.lengthMs, first + kept + (heldBackUs + 999) / 1000))).build()
             // Music files often carry their cover as a picture. Only the sound is wanted.
             sequences += EditedMediaItemSequence.Builder(EditedMediaItem.Builder(added).setRemoveVideo(true).setEffects(Effects(listOf(SoundInPlace(heldBackUs), loudness(sound.volume)), emptyList())).build()).build()
@@ -423,7 +427,7 @@ internal class MadeVideo(private val scope: CoroutineScope, private val context:
     /** Null if this phone can't clean it, or cleaned it wrong. Then it is made without. */
     private suspend fun cleaned(grain: Float, keptMs: Long): File? = try {
         val file = VideoMaker.make(context, source, edit, grain = grain) { progress = it }
-        file.takeIf { withContext(Dispatchers.IO) { VideoGrain.looksRight(context, source, Uri.fromFile(it), edit.startMs, keptMs) } }
+        file.takeIf { withContext(Dispatchers.IO) { VideoGrain.looksRight(context, source, Uri.fromFile(it), edit.startMs, keptMs, edit.inPost(edit.startMs + keptMs / 2)) } }
             .also { if (it == null) file.delete() }
     } catch (e: CancellationException) {
         throw e

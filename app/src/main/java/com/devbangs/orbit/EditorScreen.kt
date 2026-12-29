@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.RowScope
@@ -193,7 +194,7 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop
             prepare()
         }
     }
-    val track = edit.track
+    val track = edit.heard
     val added = remember(track?.file) {
         track?.let { sound ->
             ExoPlayer.Builder(context.applicationContext).build().apply {
@@ -217,16 +218,36 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player, edit.voiceVolume, silent) { player.volume = if (silent) 0f else edit.voiceVolume }
+    // A sound nobody hears would still hold every change of speed back until it has played out.
+    val mute = edit.bend != null && (silent || edit.voiceVolume <= 0f)
+    LaunchedEffect(player, mute) { player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, mute).build() }
     // The added sound follows the video: it starts, stops and jumps with it.
     LaunchedEffect(player, added) {
         val sound = added ?: return@LaunchedEffect
-        val follow = SoundFollow()
-        while (true) {
-            val want = if (player.isPlaying) now.track?.at(player.currentPosition, now.startMs) else null
-            if (want == null) { sound.pause(); follow.paused() }
-            else follow.jump(want, sound.currentPosition, android.os.SystemClock.uptimeMillis())?.let { sound.seekTo(it.coerceAtLeast(0L)); sound.play() }
-            delay(50)
-        }
+        val follow = SoundFollow(); var jumped = true; var last: Bend? = null
+        val jumps = object : Player.Listener { override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) { jumped = true } }
+        player.addListener(jumps)
+        try {
+            while (true) {
+                val edited = now; val bend = edited.bend
+                if (bend != last) { last = bend; jumped = true; follow.paused(); if (bend == null) player.setPlaybackSpeed(1f) }
+                if (bend == null) {
+                    val want = if (player.isPlaying) edited.track?.at(player.currentPosition, edited.startMs) else null
+                    if (want == null) { sound.pause(); follow.paused() }
+                    else follow.jump(want, sound.currentPosition, android.os.SystemClock.uptimeMillis())?.let { sound.seekTo(it.coerceAtLeast(0L)); sound.play() }
+                } else if (!player.isPlaying) { sound.pause(); jumped = true }
+                else {
+                    val source = player.currentPosition - edited.startMs
+                    if (jumped) { jumped = false; sound.seekTo((bend.songFromMs + bend.shownAt(source)).coerceAtLeast(0L)); sound.play() }
+                    else if (sound.isPlaying) {
+                        val ahead = source - bend.sourceAt(sound.currentPosition - bend.songFromMs)
+                        if (BendFollow.lost(ahead)) jumped = true
+                        else BendFollow.speed(bend, source, ahead).let { if (abs(it - player.playbackParameters.speed) > 0.012f) player.setPlaybackSpeed(it) }
+                    }
+                }
+                delay(50)
+            }
+        } finally { player.removeListener(jumps) }
     }
     LaunchedEffect(player) {
         while (true) {
@@ -341,6 +362,22 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         }
     }
     val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { from -> if (from != null) useSound(from, null) }
+    // The first time, Sync video says what it is going to do.
+    var telling by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf<SyncNews?>(null) }
+    val syncJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    fun stopSync() { syncJob[0]?.cancel(); syncing = null; player.playFrom(edit.startMs) }
+    fun sync() {
+        // Watching takes a decoder, and phones have few.
+        player.stop()
+        syncing = SyncNews()
+        syncJob[0] = scope.launch {
+            val done = Syncing.run(context.applicationContext, uri, edit, facts?.durationMs ?: 0L) { syncing = it }
+            when (done) { is Syncing.Done.Ready -> change(edit.copy(sync = done.synced)); is Syncing.Done.No -> Notice.show(done.why) }
+            syncing = null
+            player.playFrom(edit.startMs)
+        }
+    }
     var at by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(true) }
     LaunchedEffect(facts) {
@@ -351,10 +388,10 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     LaunchedEffect(player) {
         while (true) { at = player.currentPosition; playing = player.playWhenReady; delay(50) }
     }
-    BackHandler { when { writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.blank -> onClose(); else -> leaving = true } }
+    BackHandler { when { telling -> telling = false; syncing != null -> stopSync(); writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.blank -> onClose(); else -> leaving = true } }
 
     // The player draws in one place at a time, so the editor steps aside for the other two and comes back with the picture.
-    if (part == null && !songs) EditorPage(
+    if (part == null && !songs && syncing == null) EditorPage(
         edit, facts, frames, tool, at, playing, writing, adding, still,
         preview = { modifier -> EditPreview(player, if (comparing) edit.copy(look = Look.Original) else edit, facts?.aspect ?: (9f / 16f), modifier, hidden = writing?.id, asks = true) },
         onEdit = ::change,
@@ -372,10 +409,16 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
         // The song list has no place for the video, and a decoder with nowhere to draw fails on some phones.
         onAddSound = { player.stop(); songs = true },
         onChoosePart = { part = edit.track; player.playFrom(edit.startMs) },
+        onSync = {
+            val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("knows_sync", false)) sync() else { player.pause(); telling = true }
+        },
         onSeek = { player.pause(); player.seekTo(it) },
         onSeekDone = { player.seekTo(edit.startMs); player.play() },
         onNext = onNext, onClose = { if (edit.blank) onClose() else leaving = true }
     )
+    syncing?.let { SyncWork(it, frames, ::stopSync) }
+    if (telling) SyncTell(onSync = { context.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putBoolean("knows_sync", true).apply(); telling = false; sync() }, onClose = { telling = false; player.play() })
     part?.let { sound ->
         val length = facts?.durationMs ?: 0L
         PartScreen(
@@ -402,7 +445,7 @@ internal fun EditorPage(
     edit: VideoEdit, facts: VideoFacts?, frames: List<Bitmap>, tool: EditTool?, at: Long, playing: Boolean, writing: TextItem?, adding: Boolean, still: Boolean,
     preview: @Composable (Modifier) -> Unit,
     onEdit: (VideoEdit) -> Unit, onTool: (EditTool?) -> Unit, onWriting: (TextItem?) -> Unit, onCompare: (Boolean) -> Unit, onHold: (Boolean) -> Unit,
-    onPlay: () -> Unit, onAddSound: () -> Unit, onChoosePart: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
+    onPlay: () -> Unit, onAddSound: () -> Unit, onChoosePart: () -> Unit, onSync: () -> Unit, onSeek: (Long) -> Unit, onSeekDone: () -> Unit, onNext: () -> Unit, onClose: () -> Unit
 ) {
     val length = facts?.durationMs ?: 0L
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
@@ -414,23 +457,34 @@ internal fun EditorPage(
                     Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                if (length > 0) Text(formatScrubTime(edit.keptMs(length)), color = Faint, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+                if (length > 0) Text(formatScrubTime(edit.postMs(length)), color = Faint, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
                 Spacer(Modifier.width(OrbitSpace.md))
                 OrbitButton("Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, enabled = facts != null, onClick = onNext)
             }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
-                // A cover is chosen on a still picture, with nothing on top of it.
-                Stage(edit, facts?.aspect ?: (9f / 16f), at, playing || tool == EditTool.Cover, writing != null, preview, onEdit, onWriting, onCompare, onHold, onPlay)
-            }
-            Box(Modifier.alpha(chrome)) {
-                when (tool) {
-                    EditTool.Looks -> LooksPanel(edit, frames.getOrNull(frames.size / 2), onEdit)
-                    EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
-                    EditTool.Templates -> if (length > 0) TemplatesPanel(edit, length, frames.getOrNull(frames.size / 2), facts?.aspect ?: (9f / 16f)) { onEdit(it); onSeekDone() }
-                    EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
-                    EditTool.Sound -> SoundPanel(edit, length, onEdit, onAddSound, onChoosePart)
-                    else -> Unit
+            val stage: @Composable (Modifier) -> Unit = { m ->
+                Box(m.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
+                    // A cover is chosen on a still picture, with nothing on top of it.
+                    Stage(edit, facts?.aspect ?: (9f / 16f), at, playing || tool == EditTool.Cover, writing != null, preview, onEdit, onWriting, onCompare, onHold, onPlay)
                 }
+            }
+            val panel: @Composable (Modifier) -> Unit = { m ->
+                Box(m.alpha(chrome)) {
+                    when (tool) {
+                        EditTool.Looks -> LooksPanel(edit, frames.getOrNull(frames.size / 2), onEdit)
+                        EditTool.Trim -> if (length > 0) TrimPanel(edit, length, frames, at, onEdit, onSeek, onSeekDone)
+                        EditTool.Templates -> if (length > 0) TemplatesPanel(edit, length, frames.getOrNull(frames.size / 2), facts?.aspect ?: (9f / 16f)) { onEdit(it); onSeekDone() }
+                        EditTool.Cover -> if (length > 0) CoverPanel(edit, length, frames, facts?.aspect ?: (9f / 16f), onEdit, onSeek)
+                        EditTool.Sound -> SoundPanel(edit, length, at, onEdit, onAddSound, onChoosePart, onSync)
+                        else -> Unit
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // On a phone turned sideways a panel under the video would push it off the screen.
+                if (maxWidth > maxHeight * 1.4f) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    stage(Modifier.weight(1f).fillMaxHeight())
+                    if (tool != null) panel(Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                } else Column(Modifier.fillMaxSize()) { stage(Modifier.weight(1f).fillMaxWidth()); panel(Modifier) }
             }
             Row(Modifier.fillMaxWidth().alpha(chrome).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xs)) {
                 Tool(Ph.CircleHalfBold, if (edit.look == Look.Original) "Looks" else edit.look.label, tool == EditTool.Looks) { onTool(if (tool == EditTool.Looks) null else EditTool.Looks) }
@@ -711,7 +765,7 @@ private fun CoverPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, aspe
 
 /** How loud the video is, and a sound from the phone to go with it. */
 @Composable
-private fun SoundPanel(edit: VideoEdit, length: Long, onEdit: (VideoEdit) -> Unit, onAdd: () -> Unit, onPart: () -> Unit) {
+private fun SoundPanel(edit: VideoEdit, length: Long, at: Long, onEdit: (VideoEdit) -> Unit, onAdd: () -> Unit, onPart: () -> Unit, onSync: () -> Unit) {
     val track = edit.track
     Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
         Loudness(
@@ -732,7 +786,11 @@ private fun SoundPanel(edit: VideoEdit, length: Long, onEdit: (VideoEdit) -> Uni
             Bar(late, -AddedSound.MOST_LATE.toFloat()..AddedSound.MOST_LATE.toFloat(), "Song earlier or later", Modifier.weight(1f), onDone = { onEdit(edit.copy(track = track.copy(lateMs = Math.round(late / 10) * 10L))) }) { late = it }
             Text(Math.round(late / 10).let { if (it == 0) "0" else "%+.2f".format(it / 100f) }, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
         }
-        else if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
+        else if (edit.sync?.fits(edit) == true) SyncResult(edit.sync, { at - edit.startMs }) { m -> onEdit(edit.copy(sync = edit.sync.copy(mode = m))) }
+        else {
+            if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
+            OrbitButton("Sync video", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), ButtonRole.Solid, icon = Ph.MetronomeBold, onClick = onSync)
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = Faint, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("Change", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onAdd).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm))

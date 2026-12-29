@@ -68,7 +68,7 @@ internal object VideoGrain {
     }.getOrNull() == true
 
     /** Whether a cleaned video still looks like the one it came from. A phone's graphics can go wrong without saying so. */
-    fun looksRight(context: Context, before: Uri, after: Uri, startMs: Long, keptMs: Long): Boolean {
+    fun looksRight(context: Context, before: Uri, after: Uri, startMs: Long, keptMs: Long, middleMs: Long = keptMs / 2): Boolean {
         fun light(video: Uri, ms: Long): Double? {
             val r = MediaMetadataRetriever()
             return try {
@@ -83,7 +83,7 @@ internal object VideoGrain {
             }
         }
         val was = light(before, startMs + keptMs / 2) ?: return false
-        val now = light(after, keptMs / 2) ?: return false
+        val now = light(after, middleMs) ?: return false
         return abs(was - now) < 40
     }
 }
