@@ -118,7 +118,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Discover
 
-- On the video: the name and the caption. A number under an action only when there is one, else the word. No view count, which belongs on a profile.
+- On the video: the name and the caption. A number under an action only when there is one, else the word. No view count, which belongs on a profile. Shares count people who really sent it, each of them once.
 - Why a video is there stands above the name, and only when it says something about this person (`Why.worthSaying`). The rest is in the menu you hold for. Its words are in `Why`, one for each reason the server really used. Never write a reason the picking didn't use.
 - Hashtags and names in a caption are Bold and open.
 - Tapping that line opens what can be changed. Tapping Discover while on Discover opens Your Discover, with everything someone chose.

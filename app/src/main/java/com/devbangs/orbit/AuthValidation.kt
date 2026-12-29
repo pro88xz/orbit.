@@ -30,12 +30,21 @@ internal object AuthWords {
     const val TAKEN = "There's already an account with this email. Sign in instead, or continue with Google if you signed up that way."
     const val CONFIRM = "Check your email to confirm your account, then sign in."
 
+    /** Null when it worked, otherwise what to tell the person. */
+    fun problem(reply: Pair<Int, String>): String? = when (reply.first) {
+        in 200..299 -> null
+        0 -> "Can't reach Orbit. Check your connection."
+        else -> refusal(runCatching { org.json.JSONObject(reply.second) }.getOrDefault(org.json.JSONObject()))
+    }
+
     fun refusal(answer: org.json.JSONObject): String {
         val said = listOf("msg", "error_description", "message").map { answer.optString(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
         return when (answer.optString("error_code").ifBlank { answer.optString("error") }) {
             "user_already_exists", "email_exists" -> TAKEN
             "invalid_credentials", "invalid_grant" -> "That email and password don't match. If you signed up with Google, continue with Google."
             "email_not_confirmed" -> CONFIRM
+            "otp_expired" -> "That code doesn't work. It may be old or mistyped. Try again, or ask for a new one."
+            "same_password" -> "That is the password you already have. Choose a new one."
             "weak_password" -> "That password is too easy to guess. Try a longer one."
             "email_address_invalid", "email_address_not_authorized" -> "That email address doesn't work. Check it for typos."
             "over_request_rate_limit", "over_email_send_rate_limit" -> "Too many tries. Wait a few minutes and try again."

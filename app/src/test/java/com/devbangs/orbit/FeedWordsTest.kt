@@ -29,6 +29,15 @@ class FeedWordsTest {
     }
 
     @Test
+    fun sharesComeFromTheServerAndOnlyChangeTheirOwnVideo() {
+        assertEquals(31, SupabaseApi.parsePost(org.json.JSONObject("""{"author_handle":"ama","video_url":"v","share_count":31}""")).shareCount)
+        assertEquals("an older server", 0, SupabaseApi.parsePost(org.json.JSONObject("""{"author_handle":"ama","video_url":"v"}""")).shareCount)
+        fun post(id: String) = FeedPost("ama", "", "", "", "0", "0", id = id)
+        val state = OrbitState().apply { posts = listOf(post("a"), post("b")); setShares("b", 4) }
+        assertEquals(listOf(0, 4), state.posts.map { it.shareCount })
+    }
+
+    @Test
     fun aLongerHashtagIsNotTheSameOne() {
         assertTrue(FeedWords.hasTag("#Art", "#art"))
         assertFalse(FeedWords.hasTag("#artist", "#art"))

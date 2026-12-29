@@ -7,11 +7,25 @@ const { PORT, REST, FUNCTIONS, DB, VIDEO } = process.env;
 const to = { rest: REST, ...JSON.parse(FUNCTIONS) };
 /** Requests for each person. */
 const stats = {};
+const mailbox = {};
 const claimsOf = (req) => { try { return JSON.parse(Buffer.from(req.headers.authorization.split(".")[1], "base64url")); } catch { return {}; } };
 
 http.createServer((req, res) => {
   const [, area, , ...path] = req.url.split("/");
   if (req.url === "/stats") return res.end(JSON.stringify(stats));
+  // Just enough of the sign-in service for a forgotten password. The real one is tried in live-check.sh.
+  if (area === "auth" && req.method !== "GET") {
+    let body = ""; req.on("data", (d) => { body += d; });
+    return req.on("end", () => {
+      const say = (code, o) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(o)); }, o = JSON.parse(body || "{}"), what = path[0]?.split("?")[0];
+      if (what === "stand-in") { mailbox[o.email] = { ...o, uses: 0 }; return say(200, {}); }
+      if (what === "recover") { if (mailbox[o.email]) mailbox[o.email].asked = true; return say(200, {}); }
+      if (what === "verify") { const m = mailbox[o.email]; return m?.asked && m.code === o.token && !m.uses++ ? say(200, m.session) : say(403, { code: 403, error_code: "otp_expired", msg: "Token has expired or is invalid" }); }
+      if (what === "user") { const m = Object.values(mailbox).find((x) => x.session.user.id === claimsOf(req).sub); if (m) m.password = o.password; return say(m ? 200 : 401, {}); }
+      return say(what === "logout" ? 204 : 200, {});
+    });
+  }
+  if (area === "auth" && req.url.startsWith("/auth/v1/stand-in")) return res.end(JSON.stringify(mailbox));
   if (area === "auth") {
     const claims = claimsOf(req);
     res.setHeader("Content-Type", "application/json");

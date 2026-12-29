@@ -31,6 +31,7 @@ internal object Gravity {
     private const val MOST = 300
     private const val SHARED = "com.devbangs.orbit.SHARED"
     private var listening = false
+    private var onShared: (String) -> Unit = {}
 
     private fun prefs(c: Context) = c.getSharedPreferences("orbit", Context.MODE_PRIVATE)
     private const val TOLD = "gravity_told"
@@ -85,13 +86,15 @@ internal object Gravity {
     }
 
     /**
-     * Opens Android's share list. Opening it says little, so only picking someone or an app counts as sharing.
+     * Opens Android's share list. Opening it says little, so only picking someone or an app counts as sharing. Then
+     * [counted] hears which video it was.
      */
-    fun share(c: Context, send: Intent, title: String, postId: String?) {
+    fun share(c: Context, send: Intent, title: String, postId: String?, counted: (String) -> Unit) {
         val app = c.applicationContext
+        onShared = counted
         if (!listening) {
             ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) { intent.getStringExtra("id")?.let { note(context, Seen(it, 0, shared = true)) } }
+                override fun onReceive(context: Context, intent: Intent) { intent.getStringExtra("id")?.let { note(context, Seen(it, 0, shared = true)); onShared(it) } }
             }, IntentFilter(SHARED), ContextCompat.RECEIVER_NOT_EXPORTED)
             listening = true
         }

@@ -110,7 +110,7 @@ class ScreenSizesTest {
     @Test fun feed() {
         val quiet = Sample.posts[1].copy(description = "Late session at the keyboard.\n#STEM #tech", likes = "0", comments = "0", likeCount = 0, topic = "tech", reason = "topic")
         draw("feed-quiet", only = listOf("small", "phone")) { val s = remember { state(0).apply { feed = 2; posts = listOf(quiet) + Sample.posts.drop(2) } }; OrbitShell(s, true, true) { HomeScreen(s) } }
-        draw("feed-live") { val s = remember { state(0).apply { feed = 2; posts = listOf(quiet.copy(likeCount = 1240, comments = "84", saveCount = 206, reason = "follow")) + Sample.posts.drop(2); likedPosts.add(quiet.key); savedPosts.add(quiet.key); liveCatalog = listOf(Sample.live(quiet.handle)) } }; OrbitShell(s, true, true) { HomeScreen(s) } }
+        draw("feed-live") { val s = remember { state(0).apply { feed = 2; posts = listOf(quiet.copy(likeCount = 1240, comments = "84", saveCount = 206, shareCount = 31, reason = "follow")) + Sample.posts.drop(2); likedPosts.add(quiet.key); savedPosts.add(quiet.key); liveCatalog = listOf(Sample.live(quiet.handle)) } }; OrbitShell(s, true, true) { HomeScreen(s) } }
         settle()
     }
     @Test fun profile() { draw("profile") { val s = remember { state(3) }; OrbitShell(s, true, true) { ProfileScreen(s) } }; draw("profile", dark = false, only = listOf("phone")) { val s = remember { state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }

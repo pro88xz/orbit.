@@ -50,7 +50,8 @@ abstract class HandsOn(private val name: String) {
     protected fun type(vararg said: String) {
         said.forEachIndexed { i, text ->
             screen().filter { it.isEditable }[i].performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-            until("$text in box $i") { screen().filter { it.isEditable }.getOrNull(i)?.text?.toString()?.contains(text) == true }
+            // A password shows as dots.
+            until("$text in box $i") { screen().filter { it.isEditable }.getOrNull(i)?.text?.toString().orEmpty().let { it.contains(text) || (it.length == text.length && it.all { c -> c == '\u2022' }) } }
         }
     }
 
