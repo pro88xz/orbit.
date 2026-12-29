@@ -184,6 +184,8 @@ internal object SongSync {
  * about a tenth of a second, which is enough to know where to listen.
  */
 internal class SongClock {
+    /** When the song was told to play. 0 until the camera has written its first picture. */
+    var songAsked = 0L
     private var videoZero = Long.MAX_VALUE
     private val songZeros = ArrayList<Long>()
 

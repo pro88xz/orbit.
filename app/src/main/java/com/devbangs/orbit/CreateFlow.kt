@@ -495,8 +495,14 @@ private fun CameraCapture(state: OrbitState) {
                 if (video == null) { Notice.show("Couldn't join your takes. Try again, or remove the last one."); return@launch }
                 if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
                 setClips(emptyList())
+                to.used = true
                 state.startEditing(video)
                 state.edit = edit
+                val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
+                if (!prefs.getBoolean("knows_own_voice", false)) {
+                    prefs.edit().putBoolean("knows_own_voice", true).apply()
+                    Notice.show("The clean song is in. To hear yourself too, turn up Video under Sound.")
+                }
             }
             return
         }
@@ -549,9 +555,11 @@ private fun CameraCapture(state: OrbitState) {
         elapsedMs = 0L
         holder[0] = pending.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
-                is VideoRecordEvent.Start -> songPlayer?.play()
-                is VideoRecordEvent.Status -> if (to == null) elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000
-                    else clock.video(SystemClock.elapsedRealtimeNanos(), event.recordingStats.recordedDurationNanos)
+                is VideoRecordEvent.Status -> if (to == null) elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000 else {
+                    // Android says it has started before the first picture is there. The song waits for the picture, or its first beat would be missing.
+                    if (event.recordingStats.recordedDurationNanos > 0 && clock.songAsked == 0L) { clock.songAsked = SystemClock.elapsedRealtime(); songPlayer?.play() }
+                    clock.video(SystemClock.elapsedRealtimeNanos(), event.recordingStats.recordedDurationNanos)
+                }
                 is VideoRecordEvent.Finalize -> {
                     val recorded = elapsedMs
                     songPlayer?.pause()
@@ -630,13 +638,14 @@ private fun CameraCapture(state: OrbitState) {
         val to = state.songToRecord ?: return@LaunchedEffect
         if (!recording) return@LaunchedEffect
         val already = clipsRef[0].sumOf { it.durationMs }; val left = to.part.forMs - already
-        val began = SystemClock.elapsedRealtime(); var heard = false
+        val clock = songClock[0]; val began = SystemClock.elapsedRealtime(); var heard = false
         while (true) {
             val into = player.atMs - AddedSounds.LEAD_MS - already
-            if (player.sounding) { heard = true; elapsedMs = into.coerceIn(0L, left); songClock[0].song(SystemClock.elapsedRealtimeNanos(), into) }
+            if (player.sounding) { heard = true; elapsedMs = into.coerceIn(0L, left); clock.song(SystemClock.elapsedRealtimeNanos(), into) }
             if (heard && (into >= left + 150 || !player.sounding && into >= left - 100)) { completeRecording(); break }
             if (heard && !player.sounding) { holder[0]?.stop(); break }
-            if (!heard && SystemClock.elapsedRealtime() - began > 6_000) { discardAfterStop[0] = true; holder[0]?.stop(); Notice.show("The song couldn't start. Try again."); break }
+            val now = SystemClock.elapsedRealtime(); val mute = clock.songAsked > 0 && now - clock.songAsked > 5_000
+            if (!heard && (mute || now - began > 45_000)) { discardAfterStop[0] = true; holder[0]?.stop(); Notice.show(if (mute) "The song couldn't start. Try again." else "The camera couldn't start. Try again."); break }
             delay(16)
         }
     }
@@ -732,7 +741,7 @@ private fun CameraCapture(state: OrbitState) {
             } else {
                 BareIcon(Ph.XBold, "Close") { closeCreate(state) }
                 Box(Modifier.weight(1f).padding(horizontal = OrbitSpace.xs), contentAlignment = Alignment.Center) {
-                    SongPill(song, onOpen = { countdownJob[0]?.cancel(); countdown = 0; choosingSong = true }, onRemove = { state.songToRecord = null })
+                    SongPill(song, onOpen = { countdownJob[0]?.cancel(); countdown = 0; choosingSong = true }, onRemove = { song?.forget(context); state.songToRecord = null })
                 }
             }
             BareIcon(
@@ -857,7 +866,7 @@ private fun CameraCapture(state: OrbitState) {
             }
         }
         if (choosingSong) SongForCamera(song, onReady = {
-            state.songToRecord = it; choosingSong = false
+            song?.forget(context); state.songToRecord = it; choosingSong = false
             // Time to get into place before the music starts. It can be switched off under Timer.
             if (timerSeconds == 0) timerSeconds = 3
         }, onClose = { choosingSong = false })

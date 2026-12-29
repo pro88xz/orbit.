@@ -83,7 +83,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A song chosen before recording. [cut] is an exact copy of [part] alone, with [AddedSounds.LEAD_MS] in front of it. */
-internal data class SongToRecord(val whole: AddedSound, val part: SongPart, val cut: AddedSound)
+internal data class SongToRecord(val whole: AddedSound, val part: SongPart, val cut: AddedSound) {
+    /** Once a recording uses the copy, a draft or a post on its way may still need it. */
+    var used = false
+
+    fun forget(context: Context) { if (!used) AddedSounds.file(context, cut).delete() }
+}
 
 /** One recording made while the song played. The song reaches it [skipMs] into the file, and [keepMs] from there is used. */
 internal data class SongTake(val uri: Uri, val skipMs: Long, val keepMs: Long)
@@ -139,7 +144,6 @@ internal fun SongPill(song: SongToRecord?, onOpen: () -> Unit, onRemove: () -> U
         ) {
             Icon(Ph.MusicNotesBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button))
             Text(song?.whole?.name ?: "Add a song", color = OrbitBone, style = OrbitText.body.merge(androidx.compose.ui.text.TextStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-            if (song != null) Text(formatScrubTime(song.part.forMs), color = OrbitBone, style = OrbitText.label.merge(OrbitType.tabular))
         }
         if (song != null) OrbitIconButton(Ph.XBold, "Record without a song", glyph = OrbitIcon.small, tint = OrbitBone, onClick = onRemove)
     }
@@ -233,7 +237,7 @@ internal fun SongPartPage(
                 NearPart(part, shape, if (playing) at else null, onPart)
                 Spacer(Modifier.height(OrbitSpace.xs))
                 PartInSong(part, shape, onPart)
-                Text("Drag either end to make it longer or shorter.", color = c.muted, style = OrbitText.meta, modifier = Modifier.padding(top = OrbitSpace.xs))
+                Text("Drag either end to make it longer or shorter. Only use music you made or have permission to use.", color = c.muted, style = OrbitText.meta, modifier = Modifier.padding(top = OrbitSpace.xs))
             }
         }
     }
