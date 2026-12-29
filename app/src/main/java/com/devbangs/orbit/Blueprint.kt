@@ -198,8 +198,6 @@ internal object OrbitWorld {
     /** Degrees for each pixel a finger moves. */
     const val TURN = 0.12f
     val dock = 56.dp
-    /** The Create button at one and a half times its size. The shutter is twice. */
-    val follow = 64.dp
 }
 
 /**

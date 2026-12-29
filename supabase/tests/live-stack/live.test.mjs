@@ -68,6 +68,9 @@ try {
     await cal.rpc("live_nudge", { p_stream: live, p_what: "closer" }); for (const p of [cal, dee, fay]) await p.rpc("live_nudge", { p_stream: live, p_what: "slower" }); seen.nudged = await fresh(cal); seen.nudges = await fresh(ama);
     await ama.rpc("live_heard", { p_stream: live, p_what: "slower" }); seen.heard = await fresh(cal);
     seen.invited = await fresh(ben); seen.stage = await fresh(ama); seen.ben = ben.id; seen.cal = cal.id;
+    await ama.rpc("live_date_set", { p_title: "Rice, part 2", p_topic: "Food", p_visibility: "public", p_at: new Date(Date.now() + 864e5).toISOString() });
+    const plan = (await cal.rpc("live_dates_near", {})).data.find((d) => d.title === "Rice, part 2"); await cal.rpc("live_remind", { p_date: plan.id, p_on: true });
+    seen.soon = (await cal.rpc("live_dates_near", {})).data; seen.plan = (await ama.rpc("live_dates_near", {})).data; await ama.rpc("live_date_drop", {});
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }

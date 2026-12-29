@@ -136,7 +136,7 @@ internal fun LiveTopBar(
         // The name gives way first. Everything after it, Leave above all, must stay on screen on small phones.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
             Row(
-                Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost) 12.dp else 6.dp),
+                Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost || following) 12.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
@@ -147,9 +147,10 @@ internal fun LiveTopBar(
                     Text(stream.hostHandle, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${LiveLogic.compactCount(sparks)} sparks", color = OrbitSignal, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (!isHost) Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onFollow), contentAlignment = Alignment.Center
-                ) { Icon(if (following) Ph.CheckBold else Ph.PlusBold, if (following) "Following" else "Follow", tint = OrbitVoid, modifier = Modifier.size(14.dp)) }
+                // The same plus as in the feed: there while there is somebody to follow, and gone when you do.
+                if (!isHost && !following) Box(Modifier.size(44.dp).noRippleClickable(role = Role.Button, onClick = onFollow), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(28.dp).background(OrbitSignal, CircleShape), contentAlignment = Alignment.Center) { Icon(Ph.PlusBold, "Follow", tint = OrbitVoid, modifier = Modifier.size(14.dp)) }
+                }
             }
             Row(
                 Modifier.height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClickLabel = "Live details", onClick = onOpenStats).padding(horizontal = OrbitSpace.sm),

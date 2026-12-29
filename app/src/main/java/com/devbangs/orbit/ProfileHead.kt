@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -49,18 +49,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.zIndex
@@ -339,69 +339,49 @@ private fun PrintedPhoto(handle: String, photo: String, marks: List<PrintMark>, 
 internal class DockSide(val icon: ImageVector, val label: String, val onClick: () -> Unit)
 
 /**
- * What you can do on a profile, in one piece. On somebody else's, following them is the ring in the middle, so it is
- * under either thumb. On your own there is nobody to follow and the two sides meet.
+ * What you can do on a profile, in one piece. On somebody else's, [follow] is the button in the middle, so it is under
+ * either thumb. On your own there is nobody to follow and the two sides meet. Where there is no room for every word, the
+ * sides keep their icons and Follow keeps its word.
  */
 @Composable
-internal fun ProfileDock(left: DockSide, right: DockSide, middle: (@Composable () -> Unit)? = null) {
+internal fun ProfileDock(left: DockSide, right: DockSide, follow: DockFollow? = null) {
     val c = OrbitTheme.colors
-    Box(Modifier.column(OrbitFrame.buttonMax), contentAlignment = Alignment.Center) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.column(OrbitFrame.buttonMax), contentAlignment = Alignment.Center) {
+        val words = if (follow == null) true else with(LocalDensity.current) {
+            fun wide(text: String) = measurer.measure(text, ButtonSize.Medium.text, maxLines = 1).size.width.toDp()
+            val icon = ButtonSize.Medium.icon + ButtonSize.Medium.gap
+            // Measured with the widest word it can say, or the bar would change under the finger that follows.
+            val middle = maxOf(wide("Follow") + icon, wide("Following"), wide("Requested")) + ButtonSize.Medium.side * 2
+            (maxOf(wide(left.label), wide(right.label)) + icon + OrbitSpace.sm) * 2 + middle <= maxWidth
+        }
         Row(
             Modifier.fillMaxWidth().height(OrbitWorld.dock).then(if (c.isDark) Modifier else Modifier.lifted(OrbitWorld.dock / 2))
                 .clip(RoundedCornerShape(OrbitRadius.pill)).background(c.raised),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Side(left)
-            if (middle == null) Box(Modifier.width(1.dp).height(OrbitSpace.xl).background(c.line)) else Spacer(Modifier.width(OrbitWorld.follow))
-            Side(right)
+            Side(left, words)
+            if (follow == null) Box(Modifier.width(1.dp).height(OrbitSpace.xl).background(c.line))
+            else OrbitButton(
+                follow.label, Modifier.width(IntrinsicSize.Max), if (follow.on) ButtonRole.Outline else ButtonRole.Signal,
+                icon = if (follow.on) null else Ph.PlusBold, onClick = follow.onClick
+            )
+            Side(right, words)
         }
-        middle?.invoke()
     }
 }
 
+/** The button in the middle of [ProfileDock]. [on] once you follow them, or have asked to. */
+internal class DockFollow(val label: String, val on: Boolean, val onClick: () -> Unit)
+
 @Composable
-private fun RowScope.Side(side: DockSide) {
+private fun RowScope.Side(side: DockSide, words: Boolean) {
     val c = OrbitTheme.colors
     Row(
         Modifier.weight(1f).fillMaxHeight().noRippleClickable(role = Role.Button, onClick = side.onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.CenterHorizontally)
     ) {
-        Icon(side.icon, null, tint = c.ink, modifier = Modifier.size(OrbitIcon.button))
-        Text(side.label, color = c.ink, style = ButtonSize.Medium.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/**
- * Follow, built like the Create button. Following somebody sends the satellite once round the ring, and then the ring
- * goes quiet and the satellite stays: they are in your orbit.
- */
-@Composable
-internal fun FollowRing(label: String, on: Boolean, onClick: () -> Unit) {
-    val c = OrbitTheme.colors
-    val reduced = rememberReducedMotion()
-    val lap = remember { Animatable(if (on) 1f else 0f) }
-    LaunchedEffect(on) {
-        if (on) lap.animateTo(1f, tween(if (reduced) 0 else 700, easing = OrbitMotion.easeOut)) else lap.animateTo(0f, OrbitMotion.component())
-    }
-    val size = OrbitWorld.follow
-    val scale = size.value / OrbitNav.CREATE_RING_DP
-    Box(
-        Modifier.size(size).noRippleClickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }.drawBehind {
-            val stroke = OrbitNav.CREATE_RING_STROKE_DP * scale * density
-            val radius = (this.size.minDimension - stroke) / 2f
-            drawCircle(if (c.isDark) OrbitVoid else c.bg, this.size.minDimension / 2f + 4.dp.toPx())
-            val turn = lap.value
-            drawCircle(OrbitVoid, radius)
-            drawCircle(OrbitBone.copy(alpha = OrbitAlpha.edge), radius, style = Stroke(stroke))
-            // Lit all the way round while you could follow, and put out behind the satellite as it goes.
-            drawArc(OrbitSignal, OrbitNav.CREATE_SATELLITE_DEG + 360f * turn, 360f * (1f - turn), false, center - Offset(radius, radius), Size(radius * 2, radius * 2), style = Stroke(stroke))
-            drawCircle(androidx.compose.ui.graphics.lerp(OrbitBone, OrbitVoid, turn), OrbitNav.CREATE_DISC_DP / 2f * scale * density)
-            val (x, y) = orbitCreateSatelliteOffset(radius, OrbitNav.CREATE_SATELLITE_DEG + 360f * turn)
-            drawCircle(OrbitVoid, OrbitNav.CREATE_SATELLITE_HALO_DP * scale * density, center + Offset(x, y))
-            drawCircle(OrbitSignal, OrbitNav.CREATE_SATELLITE_DOT_DP * scale * density, center + Offset(x, y))
-        },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(if (on) Ph.CheckBold else Ph.PlusBold, null, tint = if (on) OrbitBone else OrbitVoid, modifier = Modifier.size(OrbitIcon.bar))
+        Icon(side.icon, if (words) null else side.label, tint = c.ink, modifier = Modifier.size(OrbitIcon.button))
+        if (words) Text(side.label, color = c.ink, style = ButtonSize.Medium.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

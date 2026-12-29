@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,7 +62,9 @@ import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 
 internal enum class AlertKind(val id: String, val channel: String, val label: String) {
-    Message("message", "messages", "Messages"), Comment("comment", "comments", "Comments and replies"), Live("live", "lives", "Lives")
+    Message("message", "messages", "Messages"), Comment("comment", "comments", "Comments and replies"), Live("live", "lives", "Lives"),
+    /** Somebody's own planned live starts in a quarter of an hour. */
+    Plan("plan", "lives", "Lives")
 }
 
 /**
@@ -69,7 +73,7 @@ internal enum class AlertKind(val id: String, val channel: String, val label: St
  */
 internal data class Alert(val kind: AlertKind, val to: String, val actor: String, val notification: String?, val conversation: String?, val post: String?, val stream: String?) {
     /** Alerts about the same thing take each other's place. */
-    val tag: String get() = when (kind) { AlertKind.Message -> "chat-$conversation"; AlertKind.Comment -> "post-$post"; AlertKind.Live -> "live-$stream" }
+    val tag: String get() = when (kind) { AlertKind.Message -> "chat-$conversation"; AlertKind.Comment -> "post-$post"; AlertKind.Live -> "live-$stream"; AlertKind.Plan -> "plan" }
 
     fun toMap(): Map<String, String> = buildMap {
         put("kind", kind.id); put("to", to); put("actor", actor)
@@ -84,7 +88,7 @@ internal data class Alert(val kind: AlertKind, val to: String, val actor: String
             fun id(name: String) = get(name)?.takeIf { ID.matches(it) }
             val kind = AlertKind.entries.firstOrNull { it.id == get("kind") } ?: return null
             val alert = Alert(kind, id("to") ?: return null, get("actor")?.takeIf { NAME.matches(it) } ?: return null, id("notification"), id("conversation"), id("post"), id("stream"))
-            val where = when (kind) { AlertKind.Message -> alert.conversation; AlertKind.Comment -> alert.post; AlertKind.Live -> alert.stream }
+            val where = when (kind) { AlertKind.Message -> alert.conversation; AlertKind.Comment -> alert.post; AlertKind.Live -> alert.stream; AlertKind.Plan -> alert.to }
             return alert.takeIf { where != null }
         }
     }
@@ -199,12 +203,25 @@ internal object Alerts {
 
     /** Runs when an alert arrives, away from the main thread. It has a few seconds, so it never waits long for the words. */
     fun arrived(c: Context, alert: Alert) {
-        if (!wanted(alert, Session.userId(c), prefs(c).getBoolean(ON, false), inFront, SafetyStore.hiddenFromFeed(c, alert.actor))) return
+        val wantedThis = alert.kind == AlertKind.Plan || alert.kind == AlertKind.Live && LiveReminded.due(c, alert.actor)
+        if (wantedThis) LiveReminded.told(c, alert.actor)
+        val on = prefs(c).getBoolean(ON, false); val hidden = SafetyStore.hiddenFromFeed(c, alert.actor)
+        // Orbit is open and shows most things by itself. Something they asked to be told, it says.
+        if (inFront && wantedThis && wanted(alert, Session.userId(c), on, false, hidden)) {
+            Handler(Looper.getMainLooper()).post { Notice.show(headline(alert), if (alert.kind == AlertKind.Plan) "Set up" else "Watch") { tapped = alert } }
+            return
+        }
+        if (!wanted(alert, Session.userId(c), on, inFront, hidden)) return
         channels(c)
         if (alert.kind == AlertKind.Live) {
             val live = within(6_000) { LiveRepository.fetchStream(c, alert.stream!!) }
             if (live != null && !live.live) return
             show(c, alert, live?.title.orEmpty())
+        } else if (alert.kind == AlertKind.Plan) {
+            val plans = within(6_000) { LiveRepository.anyone(c, "live_dates_near", JSONObject()).let { if (it.first in 200..299) LiveDateLogic.parse(it.second) else null } }
+            // Called off in the meantime. Without an answer it is better to say so than not.
+            val mine = plans?.let { all -> all.firstOrNull { it.mine } ?: return }
+            show(c, alert, mine?.let { "${it.title}. ${liveDateLabel(c, it.at)}" }.orEmpty())
         } else show(c, alert, alert.notification?.let { id -> within(6_000) { SupabaseApi.noticeWords(c, id) } }.orEmpty())
     }
 
@@ -224,10 +241,14 @@ internal object Alerts {
     private fun current(c: Context, tag: String): Notification? =
         c.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == tag }?.notification
 
+    fun headline(alert: Alert): String = when (alert.kind) {
+        AlertKind.Message -> alert.actor; AlertKind.Comment -> "${alert.actor} commented"; AlertKind.Live -> "${alert.actor} is live"; AlertKind.Plan -> "Your live starts soon"
+    }
+
     private fun show(c: Context, alert: Alert, words: String) {
         val now = System.currentTimeMillis()
-        val headline = when (alert.kind) { AlertKind.Message -> alert.actor; AlertKind.Comment -> "${alert.actor} commented"; AlertKind.Live -> "${alert.actor} is live" }
-        val plain = when (alert.kind) { AlertKind.Message -> "Sent you a message"; AlertKind.Comment -> "Tap to read it"; AlertKind.Live -> "Tap to watch" }
+        val headline = headline(alert)
+        val plain = when (alert.kind) { AlertKind.Message -> "Sent you a message"; AlertKind.Comment -> "Tap to read it"; AlertKind.Live -> "Tap to watch"; AlertKind.Plan -> "Tap to set it up" }
         val b = builder(c, alert)
         if (alert.kind == AlertKind.Message) {
             val before = current(c, alert.tag)
