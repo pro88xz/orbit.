@@ -430,6 +430,12 @@ object SupabaseApi {
     private fun choicesIn(reply: Pair<Int, String>): Pair<Int, DiscoverReply?> =
         reply.first to if (ok(reply)) runCatching { JSONObject(reply.second).let { DiscoverReply(DiscoverChoices.from(it), Learned.from(it)) } }.getOrNull() else null
 
+    /** How one of your own videos did. Null when it couldn't be asked. */
+    internal suspend fun videoReport(context: Context, postId: String): VideoReport? = withContext(Dispatchers.IO) {
+        val reply = rpc(context, "video_report", JSONObject().put("p_post", postId))
+        if (ok(reply)) runCatching { VideoReport.from(JSONObject(reply.second)) }.getOrNull() else null
+    }
+
     /** Tells Gravity what was watched and shared. Gives the answer's code. */
     internal suspend fun gravityLearn(context: Context, seen: String): Int = withContext(Dispatchers.IO) {
         rpc(context, "gravity_learn", JSONObject().put("p_seen", JSONArray(seen))).first

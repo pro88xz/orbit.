@@ -471,7 +471,7 @@ class OrbitState {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
         publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null; promoting = emptyList()
         liveRoom = null
-        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.forgetting = false
+        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.reachFor = null; discover.forgetting = false
         dropPicked(); draftsOpen = false; createOpen = false
     }
 

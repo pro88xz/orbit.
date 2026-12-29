@@ -214,6 +214,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                 }
                 if (captioned) Item(if (Comfort.Captions.on) "Turn captions off" else "Turn captions on") { Comfort.Captions.set(context, !Comfort.Captions.on) }
                 if (mine && post?.id != null) Item(if (post.captions.isEmpty()) "Add captions" else "Change captions") { state.captioning = post }
+                if (mine && post?.id != null && !post.removedByOrbit) Item("How it's doing") { state.discover.reachFor = post }
                 if (mine && post?.id != null) Item("Topic and AI label") { state.discover.aboutFor = post }
                 if (mine && post?.id != null) {
                     if (post.removedByOrbit) Item("Why was this removed?") {
