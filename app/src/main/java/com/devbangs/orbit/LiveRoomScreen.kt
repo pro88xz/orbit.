@@ -68,16 +68,20 @@ internal fun LiveRoomScreen(
     onBlock: (String) -> Unit,
     hostDraft: LiveStudioDraft = LiveStudioDraft(),
     friends: Set<String> = emptySet(),
+    taste: LiveTaste = LiveTaste(),
     /** Whether this is Android's small window right now, and what that one needs to know. */
     floating: Boolean = false,
     onFloat: (LiveFloat?) -> Unit = {}
 ) {
     // Refreshes add new lives below. Reordering here would throw viewers out of the live they are watching.
-    var rooms by remember(start.id) { mutableStateOf(if (asHost) listOf(start) else LiveLogic.extendRooms(listOf(start), catalog)) }
-    LaunchedEffect(catalog) { if (!asHost) rooms = LiveLogic.extendRooms(rooms, catalog) }
+    var rooms by remember(start.id) { mutableStateOf(if (asHost) listOf(start) else LiveLogic.extendRooms(listOf(start), LiveOrder.next(catalog, taste, start))) }
+    LaunchedEffect(catalog) { if (!asHost) rooms = LiveLogic.extendRooms(rooms, LiveOrder.next(catalog, taste, start)) }
     val pager = rememberPagerState { rooms.size }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = !asHost, onBack = onClose)
+    // Each live nobody opened themselves says once why it is here.
+    val told = remember(start.id) { HashSet<String>() }
+    LaunchedEffect(pager.settledPage) { rooms.getOrNull(pager.settledPage)?.let { if (it.id != start.id && told.add(it.id)) Notice.show(LiveOrder.why(it, taste, start)) } }
     // A swipe shouldn't take anyone off a stage.
     var standing by remember { mutableStateOf(false) }
     VerticalPager(state = pager, userScrollEnabled = !asHost && !standing && !floating, key = { rooms[it].id }, modifier = Modifier.fillMaxSize()) { page ->
@@ -91,7 +95,9 @@ internal fun LiveRoomScreen(
             onOther = { other -> rooms = LiveLogic.extendRooms(rooms, listOf(other)); scope.launch { pager.animateScrollToPage(rooms.indexOfFirst { it.id == other.id }.coerceAtLeast(0)) } },
             go = LiveDoors(onFollow, onOpenProfile, onClose, onNeedSignIn, onReport, onBlock),
             hostDraft = hostDraft, follows = remember(following) { following.mapTo(HashSet()) { it.lowercase() } }, friends = remember(friends) { friends.mapTo(HashSet()) { it.lowercase() } },
-            floating = floating, onFloat = onFloat
+            floating = floating, onFloat = onFloat,
+            next = rooms.getOrNull(page + 1)?.takeIf { !asHost }?.let { n -> LiveUpNext(n, LiveOrder.why(n, taste, start)) { scope.launch { pager.animateScrollToPage(page + 1) } } },
+            why = if (asHost || stream.id == start.id) null else LiveOrder.why(stream, taste, start)
         )
     }
 }
@@ -100,7 +106,7 @@ internal fun LiveRoomScreen(
 @Composable
 private fun LiveRoomPage(
     stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onStanding: (Boolean) -> Unit, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft,
-    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit
+    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit, next: LiveUpNext?, why: String?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,6 +124,7 @@ private fun LiveRoomPage(
     }
     val shareScreen = { room.toggleScreen { share.launch(it) } }
     // Blocking reaches the server in a moment. Here it counts straight away.
+    androidx.compose.runtime.SideEffect { room.next = next; room.why = why }
     val blocks = remember(room.feed, room.panel) { SafetyStore.blocked(context) + SafetyStore.muted(context) }
 
     room.YourWay(active, follows, friends, { if (active) onFloat(it) }, go)
