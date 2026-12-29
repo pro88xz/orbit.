@@ -11,9 +11,9 @@ import org.junit.runner.RunWith
 
 /**
  * A video goes all the way: sent off by its maker, looked at by a reviewer, met by somebody in Discover, and counted.
- * Against the real rules on this computer. Make a video and run it like AgesOnDeviceTest:
- *   ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=24:duration=6 -pix_fmt yuv420p -movflags +faststart /tmp/v.mp4
- *   VIDEO=/tmp/v.mp4 ADB=adb supabase/tests/live-stack/run.sh promote.mjs
+ * Against the real rules on this computer. Run it like AgesOnDeviceTest, with one of the test videos. An emulator can't play
+ * every video, and one that doesn't play is never counted:
+ *   VIDEO=$PWD/app/src/androidTest/assets/page_green.mp4 ADB=adb supabase/tests/live-stack/run.sh promote.mjs
  * With FROM=feed the video is already out, and only meeting it and its results are tried.
  */
 @RunWith(AndroidJUnit4::class)
@@ -32,7 +32,7 @@ class PromoteOnDeviceTest : HandsOn("promote") {
 
     private fun sendIt(mak: Pair<String, String>, fan: Pair<String, String>, rev: Pair<String, String>) {
         // Somebody has to have been there, or there is nobody to count.
-        open(fan, "fan"); until("Discover") { see("Ordinary") != null }; SystemClock.sleep(6_000); assertTrue("nothing is promoted yet", see("Promoted") == null)
+        open(fan, "fan"); until("Discover", 240) { see("Ordinary") != null }; SystemClock.sleep(6_000); assertTrue("nothing is promoted yet", see("Promoted") == null)
 
         open(mak, "mak"); you(); tap("Take it further"); until("the videos") { see("Which one goes further?") != null }; shot("1-deck")
         press(screen().last { it.text?.toString() == "Take it further" }); until("who it can reach") { see("could see it") != null }; shot("2-aim")
@@ -48,7 +48,7 @@ class PromoteOnDeviceTest : HandsOn("promote") {
     }
 
     private fun meetIt(mak: Pair<String, String>, fan: Pair<String, String>) {
-        open(fan, "fan"); until("Discover") { see("Ordinary") != null }
+        open(fan, "fan"); until("Discover", 240) { see("Ordinary") != null }
         var turns = 0
         while (see("Promoted by mak") == null && turns < 12) { swipeUp(); turns++ }
         shot("8-feed"); assertTrue("it came after $turns, and never first: ${words()}", see("Promoted by mak") != null && turns >= 3)

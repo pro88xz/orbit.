@@ -3,7 +3,9 @@ import { spawn } from "node:child_process";
 import { dispose } from "@livekit/rtc-node";
 import { GATE, db, newPeople, q, until } from "./phone.mjs";
 
-const { mak, fan, rev, oth } = await newPeople(["mak", "fan", "rev", "oth"]);
+const { mak, fan, rev } = await newPeople(["mak", "fan", "rev"]);
+// Discover never shows one maker twice in a row, so there have to be enough of them, or it comes round by itself.
+const others = Object.values(await newPeople(["ann", "bob", "cat", "dan", "eve", "fay"]));
 await q("insert into public.staff (user_id) values ($1) on conflict do nothing", [rev.id]);
 const host = GATE.replace("127.0.0.1", "10.0.2.2");
 const post = async (who, name, caption) => (await q(`select (public.publish_video($1::uuid, $2::text, $4::text || '/storage/v1/object/public/videos/uploads/' || $1::uuid || '/' || $3::text || '.mp4',
@@ -13,7 +15,7 @@ const track = await post(mak, "track", "Track day");
 // then there is nothing left to promote. This way it would only come after all of them.
 await q("update public.posts set created_at = now() - interval '9 days' where id = $1", [track]);
 await q("update public.posts set created_at = now() - interval '90 days' where id = $1", [await post(mak, "first", "My first one")]);
-for (let i = 1; i <= 12; i++) await post(oth, `v${i}`, `Ordinary ${i}`);
+for (let i = 1; i <= 12; i++) await post(others[i % others.length], `v${i}`, `Ordinary ${i}`);
 
 const short = process.env.FROM === "feed";
 if (short) await q("insert into public.launches (post_id, owner_id, goal, reach, country, days, state, starts_at, ends_at) values ($1, $2, 'follows', 'country', 'SL', 3, 'run', now(), now() + interval '3 days')", [track, mak.id]);
