@@ -1097,6 +1097,54 @@ select public.discover_choose('[{"k":"gravity","v":1}]'); select t.ok((public.my
 select t.be('server'); delete from auth.users where email in ('gia', 'hal', 'ivy'); delete from public.posts where id in (select id from g); delete from public.notifications where body like '%omment%' and actor_id is null;
 select t.ok(not exists (select 1 from public.gravity_watches), 'what it learned goes with the account');
 
+\echo '— how far a video travels'
+select t.be('server'); insert into auth.users (email, raw_user_meta_data) select 'r' || i, jsonb_build_object('username', 'r' || i) from generate_series(1, 130) i;
+insert into auth.users (email, raw_user_meta_data) values ('maker', '{"username": "maker"}');
+create temp table kept as select id, status from public.posts; update public.posts set status = 'draft';
+select t.about('maker', 'hit', 'art', 101) as hit \gset
+select t.about('maker', 'flat', 'art', 100) as flat \gset
+create function t.watch(p_post uuid, p_from int, p_to int) returns void language sql security definer as $$ insert into public.video_views (post_id, viewer_id) select p_post, t.id('r' || i) from generate_series(p_from, p_to) i $$;
+create function t.say(p_post uuid, p_from int, p_to int) returns void language sql security definer as $$ insert into public.comments (post_id, author_id, body) select p_post, t.id('r' || i), 'Lovely' from generate_series(p_from, p_to) i $$;
+create function t.reach(p_post uuid) returns text language plpgsql security definer as $$ begin perform public.reach_count(p_post); return (select step || ':' || state || ':' || why from public.post_reach where post_id = p_post); end $$;
+select t.ok(t.reach(:'hit') = '1:start:early', 'every video starts with a small group');
+select t.watch(:'hit', 1, 19); select t.say(:'hit', 1, 19); select t.ok(t.reach(:'hit') = '1:start:early', 'and nothing is decided before the whole group has watched');
+select t.watch(:'hit', 20, 25); select t.watch(:'flat', 1, 25);
+select t.ok(t.reach(:'hit') = '2:growing:talk' and t.reach(:'flat') = '1:slowed:quiet', 'a video people talk about goes further, and one they don''t slows down');
+select quality as q0 from public.post_reach where post_id = :'flat' \gset
+select t.say(:'flat', 1, 1) from generate_series(1, 9); select t.reach(:'flat'); select quality as q1 from public.post_reach where post_id = :'flat' \gset
+select t.ok(:q1 - :q0 < 0.11, 'ten comments by one person count as one');
+select t.say(:'flat', 60, 90); select t.reach(:'flat'); select t.ok((select quality = :q1 from public.post_reach where post_id = :'flat'), 'comments by people who never watched it count nothing');
+insert into public.video_views (post_id, session_key) select :'flat', 'phone-number-' || i from generate_series(1, 200) i; insert into public.video_views (post_id, viewer_id) values (:'flat', t.id('maker'));
+select t.reach(:'flat'); select t.ok((select viewers = 25 from public.post_reach where post_id = :'flat'), 'signed-out phones and the maker don''t count, so nobody can sink or lift a video with them');
+insert into public.gravity_watches (user_id, post_id, watched_ms, counts) select t.id('r' || i), :'hit', 100, false from generate_series(1, 25) i;
+select t.ok((select watchers = 0 from public.reach_facts(:'hit')), 'watching by people who weren''t told is left out');
+update public.gravity_watches set counts = true where post_id = :'hit' and user_id in (select t.id('r' || i) from generate_series(1, 4) i);
+select t.ok((select held is null and part is null from public.reach_facts(:'hit')), 'below five people watching says nothing');
+update public.gravity_watches set counts = true where post_id = :'hit'; delete from public.comments where post_id = :'hit';
+select t.ok(t.reach(:'hit') = '1:slowed:left', 'a video everybody leaves at once slows down, and says why');
+update public.gravity_watches set watched_ms = 10000 where post_id = :'hit'; select t.ok(t.reach(:'hit') = '2:growing:watch', 'one they watch to the end and again goes further without a word');
+select t.watch(:'hit', 26, 120); select t.say(:'hit', 1, 60); select t.ok(t.reach(:'hit') like '3:growing:%', 'the next group decides about the next step');
+insert into public.discover_hidden_videos (user_id, post_id) select t.id('r' || i), :'hit' from generate_series(1, 110) i;
+select t.ok(t.reach(:'hit') = '1:slowed:unwanted', 'many who are not interested stop it, however long others watch'); delete from public.discover_hidden_videos where post_id = :'hit'; select t.reach(:'hit');
+insert into public.launches (post_id, owner_id, days, state) values (:'flat', t.id('maker'), 3, 'done') returning id as bought \gset
+insert into public.launch_views (launch_id, viewer_id) values (:'bought', t.id('r25')); select t.reach(:'flat');
+select t.ok((select viewers = 24 from public.post_reach where post_id = :'flat'), 'people a launch brought don''t count'); delete from public.launches where id = :'bought'; select t.reach(:'flat');
+select t.be('r130');
+select t.ok(t.feed() ~ 'hit:\S+ flat:', 'the older video that earned its reach comes before the newer one that slowed down, and both are there');
+select t.refused('select * from public.post_reach', 'reading how a video does');
+select t.refused(format('select public.reach_count(%L)', :'hit'), 'counting it yourself');
+select t.refused(format('select public.video_report(%L)', :'hit'), 'asking how somebody else''s video did');
+select t.be('maker');
+select t.ok((select r->>'state' = 'growing' and (r->>'viewers')::int = 120 and (r->>'talked')::int = 60 and (r->>'watched')::int = 100 and (r->>'next')::int = 500 from public.video_report(:'hit') r), 'a maker sees how their own did, in totals');
+select t.ok((select r->>'why' = 'quiet' and r->'watched' = 'null' from public.video_report(:'flat') r), 'and why one slowed down');
+select t.be('server'); update public.posts set visibility = 'friends' where id = :'flat'; select t.be('maker'); select t.ok(public.video_report(:'flat') = '{"state": "closed"}', 'a video that isn''t public has no reach');
+select t.be('server'); update public.posts set visibility = 'public' where id = :'flat';
+update public.post_reach set counted_at = now() - interval '9 minutes', viewers = 7 where post_id = :'flat'; select public.reach_touch(:'flat'); select t.ok((select viewers = 7 from public.post_reach where post_id = :'flat'), 'it isn''t counted again at every view');
+update public.post_reach set counted_at = now() - interval '11 minutes' where post_id = :'flat'; select t.be('r100'); select public.record_video_view((select video_url from public.posts where caption = 'flat'));
+select t.be('server'); select t.ok((select viewers = 26 from public.post_reach where post_id = :'flat'), 'but the next view after ten minutes does');
+delete from auth.users where email ~ '^r[0-9]+$' or email = 'maker'; delete from public.posts where id in (:'hit', :'flat'); update public.posts p set status = k.status from kept k where k.id = p.id;
+delete from public.notifications where actor_id is null and recipient_id not in (select id from public.orbit_profiles); select t.ok(not exists (select 1 from public.post_reach r where not exists (select 1 from public.posts p where p.id = r.post_id)), 'and it goes with the video');
+
 \echo '— counting shares'
 select t.be('server'); insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['shay', 'shot']) u;
 select t.post('dee', 'sent') as sent \gset

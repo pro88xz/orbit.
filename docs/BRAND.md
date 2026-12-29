@@ -19,7 +19,7 @@ Six colours. There is no seventh. One page borrows: Promote takes the colour of 
 
 ### When Signal is allowed
 
-- Publish, record, Go LIVE, and the main sign-in or follow button on a screen
+- Publish, record, Go LIVE, and the main sign-in or follow button on a screen. In the feed that is the plus under a photo, until you follow them
 - The LIVE badge, and the ring around someone who is speaking
 - Progress: seek bar, upload, loader, a live goal
 - A saved bookmark, a spark, and a small dot that says something is waiting
@@ -123,6 +123,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - Hashtags and names in a caption are Bold and open.
 - Tapping that line opens what can be changed. Your Discover, with everything someone chose, is the last line of the menu at the top of Home.
 - **Gravity** is the default: Discover learns from what people do, and topics they leave alone say Gravity. It is always a word, never a mode with its own look. What somebody chose always beats it, and what it learned is shown and can be forgotten.
+- **Reach** decides how many people a video goes to, Gravity which ones. A maker sees it in How it's doing: where it stands, one plain reason and one thing to try. Never blame them, and never show a number that says who.
 - Never is a Clay outline. Less, Gravity or Normal, and More are Bone when chosen.
 - Whatever takes a video away says so with Undo, and nobody is told they were turned off.
 - Topics are in `Topic` and in `known_topic` on the server. Only add to them.
