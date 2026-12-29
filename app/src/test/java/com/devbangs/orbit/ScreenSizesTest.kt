@@ -132,15 +132,15 @@ class ScreenSizesTest {
     @Test fun machine() { for (dark in listOf(true, false)) draw("machine", dark, listOf("phone")) { MachineSheet() } }
 
     @Test fun songs() {
-        draw("songs") { SongsPage(true, false, Sample.songs, "", SongShelf.All, Sample.songs[2], true, 83_000, false, {}, {}, {}, {}, {}, {}, {}, {}) }
-        draw("songs-artists", only = listOf("phone")) { SongsPage(true, false, Sample.songs, "", SongShelf.Artists, null, false, 0, false, {}, {}, {}, {}, {}, {}, {}, {}) }
-        draw("songs-ask") { SongsPage(false, false, null, "", SongShelf.All, null, false, 0, false, {}, {}, {}, {}, {}, {}, {}, {}) }
-        draw("songs-none", only = listOf("small", "phone")) { SongsPage(true, false, emptyList(), "", SongShelf.All, null, false, 0, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs") { SongsPage(true, false, Sample.songs, "", SongShelf.All, Sample.songs[2], true, { 83_000 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-artists", only = listOf("phone")) { SongsPage(true, false, Sample.songs, "", SongShelf.Artists, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-ask") { SongsPage(false, false, null, "", SongShelf.All, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
+        draw("songs-none", only = listOf("small", "phone")) { SongsPage(true, false, emptyList(), "", SongShelf.All, null, false, { 0 }, false, {}, {}, {}, {}, {}, {}, {}, {}) }
         settle()
     }
     @Test fun choosingThePart() {
-        draw("part") { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000, 0.5f, 61_000), 18_000, Sample.shape(214_000), true, 7_000, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
-        draw("part-reading", only = listOf("phone")) { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000), 18_000, null, false, 0, { m -> Box(m.aspectRatio(16f / 9f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
+        draw("part") { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000, 0.5f, 61_000), 18_000, Sample.shape(214_000), true, { 7_000 }, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
+        draw("part-reading", only = listOf("phone")) { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000), 18_000, null, false, { 0 }, { m -> Box(m.aspectRatio(16f / 9f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
         settle()
     }
 

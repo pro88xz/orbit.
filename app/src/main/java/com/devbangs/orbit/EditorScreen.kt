@@ -69,6 +69,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -278,7 +279,9 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     fun change(next: VideoEdit) { edit = next; onChange(next) }
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
-    fun closeSongs() { songs = false; part = null; player.seekTo(edit.startMs); player.play() }
+    // What was searched for is still there when someone listens to a part and comes back for another song.
+    val kept = rememberSaveableStateHolder()
+    fun closeSongs() { songs = false; part = null; kept.removeState("songs"); player.seekTo(edit.startMs); player.play() }
     fun useSound(from: Uri, title: String?) {
         if (adding) return
         adding = true
@@ -309,7 +312,8 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     }
     BackHandler { when { writing != null -> writing = null; tool == EditTool.Cover -> { tool = null; player.seekTo(edit.startMs); player.play() }; tool != null -> tool = null; edit.blank -> onClose(); else -> leaving = true } }
 
-    EditorPage(
+    // The player draws in one place at a time, so the editor steps aside for the other two and comes back with the picture.
+    if (part == null && !songs) EditorPage(
         edit, facts, frames, tool, at, playing, writing, adding, still,
         preview = { modifier -> EditPreview(player, if (comparing) edit.copy(look = Look.Original) else edit, facts?.aspect ?: (9f / 16f), modifier, hidden = writing?.id, asks = true) },
         onEdit = ::change,
@@ -333,7 +337,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
     part?.let { sound ->
         val length = facts?.durationMs ?: 0L
         PartScreen(
-            sound, edit.keptMs(length), playing, at - edit.startMs,
+            sound, edit.keptMs(length), playing, { at - edit.startMs },
             { modifier -> EditPreview(player, edit, facts?.aspect ?: (9f / 16f), modifier) },
             onFrom = { part = sound.copy(fromMs = it); player.seekTo(edit.startMs); player.play() },
             onPlay = { if (player.playWhenReady) player.pause() else player.play() },
@@ -341,7 +345,7 @@ internal fun EditorScreen(uri: Uri, start: VideoEdit, onChange: (VideoEdit) -> U
             // Back to the list if that is where it came from.
             onBack = { part = null; if (songs) player.pause() else { player.seekTo(edit.startMs); player.play() } }
         )
-    } ?: run { if (songs) SongsScreen(adding, { from, title -> useSound(from, title) }, { pickSound.launch("audio/*") }, ::closeSongs) }
+    } ?: run { if (songs) kept.SaveableStateProvider("songs") { SongsScreen(adding, { from, title -> useSound(from, title) }, { pickSound.launch("audio/*") }, ::closeSongs) } }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false }, containerColor = OrbitVoid,
         title = { Text("Leave without these changes?", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold) },

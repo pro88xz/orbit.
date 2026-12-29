@@ -35,7 +35,7 @@ class SongsScreensTest {
     private val did = ArrayList<String>()
 
     private fun list() {
-        rule.setContent { Themed(true) { SongsPage(allowed, stuck, all, words, shelf, song, song != null, 12_000, busy, { words = it }, { shelf = it }, { did += "allow" }, { song = it; did += "listen" }, { did += "seek" }, { did += "use ${it.title}" }, { did += "file" }, { did += "close" }) } }
+        rule.setContent { Themed(true) { SongsPage(allowed, stuck, all, words, shelf, song, song != null, { 12_000 }, busy, { words = it }, { shelf = it }, { did += "allow" }, { song = it; did += "listen" }, { did += "seek" }, { did += "use ${it.title}" }, { did += "file" }, { did += "close" }) } }
         rule.waitForIdle()
     }
     private fun many(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().size
@@ -76,7 +76,7 @@ class SongsScreensTest {
     @Test
     fun thePartIsMovedAndUsed() {
         var from = -1L; var used = 0; var shape by mutableStateOf<SoundShape?>(null); var sound by mutableStateOf(AddedSound("a", "Harmattan", 214_000, 0.5f, 10_000))
-        rule.setContent { Themed(true) { PartPage(sound, 18_000, shape, true, 3_000, { m -> Box(m) }, { from = it; sound = sound.copy(fromMs = it) }, {}, { used++ }, {}) } }; rule.waitForIdle()
+        rule.setContent { Themed(true) { PartPage(sound, 18_000, shape, true, { 3_000 }, { m -> Box(m) }, { from = it; sound = sound.copy(fromMs = it) }, {}, { used++ }, {}) } }; rule.waitForIdle()
         rule.onNodeWithText("Strongest part").assertIsNotEnabled(); assertEquals(1, many("00:10 to 00:28"))
         shape = Sample.shape(214_000); rule.waitForIdle(); rule.onNodeWithText("Strongest part").performClick(); rule.waitForIdle(); assertTrue("$from", from in 39_000..82_000)
         rule.onNodeWithContentDescription("Where the part starts").performSemanticsAction(SemanticsActions.SetProgress) { it(999_999f) }; rule.waitForIdle(); assertEquals("never past the end", 196_000L, from)

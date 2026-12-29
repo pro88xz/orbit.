@@ -47,7 +47,7 @@ abstract class HandsOn(private val name: String) {
             tools.uiAutomation.injectInputEvent(MotionEvent.obtain(down, SystemClock.uptimeMillis(), a, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }, true); SystemClock.sleep(ms)
         }
     }
-    protected fun tap(what: String) { until(what) { see(what) != null }; SystemClock.sleep(400); press(see(what)!!) }
+    protected fun tap(what: String) { until(what, 120) { see(what) != null }; SystemClock.sleep(400); press(see(what)!!) }
     protected fun type(vararg said: String) {
         said.forEachIndexed { i, text ->
             screen().filter { it.isEditable }[i].performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })

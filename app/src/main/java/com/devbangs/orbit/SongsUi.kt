@@ -154,7 +154,7 @@ internal fun SongsScreen(busy: Boolean, onUse: (Uri, String) -> Unit, onFile: ()
     // After two refusals Android stops asking, and only its own settings can change that.
     val stuck = refused && (context as? ComponentActivity)?.let { !ActivityCompat.shouldShowRequestPermissionRationale(it, Songs.permission) } == true
     SongsPage(
-        allowed, stuck, all, words, shelf, listener.song, listener.playing, at, busy, { words = it }, { shelf = it },
+        allowed, stuck, all, words, shelf, listener.song, listener.playing, { at }, busy, { words = it }, { shelf = it },
         onAllow = {
             if (stuck) runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
             else ask.launch(Songs.permission)
@@ -165,7 +165,7 @@ internal fun SongsScreen(busy: Boolean, onUse: (Uri, String) -> Unit, onFile: ()
 
 @Composable
 internal fun SongsPage(
-    allowed: Boolean, stuck: Boolean, all: List<Song>?, words: String, shelf: SongShelf, song: Song?, playing: Boolean, at: Long, busy: Boolean,
+    allowed: Boolean, stuck: Boolean, all: List<Song>?, words: String, shelf: SongShelf, song: Song?, playing: Boolean, at: () -> Long, busy: Boolean,
     onWords: (String) -> Unit, onShelf: (SongShelf) -> Unit, onAllow: () -> Unit, onListen: (Song) -> Unit, onSeek: (Long) -> Unit, onUse: (Song) -> Unit, onFile: () -> Unit, onClose: () -> Unit
 ) {
     val c = OrbitTheme.colors
@@ -194,7 +194,9 @@ internal fun SongsPage(
                     SongShelf.entries.filter { s -> s != SongShelf.Recordings || all.any { it.recording } }.forEach { s -> OrbitChip(s.label, s == shelf) { onShelf(s) } }
                 }
                 val list = rememberLazyListState()
-                LaunchedEffect(shelf, words) { list.scrollToItem(0) }
+                // To the top for another search, but not for coming back to the same one.
+                var showing by rememberSaveable { mutableStateOf("$shelf $words") }
+                LaunchedEffect(shelf, words) { if (showing != "$shelf $words") { showing = "$shelf $words"; list.scrollToItem(0) } }
                 LazyColumn(Modifier.weight(1f).column(), list, contentPadding = PaddingValues(bottom = OrbitSpace.md)) {
                     if (shown.isEmpty()) item(key = "none") {
                         if (words.isBlank()) EmptyState(if (shelf == SongShelf.Recordings) "No recordings" else "Nothing here", if (shelf == SongShelf.Recordings) "Voice memos and sounds you made show up here." else "Look under Recordings, or pick a file.")
@@ -281,17 +283,19 @@ private fun Listening(playing: Boolean) {
 }
 
 @Composable
-private fun NowListening(song: Song, playing: Boolean, at: Long, busy: Boolean, onToggle: () -> Unit, onSeek: (Long) -> Unit, onUse: () -> Unit) {
+private fun NowListening(song: Song, playing: Boolean, at: () -> Long, busy: Boolean, onToggle: () -> Unit, onSeek: (Long) -> Unit, onUse: () -> Unit) {
     val c = OrbitTheme.colors
     Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     Column(Modifier.column().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
         var held by remember(song.id) { mutableStateOf<Long?>(null) }
-        SongLine(held ?: at, song.lengthMs, held != null, { held = it }) { held?.let(onSeek); held = null }
+        // Only this part is drawn again as the song moves on, not the whole list.
+        val now = held ?: at()
+        SongLine(now, song.lengthMs, held != null, { held = it }) { held?.let(onSeek); held = null }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
             OrbitIconButton(if (playing) Ph.PauseFill else Ph.PlayFill, if (playing) "Pause" else "Play", style = DiscStyle.Quiet, enabled = !busy, onClick = onToggle)
             Column(Modifier.weight(1f)) {
                 Text(song.title, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${formatScrubTime(held ?: at)} of ${formatScrubTime(song.lengthMs)}", color = c.muted, style = OrbitText.label.merge(OrbitType.tabular))
+                Text("${formatScrubTime(now)} of ${formatScrubTime(song.lengthMs)}", color = c.muted, style = OrbitText.label.merge(OrbitType.tabular))
             }
             OrbitButton("Use it", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, busy = busy, onClick = onUse)
         }
@@ -323,7 +327,7 @@ private fun SongLine(at: Long, lengthMs: Long, held: Boolean, onHold: (Long) -> 
 
 /** Which part of the sound goes with the video. The video plays along, so the choice is made by watching and listening. */
 @Composable
-internal fun PartScreen(sound: AddedSound, needMs: Long, playing: Boolean, playedMs: Long, preview: @Composable (Modifier) -> Unit, onFrom: (Long) -> Unit, onPlay: () -> Unit, onUse: () -> Unit, onBack: () -> Unit) {
+internal fun PartScreen(sound: AddedSound, needMs: Long, playing: Boolean, playedMs: () -> Long, preview: @Composable (Modifier) -> Unit, onFrom: (Long) -> Unit, onPlay: () -> Unit, onUse: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val shape by produceState<SoundShape?>(null, sound.file) { SoundShape.read(AddedSounds.file(context, sound)) { value = it } }
     BackHandler(onBack = onBack)
@@ -331,7 +335,7 @@ internal fun PartScreen(sound: AddedSound, needMs: Long, playing: Boolean, playe
 }
 
 @Composable
-internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playing: Boolean, playedMs: Long, preview: @Composable (Modifier) -> Unit, onFrom: (Long) -> Unit, onPlay: () -> Unit, onUse: () -> Unit, onBack: () -> Unit) {
+internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playing: Boolean, playedMs: () -> Long, preview: @Composable (Modifier) -> Unit, onFrom: (Long) -> Unit, onPlay: () -> Unit, onUse: () -> Unit, onBack: () -> Unit) {
     val c = OrbitTheme.colors
     val spare = (sound.lengthMs - needMs).coerceAtLeast(0L)
     // Moves with the finger. The sound follows once the finger lifts, or it would stutter all the way.
@@ -390,7 +394,7 @@ private fun max(a: Float, b: Float) = if (a > b) a else b
 
 /** The part itself, large. The frame stands still and the song moves under it. */
 @Composable
-private fun CloseUp(lengthMs: Long, from: Long, needMs: Long, shape: SoundShape?, playedMs: Long?, onMove: (Long) -> Unit, onDone: () -> Unit) {
+private fun CloseUp(lengthMs: Long, from: Long, needMs: Long, shape: SoundShape?, playedMs: (() -> Long)?, onMove: (Long) -> Unit, onDone: () -> Unit) {
     val c = OrbitTheme.colors
     val at by rememberUpdatedState(from); val moved by rememberUpdatedState(onMove); val done by rememberUpdatedState(onDone)
     val edge = 0.12
@@ -411,7 +415,7 @@ private fun CloseUp(lengthMs: Long, from: Long, needMs: Long, shape: SoundShape?
         clipRect(l, 0f, r, size.height) { drawRect(c.bg); bars(shape, a, b, lengthMs, 12.dp.toPx(), c.ink) }
         val line = 3.dp.toPx()
         drawRoundRect(c.ink, Offset(l, line / 2), Size(r - l, size.height - line), CornerRadius(OrbitRadius.input.toPx()), Stroke(line))
-        if (playedMs != null) drawRect(OrbitSignal, Offset(l + (r - l) * (playedMs.toFloat() / needMs).coerceIn(0f, 1f) - 1.dp.toPx(), 4.dp.toPx()), Size(2.dp.toPx(), size.height - 8.dp.toPx()))
+        if (playedMs != null) drawRect(OrbitSignal, Offset(l + (r - l) * (playedMs().toFloat() / needMs).coerceIn(0f, 1f) - 1.dp.toPx(), 4.dp.toPx()), Size(2.dp.toPx(), size.height - 8.dp.toPx()))
     }
 }
 
