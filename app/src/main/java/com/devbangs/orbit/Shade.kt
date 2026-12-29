@@ -82,28 +82,3 @@ internal fun VideoShade(still: Bitmap?, page: DpSize, clock: Dp, headed: Dp, wor
         )
     })
 }
-
-/** Where everything in the top line of Home goes. [between] is the gap between two words, [outside] the one before the first and after the last. */
-internal data class HeaderLine(val small: Boolean, val mark: Boolean, val between: Float, val outside: Float) {
-    companion object {
-        private const val CLOSEST = 14f
-        private const val WIDEST = 24f
-
-        /**
-         * One gap for the whole line: wordmark, words, search. On a wide phone the words stay together and the rest goes
-         * evenly to both sides. When the letters are set large the words get smaller first, and then the wordmark makes room.
-         */
-        fun fit(room: Float, words: List<Float>, small: List<Float>, mark: Float, smallMark: Float, icon: Float): HeaderLine {
-            val tries = listOf(Triple(words, mark, false to true), Triple(small, smallMark, true to true), Triple(small, 0f, true to false))
-            for ((i, t) in tries.withIndex()) {
-                val (w, m, how) = t
-                val free = room - w.sum() - m - icon
-                val gaps = w.size + if (how.second) 1 else 0
-                if (free / gaps < CLOSEST && i < tries.lastIndex) continue
-                val between = (free / gaps).coerceIn(0f, WIDEST)
-                return HeaderLine(how.first, how.second, between, ((free - between * (w.size - 1)) / if (how.second) 2 else 1).coerceAtLeast(0f))
-            }
-            error("the last one always fits")
-        }
-    }
-}

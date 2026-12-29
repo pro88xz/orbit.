@@ -135,13 +135,12 @@ internal object OrbitFrame {
     val topBar = 56.dp
     /** The wordmark where it stands alone. Half the bar. */
     val wordmark = 28.dp
-    /** The wordmark beside words of 15: its small letters are exactly as tall as their capitals, so the line has one top and one bottom. */
-    val wordmarkInLine = 20.dp
-    val wordmarkInSmallLine = 17.dp
     val tab = 48.dp
     /** The satellite under the tab you are on. */
     val tabMark = 4.dp
     val field = 48.dp
+    /** The menu under the word at the top of Home is never narrower. */
+    val menuMin = 176.dp
     val sheetHandleWidth = 36.dp
     val sheetHandleHeight = 4.dp
     /** Past these widths a line of words or a button only gets harder to use, so wide screens stop here. */
