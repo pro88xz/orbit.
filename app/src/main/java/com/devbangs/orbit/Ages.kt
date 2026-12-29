@@ -301,7 +301,8 @@ internal fun AgeStepsPage(
 internal val TEEN_LIMITS = listOf(
     "Only friends can message you. Friends are people you follow who follow you back.",
     "You can't host a live or join one on camera. You can still watch and comment.",
-    "Nearby is off, and your videos never show a place."
+    "Nearby is off, and your videos never show a place.",
+    "Promote is closed: you can't send a video further, and you aren't shown promoted ones."
 )
 
 @Composable

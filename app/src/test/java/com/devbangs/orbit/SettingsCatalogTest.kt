@@ -43,7 +43,7 @@ class SettingsCatalogTest {
     @Test
     fun noPageHoldsOneSwitch() {
         val pages = code("Settings.kt").substringAfter("when (page) {\n                \"account\" -> AccountPage").substringBefore("/** For settings kept on the account")
-        SettingsCatalog.entries.filter { it.id in SettingsCatalog.topLevelIds }.map { it.destination }.filter { it !in listOf("edit_profile", "share_profile", "standing", "blocked", "review", "guidelines", "child_safety", "privacy_policy", "terms", "logout", "signin", "account") }
+        SettingsCatalog.entries.filter { it.id in SettingsCatalog.topLevelIds }.map { it.destination }.filter { it !in listOf("edit_profile", "share_profile", "promote", "standing", "blocked", "review", "guidelines", "child_safety", "privacy_policy", "terms", "logout", "signin", "account") }
             .forEach { assertTrue("$it has no page", "\"$it\" ->" in pages) }
         // Search finds every switch there is, and opens the page it is on.
         val shown = code("SettingsPages.kt")
