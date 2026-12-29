@@ -4,10 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -69,7 +70,7 @@ class SongsScreensTest {
 
     @Test
     fun whileItIsBeingAddedThereIsNoSecondOne() {
-        song = Sample.songs[0]; busy = true; list(); assertEquals("no way out half way", 0, rule.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().size)
+        song = Sample.songs[0]; busy = true; list(); rule.onNodeWithContentDescription("Back").performClick(); assertEquals("no way out half way", emptyList<String>(), did)
         rule.onNodeWithContentDescription("Pause").assertIsNotEnabled()
     }
 
@@ -83,5 +84,27 @@ class SongsScreensTest {
         rule.onNodeWithContentDescription("Where the part starts").performSemanticsAction(SemanticsActions.SetProgress) { it(20_000f) }; rule.waitForIdle()
         rule.onNodeWithContentDescription("Where the part starts").performTouchInput { swipeLeft() }; rule.waitForIdle(); assertTrue("pulling the song left goes further into it: $from", from in 30_000..45_000)
         rule.onNodeWithText("Use it").performClick(); assertEquals(1, used)
+    }
+
+    @Test
+    fun aPartOfAnyLength() {
+        var part by mutableStateOf(SongPart(20_000, 30_000, 214_000)); var shape by mutableStateOf<SoundShape?>(null); var settled = 0; val did = ArrayList<String>()
+        rule.setContent { Themed(true) { SongPartPage("Harmattan", part, shape, true, { 21_000 }, false, { p, done -> part = p; if (done) settled++ }, { did += "play" }, { did += "use" }, { did += "other" }, { did += "back" }) } }; rule.waitForIdle()
+        val near = { rule.onNodeWithContentDescription("Where the part starts") }
+        val all = { rule.onNodeWithContentDescription("How long the part is") }
+        rule.onNodeWithText("60s").performClick(); rule.waitForIdle(); assertEquals(SongPart(20_000, 60_000, 214_000), part)
+        rule.onNodeWithText("3 min").performClick(); rule.waitForIdle(); assertEquals("as much as the camera takes", SongPart(20_000, 180_000, 214_000), part)
+        rule.onNodeWithText("30s").performClick(); rule.waitForIdle(); settled = 0
+        // Pulling the right end of the frame in the whole song: from half a minute to well over a minute in one go.
+        val per = { w: Float -> w / 214_000 }
+        all().performTouchInput { val m = 10.dp.toPx(); val x = m + 50_000 * per(width - 2 * m); down(Offset(x, centerY)); repeat(10) { moveBy(Offset(12.dp.toPx(), 0f)) }; up() }; rule.waitForIdle()
+        assertEquals("the start stays where it is", 20_000L, part.fromMs); assertTrue("$part", part.forMs in 90_000..115_000); assertEquals("heard once, when the finger lifts", 1, settled)
+        val wide = part
+        near().performTouchInput { down(Offset(width * 0.16f, centerY)); repeat(8) { moveBy(Offset(8.dp.toPx(), 0f)) }; up() }; rule.waitForIdle()
+        assertEquals("now the end stays", wide.toMs, part.toMs); assertTrue("$part", part.fromMs > wide.fromMs + 5_000)
+        val was = part; near().performTouchInput { down(center); repeat(8) { moveBy(Offset(-8.dp.toPx(), 0f)) }; up() }; rule.waitForIdle()
+        assertEquals("the same length, further on", was.forMs, part.forMs); assertTrue("$part", part.fromMs > was.fromMs)
+        shape = Sample.shape(214_000); rule.waitForIdle(); rule.onNodeWithText("Strongest part").performClick(); rule.waitForIdle(); assertTrue("the loud minute: $part", part.fromMs in 39_000..41_000 && part.toMs in 99_000..101_000)
+        rule.onNodeWithText("Use it").performClick(); rule.onNodeWithText("Another song").performClick(); rule.onNodeWithContentDescription("Pause").performClick(); assertEquals(listOf("use", "other", "play"), did)
     }
 }

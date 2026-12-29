@@ -37,6 +37,19 @@ internal fun mergeRecordedClips(context: Context, uris: List<Uri>): Uri? {
     return dest
 }
 
+/** Puts a video Orbit joined among the others in the gallery. */
+internal fun keepInGallery(context: Context, file: java.io.File): Uri? {
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "orbit_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()))
+        put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+        if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Orbit")
+    }
+    val dest = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+    val ok = runCatching { context.contentResolver.openOutputStream(dest)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }.isSuccess
+    if (!ok) runCatching { context.contentResolver.delete(dest, null, null) }
+    return dest.takeIf { ok }
+}
+
 internal fun clipDurationMs(context: Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()
     return try {

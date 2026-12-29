@@ -6,10 +6,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioFormat
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -139,61 +135,63 @@ internal class SoundShape(val levels: FloatArray, val lengthMs: Long, val done: 
          * Reads a whole sound and reports as it goes, so a long song is drawn while it is still being read. Ends with null
          * when the phone can't decode it, which only means there is no picture of it.
          */
-        suspend fun read(file: File, onPart: (SoundShape) -> Unit): SoundShape? = withContext(Dispatchers.Default) {
-            val x = MediaExtractor()
-            var codec: MediaCodec? = null
-            try {
-                x.setDataSource(file.path)
-                val track = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") } ?: return@withContext null
-                x.selectTrack(track)
-                val format = x.getTrackFormat(track)
-                val lengthMs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000 else return@withContext null
-                val c = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
-                c.configure(format, null, null, 0); c.start()
-                val levels = FloatArray((lengthMs / STEP_MS).toInt() + 1)
-                var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE); var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT); var float = false
-                var step = 0; var sum = 0.0; var count = 0; var frame = 0L; var loudest = 1e-4f; var told = 0
-                fun scaled(done: Boolean) = SoundShape(FloatArray(if (done) levels.size else step) { (levels[it] / loudest).coerceAtMost(1f) }, lengthMs, done)
-                fun hear(v: Float) {
-                    sum += v * v; count++
-                    if (count % channels == 0) frame++
-                    val now = (frame * 1000 / rate / STEP_MS).toInt()
+        suspend fun read(file: File, onPart: (SoundShape) -> Unit): SoundShape? {
+            var levels = FloatArray(0); var step = 0; var sum = 0.0; var count = 0; var frame = 0L; var loudest = 1e-4f; var told = 0; var length = 0L
+            fun scaled(done: Boolean) = SoundShape(FloatArray(if (done) levels.size else step) { (levels[it] / loudest).coerceAtMost(1f) }, length, done)
+            SoundIn.read({ it.setDataSource(file.path) }) { b, lengthMs ->
+                if (levels.isEmpty()) { length = lengthMs; levels = FloatArray((lengthMs / STEP_MS).toInt() + 1) }
+                for (i in 0 until b.frames) {
+                    val v = b.mono(i); sum += v * v; count++; frame++
+                    val now = (frame * 1000 / b.rate / STEP_MS).toInt()
                     if (now > step) {
                         val loud = sqrt(sum / count).toFloat()
                         if (step < levels.size) { levels[step] = loud; loudest = max(loudest, loud) }
                         step = minOf(now, levels.size); sum = 0.0; count = 0
                     }
                 }
-                val info = MediaCodec.BufferInfo(); var fed = false; var over = false
-                while (!over) {
-                    ensureActive()
-                    if (!fed) {
-                        val i = c.dequeueInputBuffer(5_000)
-                        if (i >= 0) {
-                            val n = x.readSampleData(c.getInputBuffer(i)!!, 0)
-                            if (n < 0) { c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true } else { c.queueInputBuffer(i, 0, n, x.sampleTime, 0); x.advance() }
-                        }
-                    }
-                    val o = c.dequeueOutputBuffer(info, 5_000)
-                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        val f = c.outputFormat; rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE); channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        float = Build.VERSION.SDK_INT >= 24 && f.containsKey(MediaFormat.KEY_PCM_ENCODING) && f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
-                    } else if (o >= 0) {
-                        val b = c.getOutputBuffer(o)!!.order(java.nio.ByteOrder.nativeOrder()); b.position(info.offset); b.limit(info.offset + info.size)
-                        if (float) { val f = b.asFloatBuffer(); while (f.hasRemaining()) hear(f.get()) } else { val s = b.asShortBuffer(); while (s.hasRemaining()) hear(s.get() / 32768f) }
-                        c.releaseOutputBuffer(o, false)
-                        if (step - told > 400) { told = step; onPart(scaled(false)) }
-                        over = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    }
-                }
-                scaled(true).also(onPart)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            } finally {
-                runCatching { codec?.stop() }; runCatching { codec?.release() }; x.release()
+                if (step - told > 400) { told = step; onPart(scaled(false)) }
+                true
+            } ?: return null
+            return if (levels.isEmpty()) null else scaled(true).also(onPart)
+        }
+
+        /**
+         * The strongest stretch of a song, with its own start and end: usually the chorus, all of it. It is the piece that
+         * stands out most from the rest for the longest, no shorter than [least] and no longer than [most].
+         */
+        fun best(levels: FloatArray, lengthMs: Long, least: Long = 12_000L, most: Long = 60_000L): SongPart {
+            val all = minOf(levels.size, (lengthMs / STEP_MS).toInt())
+            if (lengthMs <= least || all <= 0) return SongPart(0L, lengthMs.coerceAtMost(most), lengthMs)
+            val sum = DoubleArray(all + 1); for (i in 0 until all) sum[i + 1] = sum[i] + levels[i]
+            fun mean(a: Int, b: Int): Double { val x = a.coerceIn(0, all); val y = b.coerceIn(x, all); return if (y > x) (sum[y] - sum[x]) / (y - x) else 0.0 }
+            val usual = sum[all] / all; val jump = 5; val shortest = (least / STEP_MS).toInt(); val longest = minOf((most / STEP_MS).toInt(), all)
+            var score = 0.0; var a = 0; var b = 0
+            for (i in 0..(all - shortest) step jump) for (n in shortest..minOf(longest, all - i) step jump) {
+                val v = (mean(i, i + n) - usual) * sqrt(n.toDouble())
+                if (v > score + 1e-6) { score = v; a = i; b = i + n }
             }
+            // Nothing stands out: a song that is the same all the way through starts at its start.
+            if (score < 0.02 * sqrt(shortest.toDouble())) return SongPart(0L, minOf(30_000L, lengthMs), lengthMs)
+            // Exactly where it lifts off, and exactly where it falls away again.
+            val second = 1000 / STEP_MS
+            fun edge(near: Int, way: Int) = (near - second..near + second).filter { it in 0..all }.maxByOrNull { way * (mean(it, it + second) - mean(it - second, it)) } ?: near
+            val from = if (a == 0) 0 else edge(a, 1); val to = if (b >= all) all else edge(b, -1)
+            return SongPart(from.toLong() * STEP_MS, ((to - from).toLong() * STEP_MS).coerceIn(least, most), lengthMs)
         }
     }
+}
+
+/** A stretch of a song to record to: where it starts, how long it is, and how long the whole song is. */
+internal data class SongPart(val fromMs: Long, val forMs: Long, val songMs: Long) {
+    val toMs: Long get() = fromMs + forMs
+    private val shortest: Long get() = minOf(SHORTEST_MS, songMs)
+    /** The same length somewhere else in the song. */
+    fun movedTo(ms: Long): SongPart = copy(fromMs = ms.coerceIn(0L, (songMs - forMs).coerceAtLeast(0L)))
+    /** One end moves and the other stays where it is. */
+    fun startingAt(ms: Long): SongPart { val s = ms.coerceIn((toMs - LONGEST_MS).coerceAtLeast(0L), (toMs - shortest).coerceAtLeast(0L)); return copy(fromMs = s, forMs = toMs - s) }
+    fun endingAt(ms: Long): SongPart { val e = ms.coerceIn(minOf(fromMs + shortest, songMs), minOf(songMs, fromMs + LONGEST_MS)); return copy(forMs = e - fromMs) }
+    /** Another length from the same start. It moves back only when the song would run out. */
+    fun lasting(ms: Long): SongPart { val n = ms.coerceIn(shortest, minOf(songMs, LONGEST_MS)); return copy(forMs = n, fromMs = minOf(fromMs, songMs - n)) }
+
+    companion object { const val SHORTEST_MS = 3_000L; /** As long as the camera records. */ const val LONGEST_MS = 180_000L }
 }
