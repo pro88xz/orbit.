@@ -584,14 +584,18 @@ private fun CameraCapture(state: OrbitState) {
                     if (to != null) {
                         liningUp = true
                         scope.launch {
+                            var settled = false
+                            try {
                             val file = withContext(Dispatchers.IO) { clipDurationMs(context, uri) }
                             val heard = SongSync.measure(context.applicationContext, uri, AddedSounds.file(context, to.cut), AddedSounds.LEAD_MS + already, clock.guess())
                             val skip = heard.ms.roundToLong().coerceAtLeast(0L)
                             val keep = minOf(file - skip, to.part.forMs - already)
-                            liningUp = false
+                            liningUp = false; settled = true
                             if (keep < 300L) { deleteCapturedClip(context, uri); Notice.show("That take was too short") }
                             else setClips(clipsRef[0] + RecordedClip(uri, keep, skip, heard.micLateMs.roundToLong()))
                             if (finishAfterStop[0]) { finishAfterStop[0] = false; finishSession() }
+                            // Someone left in between: the take goes with the others.
+                            } finally { if (!settled) deleteCapturedClip(context, uri) }
                         }
                         return@start
                     }

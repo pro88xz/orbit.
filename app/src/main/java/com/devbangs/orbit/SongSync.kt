@@ -121,9 +121,12 @@ internal object SoundIn {
 internal object SongSync {
     const val RATE = 8_000
     /** How much is listened to. More would only take longer. */
-    const val LISTEN_MS = 8_000L
+    const val LISTEN_MS = 12_000L
     /** How far beyond pure chance a match has to stand. A wrong song reaches 5 or 6, the right one 40 and more. */
-    private const val SURE = 12.0
+    private const val SURE = 8.0
+    /** Echoes can be louder than the sound itself, with a speaker across the room. They never come first. */
+    private const val FIRST = 0.5
+    private const val ECHO_MS = 60
 
     /**
      * How many milliseconds into [heard] the start of [song] is, looking [within] either side of [around]. Null when the
@@ -159,8 +162,12 @@ internal object SongSync {
         var power = 0.0; for (v in cr) power += v * v
         val chance = sqrt(power / n)
         val from = ((around - within) * rate / 1000).toInt(); val to = ((around + within) * rate / 1000).toInt()
+        fun v(lag: Int) = cr[Math.floorMod(lag, n)]
         var best = 0.0; var at = 0
-        for (lag in from..to) { val v = cr[Math.floorMod(lag, n)]; if (v > best) { best = v; at = lag } }
+        for (lag in from..to) if (v(lag) > best) { best = v(lag); at = lag }
+        // The first clear arrival shortly before the loudest one is the sound itself.
+        val clear = maxOf(best * FIRST, chance * SURE * 0.8)
+        for (lag in maxOf(from, at - ECHO_MS * rate / 1000) until at) if (v(lag) >= clear && v(lag) >= v(lag - 1) && v(lag) >= v(lag + 1)) { at = lag; break }
         return if (chance <= 0.0 || best <= 0.0) null else Match(at * 1000.0 / rate, best / chance)
     }
 
@@ -172,8 +179,11 @@ internal object SongSync {
     /** Where in the video [clip] the song's [songFromMs] is heard. [guess] is what the clocks say, and the answer when the microphone didn't hear it. */
     suspend fun measure(context: Context, clip: Uri, song: File, songFromMs: Long, guess: Double): Heard {
         val late = SoundIn.format { it.setDataSource(context, clip, null) }?.takeIf { it.mime == MediaFormat.MIMETYPE_AUDIO_AAC }?.let { EncoderDelay.samples(context) * 1000.0 / it.rate } ?: 0.0
-        val heard = SoundIn.mono({ it.setDataSource(context, clip, null) }, 0L, LISTEN_MS, RATE) ?: return Heard(guess, late)
-        val played = SoundIn.mono({ it.setDataSource(song.path) }, songFromMs, LISTEN_MS, RATE) ?: return Heard(guess, late)
+        val all = SoundIn.mono({ it.setDataSource(context, clip, null) }, 0L, LISTEN_MS, RATE) ?: return Heard(guess, late)
+        val heard = all.copyOf(all.indexOfLast { it != 0f } + 1)
+        // Only as much of the song as the recording can hold. The rest would match nothing and drown the answer.
+        val holds = (heard.size * 1000L / RATE - guess - late + 300).toLong().coerceIn(500L, LISTEN_MS)
+        val played = SoundIn.mono({ it.setDataSource(song.path) }, songFromMs, holds, RATE) ?: return Heard(guess, late)
         // The microphone's sound was held back by the encoder on its way into the file. The picture was not.
         return Heard(withContext(Dispatchers.Default) { find(heard, played, guess + late, 700.0) }?.let { it - late } ?: guess, late)
     }

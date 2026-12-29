@@ -30,11 +30,11 @@ class SongSyncTest {
     }
 
     /** What a microphone gets: no low notes, echoes for [echo] seconds, then hiss and somebody singing on top. */
-    private fun heard(song: FloatArray, lateMs: Double, seed: Long, echo: Double = 0.4, hiss: Double = 0.0, voice: Double = 0.0): FloatArray {
+    private fun heard(song: FloatArray, lateMs: Double, seed: Long, echo: Double = 0.4, hiss: Double = 0.0, voice: Double = 0.0, far: Double = 0.12): FloatArray {
         val r = Random(seed); val late = (lateMs * rate / 1000).toInt(); val out = FloatArray(song.size)
-        val room = FloatArray((echo * rate).toInt().coerceAtLeast(1)) { i -> if (i == 0) 1f else (r.nextGaussian() * 0.12 * exp(-6.9 * i / (echo * rate))).toFloat() }
+        val room = FloatArray((echo * rate).toInt().coerceAtLeast(1)) { i -> if (i == 0) 1f else (r.nextGaussian() * far * exp(-6.9 * i / (echo * rate))).toFloat() }
         val thin = FloatArray(song.size); var low = 0f; for (i in song.indices) { low += 0.3f * (song[i] - low); thin[i] = song[i] - low }
-        for (i in thin.indices) if (thin[i] != 0f) for (k in room.indices step 3) { val at = i + late + k; if (at < out.size) out[at] += thin[i] * room[k] }
+        for (i in thin.indices) if (thin[i] != 0f) for (k in room.indices step (if (far > 0.12) 1 else 3)) { val at = i + late + k; if (at < out.size) out[at] += thin[i] * room[k] }
         val loud = kotlin.math.sqrt(out.sumOf { (it * it).toDouble() } / out.size)
         for (i in out.indices) { val t = i.toDouble() / rate; out[i] = (out[i] + r.nextGaussian() * loud * hiss + voice * loud * (1..12).sumOf { h -> sin(2 * PI * (190 + 25 * sin(t * 5)) * h * t) / h } * (0.6 + 0.4 * sin(t * 3))).toFloat() }
         return out
@@ -58,6 +58,12 @@ class SongSyncTest {
         val s = song(8, 3)
         right("a noisy street", 300.0, heard(s, 300.0, 1, hiss = 2.0), s, 200.0); right("a big hall", 300.0, heard(s, 300.0, 2, echo = 1.2), s, 400.0)
         right("singing louder than the song", 300.0, heard(s, 300.0, 3, voice = 3.0, hiss = 0.3), s, 200.0)
+    }
+
+    /** A speaker across a bare room: the echoes together are ten times louder than the sound itself, and one of them often louder too. */
+    @Test
+    fun theSoundItselfComesBeforeItsEchoes() {
+        for (seed in 1L..6L) { val s = song(6, 40 + seed); right("across the room $seed", 300.0, heard(s, 300.0, seed, echo = 0.4, hiss = 0.2, far = 0.21), s, 380.0) }
     }
 
     /** The same two seconds again and again match at every turn, so only the clocks can say which turn it was. */

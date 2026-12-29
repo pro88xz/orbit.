@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
  * song.mp3 is quiet, loud from 15 to 33 seconds, and quiet again. take1.mp4 was "recorded" while it played from 15 s, which
  * goes with the picture at 613 ms. take2.mp4 carries on from 19 s, with the picture at 380 ms. There is a room, some hiss, and
  * the 2048 samples by which a phone's encoder holds sound back. The finished videos stay in the folder "judge", so they can
- * also be measured by something that isn't Android.
+ * also be measured by something that isn't Android. That is how it is known that the song in the MP3 starts 40.2 ms later than
+ * the one the takes were made from, so in the MP3 the two moments come at 572.8 and 339.8 ms.
  */
 @RunWith(AndroidJUnit4::class)
 class RecordToSongOnDeviceTest : HandsOn("record") {
@@ -71,7 +72,7 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
     fun theCleanSongGoesWhereTheMicrophoneHeardIt() {
         val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 3_500, whole.lengthMs)) }!!; val take = asset("take1.mp4")
         AddedSounds.file(app, cut).copyTo(File(judge, "cut.wav"), true)
-        val at = heard("take1.mp4", AddedSounds.file(app, cut), cut.fromMs, 480.0); assertEquals(46.4, at.micLateMs, 0.2)
+        val at = heard("take1.mp4", AddedSounds.file(app, cut), cut.fromMs, 480.0); assertEquals(46.4, at.micLateMs, 0.2); near("the first picture", at.ms - 572.8, 1.0)
         val edit = songEdit(cut, Math.round(at.ms), 3_500, videoFacts(app, Uri.fromFile(take)).durationMs, Math.round(at.micLateMs))
         assertEquals("exactly the part", 3_500.0, inPlace("one take", take, edit, listOf(0, 1_800)).toDouble(), 70.0)
         inPlace("trimmed", take, edit.copy(startMs = edit.startMs + 913), listOf(0))
@@ -80,7 +81,7 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
     @Test
     fun theSongRunsOnFromOneTakeToTheNext() {
         val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 8_000, whole.lengthMs)) }!!; val file = AddedSounds.file(app, cut)
-        val a = heard("take1.mp4", file, cut.fromMs, 500.0); val b = heard("take2.mp4", file, cut.fromMs + 4_000, 300.0); near("one against the other", a.ms - b.ms - 233, 0.5)
+        val a = heard("take1.mp4", file, cut.fromMs, 500.0); val b = heard("take2.mp4", file, cut.fromMs + 4_000, 300.0); near("take 1", a.ms - 572.8, 1.0); near("take 2", b.ms - 339.8, 1.0)
         fun take(name: String, at: SongSync.Heard) = SongTake(Uri.fromFile(asset(name)), Math.round(at.ms), 4_000, Math.round(at.micLateMs))
         val joined = runBlocking { VideoMaker.joined(app, listOf(take("take1.mp4", a), take("take2.mp4", b)), 2_000_000) {} }
         val length = videoFacts(app, Uri.fromFile(joined)).durationMs; assertEquals(8_000.0, length.toDouble(), 80.0)

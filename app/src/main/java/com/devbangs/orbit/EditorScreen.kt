@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.RowScope
@@ -150,6 +151,29 @@ private class DecoderCare(private val player: ExoPlayer) : Player.Listener {
     }
 }
 
+/**
+ * Keeps an added sound with the picture while someone watches. A jump takes a moment to be heard, and how long differs from
+ * phone to phone. That is learned from the first jumps and allowed for in the ones after, so the two are soon together.
+ */
+internal class SoundFollow {
+    private var ahead = 0L; private var lessons = 0; private var quietUntil = 0L; private var playing = false
+
+    fun paused() { playing = false }
+
+    /** Where to jump to when the sound should be at [want] and is at [at], or null when it is fine as it is. */
+    fun jump(want: Long, at: Long, clock: Long): Long? {
+        val off = at - want
+        if (playing) {
+            // Jumping again before the last one is heard would only stutter.
+            if (clock < quietUntil) return null
+            val learns = abs(off) in 26..400 && lessons < 3
+            if (learns) { lessons++; ahead = (ahead - off).coerceIn(-100L, 500L) } else if (abs(off) <= 160) return null
+        }
+        playing = true; quietUntil = clock + 900
+        return want + ahead
+    }
+}
+
 /** Plays the part of a video that is kept, over and over unless [loop] is off. Stops when the app is left. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -196,17 +220,11 @@ internal fun rememberEditPlayer(uri: Uri, edit: VideoEdit, silent: Boolean, loop
     // The added sound follows the video: it starts, stops and jumps with it.
     LaunchedEffect(player, added) {
         val sound = added ?: return@LaunchedEffect
-        var leaveAloneUntil = 0L
+        val follow = SoundFollow()
         while (true) {
             val want = if (player.isPlaying) now.track?.at(player.currentPosition, now.startMs) else null
-            val clock = android.os.SystemClock.uptimeMillis()
-            if (want == null) sound.pause()
-            else if (!sound.playWhenReady || (abs(sound.currentPosition - want) > 160 && clock > leaveAloneUntil)) {
-                sound.seekTo(want)
-                sound.play()
-                // A jump takes a moment to be heard. Jumping again meanwhile would only stutter.
-                leaveAloneUntil = clock + 800
-            }
+            if (want == null) { sound.pause(); follow.paused() }
+            else follow.jump(want, sound.currentPosition, android.os.SystemClock.uptimeMillis())?.let { sound.seekTo(it.coerceAtLeast(0L)); sound.play() }
             delay(50)
         }
     }
@@ -398,10 +416,7 @@ internal fun EditorPage(
                 Spacer(Modifier.weight(1f))
                 if (length > 0) Text(formatScrubTime(edit.keptMs(length)), color = Faint, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
                 Spacer(Modifier.width(OrbitSpace.md))
-                Box(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).noRippleClickable(enabled = facts != null, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
-                    contentAlignment = Alignment.Center
-                ) { Text("Next", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
+                OrbitButton("Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, enabled = facts != null, onClick = onNext)
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
                 // A cover is chosen on a still picture, with nothing on top of it.

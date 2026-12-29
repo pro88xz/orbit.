@@ -95,4 +95,23 @@ class RecordToSongTest {
         assertEquals((6..40).toList(), placed(5, -1, 40)); assertEquals(List(4) { 0 } + (1..10), placed(-4, -1, 10))
         assertEquals("cut to its length", (4..23).toList(), placed(3, 20, 40)); assertEquals("filled up to its length", (4..10).toList() + List(13) { 0 }, placed(3, 20, 10)); assertEquals(List(2) { 0 } + (1..6), placed(-2, 8, 40)); assertEquals("nothing came at all", List(5) { 0 }, placed(3, 5, 0))
     }
+
+    /** On this phone a jump is heard 140 ms late. After two of them the song is with the picture, and it is then left in peace. */
+    @Test
+    fun thePreviewLearnsHowLateAJumpIsHeard() {
+        val f = SoundFollow(); var heardFrom = 0L; var since = 0L; var jumps = 0; var off = 0L
+        for (clock in 0L..20_000L step 50) {
+            val want = clock + 500; val at = if (jumps == 0) 0L else heardFrom + (clock - since - 140).coerceAtLeast(0L); off = at - want
+            f.jump(want, at, clock)?.let { heardFrom = it; since = clock; jumps++ }
+        }
+        assertTrue("off by $off", abs(off) <= 25); assertEquals("a start and one correction", 2, jumps)
+        f.paused(); val again = f.jump(50_000, 20_500, 30_000)!!; assertEquals("the next start already allows for it", 50_140L, again)
+    }
+
+    @Test
+    fun thePreviewDoesNotStutterForever() {
+        val f = SoundFollow(); val r = java.util.Random(3); var jumps = 0
+        for (clock in 0L..60_000L step 50) if (f.jump(clock, clock + r.nextInt(300) - 150, clock) != null) jumps++
+        assertTrue("$jumps", jumps <= 4)
+    }
 }

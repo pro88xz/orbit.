@@ -157,5 +157,14 @@ class ScreenSizesTest {
         settle()
     }
 
+    @Test fun aSongInTheEditor() {
+        val cut = AddedSound("c.wav", "Palm Wine Sunday", 62_500); val facts = VideoFacts(1080, 1920, 61_000, 9_000_000)
+        val tied = songEdit(cut, 700, 60_000, 61_000, 43); val loose = VideoEdit(track = AddedSound("a.mp3", "Palm Wine Sunday", 214_000, 0.5f, 40_000))
+        for ((name, edit) in listOf("editor-tied" to tied, "editor-loose" to loose)) draw(name, only = listOf("small", "phone")) {
+            EditorPage(edit, facts, emptyList(), EditTool.Sound, 9_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        }
+        settle()
+    }
+
     private fun settle() = assertTrue(report.distinct().joinToString("\n"), report.isEmpty())
 }

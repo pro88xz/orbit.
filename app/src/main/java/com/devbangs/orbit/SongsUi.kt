@@ -150,7 +150,8 @@ internal fun SongsScreen(busy: Boolean, onUse: (Uri, String) -> Unit, onFile: ()
     LaunchedEffect(listener.song, listener.playing) { while (true) { at = listener.atMs; if (!listener.playing) break; delay(200) } }
     var words by rememberSaveable { mutableStateOf("") }
     var shelf by rememberSaveable { mutableStateOf(SongShelf.All) }
-    BackHandler(enabled = !busy) { onClose() }
+    // Taken even while it is busy, or it would leave the screen underneath.
+    BackHandler { if (!busy) onClose() }
     // After two refusals Android stops asking, and only its own settings can change that.
     val stuck = refused && (context as? ComponentActivity)?.let { !ActivityCompat.shouldShowRequestPermissionRationale(it, Songs.permission) } == true
     SongsPage(

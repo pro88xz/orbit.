@@ -201,7 +201,8 @@ private fun SongPartScreen(sound: AddedSound, before: SongPart?, busy: Boolean, 
     // Until someone chooses, the strongest part is the best guess there is.
     LaunchedEffect(shape?.done) { if (shape?.done == true && !touched) shape?.let { set(SoundShape.best(it.levels, sound.lengthMs), true) } }
     LaunchedEffect(busy) { if (busy) player.pause() }
-    BackHandler(enabled = !busy, onBack = onBack)
+    // Taken even while it is busy, or it would close the camera underneath.
+    BackHandler { if (!busy) onBack() }
     SongPartPage(
         sound.name, part, shape, player.playing, { at }, busy, onPart = { p, done -> touched = true; set(p, done) },
         onPlay = { if (player.playing) player.pause() else { if (player.atMs !in heard.fromMs..heard.toMs) player.cue(heard.fromMs); player.play() } }, onUse = { onUse(part) }, onOther = onOther, onBack = onBack
