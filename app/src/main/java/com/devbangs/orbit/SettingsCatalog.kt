@@ -27,7 +27,7 @@ internal object SettingsCatalog {
         SettingEntry("deletion", "You", "How deleting an account works", "delete account data what is kept", "deletion"),
         SettingEntry("privacy", "Privacy", "Privacy and safety", "privacy safety private who can", "privacy"),
         SettingEntry("blocked", "Privacy", "Blocked and muted", "blocked muted accounts people", "blocked"),
-        SettingEntry("permissions", "Privacy", "Permissions", "security permissions camera microphone location notifications", "permissions"),
+        SettingEntry("permissions", "Privacy", "Permissions", "security permissions camera microphone music songs location notifications", "permissions"),
         SettingEntry("private_account", "Privacy", "Private account", "private account followers", "privacy"),
         SettingEntry("who_comment", "Privacy", "Comments", "comments everyone friends no one", "privacy"),
         SettingEntry("who_message", "Privacy", "Messages", "direct messages everyone friends no one", "privacy"),
