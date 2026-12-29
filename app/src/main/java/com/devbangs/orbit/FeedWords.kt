@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,17 +91,20 @@ private fun linked(caption: String, onOpen: (String) -> Unit): AnnotatedString =
     append(caption.substring(at))
 }
 
+internal val LiveLetters = OrbitText.micro.copy(fontWeight = FontWeight.Bold)
+internal val LiveSide = 6.dp
+
 /** LIVE, on somebody's photo or in the top line of Home. Always Signal. */
 @Composable
 internal fun LiveMark(modifier: Modifier = Modifier) = Text(
-    "LIVE", color = OrbitVoid, style = OrbitText.micro.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false,
-    modifier = modifier.clip(CircleShape).background(OrbitSignal).padding(horizontal = 6.dp, vertical = 2.dp)
+    "LIVE", color = OrbitVoid, style = LiveLetters, maxLines = 1, softWrap = false,
+    modifier = modifier.clip(CircleShape).background(OrbitSignal).padding(horizontal = LiveSide, vertical = 2.dp)
 )
 
-/** The way to everybody who is live, in the top line of Home. Only there while somebody is. */
+/** The way to everybody who is live, beside search in the top line of Home. Only there while somebody is. */
 @Composable
 internal fun LiveDoor(state: OrbitState, modifier: Modifier = Modifier) = Box(
-    modifier.size(OrbitSpace.touch).noRippleClickable(onClickLabel = "Who is live") { state.liveDiscoveryOpen = true }, contentAlignment = Alignment.Center
+    modifier.sizeIn(minWidth = OrbitSpace.touch, minHeight = OrbitSpace.touch).noRippleClickable(onClickLabel = "Who is live") { state.liveDiscoveryOpen = true }, contentAlignment = Alignment.Center
 ) { LiveMark() }
 
 /** The photo of somebody who is live right now. Tapping it goes there. */
