@@ -133,8 +133,9 @@ private fun LiveRoomPage(
             }
         }
     ) {
-        if (floating) { room.InSmallWindow(here); return@Box }
-        if (room.mode != LiveWatchMode.Listen) room.Picture(here)
+        // One picture for the whole screen and for the small window. A new one would start black.
+        if (floating || room.mode != LiveWatchMode.Listen) room.Picture(here, alone = floating)
+        if (floating) { room.OverSmallWindow(); return@Box }
         room.Hud(following, blocks, go, shareScreen)
         room.InTheWay(go)
         room.Panels(blocks, go, shareScreen) { permissions.launch(it) }

@@ -803,7 +803,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
     val context = LocalContext.current
     when (route) {
         is Route.Captioning -> PostedCaptionsScreen(state, route.post)
-        is Route.LiveRoom -> LiveRoomScreen(
+        is Route.LiveRoom -> LiveText { LiveRoomScreen(
             start = route.stream,
             catalog = state.liveCatalog,
             asHost = state.liveAsHost,
@@ -833,8 +833,8 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
             },
             hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username },
             floating = state.floating, onFloat = { state.liveFloat = it }
-        )
-        Route.LiveStudio -> LiveStudioScreen(
+        ) }
+        Route.LiveStudio -> LiveText { LiveStudioScreen(
             onClose = { state.liveStudioOpen = false; state.liveDiscoveryOpen = true },
             onLive = { stream, draft ->
                 state.liveStudioOpen = false
@@ -843,7 +843,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveRoom = stream
                 state.liveCatalog = listOf(stream) + state.liveCatalog.filter { it.id != stream.id }
             }
-        )
+        ) }
         Route.LiveHub -> LiveDiscoverySheet(
             streams = state.liveCatalog,
             signedIn = signedIn,

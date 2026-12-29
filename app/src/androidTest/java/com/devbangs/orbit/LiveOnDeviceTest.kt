@@ -101,14 +101,13 @@ class LiveOnDeviceTest {
     private fun watch(): MainActivity {
         val live = given.getString("live"); assumeTrue("only with the local services", live != null)
         app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("auth_access", given.getString("token")).putString("auth_uid", given.getString("user"))
-            .putString("auth_email", "viewer").putString("auth_refresh", "none").putString("handle", "viewer").commit()
+            .putString("auth_email", "viewer").putString("auth_refresh", "none").putString("handle", "viewer").putBoolean("onboarded", true).putBoolean("has_name", true).commit()
         tools.uiAutomation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close(); tools.uiAutomation.executeShellCommand("wm dismiss-keyguard").close()
         val stream = runBlocking { LiveRepository.fetchStream(app, live!!) }; assertNotNull("the live can be read", stream)
-        val activity = tools.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        SystemClock.sleep(8_000)
-        tools.runOnMainSync {
-            activity.setContent { OrbitTheme(true) { LiveRoomScreen(stream!!, listOf(stream), asHost = false, following = emptySet(), onFollow = { _, _ -> }, onOpenProfile = {}, onClose = {}, onNeedSignIn = {}, onReport = {}, onBlock = {}) } }
-        }
+        // The way the launcher opens Orbit, so that opening it again comes back to this one.
+        val activity = tools.startActivitySync(app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        until("the app itself") { see("Home") != null && see("Inbox") != null }
+        tools.runOnMainSync { activity.state!!.liveRoom = stream }
         return activity
     }
 
@@ -176,10 +175,12 @@ class LiveOnDeviceTest {
             tap(see("View")!!); until("the choices") { see("Watch your way") != null }
             until(what) { see(what) != null }; see(what)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id); SystemClock.sleep(1_500); shot("watch-view"); tap(see(what)!!)
         }
+        // Android calls a button that stays down checked.
+        fun down() = screen().any { (it.isChecked || it.isSelected) && all(it).any { t -> t.text?.toString() == "Slower" } }
         until("the word for less data") { said("lighter now") != null }; view("Light"); SystemClock.sleep(1_000); tap(see("Close")!!); until("the room") { see("Watch your way") == null }; SystemClock.sleep(3_000); shot("watch-light")
         until("the word for quiet") { said("tell me quietly") != null }; tap(see("React")!!); until("the four") { see("Slower") != null }; tap(see("Slower")!!)
-        until("it to be pressed") { screen().any { it.text?.toString() == "Slower" && it.isSelected || it.isSelected && all(it).any { t -> t.text?.toString() == "Slower" } } }; shot("watch-react")
-        until("the host's answer") { see("ama is slowing down") != null || screen().none { it.isSelected } }; shot("watch-heard")
+        until("it to be pressed") { down() }; shot("watch-react")
+        until("the host's answer") { !down() }; shot("watch-heard")
         until("the word for sound") { said("just listen") != null }; view("Listen"); until("no picture") { see("Show the picture") != null }; SystemClock.sleep(2_000); shot("watch-listen")
         until("the phone unlocked again") { said("welcome back") != null }; tap(see("Show the picture")!!); until("the picture") { see("Show the picture") == null }; SystemClock.sleep(3_000)
         view("Small window"); SystemClock.sleep(8_000); shot("watch-small")

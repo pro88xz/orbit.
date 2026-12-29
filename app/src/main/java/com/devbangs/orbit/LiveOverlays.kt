@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -510,6 +511,17 @@ private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
         Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
+
+/**
+ * How text stands in everything about Live. Google's own style gives every line the height of large text, which pushed
+ * small labels out of line. Here one line takes only its own height, and several get the room to be read.
+ */
+@Composable
+internal fun LiveText(content: @Composable () -> Unit) = androidx.compose.material3.ProvideTextStyle(
+    androidx.compose.material3.LocalTextStyle.current.copy(
+        lineHeight = 1.4.em, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)
+    ), content
+)
 
 /** A line of advice during a live. */
 @Composable

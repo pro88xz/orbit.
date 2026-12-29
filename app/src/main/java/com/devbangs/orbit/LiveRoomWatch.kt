@@ -2,6 +2,7 @@ package com.devbangs.orbit
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,11 +136,12 @@ internal fun LiveRoom.YourWay(active: Boolean, following: Set<String>, friendly:
     DisposableEffect(Unit) { onDispose { onFloat(null) } }
 }
 
-/** All there is in Android's small window: the host. */
+/** Android's small window shows the host and nothing else, until there is nothing to show. */
 @Composable
-internal fun LiveRoom.InSmallWindow(active: Boolean) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    if (ui.ended || ui.banned) Text("The live has ended", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-    else Picture(active, alone = true)
+internal fun LiveRoom.OverSmallWindow() {
+    if (ui.ended || ui.banned) Box(Modifier.fillMaxSize().background(OrbitVoid), contentAlignment = Alignment.Center) {
+        Text("The live has ended", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
 }
 
 /** Listening, in the space the top and the bottom leave free. A low screen keeps what matters. */
