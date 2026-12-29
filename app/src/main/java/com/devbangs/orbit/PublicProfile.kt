@@ -240,14 +240,12 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                             val disc = if (cover.isBlank()) DiscStyle.Bare else DiscStyle.OverVideo
                             val other = !p.username.equals(me, true)
                             ProfileHead(
-                                p.username, p.displayName, p.avatarUrl, cover, p.bio.takeIf { it != "Original videos only." }.orEmpty(), p.link, posts, p.pinned,
+                                p.username, p.displayName, p.avatarUrl, cover, p.bio.takeIf { it != "Original videos only." }.orEmpty(), p.link,
                                 counts = listOf(
                                     ProfileCount(SupabaseApi.compact(p.following), "Following"),
                                     ProfileCount(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers"),
                                     ProfileCount(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes")
                                 ),
-                                turned = { if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset * 0.08f else 0f },
-                                onPlay = { state.play(it, shown) },
                                 left = { OrbitIconButton(Ph.ArrowLeftBold, "Back", style = disc) { state.publicProfileHandle = null } },
                                 right = {
                                     if (signedIn && other) Box {
@@ -332,12 +330,12 @@ private fun ProfileSkeleton(onBack: () -> Unit) {
     fun bone(modifier: Modifier) = Box(modifier.clip(CircleShape).background(ink.copy(alpha = pulse)))
     val clock = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxSize().semantics { contentDescription = "Loading profile" }) {
-        Column(Modifier.fillMaxWidth().padding(top = clock + OrbitWorld.above - OrbitPhoto.profile / 2), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(top = clock + OrbitProfile.bare), horizontalAlignment = Alignment.CenterHorizontally) {
             bone(Modifier.size(OrbitPhoto.profile))
-            bone(Modifier.padding(top = OrbitWorld.below - OrbitPhoto.profile / 2).size(150.dp, 24.dp))
+            bone(Modifier.padding(top = OrbitSpace.md).size(150.dp, 24.dp))
             bone(Modifier.padding(top = OrbitSpace.xs).size(96.dp, 12.dp))
             bone(Modifier.padding(top = OrbitSpace.xl).size(240.dp, 16.dp))
-            bone(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xl).column(OrbitFrame.buttonMax).height(OrbitWorld.dock))
+            bone(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xl).column(OrbitFrame.buttonMax).height(OrbitProfile.dock))
         }
         Box(Modifier.statusBarsPadding().padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)) { OrbitIconButton(Ph.ArrowLeftBold, "Back", onClick = onBack) }
     }

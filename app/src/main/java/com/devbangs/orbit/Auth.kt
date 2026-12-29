@@ -184,6 +184,7 @@ internal object Auth {
         signOut(c)
         prefs(c).edit().remove("liked").remove("saved").apply()
         Drafts.deleteAll(c)
+        ProfilePictures.deleteAll(c)
         listOf("orbit_inbox", "orbit_live").forEach { c.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
         InboxCache.open(null)
     }
