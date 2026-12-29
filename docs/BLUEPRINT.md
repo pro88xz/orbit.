@@ -46,7 +46,17 @@ The satellite is also the mark under the tab you are on. It travels to the tab y
 5. **The dock** is one piece. On somebody else's profile Follow is in the middle, under either thumb: Signal with its word until you follow, then an outline that says Following, Friends or Requested. On a narrow phone, or with large text, Message and Share keep only their icons.
 6. **The mosaic.** Pinned videos first. One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
 
+<<<<<<< /tmp/claude-0/s/119771341786/scratchpad/mf/o
 Publishing is Create, in the bar. There is no Publish button on a profile.
+=======
+1. **The print.** Around the photo is one mark for each video. The newest is at −38° and the older ones follow in order. A longer mark was watched more. Marks from the last seven days are lit. The ring has 24 places, then 48, then 72, so somebody's first video already shows and the ring gets finer as they post. Hold it to be told what it is.
+2. **The orbit.** Up to five of their videos go round the photo: the ones they pinned, then the most watched. The far side is smaller and passes behind, the near side passes in front. Flick it to turn it. Tap a video to play it. It turns a little as the page scrolls.
+3. **The empty place.** On your own profile one place in the orbit is empty and Signal. It is where your next video goes. Publish lives there, and there is no Publish button beside Edit and Share.
+4. **The cover** is the sky behind all of it, two wide to one high, and fades into the page. Without one the sky is a chart of faint orbits.
+5. **The numbers** are read as phrases on one line, not put in boxes.
+6. **The dock** is one piece. On somebody else's profile Follow is in the middle, under either thumb: Signal with its word until you follow, then an outline that says Following, Friends or Requested. On a narrow phone, or with large text, Message and Share keep only their icons.
+7. **The mosaic.** One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
+>>>>>>> /tmp/claude-0/s/119771341786/scratchpad/mf/t
 
 Your own page and other people's use the same `ProfileHead`. Never build a second one.
 
