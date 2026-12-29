@@ -17,6 +17,8 @@ import java.util.UUID
 
 /** Orbit's own copies of the sounds people add. A draft may need one weeks later, long after a music app let go of it. */
 internal object AddedSounds {
+    /** Room to move the song later by ear, even from its very start. */
+    const val LEAD_MS = 500L
     private const val MOST_BYTES = 60L * 1024 * 1024
     private fun folder(c: Context) = File(c.filesDir, "sounds").apply { mkdirs() }
     fun file(c: Context, sound: AddedSound) = File(folder(c), sound.file)
@@ -61,6 +63,52 @@ internal object AddedSounds {
             if (!kept) target.delete()
         }
     }
+
+    /**
+     * Only [part] of a sound, as plain samples, with [LEAD_MS] before it and a little more after it. Jumping into the middle of some music files
+     * lands near the right place and not on it. In this copy every moment is exactly where it says.
+     */
+    suspend fun cut(c: Context, whole: AddedSound, part: SongPart): AddedSound? = withContext(Dispatchers.IO) {
+        val target = File(folder(c), "${UUID.randomUUID()}.wav")
+        val from = part.fromMs - LEAD_MS; val until = minOf(part.toMs + 2_000, whole.lengthMs)
+        var frames = 0L; var rate = 0; var channels = 0; var heard = -1L; var kept = false
+        try {
+            target.outputStream().buffered(256 * 1024).use { out ->
+                out.write(ByteArray(44))
+                var bytes = ByteArray(0)
+                SoundIn.read({ it.setDataSource(file(c, whole).path) }) { b, _ ->
+                    if (rate == 0) {
+                        rate = b.rate; channels = minOf(b.channels, 2)
+                        // Before the start of the song there is only silence.
+                        if (from < 0) { frames = -from * rate / 1000; out.write(ByteArray((frames * channels * 2).toInt())) }
+                    }
+                    // Counted from the first sample on, because the times written in a file can be rounded.
+                    if (heard < 0) heard = b.atUs.coerceAtLeast(0L) * b.rate / 1_000_000
+                    val first = from.coerceAtLeast(0L) * rate / 1000; val last = until * rate / 1000
+                    val a = (first - heard).coerceIn(0L, b.frames.toLong()).toInt(); val z = (last - heard).coerceIn(a.toLong(), b.frames.toLong()).toInt()
+                    if (bytes.size < (z - a) * channels * 2) bytes = ByteArray((z - a) * channels * 2)
+                    var k = 0
+                    for (i in a until z) for (ch in 0 until channels) {
+                        val v = (b.samples[i * b.channels + ch].coerceIn(-1f, 1f) * 32767).toInt(); bytes[k++] = v.toByte(); bytes[k++] = (v shr 8).toByte()
+                    }
+                    out.write(bytes, 0, k); frames += z - a; heard += b.frames
+                    heard < last
+                }
+            }
+            if (frames == 0L) return@withContext null
+            java.io.RandomAccessFile(target, "rw").use { it.write(wavHead(rate, channels, frames * channels * 2)) }
+            kept = true
+            AddedSound(target.name, whole.name, frames * 1000 / rate, fromMs = LEAD_MS)
+        } catch (_: IOException) {
+            null
+        } finally {
+            if (!kept) target.delete()
+        }
+    }
+
+    internal fun wavHead(rate: Int, channels: Int, bytes: Long): ByteArray = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        .put("RIFF".toByteArray()).putInt((36 + bytes).toInt()).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(channels.toShort()).putInt(rate)
+        .putInt(rate * channels * 2).putShort((channels * 2).toShort()).putShort(16).put("data".toByteArray()).putInt(bytes.toInt()).array()
 
     /** How long it plays, or 0 when this phone can't play it. Asked now, so nobody finds out when they post. */
     private fun playableMs(file: File): Long {

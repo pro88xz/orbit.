@@ -170,8 +170,8 @@ internal fun SongsPage(
 ) {
     val c = OrbitTheme.colors
     val focus = LocalFocusManager.current
-    Column(Modifier.fillMaxSize().background(c.bg).noFeedbackClickable("Add a sound") { focus.clearFocus() }.statusBarsPadding().navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        OrbitTopBar("Add a sound", if (busy) null else onClose)
+    Column(Modifier.fillMaxSize().background(c.bg).keepsTouches { focus.clearFocus() }.statusBarsPadding().navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        OrbitTopBar("Add a sound", { if (!busy) onClose() })
         when {
             !allowed -> Middle(Modifier.weight(1f)) {
                 EmptyState(
@@ -381,7 +381,7 @@ internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playi
 }
 
 /** The bars of a sound between two times. A part that hasn't been read yet is a line of dots. */
-private fun DrawScope.bars(shape: SoundShape?, a: Double, b: Double, end: Long, pad: Float, colour: androidx.compose.ui.graphics.Color) {
+internal fun DrawScope.bars(shape: SoundShape?, a: Double, b: Double, end: Long, pad: Float, colour: androidx.compose.ui.graphics.Color) {
     val pitch = 4.dp.toPx(); val w = 2.4.dp.toPx(); val n = (size.width / pitch).toInt(); val room = size.height - 2 * pad
     for (i in 0 until n) {
         val x = a + (b - a) * i / n; val y = a + (b - a) * (i + 1) / n

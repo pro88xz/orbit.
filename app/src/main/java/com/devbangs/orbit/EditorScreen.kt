@@ -590,9 +590,9 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
     Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs)) {
         Row(Modifier.fillMaxWidth().padding(bottom = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
             Text("${formatScrubTime(edit.startMs)} to ${formatScrubTime(end)}", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, modifier = Modifier.weight(1f))
-            if (edit.startMs > 0 || edit.endMs > 0) Text(
+            if (edit.startMs > edit.floorMs || edit.endMs > 0) Text(
                 "Use it all", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold,
-                modifier = Modifier.noRippleClickable(role = Role.Button) { onEdit(edit.copy(startMs = 0, endMs = 0).retimed(edit, length)) }.padding(vertical = OrbitSpace.xs)
+                modifier = Modifier.noRippleClickable(role = Role.Button) { onEdit(edit.copy(startMs = edit.floorMs, endMs = 0).retimed(edit, length)) }.padding(vertical = OrbitSpace.xs)
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp)) {
@@ -621,7 +621,7 @@ private fun TrimPanel(edit: VideoEdit, length: Long, frames: List<Bitmap>, at: L
                             change.consume()
                             ms += by / px * length
                             val e = if (now.endMs > 0) now.endMs else length
-                            val (s, f) = if (left) trimTo(ms.toLong(), e, length, true) else trimTo(now.startMs, ms.toLong(), length, false)
+                            val (s, f) = if (left) trimTo(ms.toLong().coerceAtLeast(now.floorMs), e, length, true) else trimTo(now.startMs, ms.toLong(), length, false)
                             onEdit(now.copy(startMs = s, endMs = if (f >= length) 0L else f).retimed(now, length))
                             onSeek(if (left) s else (f - 60).coerceAtLeast(s))
                         }
@@ -710,7 +710,14 @@ private fun SoundPanel(edit: VideoEdit, length: Long, onEdit: (VideoEdit) -> Uni
         }
         Loudness(Ph.MusicNotesBold, "Added", null, track.volume, onIcon = null) { v -> onEdit(edit.copy(track = track.copy(volume = v))) }
         val kept = edit.keptMs(length)
-        if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
+        // Recorded to the song, so another part of it would no longer fit. What can still be off is the ear's own business.
+        if (track.anchorMs != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            var late by remember(track.file, track.lateMs) { mutableFloatStateOf(track.lateMs.toFloat()) }
+            Text("Line up", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp))
+            Bar(late, -AddedSound.MOST_LATE.toFloat()..AddedSound.MOST_LATE.toFloat(), "Song earlier or later", Modifier.weight(1f), onDone = { onEdit(edit.copy(track = track.copy(lateMs = Math.round(late / 10) * 10L))) }) { late = it }
+            Text(Math.round(late / 10).let { if (it == 0) "0" else "%+.2f".format(it / 100f) }, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+        }
+        else if (track.lengthMs - kept > 500) OrbitButton("Part: ${formatScrubTime(track.fromMs)} to ${formatScrubTime(track.fromMs + kept)}", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), icon = Ph.ScissorsBold, onClick = onPart)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(track.name, color = Faint, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("Change", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onAdd).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm))

@@ -226,6 +226,20 @@ internal object VideoMaker {
         export(context, plan, Composition.Builder(sequences).setVideoCompositorSettings(settings).setHdrMode(hdrMode).build(), onProgress)
     }
 
+    /**
+     * Joins takes recorded to one song. Each gives up the moment before the song could be heard, to the exact picture, so
+     * the song runs on from one take to the next without a jump.
+     */
+    suspend fun joined(context: Context, takes: List<SongTake>, bitrate: Int, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
+        val facts = withContext(Dispatchers.IO) { videoFacts(context, takes.first().uri) }
+        val plan = MakeRules.plan(facts, takes.sumOf { it.keepMs }, most).let { it.copy(bitrate = maxOf(it.bitrate, bitrate)) }
+        val items = takes.map { t ->
+            EditedMediaItem.Builder(MediaItem.Builder().setUri(t.uri).setClippingConfiguration(clip(t.skipMs, t.skipMs + t.keepMs)).build())
+                .setEffects(Effects(listOf(loudness(1f)), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)))).build()
+        }
+        export(context, plan, Composition.Builder(EditedMediaItemSequence.Builder(items).build()).setHdrMode(hdrMode).build(), onProgress)
+    }
+
     /** Some phones refuse full size. A slightly smaller video is better than none. */
     private suspend fun twice(onProgress: (Float) -> Unit, attempt: suspend (most: Int, hdrMode: Int) -> File): File = try {
         attempt(1080, Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -301,9 +315,9 @@ internal object VideoMaker {
         val video = EditedMediaItem.Builder(item.build()).setRemoveAudio(own <= 0f)
             .setEffects(Effects(if (track != null || own < 1f) listOf(loudness(own)) else emptyList(), effects)).build()
         val sequences = arrayListOf(EditedMediaItemSequence.Builder(video).build())
-        track?.let { (sound, file) ->
-            val kept = (if (end > 0L) end else facts.durationMs) - edit.startMs
-            val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(sound.fromMs, minOf(sound.lengthMs, sound.fromMs + kept))).build()
+        track?.takeIf { (sound, _) -> sound.startIn(edit.startMs) < sound.lengthMs }?.let { (sound, file) ->
+            val kept = (if (end > 0L) end else facts.durationMs) - edit.startMs; val first = sound.startIn(edit.startMs)
+            val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(first, minOf(sound.lengthMs, first + kept))).build()
             // Music files often carry their cover as a picture. Only the sound is wanted.
             sequences += EditedMediaItemSequence.Builder(EditedMediaItem.Builder(added).setRemoveVideo(true).setEffects(Effects(listOf(loudness(sound.volume)), emptyList())).build()).build()
         }

@@ -3,6 +3,9 @@ package com.devbangs.orbit
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -141,6 +144,16 @@ class ScreenSizesTest {
     @Test fun choosingThePart() {
         draw("part") { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000, 0.5f, 61_000), 18_000, Sample.shape(214_000), true, { 7_000 }, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
         draw("part-reading", only = listOf("phone")) { PartPage(AddedSound("a", "Palm Wine Sunday", 214_000), 18_000, null, false, { 0 }, { m -> Box(m.aspectRatio(16f / 9f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}) }
+        settle()
+    }
+
+    @Test fun choosingAnyLength() {
+        val shape = Sample.shape(214_000)
+        draw("song-part") { SongPartPage("Palm Wine Sunday", SoundShape.best(shape.levels, 214_000), shape, true, { 47_000 }, false, { _, _ -> }, {}, {}, {}, {}) }
+        draw("song-part-long", only = listOf("phone")) { SongPartPage("Night Bus Home (the long version from the album nobody bought)", SongPart(20_000, 180_000, 214_000), shape, false, { 0 }, false, { _, _ -> }, {}, {}, {}, {}) }
+        draw("song-part-reading", only = listOf("phone")) { SongPartPage("Copper Wire", SongPart(0, 30_000, 170_000), null, true, { 4_000 }, true, { _, _ -> }, {}, {}, {}, {}) }
+        val song = SongToRecord(AddedSound("a", "Palm Wine Sunday", 214_000), SongPart(40_000, 60_000, 214_000), AddedSound("b", "", 62_500))
+        draw("song-pill", only = listOf("small", "phone")) { Column(Modifier.padding(OrbitSpace.xl), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) { SongPill(null, {}, {}); SongPill(song, {}, {}); SongPill(song.copy(whole = song.whole.copy(name = Sample.songs[2].title)), {}, {}) } }
         settle()
     }
 

@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import kotlin.math.roundToLong
+import android.os.SystemClock
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -116,6 +118,7 @@ private val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = Orbit
 
 internal fun closeCreate(state: OrbitState) {
     state.dropPicked()
+    state.songToRecord = null
     state.draftsOpen = false
     state.createOpen = false
 }
@@ -221,7 +224,8 @@ private fun canFilm(context: Context): Boolean = hasPermission(context, Manifest
 /** Finishes a photo even if its maker leaves the camera while it is being put together. */
 private val PhotoWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-private data class RecordedClip(val uri: Uri, val durationMs: Long)
+/** Recorded to a song, a clip starts [skipMs] into its file, where the song is first heard. */
+private data class RecordedClip(val uri: Uri, val durationMs: Long, val skipMs: Long = 0L)
 
 /** Asks for camera access; until it's granted, the gallery picker is still available. */
 @Composable
@@ -283,7 +287,16 @@ private fun CameraCapture(state: OrbitState) {
         if (uri != null) state.startEditing(uri)
     }
     var modeIndex by remember { mutableIntStateOf(1) }
-    val mode = captureModes[modeIndex]
+    // To a song, the part is the length, at the quality of the shortest mode it fits in.
+    val song = state.songToRecord
+    val mode = song?.part?.forMs?.let { ms -> captureModes.first { it.limitMs >= ms }.copy(limitMs = ms) } ?: captureModes[modeIndex]
+    var choosingSong by remember { mutableStateOf(false) }
+    val songPlayer = remember(song?.cut?.file) { song?.let { SongPlayer(context, AddedSounds.file(context, it.cut)) } }
+    DisposableEffect(songPlayer) { onDispose { songPlayer?.release() } }
+    val songClock = remember { arrayOf(SongClock()) }
+    // The moment after a take, when Orbit listens to where the song is in it, and joining takes at the end.
+    var liningUp by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf<Int?>(null) }
     val isPhoto = mode.limitMs == 0L
     var lens by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashOn by remember { mutableStateOf(false) }
@@ -300,7 +313,7 @@ private fun CameraCapture(state: OrbitState) {
     }
     val clipsMs = clips.sumOf { it.durationMs }
     val sessionMs = clipsMs + if (recording) elapsedMs else 0L
-    val inSession = recording || clips.isNotEmpty() || finishing
+    val inSession = recording || clips.isNotEmpty() || finishing || liningUp
     var camera by remember { mutableStateOf<Camera?>(null) }
     // Tools: timer, grid, zoom, brightness, tap-to-focus.
     var timerSeconds by remember { mutableIntStateOf(0) }
@@ -328,7 +341,7 @@ private fun CameraCapture(state: OrbitState) {
         }
     }
     val imageCapture = remember { CameraQuality.photoCapture() }
-    val videoCapture = remember(modeIndex) {
+    val videoCapture = remember(mode.bitrate, mode.fullHd) {
         val recorder = Recorder.Builder()
             .setQualitySelector(
                 if (mode.fullHd) QualitySelector.fromOrderedList(
@@ -463,6 +476,30 @@ private fun CameraCapture(state: OrbitState) {
         val ready = clipsRef[0]
         if (ready.isEmpty() || finishing) return
         finishing = true
+        val to = state.songToRecord
+        if (to != null) {
+            scope.launch {
+                val total = ready.sumOf { it.durationMs }
+                val (video, edit) = if (ready.size == 1) ready[0].uri to songEdit(to.cut, ready[0].skipMs, total, withContext(Dispatchers.IO) { clipDurationMs(context, ready[0].uri) })
+                else {
+                    joining = 0
+                    val joined = try {
+                        val file = VideoMaker.joined(context.applicationContext, ready.map { SongTake(it.uri, it.skipMs, it.durationMs) }, mode.bitrate) { joining = (it * 100).toInt() }
+                        withContext(Dispatchers.IO) { keepInGallery(context, file).also { file.delete() } }
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    joining = null
+                    joined to songEdit(to.cut, 0L, total, total)
+                }
+                finishing = false
+                if (!alive[0]) return@launch
+                if (video == null) { Notice.show("Couldn't join your takes. Try again, or remove the last one."); return@launch }
+                if (ready.size > 1) ready.forEach { deleteCapturedClip(context, it.uri) }
+                setClips(emptyList())
+                state.startEditing(video)
+                state.edit = edit
+            }
+            return
+        }
         scope.launch {
             val merged = withContext(Dispatchers.IO) { mergeRecordedClips(context, ready.map { it.uri }) }
             finishing = false
@@ -477,11 +514,13 @@ private fun CameraCapture(state: OrbitState) {
     }
 
     fun startRecording() {
-        val remaining = (mode.limitMs - clipsRef[0].sumOf { it.durationMs }).coerceAtLeast(0L)
+        val already = clipsRef[0].sumOf { it.durationMs }
+        val remaining = (mode.limitMs - already).coerceAtLeast(0L)
+        val to = state.songToRecord
         // Clips are stitched into one upload, so the size budget is shared across every clip so far.
         val remainingBytes = CAMERA_BYTE_BUDGET - clipsRef[0].sumOf { clipBytes(context, it.uri) }
         if (remaining < 400L || remainingBytes < 1_500_000L) {
-            Notice.show("That's the full length for this mode")
+            Notice.show(if (to != null) "That's the whole part. Tap the tick to finish." else "That's the full length for this mode")
             return
         }
         val values = ContentValues().apply {
@@ -491,7 +530,8 @@ private fun CameraCapture(state: OrbitState) {
         }
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
-            .setDurationLimitMillis(remaining)
+            // The camera starts a moment before the song and stops a moment after it.
+            .setDurationLimitMillis(remaining + if (to != null) 5_000L else 0L)
             .setFileSizeLimit(remainingBytes)
             .build()
         var pending = videoCapture.output.prepareRecording(context, output)
@@ -500,13 +540,21 @@ private fun CameraCapture(state: OrbitState) {
         } else {
             Notice.show("Recording without sound: microphone access is off")
         }
+        val clock = SongClock().also { songClock[0] = it }
+        if (to != null) {
+            songPlayer?.cue(AddedSounds.LEAD_MS + already)
+            if (mediaMuted(context)) Notice.show("Turn your phone's volume up to hear the song")
+        }
         recording = true
         elapsedMs = 0L
         holder[0] = pending.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
-                is VideoRecordEvent.Status -> elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000
+                is VideoRecordEvent.Start -> songPlayer?.play()
+                is VideoRecordEvent.Status -> if (to == null) elapsedMs = event.recordingStats.recordedDurationNanos / 1_000_000
+                    else clock.video(SystemClock.elapsedRealtimeNanos(), event.recordingStats.recordedDurationNanos)
                 is VideoRecordEvent.Finalize -> {
                     val recorded = elapsedMs
+                    songPlayer?.pause()
                     holder[0] = null
                     recording = false
                     elapsedMs = 0L
@@ -525,6 +573,19 @@ private fun CameraCapture(state: OrbitState) {
                         deleteCapturedClip(context, uri)
                         return@start
                     }
+                    if (to != null) {
+                        liningUp = true
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) { clipDurationMs(context, uri) }
+                            val skip = SongSync.measure(context.applicationContext, uri, AddedSounds.file(context, to.cut), AddedSounds.LEAD_MS + already, clock.guess()).roundToLong().coerceAtLeast(0L)
+                            val keep = minOf(file - skip, to.part.forMs - already)
+                            liningUp = false
+                            if (keep < 300L) { deleteCapturedClip(context, uri); Notice.show("That take was too short") }
+                            else setClips(clipsRef[0] + RecordedClip(uri, keep, skip))
+                            if (finishAfterStop[0]) { finishAfterStop[0] = false; finishSession() }
+                        }
+                        return@start
+                    }
                     val duration = recorded.takeIf { it > 0 } ?: clipDurationMs(context, uri)
                     setClips(clipsRef[0] + RecordedClip(uri, duration.coerceAtLeast(1L)))
                     if (finishAfterStop[0]) {
@@ -540,7 +601,7 @@ private fun CameraCapture(state: OrbitState) {
     fun capture() { if (isPhoto) takePhoto() else startRecording() }
 
     fun discardLastClip() {
-        if (finishing) return
+        if (finishing || liningUp) return
         if (recording) {
             discardAfterStop[0] = true
             holder[0]?.stop()
@@ -555,7 +616,7 @@ private fun CameraCapture(state: OrbitState) {
 
     fun completeRecording() {
         if (finishing) return
-        if (recording) {
+        if (recording || liningUp) {
             finishAfterStop[0] = true
             holder[0]?.stop()
             return
@@ -563,10 +624,27 @@ private fun CameraCapture(state: OrbitState) {
         finishSession()
     }
 
+    // The song leads: the time shown is the song's, and the take ends where the part ends or where the song is cut off.
+    LaunchedEffect(recording, songPlayer) {
+        val player = songPlayer ?: return@LaunchedEffect
+        val to = state.songToRecord ?: return@LaunchedEffect
+        if (!recording) return@LaunchedEffect
+        val already = clipsRef[0].sumOf { it.durationMs }; val left = to.part.forMs - already
+        val began = SystemClock.elapsedRealtime(); var heard = false
+        while (true) {
+            val into = player.atMs - AddedSounds.LEAD_MS - already
+            if (player.sounding) { heard = true; elapsedMs = into.coerceIn(0L, left); songClock[0].song(SystemClock.elapsedRealtimeNanos(), into) }
+            if (heard && (into >= left + 150 || !player.sounding && into >= left - 100)) { completeRecording(); break }
+            if (heard && !player.sounding) { holder[0]?.stop(); break }
+            if (!heard && SystemClock.elapsedRealtime() - began > 6_000) { discardAfterStop[0] = true; holder[0]?.stop(); Notice.show("The song couldn't start. Try again."); break }
+            delay(16)
+        }
+    }
+
     // Shutter: stop if recording, cancel if counting down, otherwise count down (if a timer is set) and capture.
     fun onShutter() {
         when {
-            finishing -> Unit
+            finishing || liningUp -> Unit
             recording -> holder[0]?.stop()
             countdown > 0 -> { countdownJob[0]?.cancel(); countdown = 0 }
             timerSeconds == 0 -> capture()
@@ -653,7 +731,9 @@ private fun CameraCapture(state: OrbitState) {
                 Spacer(Modifier.weight(1f))
             } else {
                 BareIcon(Ph.XBold, "Close") { closeCreate(state) }
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f).padding(horizontal = OrbitSpace.xs), contentAlignment = Alignment.Center) {
+                    SongPill(song, onOpen = { countdownJob[0]?.cancel(); countdown = 0; choosingSong = true }, onRemove = { state.songToRecord = null })
+                }
             }
             BareIcon(
                 if (flashOn) Ph.LightningFill else Ph.LightningSlashBold,
@@ -686,7 +766,16 @@ private fun CameraCapture(state: OrbitState) {
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (!inSession) {
+            val busy = when { liningUp -> "Lining up the song"; joining != null -> "Joining your takes $joining%"; else -> null }
+            if (busy != null) Text(
+                busy, color = OrbitBone, style = OrbitText.label,
+                modifier = Modifier.clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)
+            )
+            if (!inSession && song != null) Text(
+                "Films while it plays, for ${formatScrubTime(song.part.forMs)}", color = OrbitBone, style = OrbitText.label,
+                modifier = Modifier.clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)
+            )
+            if (!inSession && song == null) {
                 Row(
                     Modifier.clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = 6.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -767,6 +856,11 @@ private fun CameraCapture(state: OrbitState) {
                 CameraTabs(state, Modifier.fillMaxWidth())
             }
         }
+        if (choosingSong) SongForCamera(song, onReady = {
+            state.songToRecord = it; choosingSong = false
+            // Time to get into place before the music starts. It can be switched off under Timer.
+            if (timerSeconds == 0) timerSeconds = 3
+        }, onClose = { choosingSong = false })
     }
 }
 
