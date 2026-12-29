@@ -807,8 +807,12 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
             asHost = state.liveAsHost,
             following = state.following.toSet(),
             onFollow = { handle, on ->
-                if (on) { if (handle !in state.following) state.following.add(handle) }
-                else state.following.remove(handle)
+                if (!on) state.following.remove(handle)
+                else if (handle !in state.following) {
+                    state.following.add(handle)
+                    // The plus is gone after this, so changing your mind is here.
+                    Notice.show("Following $handle", "Undo") { state.following.remove(handle) }
+                }
             },
             onOpenProfile = { handle ->
                 // The live covers the profile, so leave it first.

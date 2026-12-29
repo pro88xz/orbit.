@@ -22,17 +22,16 @@ This was counted in the app on 28 December 2026, before the blueprint and after 
 
 ## One idea: the machine
 
-Everything that starts something in Orbit is one part, made in three sizes. A ring, a gap, a disc, and a satellite at −38°.
+Create and the shutter are one part, made in two sizes. A ring, a gap, a disc, and a satellite at −38°.
 
 | Part | Scale | Ring | What the satellite does |
 |---|---|---|---|
 | Create, in the bar | 1 | 43 | Waits |
-| Follow, on a profile | 1.5 | 64 | Goes once round, puts the ring out behind it, and stays. They are in your orbit |
-| Shutter, in the camera | 2 | 86 | Goes round while you film. Once round is the whole length |
+| Shutter, in the camera | 2 | 86 | Comes out when you film and goes round. Once round is the whole length. Before that the ring is plain Bone, for a video as for a photo |
 
 ![The machine](blueprint/machine.webp)
 
-Stroke, gap, disc and satellite all scale together. Never draw one by hand: `CreateNavItem`, `FollowRing`, `ShutterRing`.
+Stroke, gap, disc and satellite all scale together. Never draw one by hand: `CreateNavItem`, `ShutterRing`. Follow was one of them until December 2026. A ring with a dot didn't say what it does, so it is a button with its word now.
 
 The satellite is also the mark under the tab you are on. It travels to the tab you choose and draws out like a comet on the way (`OrbitTabs`).
 
@@ -47,7 +46,7 @@ No two look alike, because the top of a profile is drawn from what that person h
 3. **The empty place.** On your own profile one place in the orbit is empty and Signal. It is where your next video goes. Publish lives there, and there is no Publish button beside Edit and Share.
 4. **The cover** is the sky behind all of it, two wide to one high, and fades into the page. Without one the sky is a chart of faint orbits.
 5. **The numbers** are read as phrases on one line, not put in boxes.
-6. **The dock** is one piece. On somebody else's profile the ring in the middle is Follow, under either thumb.
+6. **The dock** is one piece. On somebody else's profile Follow is in the middle, under either thumb: Signal with its word until you follow, then an outline that says Following, Friends or Requested. On a narrow phone, or with large text, Message and Share keep only their icons.
 7. **The mosaic.** One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
 
 Your own page and other people's use the same `ProfileHead`. Never build a second one.
@@ -131,7 +130,7 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 **Its menu** (`FeedMenuLayer`) is one panel with the word in it. It starts as large as the word and opens to its full size, so nothing new appears beside the word: the word opens. Its pictures stand under the word's first letter. Lines are 48. A tap opens it. Press, slide to a line and let go is one movement, so it costs no more than three words side by side. It is solid, because words can lie behind it. It lies over all of Home, so a touch beside it closes it and doesn't reach the video. Back and the word close it too.
 
-**Follow in the feed** (`FollowPlus`) is a Signal disc of 20 on Void of 24, under the photo. It is there only while there is somebody to follow, and goes when you do, with Undo in the notice. It never turns into a check: a mark on every video of everybody you follow says nothing. Its place stays, so the photo doesn't move. It waits until your list has loaded. Unfollowing is on the profile, where Follow stays and changes.
+**Follow in the feed** (`FollowPlus`) is a Signal disc of 20 on Void of 24, under the photo. It is there only while there is somebody to follow, and goes when you do, with Undo in the notice. It never turns into a check: a mark on every video of everybody you follow says nothing. Its place stays, so the photo doesn't move. It waits until your list has loaded. Unfollowing is on the profile, where Follow stays and changes. In a live it is the same plus beside the host's name, 28 across.
 
 **The words on a video** stand close: each takes one line of room and 44 of the finger's (`closeSet`). Waiting for the network is a short Bone light that breathes in the middle, never one that starts at the left like progress.
 

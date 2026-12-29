@@ -124,6 +124,12 @@ class ScreenSizesTest {
     @Test fun profile() { draw("profile") { val s = remember { state(3) }; OrbitShell(s, true, true) { ProfileScreen(s) } }; draw("profile", dark = false, only = listOf("phone")) { val s = remember { state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
     @Test fun someoneElse() {
         for (dark in listOf(true, false)) draw("other", dark, if (dark) sizes.map { it.first } else listOf("phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, dark) { PublicProfileScreen(s, "kofi.films") } }
+        // The same bar once you follow them, and with the largest letters.
+        draw("other-followed", only = listOf("small", "phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films"; following.add("kofi.films") } }; OrbitShell(s, true, true) { PublicProfileScreen(s, "kofi.films") } }
+        draw("other-large", only = listOf("small", "phone")) {
+            val at = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(at.density, 1.5f)) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, true) { PublicProfileScreen(s, "kofi.films") } }
+        }
         settle()
     }
     @Test fun newAccount() { draw("new", dark = false, only = listOf("phone")) { val s = remember { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().remove("profile_cover").remove("profile_bio").remove("profile_link").commit(); state(3).apply { yourOrbitPosts = emptyList(); posts = emptyList(); friendsPosts = emptyList() } }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }

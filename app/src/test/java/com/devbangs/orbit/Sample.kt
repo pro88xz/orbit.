@@ -111,7 +111,7 @@ internal fun BlueprintSheet() {
 @Composable
 internal fun MachineSheet() {
     Column(Modifier.fillMaxWidth().padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.lg), horizontalAlignment = Alignment.CenterHorizontally) {
-        for (on in listOf(false, true)) ProfileDock(DockSide(Ph.ChatCircleBold, "Message") {}, DockSide(Ph.ShareNetworkBold, "Share") {}) { FollowRing(if (on) "Following" else "Follow", on) {} }
+        for (on in listOf(false, true)) ProfileDock(DockSide(Ph.ChatCircleBold, "Message") {}, DockSide(Ph.ShareNetworkBold, "Share") {}, DockFollow(if (on) "Following" else "Follow", on) {})
         CreateNavItem(Modifier.padding(OrbitSpace.xs)) {}
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) { ShutterRing(isPhoto = false, recording = false, progress = 0f) {}; ShutterRing(isPhoto = true, recording = false, progress = 0f) {} }
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) { ShutterRing(isPhoto = false, recording = true, progress = 0.4f) {}; ShutterRing(isPhoto = false, recording = false, paused = true, progress = 0.7f) {} }
