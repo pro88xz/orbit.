@@ -133,7 +133,6 @@ class ScreenSizesTest {
             val at = androidx.compose.ui.platform.LocalDensity.current
             CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(at.density, 1.5f)) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, true) { PublicProfileScreen(s, "kofi.films") } }
         }
-<<<<<<< /tmp/claude-0/s/119771341786/scratchpad/mf/o
         settle()
     }
     /** With a photo just chosen. Edit profile says that it can be changed. */
@@ -143,8 +142,6 @@ class ScreenSizesTest {
         fun mine() { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("profile_avatar", "https://example.test/me").commit() }
         draw("mine", dark = false, only = listOf("phone")) { val s = remember { mine(); state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }
         draw("mine-edit", dark = false, only = listOf("small", "phone")) { val s = remember { mine(); state(3).apply { editingProfile = true } }; OrbitShell(s, true, false) { ProfileScreen(s) } }
-=======
->>>>>>> /tmp/claude-0/s/119771341786/scratchpad/mf/t
         settle()
     }
     @Test fun newAccount() { draw("new", dark = false, only = listOf("phone")) { val s = remember { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().remove("profile_cover").remove("profile_bio").remove("profile_link").commit(); state(3).apply { yourOrbitPosts = emptyList(); posts = emptyList(); friendsPosts = emptyList() } }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }

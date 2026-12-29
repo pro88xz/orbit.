@@ -1,12 +1,6 @@
 package com.devbangs.orbit
 
 import androidx.compose.foundation.background
-<<<<<<< /tmp/claude-0/s/119771341786/scratchpad/mf/o
-=======
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
->>>>>>> /tmp/claude-0/s/119771341786/scratchpad/mf/t
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,13 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-<<<<<<< /tmp/claude-0/s/119771341786/scratchpad/mf/o
-=======
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
->>>>>>> /tmp/claude-0/s/119771341786/scratchpad/mf/t
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -50,10 +37,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-<<<<<<< /tmp/claude-0/s/119771341786/scratchpad/mf/o
-=======
-import androidx.compose.ui.unit.Constraints
->>>>>>> /tmp/claude-0/s/119771341786/scratchpad/mf/t
 import androidx.compose.ui.unit.dp
 
 /** One number on a profile. With [onClick] it opens the list behind it. */
