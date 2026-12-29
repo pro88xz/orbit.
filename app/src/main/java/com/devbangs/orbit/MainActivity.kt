@@ -1191,20 +1191,22 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
             }
         }
         // Always here, only see-through while comments are open. Taking it away and building it again was part of the jump.
+        // Where Orbit's own bar isn't under the video, the phone's buttons are, and everything here stands clear of them.
         Box(Modifier.width(frameWidth).fillMaxHeight().graphicsLayer { alpha = chromeAlpha * stage.chrome }) {
             VideoShade(still, androidx.compose.ui.unit.DpSize(frameWidth, room.height), with(androidx.compose.ui.platform.LocalDensity.current) { clock.toDp() }, headed) { wordsHigh.toFloat() }
-            Column(Modifier.align(Alignment.BottomStart).onSizeChanged { wordsHigh = it.height }.padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
+            Column(Modifier.align(Alignment.BottomStart).onSizeChanged { wordsHigh = it.height }.navigationBarsPadding().padding(start = OrbitSpace.gutter, end = if (beside) OrbitSpace.gutter else OrbitFrame.feedActions, bottom = OrbitSpace.xl)) {
                 // Above the name, so a long description pushes them up and never covers them.
                 if (current && Comfort.Captions.on) CaptionOverlay(pool.playerFor(p.videoUrl), p.captions, Modifier.padding(bottom = OrbitSpace.xs))
                 if (p.aiMade) AiMadeMark(Modifier.padding(bottom = OrbitSpace.xs))
                 if (discover && Why.worthSaying(p)) WhyLine(p, Modifier.closeSet(OrbitText.label.lineHeight)) { state.discover.whyFor = p }
+                else if (!discover) OwnLaunchLine(state, p, Modifier.closeSet(OrbitText.label.lineHeight))
                 Box(Modifier.padding(top = OrbitSpace.xxs).closeSet(OrbitText.name.lineHeight).heightIn(min = 44.dp).noRippleClickable(onClickLabel = "Open ${p.handle}") { state.openMaker(context, p) }, contentAlignment = Alignment.CenterStart) {
                     Text(p.handle, color = White, style = OrbitText.name.copy(shadow = overVideoShadow()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (p.description.isNotBlank()) Box(Modifier.padding(top = OrbitSpace.xxs)) { FeedCaption(state, p) }
                 if (discover && p.launchId != null) LaunchAsk(state, p)
             }
-            if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
+            if (!beside) ActionRow(state, p, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = OrbitSpace.xs, bottom = OrbitSpace.md))
             if (p.status != "published") {
                 Text(
                     when (p.status) {
@@ -1226,13 +1228,13 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
             if (current) pool.playerFor(p.videoUrl)?.let { player ->
                 SeekBar(
                     player,
-                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                     paused = paused,
                     onDragging = { playback.scrubbing = it }
                 )
             }
         }
-        if (beside) ActionRow(state, p, Modifier.align(Alignment.BottomCenter).offset(x = (frameWidth + OrbitFrame.feedActions) / 2).padding(bottom = OrbitSpace.md).graphicsLayer { alpha = chromeAlpha * stage.chrome; translationX = if (stage.beside) -stage.space / 2f * stage.open else 0f })
+        if (beside) ActionRow(state, p, Modifier.align(Alignment.BottomCenter).offset(x = (frameWidth + OrbitFrame.feedActions) / 2).navigationBarsPadding().padding(bottom = OrbitSpace.md).graphicsLayer { alpha = chromeAlpha * stage.chrome; translationX = if (stage.beside) -stage.space / 2f * stage.open else 0f })
             if (failed && current) FeedTrouble(offline = Net.offline) {
                 val url = p.videoUrl ?: return@FeedTrouble
                 playback.failed = null

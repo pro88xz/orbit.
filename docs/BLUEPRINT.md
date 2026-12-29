@@ -136,7 +136,7 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 **Over a video** (`Shade`, `overVideoShadow`, `OverVideoIcon`). Nothing with words in it is see-through there, because the shadow behind a letter would show in the letter. Words and icons carry one soft shadow. Behind them the video is darkened by what it needs and no more, measured on its own picture: next to nothing on a dark one, half on a white one. The shade belongs to the page, so it moves with the video, and it falls away slowly at both ends so no edge shows.
 
-**The edges of the phone** (`clearOfEdges`, `AnswerArea`). A page asks for room for the clock, the phone's buttons and the keyboard itself, because not every page opens inside `OrbitShell`. A question, its field and its button stay together above the keyboard. `EdgesTest` opens every page with a clock, buttons and a keyboard, and `KeyboardOnDeviceTest` does it with a real one. Add new pages there.
+**The edges of the phone** (`clearOfEdges`, `AnswerArea`). A page asks for room for the clock, the phone's buttons and the keyboard itself, because not every page opens inside `OrbitShell`. A question, its field and its button stay together above the keyboard. The words and buttons on a video do the same where Orbit's own bar isn't under them. `EdgesTest` opens every page with a clock, buttons and a keyboard, and `KeyboardOnDeviceTest` does it with a real one. Add new pages there.
 
 ## Movement
 
