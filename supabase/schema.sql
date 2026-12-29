@@ -1382,6 +1382,7 @@ begin
   insert into public.video_views (post_id, viewer_id, session_key)
   values (pid, me, case when me is null then p_session else null end);
   update public.posts set view_count = view_count + 1 where id = pid returning view_count into n;
+  perform public.reach_touch(pid);
   return n;
 end $$;
 
@@ -1878,6 +1879,9 @@ create table if not exists public.gravity_watches (
   seen_at    timestamptz not null default now(),
   primary key (user_id, post_id)
 );
+-- Whether this may be added up with everybody else's, for how far the video travels. True only once the app has told its
+-- owner that it does that. Older apps never say so.
+alter table public.gravity_watches add column if not exists counts boolean not null default false;
 create index if not exists gravity_watches_recent_idx on public.gravity_watches (user_id, seen_at desc);
 create index if not exists gravity_watches_post_idx on public.gravity_watches (post_id);
 create index if not exists comments_author_recent_idx on public.comments (author_id, created_at desc);
@@ -1907,9 +1911,11 @@ begin
     ms := case when x->>'ms' ~ '^[0-9]{1,8}$' then (x->>'ms')::int else 0 end;
     -- A video left running overnight is not five hundred times as interesting.
     ms := least(ms, coalesce(v.duration_ms, 60000) * 3);
-    insert into public.gravity_watches as g (user_id, post_id, watched_ms, shared) values (me, v.id, ms, coalesce(x->>'share', '') = 'true')
+    insert into public.gravity_watches as g (user_id, post_id, watched_ms, shared, counts)
+    values (me, v.id, ms, coalesce(x->>'share', '') = 'true', coalesce(x->>'total', '') = 'true')
     on conflict (user_id, post_id) do update set
-      watched_ms = least(g.watched_ms + excluded.watched_ms, coalesce(v.duration_ms, 60000) * 3), shared = g.shared or excluded.shared, seen_at = now();
+      watched_ms = least(g.watched_ms + excluded.watched_ms, coalesce(v.duration_ms, 60000) * 3), shared = g.shared or excluded.shared, counts = g.counts or excluded.counts, seen_at = now();
+    perform public.reach_touch(v.id);
   end loop;
   delete from public.gravity_watches where user_id = me and (seen_at < now() - interval '180 days' or post_id in
     (select post_id from public.gravity_watches where user_id = me order by seen_at desc offset 1000));
@@ -2067,8 +2073,8 @@ end $$;
 --      Never the same topic twice in a row while another is waiting. Videos without a topic share one turn.
 --   4. Every fifth place goes to a new creator, unless that is off.
 --   5. Inside a topic the newest goes first, and someone they follow counts as three days newer.
---      With Gravity on, so do creators who hold them, by up to four days, and videos others comment on and save, by up
---      to one and a half.
+--      With Gravity on, so do creators who hold them, by up to four days.
+--      Each step of reach a video has earned counts as two days newer, and having slowed down as three days older.
 create or replace function public.discover_feed(p_limit int default 12, p_seen uuid[] default '{}', p_choices jsonb default null, p_session text default null)
 returns table (post public.posts, reason text) language plpgsql stable security definer set search_path = public as $$
 declare
@@ -2106,7 +2112,6 @@ begin
   -- somebody who watches a lot still reaches what they haven't seen further back.
   with allowed as not materialized (
     select p.id, p.author_id, p.topic, p.created_at,
-           case when grav then least(1, (4 * p.comment_count + 3 * p.share_count + 2.5 * p.save_count + 0.5 * p.like_count) / (p.view_count + 20.0)) else 0 end as good,
            exists (select 1 from public.video_views v where v.post_id = p.id
              and case when me is not null then v.viewer_id = me else v.viewer_id is null and v.session_key = p_session end) as watched
       from public.posts p
@@ -2130,8 +2135,8 @@ begin
     select o.id, o.author_id, coalesce(o.topic, '') as topic, w.is_new, w.followed, w.closer,
            case when o.watched then 1 else 0 end as tier,
            o.created_at + case when w.followed then interval '3 days' else interval '0' end
-             + make_interval(secs => (86400 * (w.closer + 1.5 * o.good))::float8) as at
-      from open o join who w on w.author_id is not distinct from o.author_id where w.ok
+             + make_interval(secs => (86400 * (w.closer + case when c.post_id is null then 0 else 2 * (c.step - 1) - case when c.state = 'slowed' then 3 else 0 end end))::float8) as at
+      from open o join who w on w.author_id is not distinct from o.author_id left join public.post_reach c on c.post_id = o.id where w.ok
   ), topics as (
     select topic, row_number() over (order by max(at) desc, topic)::int as g from ranked group by topic
   )
@@ -2521,6 +2526,106 @@ begin
     update public.launches set state = 'refused', why = left(coalesce(nullif(trim(p_rule), ''), 'other'), 40), note = left(trim(coalesce(p_note, '')), 500), ended_at = now(), decided_by = auth.uid() where id = l.id;
     perform public.notify_system(l.owner_id, 'launch', public.launch_name(p) || ' was not promoted. See why in Promote.', p.id);
   end if;
+end $$;
+
+-- ───────────── Reach ─────────────
+-- How far a video travels. Reach decides how many people it goes to, Gravity which ones.
+--   1. A video goes to 20 people first. When they answer well it goes to 100, then 500, then 2500, then to anyone. When
+--      they don't, it slows down. It is never taken out.
+--   2. Only signed-in people who watched it count, each of them once: comment 4, share 3, save 2.5, like 0.5, and minus 4
+--      for "Not interested", which stops a video when one in five say it. Watching counts up to 2.75 either way, against what is usual for that length.
+--   3. Its maker doesn't count, nor people a launch brought: reach is earned, never bought.
+--   4. A few people prove little, so every number starts from what videos on Orbit usually get and moves away from it slowly.
+create table if not exists public.post_reach (
+  post_id    uuid primary key references public.posts(id) on delete cascade,
+  step       smallint not null default 1 check (step between 1 and 5),
+  state      text not null default 'start' check (state in ('start', 'growing', 'slowed', 'wide')),
+  viewers    int not null default 0,
+  quality    numeric not null default 0,
+  why        text,
+  counted_at timestamptz not null default now()
+);
+create index if not exists post_reach_known_idx on public.post_reach (counted_at desc) where viewers >= 20;
+
+-- What videos usually get. Until there are ten to learn it from, a careful guess.
+create or replace function public.reach_usual()
+returns numeric language sql stable security definer set search_path = public as $$
+  select case when count(*) >= 10 then greatest(0.1, least(1.5, avg(quality))) else 0.25 end
+    from (select quality from public.post_reach where viewers >= 20 and counted_at > now() - interval '60 days' order by counted_at desc limit 500) x;
+$$;
+
+-- What the people a video found by itself did. held is how long they watched against what is usual for its length, from
+-- -1 to 1, and part how much of it on average. Both are null below five people, so nobody's own watching can be read.
+create or replace function public.reach_facts(p_post uuid)
+returns table (viewers int, talked int, shared int, saved int, liked int, unwanted int, watchers int, held numeric, part numeric)
+language sql stable security definer set search_path = public as $$
+  with p as (select * from public.posts where id = p_post),
+  who as (
+    select distinct v.viewer_id as id from public.video_views v, p
+     where v.post_id = p.id and v.viewer_id is not null and v.viewer_id is distinct from p.author_id
+       and not exists (select 1 from public.launch_views x join public.launches l on l.id = x.launch_id where l.post_id = p.id and x.viewer_id = v.viewer_id)
+  ), watch as (
+    select least(g.watched_ms::numeric / greatest(coalesce(p.duration_ms, 60000), 1000), 2) as rate, u.usual
+      from public.gravity_watches g join who on who.id = g.user_id, p,
+           lateral (select (array[0.9, 0.75, 0.55, 0.4, 0.25])[width_bucket(coalesce(p.duration_ms, 60000), array[10000, 20000, 45000, 90000]) + 1] as usual) u
+     where g.post_id = p.id and g.counts
+  )
+  select (select count(*) from who)::int,
+         (select count(distinct c.author_id) from public.comments c join who on who.id = c.author_id where c.post_id = p_post and not c.hidden)::int,
+         (select count(*) from public.post_shares s join who on who.id = s.user_id where s.post_id = p_post)::int,
+         (select count(*) from public.post_saves s join who on who.id = s.user_id where s.post_id = p_post)::int,
+         (select count(*) from public.post_likes l join who on who.id = l.user_id where l.post_id = p_post)::int,
+         (select count(*) from public.discover_hidden_videos h join who on who.id = h.user_id where h.post_id = p_post)::int,
+         count(*)::int,
+         case when count(*) >= 5 then sum(greatest(-1, least(1, (rate - usual) / usual))) / (count(*) + 10) end,
+         case when count(*) >= 5 then avg(least(rate, 1)) end
+    from watch;
+$$;
+
+create or replace function public.reach_count(p_post uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare f record; usual numeric := public.reach_usual(); q numeric; at_step int := 1; st text := 'start'; reason text;
+  sizes int[] := array[20, 100, 500, 2500]; bars numeric[] := array[1, 1.1, 1.2, 1.3];
+begin
+  select * into f from public.reach_facts(p_post);
+  q := (4 * f.talked + 3 * f.shared + 2.5 * f.saved + 0.5 * f.liked - 4 * f.unwanted + usual * 15) / (f.viewers + 15) + 2.75 * coalesce(f.held, 0);
+  for i in 1 .. 4 loop
+    exit when f.viewers < sizes[i];
+    if q < usual * bars[i] or f.unwanted > f.viewers / 5.0 then st := 'slowed'; exit; end if;
+    at_step := i + 1; st := case when i = 4 then 'wide' else 'growing' end;
+  end loop;
+  -- What did most of it, in the words the app knows.
+  reason := case
+    when st = 'start' then 'early'
+    when st = 'slowed' then case when f.unwanted > f.viewers / 5.0 then 'unwanted' when coalesce(f.held, 0) < -0.05 then 'left' else 'quiet' end
+    else (select k from (values ('talk', 4.0 * f.talked / f.viewers), ('share', 3.0 * f.shared / f.viewers), ('watch', 2.75 * coalesce(f.held, 0)), ('save', 2.5 * f.saved / f.viewers), ('like', 0.5 * f.liked / f.viewers)) x(k, n) order by n desc limit 1) end;
+  insert into public.post_reach (post_id, step, state, viewers, quality, why, counted_at) values (p_post, at_step, st, f.viewers, round(q, 4), reason, now())
+  on conflict (post_id) do update set step = excluded.step, state = excluded.state, viewers = excluded.viewers, quality = excluded.quality, why = excluded.why, counted_at = now();
+end $$;
+
+-- Counts again when the last count is old: ten minutes, and longer the more people there are, so a video everybody
+-- watches at once is not counted by each of them. Whoever comes first does it.
+create or replace function public.reach_touch(p_post uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.post_reach as r (post_id) values (p_post)
+  on conflict (post_id) do update set counted_at = now() where r.counted_at < now() - interval '10 minutes' * greatest(1, r.viewers / 5000.0);
+  if found then perform public.reach_count(p_post); end if;
+end $$;
+
+-- How a video did, for its maker. Only totals, and nothing about watching below five people.
+create or replace function public.video_report(p_post uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v public.posts; f record; r public.post_reach;
+begin
+  select * into v from public.posts where id = p_post and author_id = auth.uid();
+  if v.id is null then raise exception 'You can only see this for your own videos'; end if;
+  if coalesce(v.visibility, 'public') <> 'public' or v.status <> 'published' or v.moderation_status <> 'published'
+     or (public.privacy_of(v.author_id)).private_account then return jsonb_build_object('state', 'closed'); end if;
+  if not exists (select 1 from public.post_reach where post_id = v.id and counted_at > now() - interval '1 minute') then perform public.reach_count(v.id); end if;
+  select * into r from public.post_reach where post_id = v.id; select * into f from public.reach_facts(v.id);
+  return jsonb_build_object('state', r.state, 'step', r.step, 'why', r.why, 'viewers', f.viewers, 'next', (array[20, 100, 500, 2500])[r.step],
+    'talked', f.talked, 'shared', f.shared, 'saved', f.saved, 'liked', f.liked, 'watched', round(100 * f.part));
 end $$;
 
 -- ───────────── Trust RPCs ─────────────
@@ -2997,6 +3102,7 @@ alter table public.discover_topics enable row level security;
 alter table public.discover_hidden_creators enable row level security;
 alter table public.discover_hidden_videos enable row level security;
 alter table public.gravity_watches enable row level security;
+alter table public.post_reach enable row level security;
 
 -- Profiles: names, photos and bios are public, as Settings says. A private account hides its videos.
 -- People who blocked each other don't see each other at all.
@@ -3109,7 +3215,7 @@ revoke all on public.reports from anon, authenticated, public;
 revoke all on public.moderation_actions from anon, authenticated, public;
 revoke all on public.post_places from anon, authenticated, public;
 revoke all on public.action_pace from anon, authenticated, public;
-revoke all on public.discover_settings, public.discover_topics, public.discover_hidden_creators, public.discover_hidden_videos, public.gravity_watches from anon, authenticated, public;
+revoke all on public.discover_settings, public.discover_topics, public.discover_hidden_creators, public.discover_hidden_videos, public.gravity_watches, public.post_reach from anon, authenticated, public;
 
 grant select (id, username, display_name, bio, link, avatar_url, cover_url, pinned, username_claimed, created_at)
   on public.orbit_profiles to anon, authenticated;
@@ -3212,7 +3318,7 @@ begin
     'purge_account(uuid)', 'generate_unique_username()', 'wants_alert(uuid,text)', 'queue_alert()', 'nudge_alerts()', 'take_alerts(int)', 'drop_phone(text)',
     'age_group(uuid)', 'limited_by_age(uuid)', 'keep_to_age()', 'keep_settings_to_age()', 'closes_at(public.birth_dates)', 'settle_birth_date(uuid,boolean)',
     'accounts_to_close(int)', 'nudge_closing()', 'video_is_held(public.deleted_videos)', 'videos_to_erase(int)', 'video_erased(uuid)', 'held_video_moved(uuid,text)', 'nudge_erasing()', 'erase_soon()', 'uuid_or_null(text)', 'known_topic(text)', 'topic_from_tags(text)',
-    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()', 'launch_blocked(uuid)', 'launch_name(public.posts)', 'launches_sweep()'
+    'gravity_on(uuid)', 'gravity_of(uuid)', 'discover_choices()', 'reach_usual()', 'reach_facts(uuid)', 'reach_count(uuid)', 'reach_touch(uuid)', 'launch_blocked(uuid)', 'launch_name(public.posts)', 'launches_sweep()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -3225,7 +3331,7 @@ begin
     'my_standing()', 'appeal_decision(uuid,text)', 'am_i_staff()', 'review_queue(int)', 'review_decide(text,uuid,text,text,text,int)',
     'review_appeals(int)', 'review_answer_appeal(uuid,boolean,text)', 'register_phone(text)', 'forget_phone(text)',
     'set_birth_date(date,int)', 'my_age()', 'fix_birth_date(date,text)', 'delete_post(uuid)',
-    'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'set_post_about(uuid,text,boolean)',
+    'my_discover()', 'discover_choose(jsonb)', 'gravity_learn(jsonb)', 'video_report(uuid)', 'set_post_about(uuid,text,boolean)',
     'my_country()', 'launch_options(uuid)', 'launch_start(uuid,int,text,text)', 'launch_stop(uuid)', 'launches_next(uuid[])', 'launch_did(uuid,text)',
     'my_launches()', 'launch_queue(int)', 'launch_decide(uuid,boolean,text,text)'
   ] loop

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
@@ -107,6 +108,12 @@ class ScreenSizesTest {
     private val report = ArrayList<String>()
 
     @Test fun home() { draw("home") { val s = remember { state(0) }; OrbitShell(s, true, true) { HomeScreen(s) } }; settle() }
+    @Test fun reach() {
+        val grown = VideoReport("growing", 2, "talk", 64, 100, 12, 5, 7, 31, 78); val slow = VideoReport("slowed", 1, "left", 23, 20, 0, 0, 1, 2, 18)
+        for ((name, report) in listOf("reach-growing" to grown, "reach-slowed" to slow)) draw(name, only = listOf("small", "phone")) { androidx.compose.foundation.layout.Column(Modifier.background(OrbitVoid).padding(OrbitSpace.gutter)) { ReachBody(report, false) {} } }
+        settle()
+    }
+
     /** One video nobody has reacted to, and one by somebody you follow who is live now. */
     @Test fun feed() {
         val quiet = Sample.posts[1].copy(description = "Late session at the keyboard.\n#STEM #tech", likes = "0", comments = "0", likeCount = 0, topic = "tech", reason = "topic")

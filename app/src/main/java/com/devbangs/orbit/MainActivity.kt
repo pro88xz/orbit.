@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -472,7 +473,7 @@ class OrbitState {
         searchOpen = false; settingsOpen = false; followingListOpen = false; authOpen = false; liveDiscoveryOpen = false
         publicProfileHandle = null; profilePlayerPosts = emptyList(); commentsFor = null; reporting = null; promoting = emptyList()
         liveRoom = null
-        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.forgetting = false
+        discover.tuning = false; discover.whyFor = null; discover.aboutFor = null; discover.reachFor = null; discover.forgetting = false
         dropPicked(); draftsOpen = false; createOpen = false
     }
 
@@ -1683,15 +1684,20 @@ internal fun NavItem(
         ) { glyph() } else glyph()
     }
     val words: @Composable () -> Unit = {
-        // The size stays put when somebody uses large text: five names have to share the bar. The icon says it too.
-        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtMost(1.2f) / androidx.compose.ui.platform.LocalDensity.current.fontScale
+        // Large text makes them a little larger and no more: five names have to share the bar. The icon says it too.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val letters = OrbitNav.LABEL_SP * density.fontScale.coerceAtMost(OrbitNav.LABEL_LARGEST)
         Text(
             label,
             color = indicator,
-            fontSize = (OrbitNav.LABEL_SP * scale).sp,
+            fontSize = with(density) { letters.dp.toSp() },
+            // Measured in letters, because Android makes large sizes grow less than small ones.
+            lineHeight = (OrbitNav.LABEL_LINE_DP / letters).em,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            // Exactly that high. A line is rounded up to a whole dot, and in the bar at the side those would add up.
+            modifier = Modifier.height(OrbitNav.LABEL_LINE_DP.dp)
         )
     }
     val place = modifier
