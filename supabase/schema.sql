@@ -2074,6 +2074,8 @@ end $$;
 --   5. Inside a topic the newest goes first, and someone they follow counts as three days newer.
 --      With Gravity on, so do creators who hold them, by up to four days.
 --      Each step of reach a video has earned counts as two days newer, and having slowed down as three days older.
+--   6. A video that is being promoted here says so whenever it comes up, also by itself, and is then not counted as reached
+--      by the launch. While it is out, its maker and people under 18 aren't shown it here.
 create or replace function public.discover_feed(p_limit int default 12, p_seen uuid[] default '{}', p_choices jsonb default null, p_session text default null)
 returns table (post public.posts, reason text) language plpgsql stable security definer set search_path = public as $$
 declare
@@ -2082,8 +2084,10 @@ declare
   ids uuid[]; authors uuid[]; grps int[]; tiers int[]; fresh boolean[]; follows boolean[]; used boolean[];
   names text[]; weights numeric[]; levels text[]; whys text[]; near boolean[]; grav boolean; pulls jsonb; creators jsonb; credit numeric[]; waiting boolean[];
   last_grp int; last_author uuid; tier int; total numeric; turn boolean; g int; best int; pick int; i int; k int; cnt int;
+  here text := public.my_country(); sent uuid[];
 begin
   n := greatest(1, least(coalesce(p_limit, 12), 30));
+  sent := array(select l.post_id from public.launches l where l.state = 'run' and l.ends_at > now() and (l.reach = 'all' or l.country = here));
   if cardinality(seen) > 1000 then seen := seen[cardinality(seen) - 999:]; end if;
   if me is not null then ch := public.discover_choices();
   elsif jsonb_typeof(p_choices) = 'object' and pg_column_size(p_choices) < 200000 then ch := p_choices;
@@ -2119,6 +2123,7 @@ begin
        and (p.topic is null or p.topic <> all (never))
        and (p.author_id is null or p.author_id <> all (no_creators))
        and p.id <> all (no_videos) and p.id <> all (seen)
+       and (p.id <> all (sent) or me is null or (p.author_id is distinct from me and public.age_group(me) is not distinct from 'adult'))
   ), open as materialized (
     (select * from allowed where not watched order by created_at desc limit 600)
     union all
@@ -2187,6 +2192,7 @@ begin
     used[pick] := true; last_grp := best; last_author := authors[pick];
     select p.* into post from public.posts p where p.id = ids[pick];
     reason := case
+      when ids[pick] = any (sent) then 'launch'
       when me = authors[pick] then 'yours'
       when tier = 1 then 'again'
       when turn then 'new'

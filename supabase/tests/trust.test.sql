@@ -1189,6 +1189,7 @@ update public.posts p set status = w.status from was w where w.id = p.id;
 -- lia makes videos. The others watch, from two countries.
 create function t.from(p text) returns void language sql as $$ select set_config('request.headers', case when p is null then '' else jsonb_build_object('cf-ipcountry', p)::text end, false) $$;
 create function t.next() returns text language sql as $$ select coalesce(string_agg((n.post).caption, ',' order by (n.post).caption), '') from public.launches_next() n $$;
+create function t.why(p_name text) returns text language sql as $$ select f.reason from public.discover_feed(30) f where (f.post).caption = p_name $$;
 create function t.mine(p_name text, p_key text) returns jsonb language sql as $$ select l.launch->p_key from public.my_launches() l where (l.post).caption = p_name order by l.launch->>'created_at' desc limit 1 $$;
 create function t.launch(p_name text, p_days int default 3, p_reach text default 'all', p_goal text default 'views') returns uuid language sql as $$
   select id from public.launch_start((select id from public.posts where caption = p_name), p_days, p_reach, p_goal) $$;
@@ -1258,7 +1259,7 @@ select t.ok(t.launch('one', 5) = :'l1' and (select count(*) = 1 from public.my_l
 select t.ok(t.mine('one', 'state') = '"check"' and t.mine('one', 'by_day') = '[]', 'it waits for a reviewer');
 select t.launch('two', 1, 'country') as l2 \gset
 select t.says('select t.launch(''three'')', 'Two of your videos are already out%', 'a third at the same time');
-select t.be('max'); select t.ok(t.next() = '', 'nobody is shown one that waits');
+select t.be('max'); select t.ok(t.next() = '', 'nobody is shown one that waits'); select t.ok(t.why('one') <> 'launch', 'and nothing says it is promoted yet');
 select public.launch_did(:'l1'); select t.ok(t.raw('select 1 from public.launch_views') = 0, 'nor can it be counted');
 select t.refused(format('select public.launch_decide(%L, true)', :'l1'), 'letting a launch through without being a reviewer');
 select public.launch_stop(:'l1'); select t.ok(t.raw('select 1 from public.launches where state = ''stopped''') = 0, 'nobody can stop somebody else''s');
@@ -1285,6 +1286,18 @@ select public.launch_did(:'l2'); select t.ok(t.raw(format('select 1 from public.
 select t.be('kid'); select t.ok(t.next() = '', 'nobody under 18 is shown one'); select public.launch_did(:'l1');
 select t.be('mum'); select t.ok(t.next() = '', 'nor anyone who hasn''t said'); select public.launch_did(:'l1');
 select t.be('lia'); select public.launch_did(:'l1'); select t.ok(t.raw('select 1 from public.launch_views') = 1, 'none of them can be counted, nor the maker');
+-- Discover comes to it by itself too. Then it is marked, never counted, and still not shown to its maker or anyone under 18.
+select t.from('SL'); select t.be('nia'); select t.ok(t.why('one') = 'launch' and t.why('two') = 'launch' and t.why('three') <> 'launch', 'by itself it says so as well, and only the ones that are out');
+select t.be('max'); select t.ok(t.why('two') = 'launch', 'also to somebody who has seen it');
+select t.be(null); select t.ok(t.why('one') = 'launch', 'and to somebody signed out');
+select t.from('NG'); select t.be('oba'); select t.ok(t.why('one') = 'launch' and t.why('two') <> 'launch', 'one for Sierra Leone is an ordinary video elsewhere');
+select t.from('SL'); select t.be('lia'); select t.ok(t.why('one') is null and t.why('two') is null and t.why('three') = 'yours', 'its maker isn''t shown it while it is out');
+select t.be('kid'); select t.ok(t.why('one') is null and t.why('two') is null and t.why('three') is not null, 'nor is anyone under 18');
+select t.be('mum'); select t.ok(t.why('one') is null and t.why('three') is not null, 'nor anyone who hasn''t said');
+select t.from('NG'); select t.be('kid'); select t.ok(t.why('two') is not null and t.why('one') is null, 'where it isn''t promoted they see it like any other');
+select t.ok(t.raw('select 1 from public.launch_views') = 1, 'and none of that was counted');
+select t.be('server'); update public.launches set ends_at = now() - interval '1 minute' where id = :'l1'; select t.from('SL'); select t.be('lia'); select t.ok(t.why('one') = 'yours', 'once it is over it is an ordinary video again');
+select t.be('nia'); select t.ok(t.why('one') is distinct from 'launch', 'for everybody'); select t.be('server'); update public.launches set ends_at = starts_at + make_interval(days => days) where id = :'l1';
 select t.from('SL'); select t.be('nia');
 select public.discover_choose('[{"k":"creator","id":"lia","v":1}]'); select t.ok(t.next() = '', 'a creator somebody hid stays hidden'); select public.discover_choose('[{"k":"reset"}]');
 select t.from('NG'); select t.ok(t.next() = 'one', 'one that asks to be followed is shown'); select public.set_follow('lia', true); select t.ok(t.next() = '', 'but nobody is asked to follow somebody they follow'); select public.set_follow('lia', false); select t.from('SL');

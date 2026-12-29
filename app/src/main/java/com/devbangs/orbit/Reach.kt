@@ -138,7 +138,7 @@ internal object FeedRound {
         val apart = minOf(APART, posts.size / 2)
         val old = posts.take((here - apart).coerceAtLeast(0)).take(most)
         if (old.isEmpty()) return null
-        val back = old.filter { it.launchId == null }.sortedByDescending { it.commentCount() * 4 + it.shareCount * 3 + it.saveCount * 2.5 + it.likeCount * 0.5 }
+        val back = old.filter { !it.promoted }.sortedByDescending { it.commentCount() * 4 + it.shareCount * 3 + it.saveCount * 2.5 + it.likeCount * 0.5 }
         return posts.drop(old.size) + back.map { it.copy(reason = "again") }
     }
 

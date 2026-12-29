@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -84,8 +83,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** The feeds of Home, by their place in [OrbitNav.homeFilters]. */
 internal const val FEED_ORBIT = 0
@@ -236,7 +233,7 @@ internal fun FeedMenuLayer(state: OrbitState, menu: FeedMenu) {
                 Text(OrbitNav.homeFilters[state.feed], color = OrbitBone, style = menu.text, maxLines = 1, softWrap = false)
                 Icon(Ph.CaretDownBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button).graphicsLayer { rotationZ = 180f * shown })
             }
-            FeedLine(state, menu, FEED_ORBIT) { RingPicture() }
+            FeedLine(state, menu, FEED_ORBIT) { LinePicture(Ph.PlanetBold) }
             FeedLine(state, menu, FEED_NEARBY) { LinePicture(Ph.MapPinBold) }
             FeedLine(state, menu, FEED_DISCOVER) { LinePicture(Ph.CompassBold) }
             Box(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xxs).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
@@ -294,14 +291,3 @@ private fun FeedLine(state: OrbitState, menu: FeedMenu, line: Int, picture: @Com
 
 @Composable
 private fun LinePicture(icon: ImageVector) = Icon(icon, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button))
-
-/** Orbit's own ring with its satellite, around you. As heavy as the icons beside it. */
-@Composable
-private fun RingPicture() = Canvas(Modifier.size(OrbitIcon.button)) {
-    val part = size.minDimension / 20f
-    val ring = 7.4f * part
-    val turn = Math.toRadians(OrbitNav.CREATE_SATELLITE_DEG.toDouble())
-    drawCircle(OrbitBone, ring, style = Stroke(1.9f * part))
-    drawCircle(OrbitBone, 2.6f * part)
-    drawCircle(OrbitBone, 2.7f * part, center + Offset(ring * cos(turn).toFloat(), ring * sin(turn).toFloat()))
-}

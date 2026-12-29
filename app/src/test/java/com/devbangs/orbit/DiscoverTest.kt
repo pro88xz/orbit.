@@ -27,7 +27,7 @@ class DiscoverTest {
     fun everyReasonTheServerGivesHasWordsOfItsOwn() {
         val picker = source("supabase/schema.sql").substringAfter("function public.discover_feed").substringBefore("end loop;\nend $$;")
         val reasons = Regex("(?:then|else) '([a-z]+)'").findAll(picker.substringAfter("reason := case")).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("yours", "again", "new", "more", "follow", "less", "creator", "topic", "latest"), reasons)
+        assertEquals(setOf("launch", "yours", "again", "new", "more", "follow", "less", "creator", "topic", "latest"), reasons)
         // These come from gravity_of.
         val words = (reasons + setOf("talk", "keep", "watch")).associateWith { Why.words(post("1", Topic.Football, "kofi", reason = it)) }
         assertEquals("$words", words.size, words.values.toSet().size)

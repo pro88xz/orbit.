@@ -174,12 +174,12 @@ internal object Why {
     private val telling = setOf("again", "new", "follow", "creator", "talk", "keep", "watch", "more", "less")
 
     /** Only a reason that says something about this person stands on the video. The rest is in the menu. A promoted video always says so. */
-    fun worthSaying(post: FeedPost): Boolean = post.launchId != null || post.reason in telling
+    fun worthSaying(post: FeedPost): Boolean = post.promoted || post.reason in telling
 
     fun words(post: FeedPost): String {
         val topic = Topic.of(post.topic)?.label
         // Said before anything else. A launched video never looks like one Discover picked.
-        if (post.launchId != null) return "$PROMOTED by ${post.handle}"
+        if (post.promoted) return "$PROMOTED by ${post.handle}"
         return when (post.reason) {
             "yours" -> "This is your video"
             "new" -> "New creator, finding first viewers"
@@ -223,6 +223,7 @@ internal object DiscoverMix {
 
     /** Keeps the server's reason unless a choice made since then has overtaken it. */
     private fun reason(post: FeedPost, topic: Topic?, level: Level, mine: String?): String = when {
+        post.promoted -> "launch"
         mine != null && post.handle.equals(mine, true) -> "yours"
         level == Level.More -> "more"
         level == Level.Less -> "less"
