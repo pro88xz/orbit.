@@ -4186,6 +4186,22 @@ returns jsonb language sql stable security definer set search_path = public as $
      order by d.host_id is not distinct from auth.uid() desc, coalesce(public.is_following(auth.uid(), d.host_id), false) desc, d.starts_at limit 30) x;
 $$;
 
+-- What a shared link shows to somebody without the app, for the page mebs.app/orbit/live/<handle>. Only what is open to
+-- everyone, and only somebody who hosts: live now, with a plan, or live before. Anyone else gives the same answer as a
+-- name that doesn't exist, so it can't be used to look people up or to find out who is young.
+create or replace function public.live_card(p_handle text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('handle', p.username, 'name', p.display_name, 'avatar', nullif(p.avatar_url, ''), 'live', l.doc, 'next', d.doc)
+    from public.orbit_profiles p
+    left join lateral (select jsonb_build_object('title', s.title, 'cover', s.cover, 'watching', s.viewer_count, 'started_at', s.started_at) as doc
+                         from public.live_streams s where s.host_id = p.id and s.status = 'live' and s.visibility = 'public' order by s.started_at desc limit 1) l on true
+    left join lateral (select jsonb_build_object('title', x.title, 'starts_at', x.starts_at) as doc
+                         from public.live_dates x where x.host_id = p.id and x.visibility = 'public' and x.starts_at > now() - interval '1 hour') d on true
+   where lower(p.username) = lower(p_handle)
+     and not public.limited_by_age(p.id) and public.suspended_until(p.id) is null and not coalesce((public.privacy_of(p.id)).private_account, false)
+     and (l.doc is not null or d.doc is not null or exists (select 1 from public.live_streams o where o.host_id = p.id and o.visibility = 'public'));
+$$;
+
 -- Plans a live, or changes the one that is planned. Whoever asked to be told stays on the list.
 create or replace function public.live_date_set(p_title text, p_topic text, p_visibility text, p_at timestamptz)
 returns void language plpgsql security definer set search_path = public as $$
@@ -4896,7 +4912,7 @@ begin
     'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
     'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)',
     'live_nudges_doc(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)',
-    'live_open_to(uuid,uuid,text)', 'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)'
+    'live_open_to(uuid,uuid,text)', 'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)', 'live_card(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -4913,6 +4929,8 @@ begin
 end $$;
 -- What is coming can be seen without an account, like the lives that are on.
 grant execute on function public.live_dates_near() to anon;
+-- The page asks without an account, whoever looks at it.
+grant execute on function public.live_card(text) to anon, authenticated;
 
 -- pg_net, switched on further down, carries the wake-up. pg_cron looks for dead lives every minute. Without them Live still works: phones ask more
 -- often, and a dead live leaves the list by itself and closes when the next person looks at it.

@@ -1517,6 +1517,26 @@ select public.live_date_set('A no-show', 'Talk', 'public', now() + interval '20 
 select t.ok(not exists (select 1 from public.live_dates) and t.told() = 'nobody', 'an hour after a no-show it is gone, and nobody was told anything');
 delete from auth.users where email in ('pia', 'w1', 'w2', 'w3', 'w4');
 
+\echo '— live, the page behind a shared link'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['hana.live', 'quiet1', 'teen1', 'shut1']) u;
+insert into public.birth_dates (user_id, born) values (t.id('teen1'), current_date - interval '15 years');
+create function t.card(p text) returns jsonb language sql as $$ select coalesce(public.live_card(p), 'null') $$; grant execute on all functions in schema t to public;
+select set_config('request.jwt.claim.sub', '', false); set role anon;
+select t.ok(t.card('hana.live') = 'null' and t.card('quiet1') = 'null' and t.card('nobody.here') = 'null' and t.card(null) = 'null', 'somebody who never hosted looks like nobody at all'); reset role;
+insert into public.live_streams (host_id, room_name, title) values (t.id('hana.live'), 'r-hana', 'Songs by request') returning id as hl \gset
+set role anon; select t.ok(t.card('HANA.live')->'live'->>'title' = 'Songs by request' and t.card('hana.live')->>'handle' = 'hana.live' and t.card('hana.live')->'next' = 'null', 'a host who is live has a page, however the name is typed');
+select t.ok((select count(*) from jsonb_object_keys(t.card('hana.live'))) = 5 and (select count(*) from jsonb_object_keys(t.card('hana.live')->'live')) = 4 and t.card('hana.live')::text not like '%' || t.id('hana.live') || '%', 'with nothing else in it, and no ids'); reset role;
+update public.live_streams set visibility = 'followers' where id = :'hl'; set role anon; select t.ok(t.card('hana.live') = 'null', 'a live for followers isn''t on the page'); reset role;
+update public.live_streams set visibility = 'adults' where id = :'hl'; set role anon; select t.ok(t.card('hana.live') = 'null', 'nor one for adults'); reset role;
+update public.live_streams set visibility = 'public' where id = :'hl'; update public.live_streams set status = 'ended' where id = :'hl';
+insert into public.live_dates (host_id, title, visibility, starts_at) values (t.id('hana.live'), 'Part two', 'friends', now() + interval '1 day');
+set role anon; select t.ok(t.card('hana.live')->'live' = 'null' and t.card('hana.live')->'next' = 'null', 'after it there is only the host, and a plan for friends stays between friends'); reset role;
+update public.live_dates set visibility = 'public' where host_id = t.id('hana.live'); set role anon; select t.ok(t.card('hana.live')->'next'->>'title' = 'Part two', 'an open plan is there'); reset role;
+insert into public.live_dates (host_id, title, starts_at) select t.id(u), 'x', now() + interval '1 day' from unnest(array['teen1', 'shut1']) u; insert into public.user_privacy_settings (user_id, private_account) values (t.id('shut1'), true) on conflict (user_id) do update set private_account = true;
+set role anon; select t.ok(t.card('teen1') = 'null', 'never a page for somebody under 18'); select t.ok(t.card('shut1') = 'null', 'or for a private account'); reset role;
+select t.be('server'); delete from public.live_streams where id = :'hl'; delete from auth.users where email in ('hana.live', 'quiet1', 'teen1', 'shut1');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
