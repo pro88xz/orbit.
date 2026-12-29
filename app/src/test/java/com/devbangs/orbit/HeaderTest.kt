@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HeaderTest {
     /** The widest of the three words and its height, in each size, as Android measures them on a phone. */
-    private val words = listOf(107f to 28f, 88f to 24f, 79f to 20f, 74f to 20f)
+    private val words = listOf(107f to 28f, 88f to 24f, 79f to 20f, 74f to 20f, 64f to 16f)
     private fun room(phone: Float, large: Float) = phone - HeaderWord.others.value - maxOf(48f, 26f * large + 12f)
     private fun fit(phone: Float, large: Float = 1f) = HeaderWord.fit(room(phone, large), words.map { (w, h) -> w * large to h * large })
 

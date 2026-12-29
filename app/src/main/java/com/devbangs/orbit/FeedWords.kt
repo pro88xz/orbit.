@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,8 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -115,6 +122,37 @@ internal fun LivePhoto(handle: String, modifier: Modifier = Modifier, onOpen: ()
             OrbitAvatar(handle, OrbitSpace.touch, Modifier.background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape))
         }
         LiveMark(Modifier.align(Alignment.TopCenter).padding(top = 46.dp).border(2.dp, OrbitVoid, CircleShape))
+    }
+}
+
+/**
+ * One-way Follow, under somebody's photo in the feed. Signal, because it is the one thing to press there, and only there while
+ * there is something to press: it goes once you follow them or have asked to. Until your list has loaded nobody knows, so it
+ * waits instead of showing up on people you follow already. Unfollowing is on their profile.
+ */
+@Composable
+internal fun FollowPlus(state: OrbitState, handle: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val signedIn = Auth.email(context) != null
+    val there = !signedIn || (state.followingReady && handle !in state.following && handle.lowercase() !in state.requested)
+    val size by animateFloatAsState(if (there) 1f else 0f, if (rememberReducedMotion()) snap() else OrbitMotion.component(), label = "follow")
+    if (!there && size == 0f) return
+    // The mark is 24. What takes the tap for it is 44 and starts just under the middle of the photo.
+    Box(
+        modifier.size(44.dp).then(if (!there) Modifier else Modifier.noRippleClickable(onClickLabel = "Follow $handle", role = Role.Button) {
+            if (!signedIn) state.promptSignIn("Sign in to follow people")
+            else {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                state.following.add(handle)
+                Notice.show("Following $handle", "Undo") { state.following.remove(handle) }
+            }
+        }),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(Modifier.size(24.dp).graphicsLayer { scaleX = size; scaleY = size; alpha = size }.background(OrbitVoid, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(20.dp).background(OrbitSignal, CircleShape), contentAlignment = Alignment.Center) { Icon(Ph.PlusBold, null, tint = OrbitVoid, modifier = Modifier.size(12.dp)) }
+        }
     }
 }
 

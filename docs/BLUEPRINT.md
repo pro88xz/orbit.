@@ -129,7 +129,9 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 
 **The top line of Home** (`HomeHeader`). One word, LIVE while somebody is, and search. The word is the name of the page, so it has the size of a title (22) and stands on the page's margin, over the names on the video. It gets smaller only when the longest of the three feeds wouldn't fit, and LIVE is always counted, so it never changes size from one feed to the next. The bar at the side carries the wordmark on wide screens. On phones it isn't on Home.
 
-**Its menu** (`FeedMenuLayer`) starts under the word, on the same edge, and is only as wide as its words. Lines are 48. A tap opens it. Press, slide to a line and let go is one movement, so it costs no more than three words side by side. It is solid, because words can lie behind it. It lies over all of Home, so a touch beside it closes it and doesn't reach the video. Back closes it too.
+**Its menu** (`FeedMenuLayer`) is one panel with the word in it. It starts as large as the word and opens to its full size, so nothing new appears beside the word: the word opens. Its pictures stand under the word's first letter. Lines are 48. A tap opens it. Press, slide to a line and let go is one movement, so it costs no more than three words side by side. It is solid, because words can lie behind it. It lies over all of Home, so a touch beside it closes it and doesn't reach the video. Back and the word close it too.
+
+**Follow in the feed** (`FollowPlus`) is a Signal disc of 20 on Void of 24, under the photo. It is there only while there is somebody to follow, and goes when you do, with Undo in the notice. It never turns into a check: a mark on every video of everybody you follow says nothing. Its place stays, so the photo doesn't move. It waits until your list has loaded. Unfollowing is on the profile, where Follow stays and changes.
 
 **The words on a video** stand close: each takes one line of room and 44 of the finger's (`closeSet`). Waiting for the network is a short Bone light that breathes in the middle, never one that starts at the left like progress.
 
