@@ -139,9 +139,10 @@ internal data class TextItem(
  * out stops working later. [fromMs] is the point in the sound where the video starts.
  *
  * A video recorded to a song is tied to it: [anchorMs] is the moment in the original video where [fromMs] was heard, so
- * trimming never pulls the two apart. [lateMs] is how much later someone moved the song by ear.
+ * trimming never pulls the two apart. [lateMs] is how much later someone moved the song by ear. [micLateMs] is how far the
+ * video's own sound is behind its picture, which only matters once it is heard beside the song.
  */
-internal data class AddedSound(val file: String, val name: String, val lengthMs: Long, val volume: Float = 0.5f, val fromMs: Long = 0L, val anchorMs: Long? = null, val lateMs: Long = 0L) {
+internal data class AddedSound(val file: String, val name: String, val lengthMs: Long, val volume: Float = 0.5f, val fromMs: Long = 0L, val anchorMs: Long? = null, val lateMs: Long = 0L, val micLateMs: Long = 0L) {
     /** The point in the sound that goes with the first picture when the video starts at [startMs]. */
     fun startIn(startMs: Long): Long = if (anchorMs == null) fromMs else (fromMs + startMs - anchorMs - lateMs).coerceAtLeast(0L)
 
@@ -181,7 +182,7 @@ internal data class VideoEdit(
 
     fun encode(): String = JSONObject()
         .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound).put("voice", voice.toDouble())
-        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs).put("anchor", it.anchorMs).put("late", it.lateMs) })
+        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs).put("anchor", it.anchorMs).put("late", it.lateMs).put("micLate", it.micLateMs) })
         .put("texts", JSONArray().also { all ->
             texts.forEach { t ->
                 all.put(
@@ -216,7 +217,7 @@ internal data class VideoEdit(
                     AddedSound(
                         t.optString("file"), t.optString("name"), t.optLong("length"), t.share("volume", 0.5f).coerceIn(0f, 1f),
                         t.optLong("from").coerceIn(0L, t.optLong("length")), if (t.isNull("anchor")) null else t.optLong("anchor", -1).takeIf { it >= 0 },
-                        t.optLong("late").coerceIn(-AddedSound.MOST_LATE, AddedSound.MOST_LATE)
+                        t.optLong("late").coerceIn(-AddedSound.MOST_LATE, AddedSound.MOST_LATE), t.optLong("micLate").coerceIn(0L, 200L)
                     )
                 }
             )

@@ -73,17 +73,17 @@ internal object AddedSounds {
         val from = part.fromMs - LEAD_MS; val until = minOf(part.toMs + 2_000, whole.lengthMs)
         var frames = 0L; var rate = 0; var channels = 0; var heard = -1L; var kept = false
         try {
-            target.outputStream().buffered(256 * 1024).use { out ->
+            val done = target.outputStream().buffered(256 * 1024).use { out ->
                 out.write(ByteArray(44))
                 var bytes = ByteArray(0)
                 SoundIn.read({ it.setDataSource(file(c, whole).path) }) { b, _ ->
                     if (rate == 0) {
                         rate = b.rate; channels = minOf(b.channels, 2)
-                        // Before the start of the song there is only silence.
-                        if (from < 0) { frames = -from * rate / 1000; out.write(ByteArray((frames * channels * 2).toInt())) }
+                        // Counted from the first sample on, because the times written in a file can be rounded.
+                        heard = b.atUs.coerceAtLeast(0L) * rate / 1_000_000
+                        // Before the start of the song there is only silence. Many MP3s begin with a little more of it, which some phones leave out.
+                        frames = (heard - from * rate / 1000).coerceAtLeast(0L); out.write(ByteArray((frames * channels * 2).toInt()))
                     }
-                    // Counted from the first sample on, because the times written in a file can be rounded.
-                    if (heard < 0) heard = b.atUs.coerceAtLeast(0L) * b.rate / 1_000_000
                     val first = from.coerceAtLeast(0L) * rate / 1000; val last = until * rate / 1000
                     val a = (first - heard).coerceIn(0L, b.frames.toLong()).toInt(); val z = (last - heard).coerceIn(a.toLong(), b.frames.toLong()).toInt()
                     if (bytes.size < (z - a) * channels * 2) bytes = ByteArray((z - a) * channels * 2)
@@ -95,7 +95,8 @@ internal object AddedSounds {
                     heard < last
                 }
             }
-            if (frames == 0L) return@withContext null
+            // A full phone or a damaged file: half a part is worse than none.
+            if (done == null || frames == 0L) return@withContext null
             java.io.RandomAccessFile(target, "rw").use { it.write(wavHead(rate, channels, frames * channels * 2)) }
             kept = true
             AddedSound(target.name, whole.name, frames * 1000 / rate, fromMs = LEAD_MS)

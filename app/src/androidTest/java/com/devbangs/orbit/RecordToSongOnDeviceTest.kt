@@ -16,18 +16,23 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * song.mp3 is quiet, loud from 15 to 33 seconds, and quiet again. take1.mp4 was "recorded" while it played from 15 s, heard
- * after 613 ms, in a room with some hiss. take2.mp4 carries on from 19 s, heard after 380 ms. Both were made from the song
- * before it was an MP3, and an MP3 starts with 50 ms of nothing, so in the MP3 the same moments come after 563 and 330 ms.
+ * song.mp3 is quiet, loud from 15 to 33 seconds, and quiet again. take1.mp4 was "recorded" while it played from 15 s, which
+ * goes with the picture at 613 ms. take2.mp4 carries on from 19 s, with the picture at 380 ms. There is a room, some hiss, and
+ * the 2048 samples by which a phone's encoder holds sound back. The finished videos stay in the folder "judge", so they can
+ * also be measured by something that isn't Android.
  */
 @RunWith(AndroidJUnit4::class)
 class RecordToSongOnDeviceTest : HandsOn("record") {
     private val rate = SongSync.RATE
+    private val judge by lazy { File(app.cacheDir, "judge").apply { mkdirs() } }
     private fun asset(name: String) = File(app.cacheDir, name).also { f -> tools.context.assets.open(name).use { i -> f.outputStream().use { i.copyTo(it) } } }
     private fun whole() = (runBlocking { AddedSounds.take(app, Uri.fromFile(asset("song.mp3")), "Seven Rivers") } as AddedSounds.Taken.Ready).sound
-    private fun sound(f: File, fromMs: Long, forMs: Long) = runBlocking { SoundIn.mono({ it.setDataSource(f.path) }, fromMs, forMs, rate) }!!
+    /** Always read from the beginning. After a jump, some decoders lose a piece and everything after it seems early. */
+    private fun sound(f: File): FloatArray = runBlocking { SoundIn.mono({ it.setDataSource(f.path) }, 0L, 20_000, rate) }!!
+    private fun FloatArray.at(ms: Long, forMs: Long) = copyOfRange((ms * rate / 1000).toInt(), ((ms + forMs) * rate / 1000).toInt())
     /** How much later the second is than the first, in milliseconds. */
     private fun apart(what: String, a: FloatArray, b: FloatArray): Double { val m = SongSync.match(b, a, 0.0, 400.0)!!; Log.i("RecordTest", "$what: ${m.ms} ms apart, ${"%.0f".format(m.strength)} times chance"); assertTrue("$what can't be compared", m.strength > 12); return m.ms }
+    private fun near(what: String, off: Double, most: Double = 1.5) = assertTrue("$what is $off ms off", abs(off) <= most)
 
     @Test
     fun aPartIsCutToTheMillisecond() = runBlocking {
@@ -35,40 +40,49 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
         for (from in listOf(0L, 15_000L, 27_345L)) {
             val cut = AddedSounds.cut(app, whole, SongPart(from, 6_000, whole.lengthMs))!!
             // Read from the very beginning, so nothing depends on where a jump into the file lands.
-            val all = FloatArray((from + 6_000).toInt() * rate / 1000); var n = 0L
-            SoundIn.read({ it.setDataSource(AddedSounds.file(app, whole).path) }) { b, _ -> for (i in 0 until b.frames) { val k = ((n + i) * rate / b.rate).toInt(); if (k < all.size) all[k] = b.mono(i) }; n += b.frames; n * rate / b.rate < all.size }
-            val off = apart("cut at $from", all.copyOfRange(from.toInt() * rate / 1000, all.size), sound(AddedSounds.file(app, cut), AddedSounds.LEAD_MS, 6_000))
-            assertTrue("$off", abs(off) <= 1.0); assertEquals(AddedSounds.LEAD_MS, cut.fromMs); assertEquals(8_500.0, cut.lengthMs.toDouble(), 2.0)
+            val all = FloatArray((from + 6_000).toInt() * rate / 1000); var n = -1L
+            SoundIn.read({ it.setDataSource(AddedSounds.file(app, whole).path) }) { b, _ -> if (n < 0) n = b.atUs * b.rate / 1_000_000; for (i in 0 until b.frames) { val k = ((n + i) * rate / b.rate).toInt(); if (k < all.size) all[k] = b.mono(i) }; n += b.frames; n * rate / b.rate < all.size }
+            near("cut at $from", apart("cut at $from", all.at(from, 6_000), sound(AddedSounds.file(app, cut)).at(AddedSounds.LEAD_MS, 6_000)), 1.0)
+            assertEquals(AddedSounds.LEAD_MS, cut.fromMs); assertEquals(8_500.0, cut.lengthMs.toDouble(), 2.0)
         }
     }
 
-    /** The finished video with only the microphone in it, and the same with only the clean song, have to sound at the same time. */
-    private fun together(what: String, video: Uri, edit: VideoEdit, atMs: List<Long>) = runBlocking {
-        val mic = VideoMaker.make(app, video, edit.copy(sound = true, track = null)) {}; val song = VideoMaker.make(app, video, edit) {}
-        for (at in atMs) { val off = apart("$what at $at", sound(mic, at, 1_800), sound(song, at, 1_800)); assertTrue("$what at $at: $off ms apart", abs(off) <= 5.0) }
-        // And against the song itself: what should be heard with the first picture is heard with the first picture.
-        val track = edit.track!!; val late = apart("$what, finished video", sound(AddedSounds.file(app, track), track.startIn(edit.startMs), 1_800), sound(song, 0, 1_800)); assertTrue("$what: sound $late ms behind the picture", abs(late) <= 12.0)
-        val length = videoFacts(app, Uri.fromFile(song)).durationMs; mic.delete(); song.delete(); length
+    @Test
+    fun thisPhoneKnowsHowFarItsEncoderHoldsBack() = runBlocking {
+        val began = SystemClock.elapsedRealtime(); val n = EncoderDelay.samples(app); Log.i("RecordTest", "held back by $n samples, found in ${SystemClock.elapsedRealtime() - began} ms"); assertEquals(2048.0, n.toDouble(), 2.0)
+    }
+
+    /** In the finished video, both the clean song and the microphone have to be where the song itself is. Then they are with the picture. */
+    private fun inPlace(what: String, video: Uri, edit: VideoEdit, atMs: List<Long>): Long = runBlocking {
+        val track = edit.track!!; val song = sound(AddedSounds.file(app, track))
+        val clean = VideoMaker.make(app, video, edit) {}; val mic = VideoMaker.make(app, video, edit.copy(sound = true, track = track.copy(volume = 0.0001f))) {}
+        val a = sound(clean); val b = sound(mic)
+        for (at in atMs) { val s = song.at(track.startIn(edit.startMs) + at, 1_600); near("$what: the song at $at", apart("$what, song at $at", s, a.at(at, 1_600))); near("$what: the microphone at $at", apart("$what, microphone at $at", s, b.at(at, 1_600)), 2.5) }
+        clean.copyTo(File(judge, "$what song.mp4".replace(' ', '-')), true); mic.copyTo(File(judge, "$what mic.mp4".replace(' ', '-')), true)
+        val length = videoFacts(app, Uri.fromFile(clean)).durationMs; clean.delete(); mic.delete(); length
+    }
+
+    private fun heard(name: String, song: File, fromMs: Long, guess: Double) = runBlocking { SongSync.measure(app, Uri.fromFile(asset(name)), song, fromMs, guess) }.also { Log.i("RecordTest", "$name heard at ${it.ms}, microphone ${it.micLateMs} late") }
+
+    @Test
+    fun theCleanSongGoesWhereTheMicrophoneHeardIt() {
+        val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 3_500, whole.lengthMs)) }!!; val take = Uri.fromFile(asset("take1.mp4"))
+        AddedSounds.file(app, cut).copyTo(File(judge, "cut.wav"), true)
+        val at = heard("take1.mp4", AddedSounds.file(app, cut), cut.fromMs, 480.0); assertEquals(46.4, at.micLateMs, 0.2)
+        val edit = songEdit(cut, Math.round(at.ms), 3_500, videoFacts(app, take).durationMs, Math.round(at.micLateMs))
+        assertEquals("exactly the part", 3_500.0, inPlace("one take", take, edit, listOf(0, 1_800)).toDouble(), 70.0)
+        inPlace("trimmed", take, edit.copy(startMs = edit.startMs + 913), listOf(0))
     }
 
     @Test
-    fun theCleanSongGoesWhereTheMicrophoneHeardIt() = runBlocking {
-        val whole = whole(); val part = SongPart(15_000, 4_000, whole.lengthMs); val cut = AddedSounds.cut(app, whole, part)!!; val take = Uri.fromFile(asset("take1.mp4"))
-        val at = SongSync.measure(app, take, AddedSounds.file(app, cut), cut.fromMs, 480.0); Log.i("RecordTest", "heard at $at"); assertTrue("$at", abs(at - 563) <= 15)
-        val edit = songEdit(cut, Math.round(at), 4_000, videoFacts(app, take).durationMs)
-        assertEquals("exactly the part", 4_000.0, together("one take", take, edit, listOf(0, 2_100)).toDouble(), 70.0)
-        together("trimmed afterwards", take, edit.copy(startMs = edit.startMs + 900), listOf(0, 1_200)); Unit
-    }
-
-    @Test
-    fun theSongRunsOnFromOneTakeToTheNext() = runBlocking {
-        val whole = whole(); val cut = AddedSounds.cut(app, whole, SongPart(15_000, 8_000, whole.lengthMs))!!; val file = AddedSounds.file(app, cut)
-        val one = Uri.fromFile(asset("take1.mp4")); val two = Uri.fromFile(asset("take2.mp4"))
-        val a = SongSync.measure(app, one, file, cut.fromMs, 500.0); val b = SongSync.measure(app, two, file, cut.fromMs + 4_000, 500.0); Log.i("RecordTest", "heard at $a and $b"); assertTrue("$b", abs(b - 330) <= 15)
-        val began = SystemClock.elapsedRealtime(); val joined = VideoMaker.joined(app, listOf(SongTake(one, Math.round(a), 4_000), SongTake(two, Math.round(b), 4_000)), 2_000_000) {}; Log.i("RecordTest", "joined in ${SystemClock.elapsedRealtime() - began} ms")
+    fun theSongRunsOnFromOneTakeToTheNext() {
+        val whole = whole(); val cut = runBlocking { AddedSounds.cut(app, whole, SongPart(15_000, 8_000, whole.lengthMs)) }!!; val file = AddedSounds.file(app, cut)
+        val a = heard("take1.mp4", file, cut.fromMs, 500.0); val b = heard("take2.mp4", file, cut.fromMs + 4_000, 300.0); near("one against the other", a.ms - b.ms - 233, 0.5)
+        fun take(name: String, at: SongSync.Heard) = SongTake(Uri.fromFile(asset(name)), Math.round(at.ms), 4_000, Math.round(at.micLateMs))
+        val joined = runBlocking { VideoMaker.joined(app, listOf(take("take1.mp4", a), take("take2.mp4", b)), 2_000_000) {} }
         val length = videoFacts(app, Uri.fromFile(joined)).durationMs; assertEquals(8_000.0, length.toDouble(), 80.0)
         // In the first take, right across the join, and in the second.
-        together("two takes", Uri.fromFile(joined), songEdit(cut, 0, 8_000, length), listOf(500, 3_100, 5_800)); joined.delete(); Unit
+        inPlace("two takes", Uri.fromFile(joined), songEdit(cut, 0, 8_000, length), listOf(500, 3_200, 6_000)); joined.delete()
     }
 
     /** With the real camera of this phone, from the pill to the editor. */
@@ -86,8 +100,9 @@ class RecordToSongOnDeviceTest : HandsOn("record") {
         SystemClock.sleep(3500); shot("filming")
         until("the editor", 300) { state.pickedVideo != null && state.editing }; SystemClock.sleep(6000); shot("editor")
         val edit = state.edit; val track = edit.track!!; val facts = videoFacts(app, state.pickedVideo!!); Log.i("RecordTest", "recorded: $facts, $edit")
-        assertEquals(cut.file, track.file); assertEquals("tied to where it was heard", edit.startMs, track.anchorMs); assertEquals(500L, track.startIn(edit.startMs)); assertEquals("exactly the part", 5_000.0, edit.keptMs(facts.durationMs).toDouble(), 60.0)
-        assertTrue("the video starts before the song: $edit", edit.startMs in 1..4_000)
+        assertEquals(cut.file, track.file); assertEquals("tied to where it was heard", edit.startMs, track.anchorMs); assertEquals(500L, track.startIn(edit.startMs)); assertTrue("no longer than the part: $edit", edit.keptMs(facts.durationMs) in 300..5_060)
+        // A software phone plays sound at half its speed, so how long and how exact can only be judged from files, as above.
+        assertTrue("the video starts before the song: $edit", edit.startMs > 0)
         close(); deleteCapturedClip(app, state.pickedVideo!!)
     }
 }

@@ -76,6 +76,29 @@ internal object SoundIn {
         }
     }
 
+    class Kind(val mime: String, val rate: Int)
+
+    /** What kind of sound there is, or null when there is none. */
+    fun format(open: (MediaExtractor) -> Unit): Kind? {
+        val x = MediaExtractor()
+        return try {
+            open(x)
+            (0 until x.trackCount).map { x.getTrackFormat(it) }.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }?.let { Kind(it.getString(MediaFormat.KEY_MIME)!!, it.getInteger(MediaFormat.KEY_SAMPLE_RATE)) }
+        } catch (_: Exception) { null } finally { x.release() }
+    }
+
+    /** Sound is stored in pieces. This is how long after [atUs] the next whole one begins. */
+    fun nextPiece(open: (MediaExtractor) -> Unit, atUs: Long): Long {
+        val x = MediaExtractor()
+        return try {
+            open(x)
+            val track = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") } ?: return 0L
+            x.selectTrack(track); x.seekTo(atUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            while (x.sampleTime in 0 until atUs) if (!x.advance()) return 0L
+            (x.sampleTime - atUs).coerceAtLeast(0L)
+        } catch (_: Exception) { 0L } finally { x.release() }
+    }
+
     /** [forMs] of a sound in one channel at [rate]. The first value is what is heard at exactly [fromMs]. */
     suspend fun mono(open: (MediaExtractor) -> Unit, fromMs: Long, forMs: Long, rate: Int): FloatArray? {
         val out = FloatArray((forMs * rate / 1000).toInt()); val counts = IntArray(out.size)
@@ -113,8 +136,8 @@ internal object SongSync {
     class Match(val ms: Double, val strength: Double)
 
     /** The best match there is, and how many times chance it is. */
-    fun match(heard: FloatArray, song: FloatArray, around: Double, within: Double): Match? {
-        if (heard.size < RATE / 2 || song.size < RATE / 2) return null
+    fun match(heard: FloatArray, song: FloatArray, around: Double, within: Double, rate: Int = RATE): Match? {
+        if (heard.size < rate / 2 || song.size < rate / 2) return null
         // In a recording with nothing in it, the tiny errors of the sums themselves would be all there is to compare.
         if (quiet(heard) || quiet(song)) return null
         var n = 1; while (n < heard.size + song.size) n *= 2
@@ -122,7 +145,7 @@ internal object SongSync {
         // Both are real, so the second rides along in the other half and one pass does for two.
         for (i in song.indices) ai[i] = song[i].toDouble()
         fft(ar, ai, false)
-        val lo = (n * 250L / RATE).toInt(); val hi = (n * 3_600L / RATE).toInt()
+        val lo = (n * 250L / rate).toInt(); val hi = (n * 3_600L / rate).toInt()
         val cr = DoubleArray(n); val ci = DoubleArray(n)
         for (k in lo..hi) {
             val m = n - k
@@ -135,19 +158,24 @@ internal object SongSync {
         fft(cr, ci, true)
         var power = 0.0; for (v in cr) power += v * v
         val chance = sqrt(power / n)
-        val from = ((around - within) * RATE / 1000).toInt(); val to = ((around + within) * RATE / 1000).toInt()
+        val from = ((around - within) * rate / 1000).toInt(); val to = ((around + within) * rate / 1000).toInt()
         var best = 0.0; var at = 0
         for (lag in from..to) { val v = cr[Math.floorMod(lag, n)]; if (v > best) { best = v; at = lag } }
-        return if (chance <= 0.0 || best <= 0.0) null else Match(at * 1000.0 / RATE, best / chance)
+        return if (chance <= 0.0 || best <= 0.0) null else Match(at * 1000.0 / rate, best / chance)
     }
 
     private fun quiet(s: FloatArray): Boolean { var sum = 0.0; for (v in s) sum += v * v; return sqrt(sum / s.size) < 1e-5 }
 
+    /** The song starts with the picture at [ms]. The video's own sound comes [micLateMs] after its picture. */
+    class Heard(val ms: Double, val micLateMs: Double)
+
     /** Where in the video [clip] the song's [songFromMs] is heard. [guess] is what the clocks say, and the answer when the microphone didn't hear it. */
-    suspend fun measure(context: Context, clip: Uri, song: File, songFromMs: Long, guess: Double): Double {
-        val heard = SoundIn.mono({ it.setDataSource(context, clip, null) }, 0L, LISTEN_MS, RATE) ?: return guess
-        val played = SoundIn.mono({ it.setDataSource(song.path) }, songFromMs, LISTEN_MS, RATE) ?: return guess
-        return withContext(Dispatchers.Default) { find(heard, played, guess, 700.0) } ?: guess
+    suspend fun measure(context: Context, clip: Uri, song: File, songFromMs: Long, guess: Double): Heard {
+        val late = SoundIn.format { it.setDataSource(context, clip, null) }?.takeIf { it.mime == MediaFormat.MIMETYPE_AUDIO_AAC }?.let { EncoderDelay.samples(context) * 1000.0 / it.rate } ?: 0.0
+        val heard = SoundIn.mono({ it.setDataSource(context, clip, null) }, 0L, LISTEN_MS, RATE) ?: return Heard(guess, late)
+        val played = SoundIn.mono({ it.setDataSource(song.path) }, songFromMs, LISTEN_MS, RATE) ?: return Heard(guess, late)
+        // The microphone's sound was held back by the encoder on its way into the file. The picture was not.
+        return Heard(withContext(Dispatchers.Default) { find(heard, played, guess + late, 700.0) }?.let { it - late } ?: guess, late)
     }
 
     private fun fft(re: DoubleArray, im: DoubleArray, back: Boolean) {
@@ -194,4 +222,68 @@ internal class SongClock {
     fun song(nowNanos: Long, sinceStartMs: Long) { if (sinceStartMs > 250 && songZeros.size < 200) songZeros += nowNanos - sinceStartMs * 1_000_000 }
     /** How far into the video the song started, in milliseconds. */
     fun guess(): Double = if (videoZero == Long.MAX_VALUE || songZeros.isEmpty()) 0.0 else ((songZeros.sorted()[songZeros.size / 2] - videoZero) / 1e6).coerceIn(0.0, 5_000.0)
+}
+
+/**
+ * Android's sound encoder holds everything back a little: 2048 samples on most phones, a twentieth of a second. In a
+ * video that puts every sound behind its picture, and twice over once a recording has been edited. Nobody writes down how
+ * much it is on which phone, so each phone is asked once, with a second of noise.
+ */
+internal object EncoderDelay {
+    private const val USUAL = 2048
+    private const val RATE = 44_100
+    @Volatile private var known = -1
+
+    suspend fun samples(context: Context): Int {
+        if (known >= 0) return known
+        val prefs = context.getSharedPreferences("orbit_sound", Context.MODE_PRIVATE)
+        // An update of the phone can bring another encoder.
+        if (prefs.getString("phone", null) == Build.FINGERPRINT) return prefs.getInt("held_back", USUAL).also { known = it }
+        val found = withContext(Dispatchers.Default) { runCatching { measure() }.getOrNull() }
+        known = found ?: USUAL
+        if (found != null) prefs.edit().putString("phone", Build.FINGERPRINT).putInt("held_back", found).apply()
+        return known
+    }
+
+    private fun measure(): Int? {
+        val r = java.util.Random(7); var soft = 0f
+        val noise = FloatArray(RATE) { soft += 0.35f * (r.nextGaussian().toFloat() * 0.3f - soft); soft.coerceIn(-0.9f, 0.9f) }
+        val bytes = ByteArray(noise.size * 2); for (i in noise.indices) { val v = (noise[i] * 32767).toInt(); bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
+        val wanted = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1).apply { setInteger(MediaFormat.KEY_BIT_RATE, 128_000); setInteger(MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC) }
+        val pieces = ArrayList<Pair<Long, ByteArray>>(); var made: MediaFormat? = null; var sent = 0
+        run(MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC), wanted, true, { b ->
+            val n = minOf(b.remaining(), 2048, bytes.size - sent); val at = sent / 2 * 1_000_000L / RATE; b.put(bytes, sent, n); sent += n; if (n == 0) null else n to at
+        }, { made = it }) { b, at -> pieces += at to ByteArray(b.remaining()).also(b::get) }
+        var next = 0; val out = FloatArray(RATE * 3 / 2); var n = 0; var first = Long.MIN_VALUE
+        run(MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC), made ?: return null, false, { b -> pieces.getOrNull(next++)?.let { (at, p) -> b.put(p); p.size to at } }, {}) { b, at ->
+            if (first == Long.MIN_VALUE) first = at
+            val s = b.order(ByteOrder.nativeOrder()).asShortBuffer(); while (s.hasRemaining()) { val v = s.get() / 32768f; if (n < out.size) out[n++] = v }
+        }
+        val m = SongSync.match(out, noise, 100.0, 200.0, RATE)?.takeIf { it.strength > 20 } ?: return null
+        return Math.round(m.ms * RATE / 1000 + first * RATE / 1e6).toInt().takeIf { it in 0..8_192 }
+    }
+
+    /** Runs everything [give] has through a codec. [give] fills a buffer and says how much and for when, or null at the end. */
+    private fun run(codec: MediaCodec, format: MediaFormat, encodes: Boolean, give: (java.nio.ByteBuffer) -> Pair<Int, Long>?, onFormat: (MediaFormat) -> Unit, take: (java.nio.ByteBuffer, Long) -> Unit) {
+        try {
+            codec.configure(format, null, null, if (encodes) MediaCodec.CONFIGURE_FLAG_ENCODE else 0); codec.start()
+            val info = MediaCodec.BufferInfo(); var fed = false; val until = android.os.SystemClock.uptimeMillis() + 20_000
+            while (true) {
+                check(android.os.SystemClock.uptimeMillis() < until) { "The encoder is stuck." }
+                if (!fed) codec.dequeueInputBuffer(5_000).takeIf { it >= 0 }?.let { i ->
+                    val part = give(codec.getInputBuffer(i)!!.apply { clear() })
+                    if (part == null) { codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); fed = true } else codec.queueInputBuffer(i, 0, part.first, part.second, 0)
+                }
+                val o = codec.dequeueOutputBuffer(info, 5_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) onFormat(codec.outputFormat)
+                else if (o >= 0) {
+                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) codec.getOutputBuffer(o)!!.let { b -> b.position(info.offset); b.limit(info.offset + info.size); take(b, info.presentationTimeUs) }
+                    codec.releaseOutputBuffer(o, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
+            }
+        } finally {
+            runCatching { codec.stop() }; codec.release()
+        }
+    }
 }

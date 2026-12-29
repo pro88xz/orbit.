@@ -225,7 +225,7 @@ private fun canFilm(context: Context): Boolean = hasPermission(context, Manifest
 private val PhotoWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /** Recorded to a song, a clip starts [skipMs] into its file, where the song is first heard. */
-private data class RecordedClip(val uri: Uri, val durationMs: Long, val skipMs: Long = 0L)
+private data class RecordedClip(val uri: Uri, val durationMs: Long, val skipMs: Long = 0L, val micLateMs: Long = 0L)
 
 /** Asks for camera access; until it's granted, the gallery picker is still available. */
 @Composable
@@ -480,11 +480,11 @@ private fun CameraCapture(state: OrbitState) {
         if (to != null) {
             scope.launch {
                 val total = ready.sumOf { it.durationMs }
-                val (video, edit) = if (ready.size == 1) ready[0].uri to songEdit(to.cut, ready[0].skipMs, total, withContext(Dispatchers.IO) { clipDurationMs(context, ready[0].uri) })
+                val (video, edit) = if (ready.size == 1) ready[0].uri to songEdit(to.cut, ready[0].skipMs, total, withContext(Dispatchers.IO) { clipDurationMs(context, ready[0].uri) }, ready[0].micLateMs)
                 else {
                     joining = 0
                     val joined = try {
-                        val file = VideoMaker.joined(context.applicationContext, ready.map { SongTake(it.uri, it.skipMs, it.durationMs) }, mode.bitrate) { joining = (it * 100).toInt() }
+                        val file = VideoMaker.joined(context.applicationContext, ready.map { SongTake(it.uri, it.skipMs, it.durationMs, it.micLateMs) }, mode.bitrate) { joining = (it * 100).toInt() }
                         withContext(Dispatchers.IO) { keepInGallery(context, file).also { file.delete() } }
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     joining = null
@@ -585,11 +585,12 @@ private fun CameraCapture(state: OrbitState) {
                         liningUp = true
                         scope.launch {
                             val file = withContext(Dispatchers.IO) { clipDurationMs(context, uri) }
-                            val skip = SongSync.measure(context.applicationContext, uri, AddedSounds.file(context, to.cut), AddedSounds.LEAD_MS + already, clock.guess()).roundToLong().coerceAtLeast(0L)
+                            val heard = SongSync.measure(context.applicationContext, uri, AddedSounds.file(context, to.cut), AddedSounds.LEAD_MS + already, clock.guess())
+                            val skip = heard.ms.roundToLong().coerceAtLeast(0L)
                             val keep = minOf(file - skip, to.part.forMs - already)
                             liningUp = false
                             if (keep < 300L) { deleteCapturedClip(context, uri); Notice.show("That take was too short") }
-                            else setClips(clipsRef[0] + RecordedClip(uri, keep, skip))
+                            else setClips(clipsRef[0] + RecordedClip(uri, keep, skip, heard.micLateMs.roundToLong()))
                             if (finishAfterStop[0]) { finishAfterStop[0] = false; finishSession() }
                         }
                         return@start

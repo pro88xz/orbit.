@@ -168,7 +168,7 @@ internal object VideoMaker {
         return twice(onProgress) { most, hdrMode ->
             val plan = MakeRules.plan(facts, edit.keptMs(facts.durationMs), most)
             val badge = mark?.let { withContext(Dispatchers.Default) { OrbitMark.picture(context, it, plan.width, plan.height) } }
-            export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge, grain), onProgress)
+            export(context, plan, composition(source, edit, facts, plan, hdrMode, track, badge, grain, if (track == null && edit.voiceVolume >= 1f) 0L else heldBack(context, source, edit, track?.second)), onProgress)
         }
     }
 
@@ -200,6 +200,7 @@ internal object VideoMaker {
         // Whole, even pixels: some phones can't write odd ones.
         fun even(v: Float, all: Int) = (v * all / 2).roundToInt() * 2
         val places = layout.split.cells.map { it.inset }
+        val heldBackUs = layout.clips.firstOrNull { it?.sound == true }?.let { heldBack(context, Uri.parse(it.uri), VideoEdit(), null) } ?: 0L
         val sequences = places.zip(layout.clips.filterNotNull()).map { (cell, one) ->
             val w = even(cell.w, plan.width); val h = even(cell.h, plan.height)
             val part = ClipLayout.frame(one.facts.aspect, w.toFloat() / h, one.panX, one.panY)
@@ -207,7 +208,7 @@ internal object VideoMaker {
             EditedMediaItemSequence.Builder(
                 EditedMediaItem.Builder(item).setRemoveAudio(!one.sound).setEffects(
                     Effects(
-                        listOf(loudness(1f)),
+                        listOf(SoundInPlace(heldBackUs), loudness(1f)),
                         listOf(
                             Crop(part.left * 2 - 1, part.right * 2 - 1, 1 - part.bottom * 2, 1 - part.top * 2),
                             Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_STRETCH_TO_FIT)
@@ -233,9 +234,14 @@ internal object VideoMaker {
     suspend fun joined(context: Context, takes: List<SongTake>, bitrate: Int, onProgress: (Float) -> Unit): File = twice(onProgress) { most, hdrMode ->
         val facts = withContext(Dispatchers.IO) { videoFacts(context, takes.first().uri) }
         val plan = MakeRules.plan(facts, takes.sumOf { it.keepMs }, most).let { it.copy(bitrate = maxOf(it.bitrate, bitrate)) }
-        val items = takes.map { t ->
+        val heldBackUs = heldBack(context, takes.first().uri, VideoEdit(), null)
+        val items = takes.mapIndexed { i, t ->
+            // The first take's sound is put at the right moment as a whole. After that, sound only follows sound, so every
+            // take has to start exactly and last exactly, or the ones behind it would slip.
+            val gap = withContext(Dispatchers.IO) { SoundIn.nextPiece({ it.setDataSource(context, t.uri, null) }, t.skipMs * 1000) }; val early = if (i == 0) gap else 0L
+            val place = SoundInPlace(heldBackUs + t.micLateMs * 1000 + early - gap, t.keepMs * 1000 - early)
             EditedMediaItem.Builder(MediaItem.Builder().setUri(t.uri).setClippingConfiguration(clip(t.skipMs, t.skipMs + t.keepMs)).build())
-                .setEffects(Effects(listOf(loudness(1f)), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)))).build()
+                .setEffects(Effects(listOf(place, loudness(1f)), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT)))).build()
         }
         export(context, plan, Composition.Builder(EditedMediaItemSequence.Builder(items).build()).setHdrMode(hdrMode).build(), onProgress)
     }
@@ -294,7 +300,7 @@ internal object VideoMaker {
         }
     }
 
-    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, track: Pair<AddedSound, File>?, badge: Bitmap?, grain: Float): Composition {
+    private fun composition(source: Uri, edit: VideoEdit, facts: VideoFacts, plan: MakePlan, hdrMode: Int, track: Pair<AddedSound, File>?, badge: Bitmap?, grain: Float, heldBackUs: Long): Composition {
         val item = MediaItem.Builder().setUri(source)
         val end = when {
             edit.endMs in 1 until facts.durationMs -> edit.endMs
@@ -313,13 +319,13 @@ internal object VideoMaker {
         if (edit.said.isNotEmpty() || badge != null) effects += OverlayEffect(ImmutableList.of<TextureOverlay>(WordsOver(plan, edit.said, edit.startMs, badge)))
         val own = edit.voiceVolume
         val video = EditedMediaItem.Builder(item.build()).setRemoveAudio(own <= 0f)
-            .setEffects(Effects(if (track != null || own < 1f) listOf(loudness(own)) else emptyList(), effects)).build()
+            .setEffects(Effects(if (track != null || own < 1f) listOf(SoundInPlace(heldBackUs + (track?.first?.micLateMs ?: 0L) * 1000), loudness(own)) else emptyList(), effects)).build()
         val sequences = arrayListOf(EditedMediaItemSequence.Builder(video).build())
         track?.takeIf { (sound, _) -> sound.startIn(edit.startMs) < sound.lengthMs }?.let { (sound, file) ->
             val kept = (if (end > 0L) end else facts.durationMs) - edit.startMs; val first = sound.startIn(edit.startMs)
-            val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(first, minOf(sound.lengthMs, first + kept))).build()
+            val added = MediaItem.Builder().setUri(Uri.fromFile(file)).setClippingConfiguration(clip(first, minOf(sound.lengthMs, first + kept + (heldBackUs + 999) / 1000))).build()
             // Music files often carry their cover as a picture. Only the sound is wanted.
-            sequences += EditedMediaItemSequence.Builder(EditedMediaItem.Builder(added).setRemoveVideo(true).setEffects(Effects(listOf(loudness(sound.volume)), emptyList())).build()).build()
+            sequences += EditedMediaItemSequence.Builder(EditedMediaItem.Builder(added).setRemoveVideo(true).setEffects(Effects(listOf(SoundInPlace(heldBackUs), loudness(sound.volume)), emptyList())).build()).build()
         }
         return Composition.Builder(sequences)
             // Newer phones film in HDR. Everyone else would see it washed out.
@@ -345,6 +351,14 @@ internal object VideoMaker {
             }
             return picture
         }
+    }
+
+    /** How far the finished file's sound would fall behind its picture. The sounds are put together at the rate of the first one there is. */
+    private suspend fun heldBack(context: Context, source: Uri, edit: VideoEdit, song: File?): Long {
+        val rate = withContext(Dispatchers.IO) {
+            (if (edit.voiceVolume > 0f) SoundIn.format { it.setDataSource(context, source, null) } else null)?.rate ?: song?.let { f -> SoundIn.format { it.setDataSource(f.path) } }?.rate
+        } ?: return 0L
+        return EncoderDelay.samples(context) * 1_000_000L / rate
     }
 
     private fun clip(startMs: Long, endMs: Long) =
@@ -427,5 +441,37 @@ internal class MadeVideo(private val scope: CoroutineScope, private val context:
         work.cancel()
         val mine = made ?: return
         scope.launch(Dispatchers.IO) { mine.delete() }
+    }
+}
+
+/**
+ * Moves a sound [earlierUs] forward by leaving out its beginning, or back by starting with silence when that is below zero.
+ * With [lastsUs] it also ends exactly then, cut short or filled up with silence.
+ */
+@OptIn(UnstableApi::class)
+internal class SoundInPlace(private val earlierUs: Long, private val lastsUs: Long = -1L) : androidx.media3.common.audio.BaseAudioProcessor() {
+    private var skip = 0L; private var silence = 0L; private var left = Long.MAX_VALUE
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat = if (earlierUs == 0L && lastsUs < 0) AudioProcessor.AudioFormat.NOT_SET else inputAudioFormat
+
+    override fun onFlush() {
+        fun bytes(us: Long) = Math.round(us * inputAudioFormat.sampleRate / 1e6) * inputAudioFormat.bytesPerFrame
+        skip = bytes(earlierUs.coerceAtLeast(0L)); silence = bytes((-earlierUs).coerceAtLeast(0L)); left = if (lastsUs >= 0) bytes(lastsUs) else Long.MAX_VALUE
+    }
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        val gone = minOf(skip, inputBuffer.remaining().toLong()).toInt(); inputBuffer.position(inputBuffer.position() + gone); skip -= gone
+        val before = minOf(silence, left).toInt(); val sound = minOf(inputBuffer.remaining().toLong(), left - before).toInt()
+        if (before + sound > 0) {
+            val out = replaceOutputBuffer(before + sound); repeat(before) { out.put(0) }
+            val end = inputBuffer.limit(); inputBuffer.limit(inputBuffer.position() + sound); out.put(inputBuffer); inputBuffer.limit(end); out.flip()
+            silence -= before; left -= before + sound
+        }
+        inputBuffer.position(inputBuffer.limit())
+    }
+
+    override fun onQueueEndOfStream() {
+        if (lastsUs < 0 || left <= 0) return
+        val out = replaceOutputBuffer(left.toInt()); repeat(left.toInt()) { out.put(0) }; out.flip(); left = 0
     }
 }

@@ -69,7 +69,7 @@ class RecordToSongTest {
 
     @Test
     fun aDraftRemembersThatTheyBelongTogether() {
-        val edit = songEdit(AddedSound("c.wav", "Harmattan", 34_500), 740, 32_000, 33_100).let { it.copy(track = it.track!!.copy(lateMs = -40)) }
+        val edit = songEdit(AddedSound("c.wav", "Harmattan", 34_500), 740, 32_000, 33_100, 43).let { it.copy(track = it.track!!.copy(lateMs = -40)) }
         assertEquals(edit, VideoEdit.decode(edit.encode()))
         val old = VideoEdit.decode("""{"track":{"file":"a","length":9000,"from":500}}""").track!!; assertNull(old.anchorMs); assertEquals(0L, old.lateMs)
         assertEquals("nobody moves it by a minute", AddedSound.MOST_LATE, VideoEdit.decode("""{"track":{"file":"a","length":9000,"anchor":10,"late":60000}}""").track!!.lateMs)
@@ -79,5 +79,20 @@ class RecordToSongTest {
     fun theCopyOfAPartIsAPlainSoundFile() {
         val h = java.nio.ByteBuffer.wrap(AddedSounds.wavHead(44_100, 2, 1_000)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         assertEquals(1036, h.getInt(4)); assertEquals(2, h.getShort(22).toInt()); assertEquals(44_100, h.getInt(24)); assertEquals(176_400, h.getInt(28)); assertEquals(16, h.getShort(34).toInt()); assertEquals(1_000, h.getInt(40)); assertEquals(44, h.capacity())
+    }
+
+    /** Runs a sound of 1, 2, 3… at 1000 samples a second through it, in uneven pieces. */
+    private fun placed(earlierMs: Long, lastsMs: Long, samples: Int): List<Int> {
+        val p = SoundInPlace(earlierMs * 1000, if (lastsMs < 0) -1 else lastsMs * 1000); p.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(1000, 1, androidx.media3.common.C.ENCODING_PCM_16BIT)); p.flush()
+        val out = ArrayList<Int>(); fun take() { val b = p.output.asShortBuffer(); while (b.hasRemaining()) out += b.get().toInt() }
+        var next = 1
+        for (n in generateSequence(1) { it % 7 + 2 }) { if (next > samples) break; val m = minOf(n, samples - next + 1); val b = java.nio.ByteBuffer.allocateDirect(m * 2).order(java.nio.ByteOrder.nativeOrder()); repeat(m) { b.putShort(next++.toShort()) }; b.flip(); p.queueInput(b); assertEquals("all of it is taken", 0, b.remaining()); take() }
+        p.queueEndOfStream(); take(); return out
+    }
+
+    @Test
+    fun aSoundIsPutBackInItsPlace() {
+        assertEquals((6..40).toList(), placed(5, -1, 40)); assertEquals(List(4) { 0 } + (1..10), placed(-4, -1, 10))
+        assertEquals("cut to its length", (4..23).toList(), placed(3, 20, 40)); assertEquals("filled up to its length", (4..10).toList() + List(13) { 0 }, placed(3, 20, 10)); assertEquals(List(2) { 0 } + (1..6), placed(-2, 8, 40)); assertEquals("nothing came at all", List(5) { 0 }, placed(3, 5, 0))
     }
 }

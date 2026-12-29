@@ -90,13 +90,13 @@ internal data class SongToRecord(val whole: AddedSound, val part: SongPart, val 
     fun forget(context: Context) { if (!used) AddedSounds.file(context, cut).delete() }
 }
 
-/** One recording made while the song played. The song reaches it [skipMs] into the file, and [keepMs] from there is used. */
-internal data class SongTake(val uri: Uri, val skipMs: Long, val keepMs: Long)
+/** One recording made while the song played. The song reaches it [skipMs] into the file, and [keepMs] from there is used. Its own sound is [micLateMs] behind the picture. */
+internal data class SongTake(val uri: Uri, val skipMs: Long, val keepMs: Long, val micLateMs: Long)
 
 /** What a finished recording to a song opens with in the editor: only the clean song is heard, and it is tied to the picture. */
-internal fun songEdit(cut: AddedSound, skipMs: Long, keepMs: Long, fileMs: Long): VideoEdit = VideoEdit(
+internal fun songEdit(cut: AddedSound, skipMs: Long, keepMs: Long, fileMs: Long, micLateMs: Long = 0L): VideoEdit = VideoEdit(
     startMs = skipMs, endMs = (skipMs + keepMs).takeIf { it < fileMs - 20 } ?: 0L, sound = false,
-    track = cut.copy(volume = 1f, fromMs = AddedSounds.LEAD_MS, anchorMs = skipMs)
+    track = cut.copy(volume = 1f, fromMs = AddedSounds.LEAD_MS, anchorMs = skipMs, micLateMs = micLateMs)
 )
 
 /** Plays a song out loud. It gives way to a call, and stops when Orbit is left. */
