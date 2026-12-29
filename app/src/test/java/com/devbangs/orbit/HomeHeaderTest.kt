@@ -89,6 +89,9 @@ class HomeHeaderTest {
         assertEquals("the word stands on the page's margin", 20f, at(theWord).left / dp + 12f, 1f)
         tap(at(theWord).center); picture("open"); assertTrue(isOpen)
         assertEquals("one line is chosen", listOf("Discover"), nodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).filter { it.config[SemanticsProperties.Selected] }.map { it.config[SemanticsProperties.Text].single().text })
+        // One panel: it holds the word, and everything in it starts on the word's own edge.
+        assertEquals("a line is as far in as the word is, less its own margin", at(theWord).left / dp + 8f, at(line("Nearby")).left / dp, 0.6f)
+        assertTrue("the lines start where the word ends", kotlin.math.abs(at(theWord).bottom - at(line("Your Orbit")).top) <= 1f)
         for (l in OrbitNav.homeFilters + "Your Discover") assertTrue("$l is large enough to press", at(line(l)).height / dp >= 47.9f)
         tap(at(line("Nearby")).center); assertEquals(FEED_NEARBY, state.feed); assertEquals("Nearby", word()); assertFalse(isOpen); picture("nearby")
         tap(at(theWord).center); picture("nearby-open"); tap(at(line("Your Discover")).center)
@@ -99,7 +102,7 @@ class HomeHeaderTest {
     fun pressSlideAndLetGoIsOneMovement() {
         open()
         val from = at(theWord).center
-        rule.onRoot().performTouchInput { down(from) }; step(2); assertTrue("it opens under the finger", isOpen)
+        rule.onRoot().performTouchInput { down(from) }; Snapshot.sendApplyNotifications(); repeat(4) { rule.mainClock.advanceTimeByFrame() }; picture("opening"); step(2); assertTrue("it opens under the finger", isOpen)
         val to = at(line("Your Orbit")).center
         rule.onRoot().performTouchInput { moveTo(Offset(to.x, to.y - 8f)); moveTo(to) }; step(1); picture("sliding"); assertEquals("nothing yet", FEED_DISCOVER, state.feed)
         rule.onRoot().performTouchInput { up() }; step(); assertEquals(FEED_ORBIT, state.feed); assertFalse(isOpen)
@@ -131,6 +134,22 @@ class HomeHeaderTest {
             tap(w.center); picture("fits-$name"); assertTrue(isOpen)
             for (l in OrbitNav.homeFilters) at(line(l)).let { assertTrue("$name: $l", it.right <= app.resources.displayMetrics.widthPixels && it.width > 100 * dp) }
         }
+    }
+
+    /** It showed a check on everybody you follow, on every video. */
+    @Test
+    fun followIsOnlyThereWhileThereIsSomebodyToFollow() {
+        val who = Sample.posts[0].handle
+        // The next video is there already, under the screen. Only what can be seen counts, and the photo is the one on the right.
+        fun seen(label: String) = nodes(SemanticsMatcher(label) { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == label }).map { it.boundsInRoot }.filter { it.height > 1f && it.left > 180 * dp && it.bottom < 720 * dp }
+        fun plus() = seen("Follow $who")
+        open(); assertTrue("nobody knows yet, so it isn't shown", plus().isEmpty()); picture("follow-unknown")
+        rule.runOnUiThread { state.followingReady = true }; step(); picture("follow"); val photo = seen("Open $who").single()
+        plus().single().let { assertTrue("large enough to press", it.width / dp >= 43.9f && it.height / dp >= 43.9f); tap(it.center) }
+        assertEquals(listOf(who), state.following.toList()); assertTrue("it is gone", plus().isEmpty()); picture("follow-done")
+        assertEquals("the photo stays where it was", photo, seen("Open $who").single())
+        rule.runOnUiThread { state.following.clear(); state.requested = setOf(who.lowercase()) }; step(); assertTrue("somebody you have asked", plus().isEmpty())
+        rule.runOnUiThread { state.requested = emptySet() }; step(); assertEquals("and it comes back after unfollowing", 1, plus().size)
     }
 
     /** The letters stopped growing and the line they stand on didn't, so with large text half of every name was gone. */
