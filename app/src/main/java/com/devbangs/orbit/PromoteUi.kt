@@ -739,26 +739,3 @@ private fun PastPage(onBack: () -> Unit, onOpen: (String) -> Unit) = Column(Modi
         }
     }
 }
-
-/** The way in, on your own profile: the video that could go next, or the one that is out. */
-@Composable
-internal fun PromoteCard(videos: List<FeedPost>, onOpen: (Launch?) -> Unit) {
-    val out = Launches.out
-    val first = out.firstOrNull()
-    val post = first?.post ?: remember(videos) { sendable(videos).firstOrNull() } ?: return
-    val picture = post.videoUrl?.let { url -> rememberThumb(url, post.coverMs) }
-    val tint = rememberTint(post)
-    val gained = first?.takeIf { it.gained > 0 }
-    val title = when { first == null -> "Take it further"; gained != null -> "+${LaunchWords.number(gained.gained)} ${gained.goal.counted(gained.gained)}"; first.state == LaunchState.Check -> "Being checked"; else -> "It is out there" }
-    val under = when { first == null -> "Promote a video"; out.size > 1 -> "${out.size} videos are on their way"; else -> LaunchWords.name(post) }
-    Box(
-        Modifier.padding(horizontal = OrbitSpace.gutter).padding(top = OrbitSpace.xs).column(OrbitFrame.buttonMax).height(OrbitMap.card).clip(RoundedCornerShape(OrbitRadius.sheet))
-            .videoSky { tint }.border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(OrbitRadius.sheet)).noRippleClickable(role = Role.Button) { onOpen(first.takeIf { out.size == 1 }) }
-    ) {
-        LaunchMark(picture, first?.let { if (it.state == LaunchState.Check) 0f else it.day / it.days.toFloat() }, Modifier.align(Alignment.CenterEnd).padding(end = OrbitSpace.xs).size(OrbitMap.card - OrbitSpace.xs))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.62f).padding(OrbitSpace.md)) {
-            Text(title, color = OrbitBone, style = OrbitText.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(under, color = Soft, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}

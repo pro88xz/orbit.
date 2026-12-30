@@ -119,7 +119,7 @@ internal object OrbitPhoto {
     /** Conversations. */
     val large = 56.dp
     /** A profile. */
-    val profile = 112.dp
+    val profile = 96.dp
 }
 
 /** Icons come in these sizes. The feed's column is larger because it sits on a moving picture. */
@@ -185,11 +185,11 @@ internal object OrbitMap {
 /** The top of a profile: a photo on its cover. */
 internal object OrbitProfile {
     /** From under the clock to the photo, with a cover to see and without one. */
-    val sky = 64.dp
+    val sky = 40.dp
     val bare = 16.dp
     /** The line of page around the photo, so it stands clear of any cover. */
     val edge = 4.dp
-    val dock = 56.dp
+    val dock = 48.dp
 }
 
 /**

@@ -266,11 +266,11 @@ class PromoteTest {
         Launches.show(emptyList())
         try {
             prefs.edit().putString("age_group", "teen").commit(); Ages.load(app); assertTrue(Ages.limited)
-            open(page = shell {}); assertFalse("no card on the profile", shows("Take it further"))
+            open(page = shell {}); assertFalse("not offered on the profile", shows("Promote"))
             open(page = shell { settingsOpen = true }); picture("settings-closed"); assertTrue("but Settings has it, and says for whom", shows("Promote a video") && shows("18 and over"))
             rule.onNode(hasText("Promote a video")).performClick(); step(6); picture("settings-why"); assertTrue("and why, on the page where a wrong date is corrected", shows("Promote is closed") && shows("Correct it"))
             prefs.edit().putString("age_group", "adult").commit(); Ages.load(app); assertFalse(Ages.limited)
-            open(page = shell {}); assertTrue(shows("Take it further"))
+            open(page = shell {}); assertTrue(shows("Promote"))
             open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Which one goes further?"))
         } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
         assertTrue(TEEN_LIMITS.any { "Promote" in it })
