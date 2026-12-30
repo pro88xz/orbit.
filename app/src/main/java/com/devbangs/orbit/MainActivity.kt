@@ -1717,7 +1717,8 @@ internal fun NavItem(
         place.height(OrbitSpace.touch).padding(horizontal = OrbitSpace.md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
     ) { picture(); words(); Spacer(Modifier.weight(1f)) }
-    else Column(place.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // No padding of its own: the icon, the gap and the name are centred and must fit inside the bar.
+    else Column(place, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         picture()
         Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
         words()
