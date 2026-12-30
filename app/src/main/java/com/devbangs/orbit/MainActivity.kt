@@ -1663,9 +1663,11 @@ internal fun NavItem(
     val glyph: @Composable () -> Unit = {
         if (face != null) Box(
             Modifier.size(OrbitNav.ICON_DP.dp)
-                .then(if (selected) Modifier.border(2.dp, indicator, CircleShape).padding(3.dp) else Modifier),
+                // Always ringed, so a dark photo never sinks into the bar. Thicker while you are there.
+                .border(if (selected) 2.dp else 1.dp, indicator.copy(alpha = if (selected) 1f else 0.6f), CircleShape)
+                .padding(3.dp),
             contentAlignment = Alignment.Center
-        ) { OrbitAvatar(face, if (selected) OrbitNav.ICON_DP.dp - 6.dp else OrbitNav.ICON_DP.dp) }
+        ) { OrbitAvatar(face, OrbitNav.ICON_DP.dp - 6.dp) }
         else Icon(
             if (selected) selectedIcon else icon,
             contentDescription = null,
