@@ -277,8 +277,8 @@ private fun FeedLine(state: OrbitState, menu: FeedMenu, line: Int, picture: @Com
             .noRippleClickable(role = if (feed) Role.RadioButton else Role.Button) { if (menu.open) { menu.open = false; state.choose(line) } }
             .then(if (feed) Modifier.semantics { selected = on } else Modifier)
             // Its picture stands under the first letter of the word.
-            .padding(start = OrbitSpace.xxs, end = OrbitSpace.xs),
-        horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically
+            .padding(start = OrbitSpace.xxs, end = OrbitSpace.xxs),
+        horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically
     ) {
         picture()
         Text(

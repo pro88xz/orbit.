@@ -137,7 +137,16 @@ internal fun FollowPlus(state: OrbitState, handle: String, modifier: Modifier = 
     val signedIn = Auth.email(context) != null
     val there = !signedIn || (state.followingReady && handle !in state.following && handle.lowercase() !in state.requested)
     val size by animateFloatAsState(if (there) 1f else 0f, if (rememberReducedMotion()) snap() else OrbitMotion.component(), label = "follow")
-    if (!there && size == 0f) return
+    // Once you follow them a quiet tick takes the plus's place, so the space is never a hole.
+    val done = signedIn && state.followingReady && handle in state.following
+    if (!there && size == 0f) {
+        if (done) Box(modifier.size(44.dp), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.size(24.dp).background(OrbitVoid, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Ph.CheckBold, "Following", tint = OrbitBone, modifier = Modifier.size(14.dp))
+            }
+        }
+        return
+    }
     // The mark is 24. What takes the tap for it is 44 and starts just under the middle of the photo.
     Box(
         modifier.size(44.dp).then(if (!there) Modifier else Modifier.noRippleClickable(onClickLabel = "Follow $handle", role = Role.Button) {
