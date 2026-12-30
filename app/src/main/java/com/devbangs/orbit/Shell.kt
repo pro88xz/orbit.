@@ -305,7 +305,7 @@ internal fun OrbitRail(state: OrbitState, wide: Boolean) {
             // Beside names, its middle sits under the middle of the icons above it.
             CreateNavItem((if (wide) Modifier.align(Alignment.Start).width((OrbitSpace.xl + OrbitNav.ICON_DP.dp / 2) * 2) else Modifier.fillMaxWidth()).height(OrbitNav.BAR_CONTENT_DP.dp)) { state.createOpen = true }
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, item, badge = unread, indicator = c.ink, wide = wide) { state.go(2) }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, item, indicator = c.ink, wide = wide) { state.go(3) }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, item, indicator = c.ink, wide = wide, face = yourFace()) { state.go(3) }
         }
     }
 }

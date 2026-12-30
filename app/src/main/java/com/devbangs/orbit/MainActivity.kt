@@ -1634,9 +1634,16 @@ internal fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Comfort.UnreadCounts.on && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator, face = yourFace()) { state.tab = 3 }
         }
     }
+}
+
+/** Whose photo the You tab shows. Nobody's until somebody has signed in. */
+@Composable
+internal fun yourFace(): String? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (Auth.email(context) != null) deviceHandle(context) else null
 }
 
 @Composable
@@ -1649,10 +1656,17 @@ internal fun NavItem(
     badge: Int = 0,
     indicator: Color = OrbitTheme.colors.ink,
     wide: Boolean = false,
+    /** Your handle once signed in: your photo then stands where the icon was, ringed while you are there. */
+    face: String? = null,
     onClick: () -> Unit
 ) {
     val glyph: @Composable () -> Unit = {
-        Icon(
+        if (face != null) Box(
+            Modifier.size(OrbitNav.ICON_DP.dp)
+                .then(if (selected) Modifier.border(2.dp, indicator, CircleShape).padding(3.dp) else Modifier),
+            contentAlignment = Alignment.Center
+        ) { OrbitAvatar(face, if (selected) OrbitNav.ICON_DP.dp - 6.dp else OrbitNav.ICON_DP.dp) }
+        else Icon(
             if (selected) selectedIcon else icon,
             contentDescription = null,
             tint = indicator,
