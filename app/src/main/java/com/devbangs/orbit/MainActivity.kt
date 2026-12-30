@@ -1326,9 +1326,9 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // The place for Follow stays when it is gone, so the photo never moves under a thumb.
         // While they are live the photo leads there, and following them is one step away on their profile.
         if (live != null) LivePhoto(post.handle, Modifier.padding(bottom = OrbitSpace.xs)) { state.watchLive(live) }
-        else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
+        else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 64.dp)) {
             OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openMaker(context, post) }
-            if (!mine) FollowPlus(state, post.handle, Modifier.align(Alignment.BottomCenter))
+            if (!mine) FollowPlus(state, post.handle, Modifier.align(Alignment.TopCenter).offset(y = 32.dp))
         }
         DockAction(
             icon = Ph.HeartFill,
