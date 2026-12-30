@@ -1737,8 +1737,6 @@ internal fun CreateNavItem(
                 if (spec.dark) {
                     val ringRadius = (OrbitNav.CREATE_RING_DP.dp.toPx() - stroke) / 2f
                     val discRadius = OrbitNav.CREATE_DISC_DP.dp.toPx() / 2f
-                    val (satDx, satDy) = orbitCreateSatelliteOffset(ringRadius)
-                    val satellite = Offset(center.x + satDx, center.y + satDy)
 
                     drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))
                     drawCircle(color = spec.disc ?: OrbitBone, radius = discRadius)
@@ -1756,21 +1754,9 @@ internal fun CreateNavItem(
                         strokeWidth = plusStroke,
                         cap = StrokeCap.Round
                     )
-                    drawCircle(
-                        color = spec.halo,
-                        radius = OrbitNav.CREATE_SATELLITE_HALO_DP.dp.toPx(),
-                        center = satellite
-                    )
-                    drawCircle(
-                        color = spec.satellite,
-                        radius = OrbitNav.CREATE_SATELLITE_DOT_DP.dp.toPx(),
-                        center = satellite
-                    )
                 } else {
                     val badgeRadius = OrbitNav.CREATE_LIGHT_BADGE_DP.dp.toPx() / 2f
                     val ringRadius = orbitCreateLightRingRadius(OrbitNav.CREATE_LIGHT_BADGE_DP.dp.toPx())
-                    val (satDx, satDy) = orbitCreateSatelliteOffset(ringRadius)
-                    val satellite = Offset(center.x + satDx, center.y + satDy)
 
                     drawCircle(color = spec.badge ?: OrbitVoid, radius = badgeRadius)
                     drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))
@@ -1787,16 +1773,6 @@ internal fun CreateNavItem(
                         end = Offset(center.x, center.y + plus / 2f),
                         strokeWidth = plusStroke,
                         cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = spec.halo,
-                        radius = OrbitNav.CREATE_SATELLITE_HALO_DP.dp.toPx(),
-                        center = satellite
-                    )
-                    drawCircle(
-                        color = spec.satellite,
-                        radius = OrbitNav.CREATE_SATELLITE_DOT_DP.dp.toPx(),
-                        center = satellite
                     )
                 }
             }
