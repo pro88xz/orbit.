@@ -140,7 +140,7 @@ internal object OrbitFrame {
     val tabMark = 4.dp
     val field = 48.dp
     /** The menu under the word at the top of Home is never narrower. */
-    val menuMin = 176.dp
+    val menuMin = 160.dp
     val sheetHandleWidth = 36.dp
     val sheetHandleHeight = 4.dp
     /** Past these widths a line of words or a button only gets harder to use, so wide screens stop here. */
