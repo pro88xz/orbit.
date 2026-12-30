@@ -127,7 +127,7 @@ internal object OrbitIcon {
     val small = 16.dp
     val button = 20.dp
     val bar = 24.dp
-    val feed = 28.dp
+    val feed = 32.dp
 }
 
 /** Fixed sizes of the parts that make up a screen. */

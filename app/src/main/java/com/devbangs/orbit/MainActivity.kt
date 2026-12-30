@@ -1350,10 +1350,10 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 state.bumpLikes(post.key, 1)
             }
         }
-        Spacer(Modifier.height(OrbitSpace.xs))
+        Spacer(Modifier.height(OrbitSpace.xxs))
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
         DockAction(Ph.ChatCircleFill, if (count == "0") "Comment" else count, "Comments", White) { state.commentsFor = post }
-        Spacer(Modifier.height(OrbitSpace.xs))
+        Spacer(Modifier.height(OrbitSpace.xxs))
         DockAction(Ph.PaperPlaneTiltFill, FeedWords.count(post.shareCount, "Share"), "Share", White) {
             if (MediaAccess.isPrivate(post.videoUrl)) {
                 Notice.show("This video isn't public, so a link wouldn't open")
@@ -1370,7 +1370,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 state.scope?.launch { SupabaseApi.recordShare(context, id)?.let { state.setShares(id, it) } }
             }
         }
-        Spacer(Modifier.height(OrbitSpace.xs))
+        Spacer(Modifier.height(OrbitSpace.xxs))
         DockAction(
             icon = Ph.BookmarkSimpleFill,
             label = FeedWords.count(post.saveCount, if (saved) "Saved" else "Save"),
