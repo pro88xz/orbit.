@@ -1718,7 +1718,7 @@ internal fun NavItem(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
     ) { picture(); words(); Spacer(Modifier.weight(1f)) }
     // No padding of its own: the icon, the gap and the name are centred and must fit inside the bar.
-    else Column(place, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    else Column(place.heightIn(min = OrbitNav.BAR_CONTENT_DP.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         picture()
         Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
         words()
