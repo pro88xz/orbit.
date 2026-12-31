@@ -88,7 +88,7 @@ internal sealed class Route(val key: String, val arrives: Arrives, val order: In
     override fun hashCode() = key.hashCode()
 
     /** Always Void, because a video or the camera fills it. */
-    val alwaysDark: Boolean get() = this is Captioning || this is LiveRoom || this === LiveStudio || this === LiveHub || this is Player || this === Promote
+    val alwaysDark: Boolean get() = this is Captioning || this is LiveRoom || this === LiveStudio || this === LiveHub || this is Player
 
     /** Navigation stays beside these on a wide screen. */
     val keepsRail: Boolean get() = arrives != Arrives.Up
@@ -170,12 +170,12 @@ internal fun OrbitState.frameOf(route: Route, signedIn: Boolean, themedDark: Boo
     val feed = index == 0 || (index == 1 && signedIn)
     val picked = pickedVideo != null
     val bar = onTab && !(nearbyControlsOpen && index == 0) && !(inboxChatOpen && index == 2) && !(editingProfile && index == 3)
-    val fills = feed || route.alwaysDark || route is Route.Profile || (index == 3 && signedIn) || route === Route.Create
+    val fills = feed || route.alwaysDark || route is Route.Profile || (index == 3 && signedIn) || route === Route.Create || route === Route.Promote
     return RouteFrame(
         bar = bar,
         top = !fills,
-        bottom = !(bar || route.alwaysDark || (index == 3 && editingProfile) || (route === Route.Create && picked)),
-        dark = themedDark || feed || route.alwaysDark || (route === Route.Create && !onPostPage)
+        bottom = !(bar || route.alwaysDark || route === Route.Promote || (index == 3 && editingProfile) || (route === Route.Create && picked)),
+        dark = if (route === Route.Promote) false else themedDark || feed || route.alwaysDark || (route === Route.Create && !onPostPage)
     )
 }
 

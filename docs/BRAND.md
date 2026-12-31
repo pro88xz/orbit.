@@ -6,7 +6,7 @@ Read this before changing anything a person can see. It describes the app as it 
 
 ## Colour
 
-Six colours. There is no seventh. One page borrows: Promote takes the colour of the video being sent (`VideoTint`), always darkened until Bone reads on it. Nothing else may.
+Six colours. There is no seventh. Results of a launch may still take the colour of the video being sent (`VideoTint`), always darkened until Bone reads on it. Nothing else may.
 
 | Name | Hex | In code | Use it for |
 |---|---|---|---|
@@ -129,13 +129,13 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Promote
 
-- **Launching** a video sends it further. Those are the words: take it further, launch, on its way, reach. Never boost, ad, campaign or audience.
+- The Create, Dashboard and Mine tabs sit on Bone, with raised cards, Void words and selected states, and one Signal Pay button.
+- **Launching** a video sends it further. On a promoted video in Discover the words stay take it further, launch, on its way, reach.
 - A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
 - That holds however somebody comes to it in Discover: brought by the launch, or by itself while it is out. Only what the launch brought is counted for its maker.
 - While it is out, Discover doesn't show it to its maker or to anyone under 18. The maker's own page of the video says "You're promoting this", with the day, and leads to what came of it.
-- Every number and every dot was counted by the server. Where there is nobody, it says nobody. Never show an estimate, a range or an example.
-- Signal is the ring, the people it can reach and the launch itself. People it can't reach are Bone at 24%.
-- Launching takes a finger held down. Anything that can't be taken back by accident later may use `HoldButton`. Nothing else should.
+- Dashboard and Mine show only what the server counted. Create may show an estimate range for the chosen budget, and says that results are estimates.
+- Pay stays off until a goal, at least one video, and a destination are set. Confirming sends the chosen videos for review.
 - A no from a reviewer is said to the person, not about them, with its reason, and that it doesn't count against them.
 
 ## Lists of people

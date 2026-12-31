@@ -253,7 +253,7 @@ class PromoteTest {
     fun backGoesThroughThePagesAndClosesOnce() {
         val s = OrbitState().apply { tab = 3; promote(PromoteAt.Deck, PromoteAt.Aim(video)) }
         assertEquals(listOf("promote", "tab:3"), s.openRoutes().map { it.key }); assertTrue(goesBack(Route.Promote, Route.Tab(3)))
-        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertTrue(it.dark); assertFalse(it.bar || it.top || it.bottom) }
+        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertFalse(it.dark); assertFalse(it.bar || it.top || it.bottom) }
         s.go(2); assertEquals("another place closes it", listOf("tab:2"), s.openRoutes().map { it.key })
     }
 
