@@ -65,7 +65,7 @@ class LayoutRegressionTest {
     }
 
     private fun assertEqualsBarHeight() {
-        org.junit.Assert.assertEquals(48, OrbitNav.BAR_CONTENT_DP)
+        org.junit.Assert.assertEquals(58, OrbitNav.BAR_CONTENT_DP)
     }
 
     @Test
