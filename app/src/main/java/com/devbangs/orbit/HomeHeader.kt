@@ -141,15 +141,13 @@ internal fun HomeHeader(state: OrbitState, menu: FeedMenu, modifier: Modifier = 
     }
     // LIVE is always there, so its room is always counted.
     val live = remember(density, measure) { with(density) { measure.measure("LIVE", LiveLetters).size.width.toDp() } + LiveSide * 2 }.coerceAtLeast(OrbitSpace.touch)
-    val context = LocalContext.current
-    val someoneLive = state.livesReachable && state.liveCatalog.any { it.live && !it.hostHandle.equals(deviceHandle(context), true) }
     BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
         val text = HeaderWord.sizes[HeaderWord.fit((maxWidth - HeaderWord.others - live).value, words)]
         // The picture of search ends where the page's margin starts.
         Row(Modifier.fillMaxSize().padding(start = HeaderWord.edge, end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), verticalAlignment = Alignment.CenterVertically) {
             SideEffect { menu.text = text }
             Box(Modifier.weight(1f)) { FeedWord(state, menu, text) }
-            LiveDoor(state, someoneLive)
+            LiveDoor(state)
             OrbitIconButton(Ph.MagnifyingGlassBold, "Search", style = DiscStyle.Shadowed) { state.searchOpen = true }
         }
     }

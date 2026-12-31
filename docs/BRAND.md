@@ -102,7 +102,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Live
 
-- Somebody who is live has a Signal ring around their photo in the feed, only while it is true. The way to every live always stands beside search on Home. It is the plain word in white, and Signal only while somebody is live.
+- Somebody who is live has a Signal ring around their photo in the feed, only while it is true. The way to every live always stands beside search on Home.
 - LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
 - A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
 - Ending a live is Clay and always asks first.
