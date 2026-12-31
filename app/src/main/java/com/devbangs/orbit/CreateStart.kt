@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,12 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -78,7 +72,12 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     val drafts = remember { Drafts.list(context).size }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        CreateSwooshes()
+        Image(
+            painter = painterResource(R.drawable.create_swooshes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
@@ -156,43 +155,6 @@ private fun CreateHero(modifier: Modifier) {
         contentScale = ContentScale.Fit,
         modifier = modifier.graphicsLayer { translationY = (drift - 0.5f) * 10f }
     )
-}
-
-@Composable
-private fun CreateSwooshes() {
-    Canvas(Modifier.fillMaxSize()) {
-        val lime = OrbitSignal
-        fun glow(path: Path, width: Float) {
-            drawPath(path, lime.copy(alpha = 0.10f), style = Stroke(width * 3.4f, cap = StrokeCap.Round))
-            drawPath(path, lime.copy(alpha = 0.22f), style = Stroke(width * 1.8f, cap = StrokeCap.Round))
-            drawPath(path, lime.copy(alpha = 0.85f), style = Stroke(width, cap = StrokeCap.Round))
-        }
-        val top = Path().apply {
-            moveTo(size.width * 0.48f, -size.height * 0.06f)
-            cubicTo(size.width * 0.70f, size.height * 0.00f, size.width * 0.92f, size.height * 0.04f, size.width * 1.12f, size.height * 0.11f)
-        }
-        glow(top, 8f)
-        val left = Path().apply {
-            moveTo(-size.width * 0.12f, size.height * 0.18f)
-            cubicTo(size.width * 0.10f, size.height * 0.22f, size.width * 0.02f, size.height * 0.30f, size.width * 0.22f, size.height * 0.34f)
-        }
-        glow(left, 7f)
-        val right = Path().apply {
-            moveTo(size.width * 0.70f, size.height * 0.34f)
-            cubicTo(size.width * 0.88f, size.height * 0.38f, size.width * 0.94f, size.height * 0.44f, size.width * 1.16f, size.height * 0.50f)
-        }
-        glow(right, 7f)
-        val bottom = Path().apply {
-            moveTo(-size.width * 0.12f, size.height * 0.90f)
-            cubicTo(size.width * 0.24f, size.height * 0.84f, size.width * 0.58f, size.height * 0.96f, size.width * 1.14f, size.height * 0.88f)
-        }
-        glow(bottom, 9f)
-        drawCircle(
-            brush = Brush.radialGradient(listOf(lime.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.52f, size.height * 0.28f), radius = size.minDimension * 0.55f),
-            radius = size.minDimension * 0.55f,
-            center = Offset(size.width * 0.52f, size.height * 0.28f)
-        )
-    }
 }
 
 @Composable
