@@ -72,11 +72,9 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     val drafts = remember { Drafts.list(context).size }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        Image(
-            painter = painterResource(R.drawable.create_swooshes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+        Box(
+            Modifier.fillMaxWidth().height(360.dp).align(Alignment.TopCenter)
+                .background(Brush.radialGradient(listOf(OrbitSignal.copy(alpha = OrbitAlpha.wash), OrbitVoid.copy(alpha = 0f))))
         )
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -92,7 +90,7 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
                 Spacer(Modifier.weight(1f))
                 OrbitWordmark(height = OrbitFrame.wordmark, onDark = true)
             }
-            CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(898f / 644f))
+            CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(835f / 608f))
             Text(
                 buildAnnotatedString {
                     append("Create an\n")
@@ -189,11 +187,11 @@ private fun CreateHalfPill(label: String, icon: ImageVector, modifier: Modifier,
         modifier.height(52.dp).clip(shape).background(OrbitBone.copy(alpha = OrbitAlpha.wash))
             .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape)
             .noRippleClickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = OrbitSpace.md),
+            .padding(horizontal = OrbitSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, Modifier.size(OrbitIcon.button), tint = OrbitBone)
-        Text(label, color = OrbitBone, style = OrbitText.body.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center, modifier = Modifier.padding(start = OrbitSpace.xs), maxLines = 1)
+        Icon(icon, null, Modifier.size(OrbitIcon.small), tint = OrbitBone)
+        Text(label, color = OrbitBone, style = OrbitText.label, textAlign = TextAlign.Center, modifier = Modifier.padding(start = OrbitSpace.xxs), maxLines = 1, softWrap = false)
     }
 }
