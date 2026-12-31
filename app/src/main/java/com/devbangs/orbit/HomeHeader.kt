@@ -124,7 +124,7 @@ internal object HeaderWord {
 
 private fun OrbitState.choose(line: Int) { if (line == LINE_TUNE) discover.tuning = true else feed = line }
 
-/** The feed you are in, who is live, and search. One line, the same on every screen. */
+/** The feed you are in, the way to LIVE, and search. One line, the same on every screen. */
 @Composable
 internal fun HomeHeader(state: OrbitState, menu: FeedMenu, modifier: Modifier = Modifier) {
     val measure = rememberTextMeasurer()
@@ -137,16 +137,15 @@ internal fun HomeHeader(state: OrbitState, menu: FeedMenu, modifier: Modifier = 
             }
         }
     }
-    // Always counted, so the word never changes size because somebody went live.
+    // LIVE is always there, so its room is always counted.
     val live = remember(density, measure) { with(density) { measure.measure("LIVE", LiveLetters).size.width.toDp() } + LiveSide * 2 }.coerceAtLeast(OrbitSpace.touch)
-    val someoneLive = state.livesReachable && state.liveCatalog.any { it.live && !it.hostHandle.equals(deviceHandle(LocalContext.current), true) }
     BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
         val text = HeaderWord.sizes[HeaderWord.fit((maxWidth - HeaderWord.others - live).value, words)]
         // The picture of search ends where the page's margin starts.
         Row(Modifier.fillMaxSize().padding(start = HeaderWord.edge, end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), verticalAlignment = Alignment.CenterVertically) {
             SideEffect { menu.text = text }
             Box(Modifier.weight(1f)) { FeedWord(state, menu, text) }
-            if (someoneLive) LiveDoor(state)
+            LiveDoor(state)
             OrbitIconButton(Ph.MagnifyingGlassBold, "Search", style = DiscStyle.Shadowed) { state.searchOpen = true }
         }
     }
