@@ -100,6 +100,8 @@ internal class FeedMenu {
     var open by mutableStateOf(false)
     /** The line under a finger that opened the menu and has not let go yet. */
     var over by mutableStateOf<Int?>(null)
+    /** The menu draws its own word and arrow over the ones in the header, also while it is closing. */
+    var covering by mutableStateOf(false)
     /** Opened with a key or by somebody who listens to the screen, so the first line has to be found for them. */
     var byKey = false
     /** How the word looks right now and how much room it takes. The panel starts as exactly that. */
@@ -139,13 +141,15 @@ internal fun HomeHeader(state: OrbitState, menu: FeedMenu, modifier: Modifier = 
     }
     // LIVE is always there, so its room is always counted.
     val live = remember(density, measure) { with(density) { measure.measure("LIVE", LiveLetters).size.width.toDp() } + LiveSide * 2 }.coerceAtLeast(OrbitSpace.touch)
+    val context = LocalContext.current
+    val someoneLive = state.livesReachable && state.liveCatalog.any { it.live && !it.hostHandle.equals(deviceHandle(context), true) }
     BoxWithConstraints(modifier.fillMaxWidth().height(OrbitFrame.topBar)) {
         val text = HeaderWord.sizes[HeaderWord.fit((maxWidth - HeaderWord.others - live).value, words)]
         // The picture of search ends where the page's margin starts.
         Row(Modifier.fillMaxSize().padding(start = HeaderWord.edge, end = OrbitSpace.gutter - (OrbitSpace.touch - OrbitIcon.bar) / 2), verticalAlignment = Alignment.CenterVertically) {
             SideEffect { menu.text = text }
             Box(Modifier.weight(1f)) { FeedWord(state, menu, text) }
-            LiveDoor(state)
+            LiveDoor(state, someoneLive)
             OrbitIconButton(Ph.MagnifyingGlassBold, "Search", style = DiscStyle.Shadowed) { state.searchOpen = true }
         }
     }
@@ -178,7 +182,8 @@ private fun FeedWord(state: OrbitState, menu: FeedMenu, text: TextStyle) {
                     (fadeIn(still) + slideInVertically(tween(if (reduced) 0 else OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut)) { it / 4 }) togetherWith fadeOut(tween(0)) using SizeTransform(clip = false)
                 }
             ) { feed -> Text(OrbitNav.homeFilters[feed], color = OrbitBone, style = text.copy(shadow = shadow), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-            OverVideoIcon(Ph.CaretDownBold, OrbitBone, Modifier.size(OrbitIcon.button))
+            // Hidden under the open menu, or the two arrows show as one diamond.
+            OverVideoIcon(Ph.CaretDownBold, OrbitBone, Modifier.size(OrbitIcon.button).graphicsLayer { alpha = if (menu.covering) 0f else 1f })
         }
     }
 }
@@ -217,7 +222,9 @@ internal fun FeedMenuLayer(state: OrbitState, menu: FeedMenu) {
     val shown by animateFloatAsState(if (menu.open) 1f else 0f, if (menu.open) OrbitMotion.component() else OrbitMotion.micro(), label = "feedMenu")
     LaunchedEffect(state.tab) { menu.open = false }
     BackHandler(menu.open) { menu.open = false }
-    if (!menu.open && shown == 0f) return
+    val covering = menu.open || shown != 0f
+    SideEffect { menu.covering = covering }
+    if (!covering) return
     Box(Modifier.fillMaxSize().then(if (!menu.open) Modifier else Modifier.semantics { onClick("Close") { menu.open = false; true } }.pointerInput(menu) { awaitEachGesture { awaitFirstDown().consume(); menu.open = false } })) {
         Column(
             Modifier.statusBarsPadding().padding(start = HeaderWord.edge, top = (OrbitFrame.topBar - OrbitSpace.touch) / 2, end = HeaderWord.edge, bottom = OrbitSpace.xs)
