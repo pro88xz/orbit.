@@ -96,6 +96,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -208,8 +209,7 @@ private fun CreateTab(state: OrbitState, videos: List<FeedPost>, picked: List<St
     var action by remember { mutableStateOf(Actions.first()) }
     var editing by remember { mutableStateOf<String?>(null) }
     val aim = Aims[group].second[aimed]
-    val chosen = videos.filter { it.key in picked }
-    val here = chosen.firstOrNull() ?: videos.first()
+    val here = videos.firstOrNull { it.key in picked } ?: videos.first()
     var room by remember(here.key) { mutableStateOf<LaunchRoom?>(null) }
     var failed by remember(here.key) { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
@@ -224,31 +224,30 @@ private fun CreateTab(state: OrbitState, videos: List<FeedPost>, picked: List<St
     val n = room?.count(plan.days, plan.everywhere || !split) ?: 0
     val running = Launches.of(here)
     val stop = LaunchWords.blocked(room?.blocked) ?: if ((room?.busy ?: 0) >= 2) "Two of your videos are already out." else null
-    val soon = !aim.works || chosen.size > 1
+    val soon = !aim.works
 
     Column(modifier.verticalScroll(rememberScrollState()).column().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
         Card("Choose your goal") {
-            Chips(Aims.map { it.first }, group) { group = it; aimed = 0 }
+            GoalTabs(Aims.map { it.first }, group) { group = it; aimed = 0 }
             Spacer(Modifier.height(OrbitSpace.xs))
             Aims[group].second.forEachIndexed { i, a -> GoalRow(a.icon, a.title, if (a.works) a.what else "${a.what}. $SOON", i == aimed) { aimed = i } }
         }
-        Card("Select creatives", if (chosen.size == 1) "1 creative" else "${chosen.size} creatives") {
+        Card("Which one goes further?") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                 videos.forEach { post ->
-                    val on = post.key in picked
+                    val on = post.key == here.key
                     Box(
-                        Modifier.size(96.dp, 128.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
-                            .noRippleClickable(role = Role.Checkbox) { onPicked(if (!on) picked + post.key else if (picked.size > 1) picked - post.key else picked) }
-                            .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views"; selected = on }
+                        Modifier.size(104.dp, 156.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
+                            .border(2.dp, if (on) OrbitSignal else Color.Transparent, RoundedCornerShape(OrbitRadius.input))
+                            .noRippleClickable(role = Role.Button) { onPicked(listOf(post.key)) }
+                            .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views" + if (on) ", chosen" else "" }
                     ) {
                         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
-                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(if (on) OrbitSignal else OrbitVoid.copy(alpha = OrbitAlpha.control)).border(1.5.dp, OrbitBone, CircleShape), contentAlignment = Alignment.Center) {
-                            if (on) Icon(Ph.CheckBold, null, Modifier.size(12.dp), tint = OrbitVoid)
-                        }
                         Text(LaunchWords.number(post.viewCount) + if (post.viewCount == 1) " view" else " views", color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), modifier = Modifier.align(Alignment.BottomStart).padding(OrbitSpace.xs))
                     }
                 }
             }
+            Text(LaunchWords.name(here), color = Soft, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = OrbitSpace.xs))
         }
         Card("Destination link", "Edit", { editing = "link" }) {
             Text(link.ifBlank { "Add your website or store link" }, color = if (link.isBlank()) Soft else OrbitBone, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -278,7 +277,6 @@ private fun CreateTab(state: OrbitState, videos: List<FeedPost>, picked: List<St
             Text(
                 when {
                     !aim.works -> "This goal is coming soon"
-                    chosen.size > 1 -> "Several videos at once is coming soon"
                     running != null -> "This one is already out"
                     failed -> "Couldn't reach Orbit"
                     stop != null -> stop
@@ -358,6 +356,19 @@ private fun Chips(words: List<String>, chosen: Int, onChoose: (Int) -> Unit) = R
                 .noRippleClickable(role = Role.Button) { onChoose(i) }.padding(horizontal = OrbitSpace.sm),
             contentAlignment = Alignment.Center
         ) { Text(word, color = if (i == chosen) OrbitSignal else OrbitBone, style = OrbitText.name) }
+    }
+}
+
+/** All the goals in sight at once: each gets room by the length of its name. */
+@Composable
+private fun GoalTabs(words: List<String>, chosen: Int, onChoose: (Int) -> Unit) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    words.forEachIndexed { i, word ->
+        Box(
+            Modifier.weight(word.length.toFloat()).heightIn(min = 40.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = OrbitAlpha.wash))
+                .border(1.dp, if (i == chosen) OrbitSignal else Color.Transparent, RoundedCornerShape(OrbitRadius.compact))
+                .noRippleClickable(role = Role.Button) { onChoose(i) }.padding(horizontal = 2.dp),
+            contentAlignment = Alignment.Center
+        ) { Text(word, color = if (i == chosen) OrbitSignal else OrbitBone, style = OrbitText.label.copy(fontSize = 12.sp), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
     }
 }
 
