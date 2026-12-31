@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
@@ -118,10 +119,7 @@ internal fun PromoteScreen(state: OrbitState) {
     fun back() { state.promoting = if (at is PromoteAt.Sent) emptyList() else state.promoting.dropLast(1) }
     fun open(next: PromoteAt) { state.promoting += next }
     var tab by remember { mutableIntStateOf(if (at == PromoteAt.Past) 1 else 0) }
-    fun aim(post: FeedPost, goal: LaunchGoal) {
-        val now = Launches.of(post)
-        if (now != null) open(PromoteAt.Results(now.id)) else { state.launchPlan = LaunchPlan(goal = goal); open(PromoteAt.Aim(post)) }
-    }
+    remember { state.launchPlan = LaunchPlan(goal = LaunchGoal.Follows); true }
     BackHandler(enabled = state.promoting.isNotEmpty()) { back() }
     LaunchedEffect(Unit) {
         Launches.refresh(context)
@@ -133,7 +131,7 @@ internal fun PromoteScreen(state: OrbitState) {
         (if (reduced) come else come + scaleIn(tween(OrbitMotion.MEDIA_MS, easing = OrbitMotion.easeOut), 1.04f)) togetherWith fadeOut(tween(OrbitMotion.COMPONENT_MS))
     }, label = "promote") { page ->
         when (page) {
-            PromoteAt.Deck, PromoteAt.Past -> PromoteHome(state, tab, { tab = it }, ::back, { open(PromoteAt.Results(it)) }, ::aim)
+            PromoteAt.Deck, PromoteAt.Past -> PromoteHome(state, tab, { tab = it }, ::back, { open(PromoteAt.Results(it)) }) { open(PromoteAt.Look(it)) }
             is PromoteAt.Aim -> AimPage(state, page.post, ::back, onOut = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(it) }) { open(PromoteAt.Look(page.post)) }
             is PromoteAt.Look -> LookPage(state, page.post, ::back) { id -> state.promoting = state.promoting.filter { it == PromoteAt.Deck } + PromoteAt.Sent(id) }
             is PromoteAt.Sent -> SentPage(page.launch, onSee = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(page.launch) }) { state.promoting = emptyList() }
@@ -165,10 +163,9 @@ private fun OneNumber(n: Int, modifier: Modifier = Modifier, style: TextStyle = 
 // The front door: make one, or see what came of them
 
 @Composable
-private fun PromoteHome(state: OrbitState, tab: Int, onTab: (Int) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit, onChoose: (FeedPost, LaunchGoal) -> Unit) {
+private fun PromoteHome(state: OrbitState, tab: Int, onTab: (Int) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit, onLook: (FeedPost) -> Unit) {
     val videos = remember(state.yourOrbitPosts) { sendable(state.yourOrbitPosts) }
     var picked by remember { mutableStateOf<String?>(null) }
-    var goal by remember { mutableStateOf(LaunchGoal.Views) }
     val here = videos.firstOrNull { it.key == picked } ?: videos.firstOrNull()
     SkyPage(here?.let { rememberTint(it) } ?: VideoTint.None) {
         OrbitTopBar("Promote", onBack)
@@ -179,36 +176,100 @@ private fun PromoteHome(state: OrbitState, tab: Int, onTab: (Int) -> Unit, onBac
                 if (!state.yourOrbitReady) OrbitLoader()
                 else EmptyState("Nothing to send yet", "Post a video everyone can see, and it can go further.", "Create", { state.promoting = emptyList(); state.createOpen = true }, icon = Ph.TargetBold)
             }
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).column().padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.md)) {
-                Card("What do you want?") {
-                    Chips(LaunchGoal.entries.map { when (it) { LaunchGoal.Views -> "More views"; LaunchGoal.Visits -> "Profile visits"; LaunchGoal.Follows -> "Followers" } }, goal.ordinal) { goal = LaunchGoal.entries[it] }
-                }
-                Card("Which one goes further?") {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-                        videos.forEach { post ->
-                            val on = post.key == here.key
-                            Box(
-                                Modifier.size(104.dp, 156.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
-                                    .border(2.dp, if (on) OrbitSignal else Color.Transparent, RoundedCornerShape(OrbitRadius.input))
-                                    .noRippleClickable(role = Role.Button) { picked = post.key }
-                                    .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views" + if (on) ", chosen" else "" }
-                            ) {
-                                post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
-                                Text(LaunchWords.number(post.viewCount) + if (post.viewCount == 1) " view" else " views", color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), modifier = Modifier.align(Alignment.BottomStart).padding(OrbitSpace.xs))
-                            }
-                        }
-                    }
-                    Text(LaunchWords.name(here), color = Soft, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = OrbitSpace.xs))
-                }
-                Text("Free. Somebody at Orbit checks it first, and you can stop it at any time.", color = Soft, style = OrbitText.label)
-            }
-            val out = Launches.of(here) != null
-            OrbitButton(
-                if (out) "See how it's going" else "Take it further", Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md).column(OrbitFrame.buttonMax),
-                if (out) ButtonRole.Solid else ButtonRole.Signal, ButtonSize.Large
-            ) { onChoose(here, goal) }
+        } else CreateTab(state, videos, here, Modifier.weight(1f), { picked = it.key }, onOpen, onLook)
+    }
+}
+
+/** The whole order on one screen: goal, video, how long, who, and how many it can reach. */
+@Composable
+private fun CreateTab(state: OrbitState, videos: List<FeedPost>, here: FeedPost, modifier: Modifier, onPick: (FeedPost) -> Unit, onOpen: (String) -> Unit, onLook: (FeedPost) -> Unit) {
+    val context = LocalContext.current
+    var room by remember(here.key) { mutableStateOf<LaunchRoom?>(null) }
+    var failed by remember(here.key) { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(here.key, tick, Net.returns) {
+        val got = LaunchApi.room(context, here)
+        if (got?.on != null) Launches.refresh(context)
+        if (got != null) room = got
+        failed = got == null && room == null
+    }
+    val plan = state.launchPlan
+    val split = room?.here != null
+    val everywhere = plan.everywhere || !split
+    val n = room?.count(plan.days, everywhere) ?: 0
+    val running = Launches.of(here)
+    val stop = LaunchWords.blocked(room?.blocked) ?: if ((room?.busy ?: 0) >= 2) "Two of your videos are already out. Wait for one to finish." else null
+    Column(modifier.verticalScroll(rememberScrollState()).column().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm), verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
+        Card("Your goal") {
+            GoalRow(Ph.UserPlusBold, "Get followers", "Your video carries a Follow button", plan.goal == LaunchGoal.Follows) { state.launchPlan = plan.copy(goal = LaunchGoal.Follows) }
+            GoalRow(Ph.PlayFill, "Get views", "Put it in front of more people", plan.goal == LaunchGoal.Views) { state.launchPlan = plan.copy(goal = LaunchGoal.Views) }
         }
+        Card("Your video") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+                videos.forEach { post ->
+                    val on = post.key == here.key
+                    Box(
+                        Modifier.size(96.dp, 136.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
+                            .border(2.dp, if (on) OrbitSignal else Color.Transparent, RoundedCornerShape(OrbitRadius.input))
+                            .noRippleClickable(role = Role.Button) { onPick(post) }
+                            .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views" + if (on) ", chosen" else "" }
+                    ) {
+                        post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
+                        Text(LaunchWords.number(post.viewCount) + if (post.viewCount == 1) " view" else " views", color = OrbitBone, style = OrbitText.label.copy(shadow = overVideoShadow()), modifier = Modifier.align(Alignment.BottomStart).padding(OrbitSpace.xs))
+                    }
+                }
+            }
+        }
+        Card("How long") {
+            val days = listOf(1, 3, 5, 7)
+            Chips(days.map { LaunchWords.days(it) }, days.indexOf(plan.days)) { state.launchPlan = plan.copy(days = days[it]) }
+        }
+        if (split) Card("Who sees it") {
+            Chips(listOf(LaunchWords.place(room?.country), "Everywhere"), if (plan.everywhere) 1 else 0) { state.launchPlan = plan.copy(everywhere = it == 1) }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Free", color = OrbitBone, style = OrbitText.section)
+            Text(
+                when {
+                    running != null -> "This one is already out"
+                    failed -> "Couldn't reach Orbit"
+                    stop != null -> stop
+                    room == null -> "Counting..."
+                    n == 0 -> "Nobody new to reach yet"
+                    else -> "Can reach ${LaunchWords.number(n)} ${if (n == 1) "person" else "people"}"
+                }, color = Soft, style = OrbitText.label
+            )
+        }
+        OrbitButton(
+            if (running != null) "See results" else if (failed) "Retry" else "Start", role = ButtonRole.Signal, size = ButtonSize.Large,
+            enabled = running != null || failed || (room != null && stop == null)
+        ) {
+            when {
+                running != null -> onOpen(running.id)
+                failed -> { failed = false; tick++ }
+                else -> { if (!split) state.launchPlan = plan.copy(everywhere = true); onLook(here) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, what: String, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).noRippleClickable(role = Role.RadioButton, onClick = onClick).semantics(mergeDescendants = true) { selected = on },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
+) {
+    Icon(icon, null, Modifier.size(24.dp), tint = if (on) OrbitSignal else OrbitBone)
+    Column(Modifier.weight(1f)) {
+        Text(title, color = OrbitBone, style = OrbitText.name)
+        Text(what, color = Soft, style = OrbitText.label)
+    }
+    Box(Modifier.size(22.dp).border(2.dp, if (on) OrbitSignal else Hair, CircleShape), contentAlignment = Alignment.Center) {
+        if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(OrbitSignal))
     }
 }
 
