@@ -92,9 +92,9 @@ class HomeHeaderTest {
         // One panel: it holds the word, and everything in it starts on the word's own edge.
         assertEquals("a line is as far in as the word is, less its own margin", at(theWord).left / dp + 8f, at(line("Nearby")).left / dp, 0.6f)
         assertTrue("the lines start where the word ends", kotlin.math.abs(at(theWord).bottom - at(line("Your Orbit")).top) <= 1f)
-        for (l in OrbitNav.homeFilters + "Your Discover") assertTrue("$l is large enough to press", at(line(l)).height / dp >= 47.9f)
+        for (l in OrbitNav.homeFilters + "Tune Discover") assertTrue("$l is large enough to press", at(line(l)).height / dp >= 47.9f)
         tap(at(line("Nearby")).center); assertEquals(FEED_NEARBY, state.feed); assertEquals("Nearby", word()); assertFalse(isOpen); picture("nearby")
-        tap(at(theWord).center); picture("nearby-open"); tap(at(line("Your Discover")).center)
+        tap(at(theWord).center); picture("nearby-open"); tap(at(line("Tune Discover")).center)
         assertTrue("from any feed", state.discover.tuning); assertEquals("and the feed stays", FEED_NEARBY, state.feed)
     }
 

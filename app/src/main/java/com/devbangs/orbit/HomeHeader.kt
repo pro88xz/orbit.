@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -222,72 +224,62 @@ internal fun FeedMenuLayer(state: OrbitState, menu: FeedMenu) {
             Modifier.statusBarsPadding().padding(start = HeaderWord.edge, top = (OrbitFrame.topBar - OrbitSpace.touch) / 2, end = HeaderWord.edge, bottom = OrbitSpace.xs)
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
                 .semantics { paneTitle = "Feeds" }
-                .opensOutOf({ menu.word }, { shown }, still = reduced)
-                .verticalScroll(rememberScrollState()).width(IntrinsicSize.Max).widthIn(min = OrbitFrame.menuMin)
+                .verticalScroll(rememberScrollState())
         ) {
-            // The same word in the same place, so the panel is seen to open around it. The one underneath is the one that is read out.
+            // The word again in the same place, so its arrow turns. The one underneath is the one that is read out.
             Row(
                 Modifier.clearAndSetSemantics {}.noFeedbackClickable("Close") { menu.open = false }.heightIn(min = OrbitSpace.touch).padding(horizontal = OrbitSpace.sm),
                 horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xxs), verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(OrbitNav.homeFilters[state.feed], color = OrbitBone, style = menu.text, maxLines = 1, softWrap = false)
+                Text(OrbitNav.homeFilters[state.feed], color = OrbitBone, style = menu.text.copy(shadow = overVideoShadow()), maxLines = 1, softWrap = false)
                 Icon(Ph.CaretDownBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button).graphicsLayer { rotationZ = 180f * shown })
             }
-            FeedLine(state, menu, FEED_ORBIT) { LinePicture(Ph.PlanetBold) }
-            FeedLine(state, menu, FEED_NEARBY) { LinePicture(Ph.MapPinBold) }
-            FeedLine(state, menu, FEED_DISCOVER) { LinePicture(Ph.CompassBold) }
-            Box(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xxs).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
-            FeedLine(state, menu, LINE_TUNE) { LinePicture(Ph.SlidersHorizontalBold) }
-            Spacer(Modifier.height(OrbitSpace.xs))
+            // A glass card that grows out of the word, with the video still showing through it.
+            val shape = RoundedCornerShape(OrbitRadius.sheet)
+            Column(
+                Modifier.padding(top = OrbitSpace.xxs)
+                    .graphicsLayer {
+                        alpha = shown
+                        val grow = if (reduced) 1f else 0.9f + 0.1f * shown
+                        scaleX = grow; scaleY = grow
+                        transformOrigin = TransformOrigin(0.15f, 0f)
+                    }
+                    .clip(shape).background(OrbitVoid.copy(alpha = 0.84f)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), shape)
+                    .width(IntrinsicSize.Max).widthIn(min = OrbitFrame.menuMin)
+                    .padding(vertical = OrbitSpace.xs)
+            ) {
+                FeedLine(state, menu, FEED_ORBIT, Ph.PlanetBold)
+                FeedLine(state, menu, FEED_NEARBY, Ph.MapPinBold)
+                FeedLine(state, menu, FEED_DISCOVER, Ph.CompassBold)
+                Spacer(Modifier.height(OrbitSpace.xs))
+                FeedLine(state, menu, LINE_TUNE, Ph.SlidersHorizontalBold)
+            }
         }
     }
 }
 
-/**
- * One solid panel that starts as large as the word and opens to its full size. Only the drawing changes, so nothing is laid
- * out again while it moves, and a finger already on its way finds every line where it will be.
- */
-private fun Modifier.opensOutOf(word: () -> IntSize, shown: () -> Float, still: Boolean): Modifier = drawWithContent {
-    val at = shown()
-    val from = word()
-    val open = if (still) 1f else at
-    val wide = from.width + (size.width - from.width) * open
-    val high = from.height + (size.height - from.height) * open
-    val round = CornerRadius(OrbitRadius.sheet.toPx())
-    val part = Size(wide, high)
-    // Solid, because words can lie behind these words. The word is there already, so the panel may come in quickly behind it.
-    val solid = if (still) at else (at * 4f).coerceAtMost(1f)
-    drawRoundRect(OrbitVoid, size = part, cornerRadius = round, alpha = solid)
-    clipPath(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, part), round)) }) { this@drawWithContent.drawContent() }
-    // On a page with no video it is Void on Void, and this line is its edge.
-    val line = 1.dp.toPx()
-    drawRoundRect(OrbitBone, Offset(line / 2, line / 2), Size(wide - line, high - line), CornerRadius(round.x - line / 2), Stroke(line), alpha = OrbitAlpha.line * solid)
-}
-
 @Composable
-private fun FeedLine(state: OrbitState, menu: FeedMenu, line: Int, picture: @Composable () -> Unit) {
+private fun FeedLine(state: OrbitState, menu: FeedMenu, line: Int, icon: ImageVector) {
     val feed = line != LINE_TUNE
     val on = feed && state.feed == line
     val focus = remember { FocusRequester() }
     if (on) LaunchedEffect(menu.open) { if (menu.open && menu.byKey) runCatching { focus.requestFocus() } }
     Row(
         Modifier.padding(horizontal = OrbitSpace.xs).fillMaxWidth().heightIn(min = OrbitSpace.touch).onPlaced { menu.placed(line, it) }
-            .clip(RoundedCornerShape(OrbitRadius.input)).background(if (menu.over == line) OrbitBone.copy(alpha = OrbitAlpha.line) else Color.Transparent)
+            .clip(CircleShape).background(if (on || menu.over == line) OrbitBone.copy(alpha = OrbitAlpha.line) else Color.Transparent)
             .focusRequester(focus)
             .noRippleClickable(role = if (feed) Role.RadioButton else Role.Button) { if (menu.open) { menu.open = false; state.choose(line) } }
             .then(if (feed) Modifier.semantics { selected = on } else Modifier)
-            // Its picture stands under the first letter of the word.
-            .padding(start = OrbitSpace.xxs, end = OrbitSpace.xxs),
-        horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically
+            .padding(start = OrbitSpace.xxs, end = OrbitSpace.md),
+        horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically
     ) {
-        picture()
+        // Each choice is a small planet. The one you are on is lit.
+        Box(Modifier.size(36.dp).background(if (on) OrbitSignal else OrbitBone.copy(alpha = OrbitAlpha.line), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (on) OrbitVoid else OrbitBone, modifier = Modifier.size(20.dp))
+        }
         Text(
-            if (feed) OrbitNav.homeFilters[line] else "Your Discover", color = OrbitBone, maxLines = 1, softWrap = false,
+            if (feed) OrbitNav.homeFilters[line] else "Tune Discover", color = OrbitBone, maxLines = 1, softWrap = false,
             style = OrbitText.body.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), modifier = Modifier.weight(1f)
         )
-        Box(Modifier.size(OrbitSpace.xs).background(if (on) OrbitSignal else Color.Transparent, CircleShape))
     }
 }
-
-@Composable
-private fun LinePicture(icon: ImageVector) = Icon(icon, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button))

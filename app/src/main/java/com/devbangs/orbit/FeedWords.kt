@@ -78,15 +78,17 @@ internal fun FeedCaption(state: OrbitState, post: FeedPost) {
         if (word.startsWith("@")) state.openProfile(word.drop(1), deviceHandle(context))
         else { state.searchText = word; state.searchOpen = true }
     }
-    val words = remember(post.description) { linked(post.description) { open(it) } }
+    // Closed, line breaks become spaces, or a short second line is cut off with room to spare.
+    val shown = if (expanded) post.description else post.description.replace(Regex("\\s*\\n\\s*"), " ")
+    val words = remember(shown) { linked(shown) { open(it) } }
     // The whole of it opens and closes, not only the small word at the end.
-    Column(if (long) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
+    Column(if (long || expanded) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
         Text(
             words, color = OrbitBone, style = OrbitText.body.copy(shadow = overVideoShadow()),
             maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
         )
-        if (long) Text(if (expanded) "less" else "more", color = OrbitBone, style = OrbitText.label)
+        if (long || expanded) Text(if (expanded) "less" else "more", color = OrbitBone, style = OrbitText.label)
     }
 }
 
