@@ -94,12 +94,12 @@ internal object OrbitNav {
     /** The letters grow with the phone's own text size, up to here. */
     const val LABEL_LARGEST = 1.2f
     const val ICON_LABEL_GAP_DP = 2
-    const val CREATE_RING_DP = 43
+    const val CREATE_RING_DP = 36
     const val CREATE_RING_STROKE_DP = 2
-    const val CREATE_RING_GAP_DP = 3
-    const val CREATE_DISC_DP = 33
-    const val CREATE_PLUS_DP = 16
-    const val CREATE_PLUS_STROKE_DP = 2.4f
+    const val CREATE_RING_GAP_DP = 2
+    const val CREATE_DISC_DP = 28
+    const val CREATE_PLUS_DP = 14
+    const val CREATE_PLUS_STROKE_DP = 2.2f
     const val CREATE_SATELLITE_DEG = -38f
     const val CREATE_SATELLITE_HALO_DP = 4.5f
     const val CREATE_SATELLITE_DOT_DP = 3f

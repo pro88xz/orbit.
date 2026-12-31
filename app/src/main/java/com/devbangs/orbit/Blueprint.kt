@@ -198,9 +198,9 @@ internal object OrbitProfile {
  */
 internal object OrbitShutter {
     const val SCALE = 2f
-    val ring = (OrbitNav.CREATE_RING_DP * SCALE).dp
-    val stroke = (OrbitNav.CREATE_RING_STROKE_DP * SCALE).dp
-    val disc = (OrbitNav.CREATE_DISC_DP * SCALE).dp
+    val ring = 86.dp
+    val stroke = 4.dp
+    val disc = 66.dp
     val satellite = OrbitNav.CREATE_SATELLITE_DOT_DP * SCALE
     val halo = OrbitNav.CREATE_SATELLITE_HALO_DP * SCALE
     /** While recording the disc closes to a rounded square, half its width. */
