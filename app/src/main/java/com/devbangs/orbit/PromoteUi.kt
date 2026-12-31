@@ -169,7 +169,7 @@ private const val SOON = "Coming soon"
 private class Aim(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val what: String, val works: Boolean = false)
 
 private val Aims = listOf(
-    "Boost account" to listOf(Aim(Ph.PlayFill, "More video views", "Put your video in front of more people", true), Aim(Ph.HeartBold, "More likes and comments", "Reach people likely to join in")),
+    "Boost account" to listOf(Aim(Ph.PlayFill, "More video views", "Put your video in front of more people", true)),
     "Get sales" to listOf(Aim(Ph.GlobeBold, "More engaged visits", "Drive quality traffic to your website"), Aim(Ph.LinkBold, "More app installs", "Send people to your app's store page")),
     "Boost LIVE" to listOf(Aim(Ph.VideoCameraBold, "More LIVE viewers", "Bring people in while you are live")),
     "Get leads" to listOf(Aim(Ph.ChatCircleBold, "More messages", "Get people to write to you"), Aim(Ph.FileTextBold, "More sign-ups", "Collect details from a form")),
