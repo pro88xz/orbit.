@@ -271,7 +271,7 @@ class PromoteTest {
             rule.onNode(hasText("Promote a video")).performClick(); step(6); picture("settings-why"); assertTrue("and why, on the page where a wrong date is corrected", shows("Promote is closed") && shows("Correct it"))
             prefs.edit().putString("age_group", "adult").commit(); Ages.load(app); assertFalse(Ages.limited)
             open(page = shell {}); assertTrue(shows("Promote"))
-            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Which one goes further?"))
+            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Choose your goal"))
         } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
         assertTrue(TEEN_LIMITS.any { "Promote" in it })
     }
