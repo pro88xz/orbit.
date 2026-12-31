@@ -323,6 +323,21 @@ private fun Card(title: String, side: String? = null, onSide: (() -> Unit)? = nu
 }
 
 @Composable
+private fun GoalRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, what: String, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).noRippleClickable(role = Role.RadioButton, onClick = onClick).semantics(mergeDescendants = true) { selected = on },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
+) {
+    Icon(icon, null, Modifier.size(24.dp), tint = if (on) OrbitSignal else OrbitBone)
+    Column(Modifier.weight(1f)) {
+        Text(title, color = OrbitBone, style = OrbitText.name)
+        Text(what, color = Soft, style = OrbitText.label)
+    }
+    Box(Modifier.size(22.dp).border(2.dp, if (on) OrbitSignal else Hair, CircleShape), contentAlignment = Alignment.Center) {
+        if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(OrbitSignal))
+    }
+}
+
+@Composable
 private fun MenuRow(title: String, side: String, onClick: (() -> Unit)?) = Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick == null) Modifier else Modifier.noRippleClickable(role = Role.Button, onClick = onClick)).semantics(mergeDescendants = true) {},
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
