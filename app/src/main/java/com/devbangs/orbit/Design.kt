@@ -87,13 +87,13 @@ internal object OrbitNav {
     val bottomTabs = listOf("Home", "Friends", "Create", "Inbox", "You")
     val homeFilters = listOf("Your Orbit", "Nearby", "Discover")
     const val BAR_CONTENT_DP = 48
-    const val ICON_DP = 24
-    const val LABEL_SP = 12
+    const val ICON_DP = 22
+    const val LABEL_SP = 11
     /** The line a name stands on. It never grows, or it would push the name out of the bar. */
-    const val LABEL_LINE_DP = 18
+    const val LABEL_LINE_DP = 16
     /** The letters grow with the phone's own text size, up to here. */
     const val LABEL_LARGEST = 1.2f
-    const val ICON_LABEL_GAP_DP = 1
+    const val ICON_LABEL_GAP_DP = 2
     const val CREATE_RING_DP = 43
     const val CREATE_RING_STROKE_DP = 2
     const val CREATE_RING_GAP_DP = 3
