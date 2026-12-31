@@ -179,7 +179,10 @@ private val Actions = listOf("Learn more", "Shop now", "Download", "Sign up", "C
 @Composable
 private fun PromoteHome(state: OrbitState, tab: Int, onTab: (Int) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit, onLook: (FeedPost) -> Unit) {
     val videos = remember(state.yourOrbitPosts) { sendable(state.yourOrbitPosts) }
-    SkyPage(VideoTint.None) {
+    // The page takes its colour from the video, the first one chosen.
+    var picked by remember { mutableStateOf<List<String>>(emptyList()) }
+    val face = videos.firstOrNull { it.key in picked } ?: videos.firstOrNull()
+    SkyPage(face?.let { rememberTint(it) } ?: VideoTint.None) {
         OrbitTopBar("Promote", onBack)
         OrbitTabs(listOf("Create", "Dashboard", "Mine"), tab, gap = OrbitSpace.xl) { onTab(it) }
         when {
@@ -191,17 +194,16 @@ private fun PromoteHome(state: OrbitState, tab: Int, onTab: (Int) -> Unit, onBac
                     else EmptyState("Nothing to send yet", "Post a video everyone can see, and it can go further.", "Create", { state.promoting = emptyList(); state.createOpen = true }, icon = Ph.TargetBold)
                 }
             }
-            else -> CreateTab(state, videos, Modifier.weight(1f), onOpen, onLook)
+            else -> CreateTab(state, videos, picked.ifEmpty { listOf(videos.first().key) }, { picked = it }, Modifier.weight(1f), onOpen, onLook)
         }
     }
 }
 
 @Composable
-private fun CreateTab(state: OrbitState, videos: List<FeedPost>, modifier: Modifier, onOpen: (String) -> Unit, onLook: (FeedPost) -> Unit) {
+private fun CreateTab(state: OrbitState, videos: List<FeedPost>, picked: List<String>, onPicked: (List<String>) -> Unit, modifier: Modifier, onOpen: (String) -> Unit, onLook: (FeedPost) -> Unit) {
     val context = LocalContext.current
     var group by remember { mutableIntStateOf(0) }
     var aimed by remember { mutableIntStateOf(0) }
-    var picked by remember { mutableStateOf(listOf(videos.first().key)) }
     var link by remember { mutableStateOf("") }
     var action by remember { mutableStateOf(Actions.first()) }
     var editing by remember { mutableStateOf<String?>(null) }
@@ -236,7 +238,7 @@ private fun CreateTab(state: OrbitState, videos: List<FeedPost>, modifier: Modif
                     val on = post.key in picked
                     Box(
                         Modifier.size(96.dp, 128.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid)
-                            .noRippleClickable(role = Role.Checkbox) { picked = if (!on) picked + post.key else if (picked.size > 1) picked - post.key else picked }
+                            .noRippleClickable(role = Role.Checkbox) { onPicked(if (!on) picked + post.key else if (picked.size > 1) picked - post.key else picked) }
                             .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views"; selected = on }
                     ) {
                         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
@@ -268,7 +270,7 @@ private fun CreateTab(state: OrbitState, videos: List<FeedPost>, modifier: Modif
         }
     }
     Row(
-        Modifier.fillMaxWidth().background(OrbitVoid).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm),
+        Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.sm),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
     ) {
         Column(Modifier.weight(1f)) {
