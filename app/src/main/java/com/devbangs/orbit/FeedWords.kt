@@ -112,14 +112,14 @@ internal fun LiveMark(modifier: Modifier = Modifier) = Text(
     modifier = modifier.clip(CircleShape).background(OrbitSignal).padding(horizontal = LiveSide, vertical = 2.dp)
 )
 
-/** The way to everybody who is live, beside search in the top line of Home. Always there: an outline, and Signal while somebody is live. */
+/** The way to everybody who is live, beside search in the top line of Home. Always there: the plain word, and Signal while somebody is live. */
 @Composable
 internal fun LiveDoor(state: OrbitState, someoneLive: Boolean, modifier: Modifier = Modifier) = Box(
     modifier.sizeIn(minWidth = OrbitSpace.touch, minHeight = OrbitSpace.touch).noRippleClickable(onClickLabel = "Who is live") { state.liveDiscoveryOpen = true }, contentAlignment = Alignment.Center
 ) {
     if (someoneLive) LiveMark() else Text(
         "LIVE", color = OrbitBone, style = LiveLetters.copy(shadow = overVideoShadow()), maxLines = 1, softWrap = false,
-        modifier = Modifier.border(1.5.dp, OrbitBone, CircleShape).padding(horizontal = LiveSide, vertical = 2.dp)
+        modifier = Modifier.padding(horizontal = LiveSide, vertical = 2.dp)
     )
 }
 
