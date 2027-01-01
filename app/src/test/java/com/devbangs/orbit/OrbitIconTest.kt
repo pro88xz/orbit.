@@ -110,7 +110,9 @@ class OrbitIconTest {
         assertEquals("star stays centred", 0.5, (box[0] + box[1]) / 2, 0.02)
         assertEquals("star stays centred", 0.5, (box[2] + box[3]) / 2, 0.02)
         assertTrue("star stays inside the adaptive safe zone", width < 66.0 / 72.0 && height < 66.0 / 72.0)
-        assertTrue("star keeps the reference size", width in 0.62..0.74 && height in 0.62..0.74)
+        assertTrue("star fills the tile", width in 0.82..0.90 && height in 0.82..0.90)
+        val stroke = strokes(drawable("ic_launcher_foreground")).first().toDouble()
+        assertTrue("stroke is bold enough for a 48dp launcher", stroke in 1.65..1.84)
         // Circle and squircle masks show the middle of the icon; the points must not reach the rim.
         val cx = 255.5
         val cy = 255.5

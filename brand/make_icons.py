@@ -41,10 +41,11 @@ TY = 54 - (Y + H / 2) * SCALE
 # Star proportions fitted to the reference drawing. Radii are centre-line radii.
 # Tip, valley, and the diamond/square that sits on the diamond vertices.
 R_TIP, R_VALLEY, R_DIAMOND = 427.0, 265.0, 137.9
-STROKE = 16.75
-# Outer tip, including the miter. The reference star is about 68% of the icon,
-# and 24.3 keeps every point inside the 66dp adaptive safe zone.
-SAFE_OUTER = 24.3
+# 1.9 times the previous launcher stroke, so the lines still read at 48dp.
+STROKE_WIDTH = 1.740
+# Outer tip, including the miter. 63dp across sits inside the 66dp safe zone,
+# and a round mask still clears the points.
+SAFE_OUTER = 31.5
 
 
 def _miter_reach(radius, valley, stroke):
@@ -67,8 +68,16 @@ def _miter_reach(radius, valley, stroke):
 
 
 def star_scale():
-    reach = _miter_reach(R_TIP, R_VALLEY, STROKE)
-    return SAFE_OUTER / (R_TIP + reach)
+    """Scale the centre-line so the mitered tips land on SAFE_OUTER."""
+    lo, hi = 0.01, 0.2
+    for _ in range(40):
+        scale = (lo + hi) / 2
+        reach = _miter_reach(R_TIP * scale, R_VALLEY * scale, STROKE_WIDTH)
+        if R_TIP * scale + reach < SAFE_OUTER:
+            lo = scale
+        else:
+            hi = scale
+    return (lo + hi) / 2
 
 
 def star_paths():
@@ -104,7 +113,7 @@ def star_paths():
         else:
             paths.append(fmt([valleys[k], square[k // 2]]))
             paths.append(fmt([valleys[k], diamond[(k // 2 + 1) % 4]]))
-    return paths, STROKE * scale
+    return paths, STROKE_WIDTH
 
 
 def wordmark_vector(note, letter, icon):
