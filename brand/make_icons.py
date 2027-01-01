@@ -18,8 +18,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
 
-# Sampled from the DeenBites reference: navy field and gold stroke.
-NAVY, GOLD = "#0D213C", "#DAAF51"
+# Deep green field chosen for the DeenBites icon, with the gold stroke kept.
+GREEN, GOLD = "#133924", "#DAAF51"
 VOID, BONE, SIGNAL = "#0B0B0C", "#F2EFE9", "#D9FF3D"
 
 # The wordmark, in the coordinates of the original mark. "it" is one shape because the letters join.
@@ -167,7 +167,7 @@ def star_svg(shape=""):
     use = ' clip-path="url(#c)"' if shape else ""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">{clip}<g{use}>'
-        f'<rect x="18" y="18" width="72" height="72" fill="{NAVY}"/>{drawn}</g></svg>\n'
+        f'<rect x="18" y="18" width="72" height="72" fill="{GREEN}"/>{drawn}</g></svg>\n'
     )
 
 
@@ -191,7 +191,7 @@ def main():
     (draw / "ic_orbit_wordmark.xml").write_text(wordmark_vector("The Orbit wordmark for dark surfaces.", BONE, False))
     (draw / "ic_orbit_wordmark_ink.xml").write_text(wordmark_vector("The Orbit wordmark for light surfaces.", VOID, False))
     (RES / "values/ic_launcher_background.xml").write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0D213C</color>\n</resources>\n'
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#133924</color>\n</resources>\n'
     )
 
     # Android 7 only. Newer phones draw the vector above.

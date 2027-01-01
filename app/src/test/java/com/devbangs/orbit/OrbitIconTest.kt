@@ -82,7 +82,7 @@ class OrbitIconTest {
         assertEquals(strokes(drawable("ic_launcher_foreground")), strokes(drawable("ic_launcher_monochrome")))
         assertEquals(icon, Regex(" d=\"([^\"]+)\"").findAll(File(root, "brand/orbit-icon.svg").readText()).map { it.groupValues[1] }.toList())
         assertTrue(drawable("ic_launcher_foreground").contains("#DAAF51"))
-        assertTrue(File(root, "app/src/main/res/values/ic_launcher_background.xml").readText().contains("#0D213C"))
+        assertTrue(File(root, "app/src/main/res/values/ic_launcher_background.xml").readText().contains("#133924"))
         val adaptive = File(root, "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").readText()
         assertTrue(adaptive.contains("@drawable/ic_launcher_monochrome"))
         assertTrue(adaptive.contains("@color/ic_launcher_background"))
@@ -102,7 +102,7 @@ class OrbitIconTest {
         assertEquals(512, image.height)
         assertTrue("Google's limit is 1024 KB", File(root, "brand/play-store-icon-512.png").length() <= 1024 * 1024)
         for (x in listOf(0, 511)) for (y in listOf(0, 511)) {
-            assertEquals("corners must be solid navy", listOf(0x0D, 0x21, 0x3C, 0xFF), image.at(x, y))
+            assertEquals("corners must be solid deep green", listOf(0x13, 0x39, 0x24, 0xFF), image.at(x, y))
         }
         val box = edges(image)
         val width = box[1] - box[0]
