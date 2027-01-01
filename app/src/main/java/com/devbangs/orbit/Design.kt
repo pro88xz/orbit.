@@ -90,7 +90,7 @@ internal object OrbitNav {
     const val ICON_DP = 26
     const val LABEL_SP = 12
     /** The line a name stands on. It never grows, or it would push the name out of the bar. */
-    const val LABEL_LINE_DP = 24
+    const val LABEL_LINE_DP = 21
     /** The letters grow with the phone's own text size, up to here. */
     const val LABEL_LARGEST = 1.2f
     const val ICON_LABEL_GAP_DP = 3

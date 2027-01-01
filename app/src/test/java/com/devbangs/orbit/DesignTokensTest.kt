@@ -26,7 +26,7 @@ class DesignTokensTest {
         assertEquals(58, OrbitNav.BAR_CONTENT_DP)
         assertEquals(26, OrbitNav.ICON_DP)
         assertEquals(12, OrbitNav.LABEL_SP)
-        assertEquals(24, OrbitNav.LABEL_LINE_DP)
+        assertEquals(21, OrbitNav.LABEL_LINE_DP)
         assertEquals(3, OrbitNav.ICON_LABEL_GAP_DP)
         assertEquals(43, OrbitNav.CREATE_RING_DP)
         assertEquals(2, OrbitNav.CREATE_RING_STROKE_DP)
