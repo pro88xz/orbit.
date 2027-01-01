@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,7 +36,7 @@ import androidx.compose.ui.unit.dp
  * round and leaves the ring lit behind it, and once around is the whole length. A photo has no length, so none comes.
  */
 @Composable
-internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean = false, progress: Float, onClick: () -> Unit) {
+internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean = false, progress: Float, icon: ImageVector? = null, onClick: () -> Unit) {
     val session = recording || paused
     val disc by animateDpAsState(if (recording) OrbitShutter.stop else if (paused) OrbitShutter.disc * 0.8f else OrbitShutter.disc, tween(OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut), label = "shutterDisc")
     val corner by animateDpAsState(if (recording) OrbitShutter.stopCorner else OrbitShutter.disc / 2, tween(OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut), label = "shutterCorner")
@@ -68,6 +70,9 @@ internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean =
                 drawCircle(OrbitSignal, OrbitShutter.satellite.dp.toPx(), satellite)
             }
         }
-        Box(Modifier.size(disc).clip(RoundedCornerShape(corner)).background(OrbitBone))
+        Box(Modifier.size(disc).clip(RoundedCornerShape(corner)).background(OrbitBone), contentAlignment = Alignment.Center) {
+            // The chosen look rides in the disc, so it reads as the button itself.
+            if (icon != null && !recording) Icon(icon, null, tint = OrbitVoid, modifier = Modifier.size(OrbitShutter.sideIcon))
+        }
     }
 }

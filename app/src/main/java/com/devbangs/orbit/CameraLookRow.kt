@@ -1,6 +1,13 @@
 package com.devbangs.orbit
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -31,28 +38,47 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
-/** Horizontal pack of round looks, sitting under the length chips and above the shutter. */
+/** Round looks level with the shutter. The chosen one rests in the middle, where the shutter ring is drawn over it. */
 @Composable
 internal fun CameraLookRow(pick: CameraLookPick, selected: CameraLook, onSelect: (CameraLook) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val list = rememberLazyListState()
     val index = CameraLook.pack.indexOf(selected).coerceAtLeast(0)
     LaunchedEffect(index) { list.animateScrollToItem(index) }
-    LazyRow(
-        Modifier.fillMaxWidth().height(88.dp),
-        state = list,
-        flingBehavior = rememberSnapFlingBehavior(list),
-        contentPadding = PaddingValues(horizontal = OrbitSpace.sm),
-        horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    // A swipe picks whichever look comes to rest in the middle.
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    var swiped by remember { mutableStateOf(false) }
+    LaunchedEffect(dragged) { if (dragged) swiped = true }
+    LaunchedEffect(list.isScrollInProgress, dragged) {
+        if (!swiped || dragged || list.isScrollInProgress) return@LaunchedEffect
+        swiped = false
+        val info = list.layoutInfo
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        val rest = info.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - middle) } ?: return@LaunchedEffect
+        val look = CameraLook.pack[rest.index]
+        pick.select(look)
+        onSelect(look)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // The middle slot is as wide as the shutter ring, so its neighbours stay clear of it.
+        val middleSlot = OrbitShutter.ring + OrbitSpace.sm
+        LazyRow(
+            Modifier.fillMaxWidth().height(88.dp),
+            state = list,
+            flingBehavior = rememberSnapFlingBehavior(list),
+            contentPadding = PaddingValues(horizontal = (maxWidth - middleSlot) / 2),
+            horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         itemsIndexed(CameraLook.pack, key = { _, look -> look.id }) { _, look ->
             val on = look == selected
             val label = stringResource(look.label)
             val spoken = stringResource(look.spoken)
             Column(
-                Modifier.width(OrbitSpace.touch + OrbitSpace.xs)
+                Modifier.width(if (on) middleSlot else OrbitSpace.touch + OrbitSpace.xs)
+                    .alpha(if (on) 0f else 1f)
                     .noRippleClickable(onClickLabel = spoken, role = Role.Button) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         pick.select(look)
@@ -72,6 +98,7 @@ internal fun CameraLookRow(pick: CameraLookPick, selected: CameraLook, onSelect:
                 Spacer(Modifier.height(OrbitSpace.xxs))
                 Text(label, color = if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.soft), style = OrbitText.micro, maxLines = 1)
             }
+        }
         }
     }
 }
@@ -96,7 +123,7 @@ private val CameraLook.spoken: Int
         CameraLook.Shades -> R.string.look_shades_spoken
     }
 
-private val CameraLook.icon: ImageVector
+internal val CameraLook.icon: ImageVector
     get() = when (this) {
         CameraLook.None -> Ph.ProhibitBold
         CameraLook.Warm -> Ph.SunBold
