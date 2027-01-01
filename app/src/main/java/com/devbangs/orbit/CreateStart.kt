@@ -55,10 +55,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 
 /** Keeps the latest import or recording so the Create screen can show the user's own work. */
@@ -94,16 +90,7 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
                 Spacer(Modifier.weight(1f))
                 OrbitWordmark(height = OrbitFrame.wordmark, onDark = true)
             }
-            Box(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs)) {
-                CreateHero(Modifier.fillMaxWidth().aspectRatio(835f / 608f))
-                // Real buttons that do what they say, set around the picture.
-                CreateTile(Ph.PencilSimpleBold, "Text post", "Write a text post", Modifier.align(Alignment.TopStart).padding(start = OrbitSpace.xxs, top = OrbitSpace.lg)) { state.writingPost = true }
-                CreateTile(Ph.StackBold, "Combine", "Combine clips", Modifier.align(Alignment.TopEnd).padding(end = OrbitSpace.xxs, top = OrbitSpace.lg)) { state.layoutOpen = true }
-                if (drafts > 0) CreateTile(
-                    Ph.FileTextBold, "Drafts", if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting",
-                    Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.xs, bottom = OrbitSpace.md), badge = drafts
-                ) { state.draftsOpen = true }
-            }
+            CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(835f / 608f))
             Text(
                 buildAnnotatedString {
                     append("Create an\n")
@@ -126,6 +113,15 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
             }
             CreatePill("Import a video", Ph.UploadSimpleBold, signal = false, onClick = choose)
             Spacer(Modifier.height(OrbitSpace.sm))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
+                CreateHalfPill("Write a text post", Ph.PencilSimpleBold, Modifier.weight(1f)) { state.writingPost = true }
+                CreateHalfPill("Combine clips", Ph.StackBold, Modifier.weight(1f)) { state.layoutOpen = true }
+            }
+            if (drafts > 0) Text(
+                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting",
+                color = OrbitBone, style = OrbitText.body.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm)
+            )
             if (onAllowCamera != null) Row(
                 Modifier.fillMaxWidth().padding(top = OrbitSpace.lg, bottom = OrbitSpace.sm),
                 horizontalArrangement = Arrangement.Center,
@@ -164,21 +160,11 @@ private fun CreatePill(label: String, icon: ImageVector, signal: Boolean, onClic
     val fill = if (signal) OrbitSignal else OrbitVoid
     val ink = if (signal) OrbitVoid else OrbitBone
     val shape = RoundedCornerShape(OrbitRadius.pill)
-    Box(
-        Modifier.fillMaxWidth().then(
-            if (!signal) Modifier else Modifier.drawBehind {
-                // A few wider, fainter copies of the button's own shape make the light around it.
-                for (i in 1..6) {
-                    val grow = i * 3.dp.toPx()
-                    drawRoundRect(
-                        OrbitSignal.copy(alpha = 0.075f), androidx.compose.ui.geometry.Offset(-grow, -grow), androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
-                        androidx.compose.ui.geometry.CornerRadius(size.height / 2 + grow)
-                    )
-                }
-            }
-        ),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (signal) Box(
+            Modifier.fillMaxWidth().height(72.dp).clip(shape)
+                .background(Brush.verticalGradient(listOf(OrbitSignal.copy(alpha = OrbitAlpha.off), OrbitSignal.copy(alpha = OrbitAlpha.line), OrbitSignal.copy(alpha = 0f))))
+        )
         Row(
             Modifier.fillMaxWidth().height(56.dp).clip(shape).background(fill)
                 .then(if (signal) Modifier else Modifier.border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape))
@@ -194,26 +180,18 @@ private fun CreatePill(label: String, icon: ImageVector, signal: Boolean, onClic
     }
 }
 
-/** A button set beside the picture: an icon in a tile, its short name under it, and a count when something is waiting. */
 @Composable
-private fun CreateTile(icon: ImageVector, label: String, description: String, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        modifier.noRippleClickable(role = Role.Button, onClickLabel = description, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = description }.padding(OrbitSpace.xxs),
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun CreateHalfPill(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(OrbitRadius.pill)
+    Row(
+        modifier.height(52.dp).clip(shape).background(OrbitBone.copy(alpha = OrbitAlpha.wash))
+            .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape)
+            .noRippleClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = OrbitSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(60.dp).clip(shape)
-                    .background(Brush.verticalGradient(listOf(OrbitBone.copy(alpha = OrbitAlpha.fill), OrbitBone.copy(alpha = OrbitAlpha.wash))))
-                    .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape),
-                contentAlignment = Alignment.Center
-            ) { Icon(icon, null, Modifier.size(OrbitIcon.button), tint = OrbitBone) }
-            if (badge > 0) Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).clip(CircleShape).background(OrbitSignal).padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) { Text(if (badge > 99) "99+" else "$badge", color = OrbitVoid, style = OrbitText.micro.copy(fontWeight = FontWeight.Bold)) }
-        }
-        Text(label, color = OrbitBone.copy(alpha = OrbitAlpha.muted), style = OrbitText.meta, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = OrbitSpace.xxs))
+        Icon(icon, null, Modifier.size(OrbitIcon.small), tint = OrbitBone)
+        Text(label, color = OrbitBone, style = OrbitText.label, textAlign = TextAlign.Center, modifier = Modifier.padding(start = OrbitSpace.xxs), maxLines = 1, softWrap = false)
     }
 }
