@@ -61,4 +61,5 @@
     <string name="look_blur_spoken">Blur background</string>
     <string name="look_shades_spoken">Sunglasses</string>
     <string name="look_row">Camera effects</string>
+    <string name="camera_flip">Flip</string>
 </resources>

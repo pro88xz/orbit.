@@ -107,7 +107,10 @@ class CameraLookTest {
         assertTrue(camera.contains("CameraLookSession"))
         assertTrue(camera.contains("CameraLookRow"))
         assertTrue(camera.contains("looks.effect("))
+        assertTrue(camera.contains("R.string.camera_flip"))
+        assertFalse(camera.contains("Flip camera"))
         assertTrue(row.contains("OrbitBone"))
+        assertTrue(row.contains("shutter()"))
         assertFalse(row.contains("OrbitSignal"))
         assertTrue(source("CameraLookProcessor.kt").contains("PREVIEW or CameraEffect.VIDEO_CAPTURE") || source("CameraLookProcessor.kt").contains("PREVIEW or VIDEO_CAPTURE"))
         CameraLook.pack.forEach { assertNotNull(it.id) }

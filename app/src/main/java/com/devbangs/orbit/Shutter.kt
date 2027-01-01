@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,7 +36,7 @@ import androidx.compose.ui.unit.dp
  * round and leaves the ring lit behind it, and once around is the whole length. A photo has no length, so none comes.
  */
 @Composable
-internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean = false, progress: Float, onClick: () -> Unit) {
+internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean = false, progress: Float, look: CameraLook = CameraLook.None, onClick: () -> Unit) {
     val session = recording || paused
     val disc by animateDpAsState(if (recording) OrbitShutter.stop else if (paused) OrbitShutter.disc * 0.8f else OrbitShutter.disc, tween(OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut), label = "shutterDisc")
     val corner by animateDpAsState(if (recording) OrbitShutter.stopCorner else OrbitShutter.disc / 2, tween(OrbitMotion.COMPONENT_MS, easing = OrbitMotion.easeOut), label = "shutterCorner")
@@ -68,6 +70,9 @@ internal fun ShutterRing(isPhoto: Boolean, recording: Boolean, paused: Boolean =
                 drawCircle(OrbitSignal, OrbitShutter.satellite.dp.toPx(), satellite)
             }
         }
-        Box(Modifier.size(disc).clip(RoundedCornerShape(corner)).background(OrbitBone))
+        Box(Modifier.size(disc).clip(RoundedCornerShape(corner)).background(OrbitBone), contentAlignment = Alignment.Center) {
+            // None stays a plain Bone disc. Any other look sits in the shutter as its own icon.
+            if (look != CameraLook.None && !recording) Icon(look.icon, null, tint = OrbitVoid, modifier = Modifier.size(OrbitShutter.sideIcon))
+        }
     }
 }
