@@ -27,6 +27,9 @@
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 
 -dontwarn com.google.mlkit.**
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**
 -dontwarn io.livekit.**
 -dontwarn livekit.org.webrtc.**
 

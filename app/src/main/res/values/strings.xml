@@ -47,4 +47,18 @@
     <string name="signed_out_inbox_title">Log in to see your messages and activity</string>
     <string name="signed_out_inbox_body">Messages and notifications stay with your account.</string>
     <string name="signed_out_inbox_placeholder">Inbox</string>
+
+    <string name="look_none">None</string>
+    <string name="look_warm">Warm</string>
+    <string name="look_mono">Mono</string>
+    <string name="look_smooth">Smooth</string>
+    <string name="look_blur">Blur BG</string>
+    <string name="look_shades">Shades</string>
+    <string name="look_none_spoken">No effect</string>
+    <string name="look_warm_spoken">Warm colour</string>
+    <string name="look_mono_spoken">Black and white</string>
+    <string name="look_smooth_spoken">Smooth skin</string>
+    <string name="look_blur_spoken">Blur background</string>
+    <string name="look_shades_spoken">Sunglasses</string>
+    <string name="look_row">Camera effects</string>
 </resources>

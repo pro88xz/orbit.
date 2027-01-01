@@ -107,6 +107,9 @@ android {
 
     // Screens are drawn on the computer at phone, foldable and tablet sizes. See ScreenSizesTest.
     testOptions { unitTests { isIncludeAndroidResources = true } }
+
+    // MediaPipe maps these models from the APK. Compressed assets cannot be mapped.
+    androidResources { noCompress += listOf("tflite", "task") }
 }
 
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
@@ -136,6 +139,8 @@ dependencies {
     implementation("androidx.camera:camera-video:1.5.3")
     // The phone maker's own night mode, where it is shared with other apps.
     implementation("androidx.camera:camera-extensions:1.5.3")
+    // Face landmarks and a person mask for the camera looks. Models sit in assets.
+    implementation("com.google.mediapipe:tasks-vision:0.10.29")
     // Phone alerts. Only the messaging part: no analytics and no advertising id.
     implementation("com.google.firebase:firebase-messaging:24.1.0")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

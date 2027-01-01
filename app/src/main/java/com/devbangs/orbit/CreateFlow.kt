@@ -332,6 +332,8 @@ private fun CameraCapture(state: OrbitState) {
     val countdownJob = remember { arrayOfNulls<Job>(1) }
     // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
     val alive = remember { booleanArrayOf(true) }
+    val looks = remember { CameraLookSession(context.applicationContext) }
+    var look by remember { mutableStateOf(CameraLook.None) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -359,6 +361,7 @@ private fun CameraCapture(state: OrbitState) {
             countdownJob[0]?.cancel()
             holder[0]?.stop()
             clipsRef[0].forEach { deleteCapturedClip(context, it.uri) }
+            looks.release()
         }
     }
     // Stays as it is while a photo is being taken, because changing it restarts the camera.
@@ -375,9 +378,14 @@ private fun CameraCapture(state: OrbitState) {
                 val p = runCatching { future.get() }.getOrNull()
                 provider = p
                 val output = if (isPhoto) imageCapture else videoCapture
-                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }) }.onFailure {
+                val effect = if (useNight) null else looks.effect(isPhoto)
+                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }, effect) }.onFailure {
                     // A night mode that won't start is dropped, which starts the camera again without it.
-                    if (useNight) nightMode = null else Notice.show("Couldn't start the camera")
+                    if (useNight) nightMode = null
+                    else if (effect != null) {
+                        runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, null, null) }
+                            .onFailure { Notice.show("Couldn't start the camera") }
+                    } else Notice.show("Couldn't start the camera")
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -814,6 +822,10 @@ private fun CameraCapture(state: OrbitState) {
                         }
                     }
                 }
+            }
+            if (!finishing && joining == null) {
+                Spacer(Modifier.height(OrbitSpace.xs))
+                CameraLookRow(looks.pick, look) { look = it }
             }
             Spacer(Modifier.height(14.dp))
             Row(
