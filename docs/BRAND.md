@@ -82,7 +82,7 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 ## Signature pieces
 
 - **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
-- **App icon**: the supplied Nalipo W1 artwork, a lime folded n on dark grey `#1B1B1B`, kept inside the adaptive safe zone. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use the unchanged source image `brand/nalipo-w1.jpg`, turned into assets by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching. The in-app wordmark is still the Orbit letters.
+- **App icon**: the Nalipo W1 artwork without its diagonal fold, a continuous lime n on dark grey `#1B1B1B`, kept inside the adaptive safe zone. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use the source image `brand/nalipo-w1.jpg`, turned into assets by `brand/make_icons.py`, which removes the fold. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching. The in-app wordmark is still the Orbit letters.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
 - **The machine**: Create and, while you film, the shutter are that ring at 1 and 2 times the size. See the blueprint.
 - **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.

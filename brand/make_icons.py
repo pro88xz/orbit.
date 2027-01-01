@@ -1,17 +1,18 @@
-"""Builds the Nalipo launcher icon from the unchanged W1 artwork and draws the Orbit wordmark.
+"""Builds the Nalipo launcher icon from the W1 artwork without its fold and draws the Orbit wordmark.
 
     pip install pillow numpy
     python3 brand/make_icons.py
 
 The launcher, splash, legacy mipmaps and Play Store icon all come from
-brand/nalipo-w1.jpg, which is used as supplied: only cropped, scaled and masked.
+brand/nalipo-w1.jpg, which is kept as supplied. The diagonal fold is removed here
+and filled with a continuous gradient matching the original colours.
 The in-app wordmark is still the Orbit letters. Change the source here and run
 this script; never edit a generated file. OrbitIconTest checks they still match.
 """
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
@@ -79,7 +80,7 @@ def artwork():
     neutral = (tile.max(axis=2) - tile.min(axis=2)) < 10
     background = tuple(int(v) for v in np.median(tile[neutral], axis=0))
 
-    # Silhouette of the supplied lime n, preserving the original pixels, fold and shading.
+    # Silhouette of the supplied lime n, extracting the original pixels and shading.
     chroma = a[:, :, 1] - a[:, :, 2]
     alpha = np.clip((chroma - 22.0) / (80.0 - 22.0), 0.0, 1.0)
     alpha[a[:, :, 1] < 45] = 0.0
@@ -95,10 +96,114 @@ def artwork():
     rgb[edge] = np.clip(bg + (a[edge] - bg) / alpha[edge, None], 0, 255)
     splash = Image.fromarray(np.dstack([np.round(rgb).astype(np.uint8), np.asarray(mask)]), "RGBA")
 
+    splash = remove_fold(splash)
     mono = Image.new("RGBA", source.size, (255, 255, 255, 0))
-    mono.putalpha(mask)
+    mono.putalpha(splash.getchannel("A"))
     return splash, splash, mono, background
 
+
+def _smooth(v):
+    t=np.clip(v,0.0,1.0)
+    return t*t*(3.0-2.0*t)
+
+def remove_fold(image):
+    """Remove the diagonal crease and shadowed flap from the right shoulder of the n."""
+    a=np.array(image).astype(np.float32)
+    rgb=a[:,:,:3].copy()
+    alpha=a[:,:,3]/255.0
+    h,w=alpha.shape
+    yy,xx=np.mgrid[:h,:w].astype(np.float32)
+    X=(xx-512.0)/170.0
+    Y=(yy-504.0)/180.0
+    B=np.stack([np.ones_like(X),X,Y,X*X,X*Y,Y*Y],axis=-1)
+
+    # The original crease runs diagonally along x + y = 1063.
+    d=(xx+yy-1063.0)/np.sqrt(2.0)
+    interior=np.asarray(image.getchannel('A').filter(ImageFilter.MinFilter(9)))==255
+    affected=(xx>=540)&(d>=-6)&(yy<=540)
+    clean=interior&~affected
+    coef=np.linalg.lstsq(B[clean],rgb[clean],rcond=None)[0]
+    fitted=(B@coef).astype(np.float32)
+
+    mirror_alpha=alpha[:,::-1]
+    shape_weight=_smooth((d+14)/8)*(1-_smooth((yy-530)/25))*(xx>=512)
+    new_alpha=alpha*(1-shape_weight)+mirror_alpha*shape_weight
+
+    residual=rgb-fitted
+
+    y0,y1,x0,x1=350,580,530,700
+    sl=np.s_[y0:y1,x0:x1]
+    hole=((d>=-5)&(yy<=535)&(xx>=540))[sl]
+    valid=interior[sl]
+    known=(~hole)&valid
+
+    # Smoothly extend the surrounding colour variation into the repaired area.
+    full_known=np.zeros_like(alpha)
+    full_known[sl]=known
+    weights=full_known
+    values=residual*weights[...,None]
+
+    def blurf(v,radius):
+        # Separable Gaussian convolution, implemented with numpy to retain float precision.
+        r=int(np.ceil(radius*3))
+        k=np.exp(-.5*(np.arange(-r,r+1)/radius)**2).astype(np.float32)
+        k/=k.sum()
+        out=v
+        for axis in (0,1):
+            pad=[(0,0)]*out.ndim
+            pad[axis]=(r,r)
+            padded=np.pad(out,pad,mode='constant')
+            acc=np.zeros_like(out)
+            for j,kv in enumerate(k):
+                idx=[slice(None)]*out.ndim
+                idx[axis]=slice(j,j+out.shape[axis])
+                acc+=kv*padded[tuple(idx)]
+            out=acc
+        return out
+
+    correction=np.zeros_like(rgb)
+    # Work on a padded crop.
+    cl=np.s_[300:620,480:740]
+    # Combine short-range and long-range estimates.
+    estimate=None
+    for radius in (48,24,12,6):
+        ws=weights[cl]; vs=values[cl]
+        # Downsample by four for speed.
+        hh,ww=ws.shape
+        wd=ws.reshape(hh//4,4,ww//4,4).mean(axis=(1,3))
+        vd=vs.reshape(hh//4,4,ww//4,4,3).mean(axis=(1,3))
+        bw=blurf(wd,radius/4)
+        bv=blurf(vd,radius/4)
+        current=bv/np.maximum(bw[...,None],1e-6)
+        if estimate is None:
+            estimate=current
+        else:
+            confidence=_smooth(bw/.25)[...,None]
+            estimate=estimate*(1-confidence)+current*confidence
+    channels=[]
+    for c in range(3):
+        ch=Image.fromarray(estimate[:,:,c].astype(np.float32),'F').resize((ww,hh),Image.Resampling.BICUBIC)
+        channels.append(np.asarray(ch))
+    correction[cl]=np.stack(channels,axis=-1)
+
+    # Preserve the original dark antialiased boundary by using mirrored edge colours.
+    edge_res=residual[:,::-1]
+    lower=np.median(residual[555:575],axis=0)
+    t=_smooth((yy-465)/45)[...,None]
+    edge_res=edge_res*(1-t)+lower[None,:,:]*t
+    blur=np.asarray(Image.fromarray(np.round(new_alpha*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5))).astype(np.float32)/255
+    edge_amount=1-_smooth((blur-.7)/.28)
+
+    rng=np.random.default_rng(1)
+    grain=rng.normal(0,.7,(h,w,1)).astype(np.float32)
+    fill=fitted+correction*(1-edge_amount[...,None])+edge_res*edge_amount[...,None]+grain*(1-edge_amount[...,None])
+
+    weight=_smooth((d+45)/43)*_smooth((xx-512)/55)*(1-_smooth((yy-515)/35))
+    visible=(alpha>0)|(new_alpha>0)
+    weight=weight*visible
+    out_rgb=rgb*(1-weight[...,None])+fill*weight[...,None]
+    out=np.dstack([np.clip(np.round(out_rgb),0,255),np.clip(np.round(new_alpha*255),0,255)]).astype(np.uint8)
+    return Image.fromarray(out,'RGBA')
 
 def adaptive(image):
     """The original tile fills the middle 72dp of the 108dp adaptive canvas."""
