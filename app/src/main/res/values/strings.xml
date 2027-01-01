@@ -35,4 +35,16 @@
     <string name="login_faq_reset_a">Tap Continue with email, then Forgot password. We send a 6-digit code to that email if it has an account. The code works for 15 minutes. Enter it and choose a new password of at least 6 characters, and you are signed in.</string>
     <string name="login_faq_watch_q">Can I use Nalipo without an account?</string>
     <string name="login_faq_watch_a">Yes. You can watch public videos without an account. Log in to post, follow, comment and send messages. Friends, Inbox and your profile need an account.</string>
+
+    <string name="signed_out_login">Log in or sign up</string>
+    <string name="signed_out_invite">Invite friends</string>
+    <string name="signed_out_profile_title">Your profile lives here</string>
+    <string name="signed_out_profile_body">Log in to post videos, follow creators and keep your likes in one place.</string>
+    <string name="signed_out_profile_placeholder">Profile photo</string>
+    <string name="signed_out_friends_title">Connect with friends to view their posts</string>
+    <string name="signed_out_friends_body">Friends are people you follow who follow you back.</string>
+    <string name="signed_out_friends_placeholder">Friends</string>
+    <string name="signed_out_inbox_title">Log in to see your messages and activity</string>
+    <string name="signed_out_inbox_body">Messages and notifications stay with your account.</string>
+    <string name="signed_out_inbox_placeholder">Inbox</string>
 </resources>
