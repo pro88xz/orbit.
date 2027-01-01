@@ -43,9 +43,9 @@ TY = 54 - (Y + H / 2) * SCALE
 R_TIP, R_VALLEY, R_DIAMOND = 427.0, 265.0, 137.9
 # 1.9 times the previous launcher stroke, so the lines still read at 48dp.
 STROKE_WIDTH = 1.740
-# Outer tip, including the miter. 63dp across sits inside the 66dp safe zone,
-# and a round mask still clears the points.
-SAFE_OUTER = 31.5
+# Outer tip, including the miter. 60dp across leaves a margin inside the tile,
+# and a round mask still clears the points. Stroke stays 1.740dp.
+SAFE_OUTER = 30.0
 
 
 def _miter_reach(radius, valley, stroke):
