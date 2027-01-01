@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nalipo</string>
+    <string name="mascot_m2">Nalipo mascot</string>
+    <string name="friends_empty_title">Nothing here yet</string>
+    <string name="friends_empty_body">Follow each other, and their videos land here.</string>
+    <string name="friends_empty_action">Find creators</string>
 </resources>

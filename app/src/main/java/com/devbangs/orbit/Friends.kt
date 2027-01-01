@@ -58,7 +58,7 @@ internal fun FriendsScreen(state: OrbitState) {
     Box(Modifier.fillMaxSize().background(FriendsInk)) {
         when {
             !state.friendsReady -> FeedLoadingState()
-            state.friends.isEmpty() -> FriendsEmpty(state)
+            state.friends.isEmpty() -> FriendsEmpty { state.tab = 0; state.feed = FEED_DISCOVER }
             else -> {
                 if (state.friendsPosts.isEmpty()) {
                     FriendsNoVideos(state)
@@ -101,33 +101,10 @@ private fun FriendsHeader(state: OrbitState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FriendsEmpty(state: OrbitState) {
-    val context = LocalContext.current
-    val suggestions = state.posts
-        .filter { it.videoUrl != null && it.handle !in state.following && !SafetyStore.hiddenFromFeed(context, it.handle) }
-        .distinctBy { it.handle }
-        .take(6)
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
+private fun FriendsEmpty(onFindCreators: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         OrbitTopBar("Friends", onBack = null)
-        Column(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.lg), horizontalAlignment = Alignment.CenterHorizontally) {
-            OrbitEmblem(Ph.UsersBold)
-            Text("Find your friends", color = OrbitBone, style = OrbitText.title, modifier = Modifier.padding(top = OrbitSpace.lg))
-            Text("Follow each other to become friends.", color = FriendsMuted, style = OrbitText.body, modifier = Modifier.padding(top = OrbitSpace.xxs, bottom = OrbitSpace.lg))
-            OrbitButton("Find people", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.tab = 0; state.feed = 2 }
-            Spacer(Modifier.height(OrbitSpace.xs))
-            OrbitButton("Search creators", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large) { state.searchOpen = true }
-        }
-        if (suggestions.isNotEmpty()) {
-            Text("Suggested from Discover", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            suggestions.forEach { post ->
-                PersonRow(post.handle, "From Discover", onOpen = { state.openProfile(post.handle, deviceHandle(context)) }) {
-                    OrbitButton("Follow", role = ButtonRole.Solid, size = ButtonSize.Small) {
-                        if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
-                        else if (post.handle !in state.following) state.following.add(post.handle)
-                    }
-                }
-            }
-        }
+        FriendsMascotEmpty(onFindCreators, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
