@@ -291,7 +291,7 @@ internal object Alerts {
             chat.addMessage(text, System.currentTimeMillis(), null as Person?)
             within(1_500) { SupabaseApi.markConversationRead(c, alert.conversation!!) }
         // No answer in time is not the same as not sent. It may still arrive, so don't ask for it twice.
-        } else chat.addMessage(if (answer == null) "Your signal is weak. Tap to check that \u201C$text\u201D was sent." else answer.refusal ?: "\u201C$text\u201D wasn't sent. Tap to try again.", System.currentTimeMillis(), Person.Builder().setName("DeenBites").build())
+        } else chat.addMessage(if (answer == null) "Your signal is weak. Tap to check that \u201C$text\u201D was sent." else answer.refusal ?: "\u201C$text\u201D wasn't sent. Tap to try again.", System.currentTimeMillis(), Person.Builder().setName("Nalipo").build())
         post(c, alert.tag, builder(c, alert).setStyle(chat).setCategory(NotificationCompat.CATEGORY_MESSAGE).addAction(replyAction(c, alert)).setSilent(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
     }
 

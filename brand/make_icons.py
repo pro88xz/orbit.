@@ -1,25 +1,21 @@
-"""Draws the DeenBites launcher icon and the Orbit wordmark.
+"""Builds the Nalipo launcher icon from the unchanged W1 artwork and draws the Orbit wordmark.
 
-    pip install cairosvg pillow
+    pip install pillow numpy
     python3 brand/make_icons.py
 
-The launcher, splash, legacy mipmaps and Play Store icon all come from the star
-geometry below. The in-app wordmark is still the Orbit letters. Change a shape
-here and run this script; never edit a generated file. OrbitIconTest checks they
-still match.
+The launcher, splash, legacy mipmaps and Play Store icon all come from
+brand/nalipo-w1.jpg, which is used as supplied: only cropped, scaled and masked.
+The in-app wordmark is still the Orbit letters. Change the source here and run
+this script; never edit a generated file. OrbitIconTest checks they still match.
 """
-import io
-import math
 from pathlib import Path
 
-import cairosvg
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
 
-# Deep green field chosen for the DeenBites icon, with the gold stroke kept.
-GREEN, GOLD = "#133924", "#DAAF51"
 VOID, BONE, SIGNAL = "#0B0B0C", "#F2EFE9", "#D9FF3D"
 
 # The wordmark, in the coordinates of the original mark. "it" is one shape because the letters join.
@@ -32,88 +28,10 @@ LETTERS = [
 DOT = "M69.901 40.63A4.154 4.154 0 1 1 69.901 48.938A4.154 4.154 0 1 1 69.901 40.63Z"
 X, Y, W, H = 24.542, 40.030, 58.971, 27.940  # the box around the wordmark
 
-# An adaptive icon is 108 wide and the phone shows the middle 72. The word keeps its original size:
-# 80% of the width that shows, 37% of the height, centred. Don't shrink it.
+# Kept from the original wordmark layout.
 SCALE = 1
 TX = 54 - (X + W / 2) * SCALE
 TY = 54 - (Y + H / 2) * SCALE
-
-# Star proportions fitted to the reference drawing. Radii are centre-line radii.
-# Tip, valley, and the diamond/square that sits on the diamond vertices.
-R_TIP, R_VALLEY, R_DIAMOND = 427.0, 265.0, 137.9
-# 1.9 times the previous launcher stroke, so the lines still read at 48dp.
-STROKE_WIDTH = 1.740
-# Outer tip, including the miter. 60dp across leaves a margin inside the tile,
-# and a round mask still clears the points. Stroke stays 1.740dp.
-SAFE_OUTER = 30.0
-
-
-def _miter_reach(radius, valley, stroke):
-    """How far a mitered tip extends past the centre-line vertex."""
-    tip = (0.0, -radius)
-    left = (-valley * math.sin(math.radians(22.5)), -valley * math.cos(math.radians(22.5)))
-    right = (valley * math.sin(math.radians(22.5)), -valley * math.cos(math.radians(22.5)))
-
-    def unit(p, q):
-        dx, dy = q[0] - p[0], q[1] - p[1]
-        length = math.hypot(dx, dy)
-        return dx / length, dy / length
-
-    ax, ay = unit(tip, left)
-    bx, by = unit(tip, right)
-    # Interior angle at the tip, then the miter length past the vertex.
-    dot = max(-1.0, min(1.0, ax * bx + ay * by))
-    half = math.acos(dot) / 2
-    return (stroke / 2) / math.sin(half)
-
-
-def star_scale():
-    """Scale the centre-line so the mitered tips land on SAFE_OUTER."""
-    lo, hi = 0.01, 0.2
-    for _ in range(40):
-        scale = (lo + hi) / 2
-        reach = _miter_reach(R_TIP * scale, R_VALLEY * scale, STROKE_WIDTH)
-        if R_TIP * scale + reach < SAFE_OUTER:
-            lo = scale
-        else:
-            hi = scale
-    return (lo + hi) / 2
-
-
-def star_paths():
-    """Centre-line paths of the eight-point star, diamond, square and facet lines."""
-    scale = star_scale()
-    r, rv, rd = R_TIP * scale, R_VALLEY * scale, R_DIAMOND * scale
-    cx = cy = 54.0
-
-    def pol(radius, angle):
-        a = math.radians(angle)
-        return (cx + radius * math.cos(a), cy + radius * math.sin(a))
-
-    tips = [pol(r, 270 + 45 * k) for k in range(8)]
-    valleys = [pol(rv, 270 + 22.5 + 45 * k) for k in range(8)]
-    diamond = [(cx, cy - rd), (cx + rd, cy), (cx, cy + rd), (cx - rd, cy)]
-    square = [(cx + rd, cy - rd), (cx + rd, cy + rd), (cx - rd, cy + rd), (cx - rd, cy - rd)]
-
-    def fmt(points, close=False):
-        body = "M" + "L".join(f"{x:.3f},{y:.3f}" for x, y in points)
-        return body + ("Z" if close else "")
-
-    star = []
-    for k in range(8):
-        star.extend((tips[k], valleys[k]))
-    paths = [fmt(star, True), fmt(diamond, True), fmt(square, True)]
-    for k in range(4):
-        paths.append(fmt([tips[2 * k], diamond[k]]))
-        paths.append(fmt([tips[2 * k + 1], square[k]]))
-    for k in range(8):
-        if k % 2 == 0:
-            paths.append(fmt([valleys[k], diamond[k // 2]]))
-            paths.append(fmt([valleys[k], square[k // 2]]))
-        else:
-            paths.append(fmt([valleys[k], square[k // 2]]))
-            paths.append(fmt([valleys[k], diamond[(k // 2 + 1) % 4]]))
-    return paths, STROKE_WIDTH
 
 
 def wordmark_vector(note, letter, icon):
@@ -143,75 +61,116 @@ def wordmark_vector(note, letter, icon):
 """
 
 
-def star_vector(note, colour):
-    paths, stroke = star_paths()
-    body = "\n".join(
-        f'    <path\n        android:fillColor="#00000000"\n        android:strokeColor="{colour}"\n'
-        f'        android:strokeWidth="{stroke:.3f}"\n        android:strokeLineJoin="miter"\n'
-        f'        android:strokeMiterLimit="8"\n        android:strokeLineCap="butt"\n'
-        f'        android:pathData="{d}" />'
-        for d in paths
-    )
-    return f"""<?xml version="1.0" encoding="utf-8"?>
-<!-- {note} Generated by brand/make_icons.py. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-{body}
-</vector>
-"""
+
+# Centre of the lime n in the supplied image, and the width of its original tile.
+CENTRE = (512.0, 504.0)
+TILE = 570.0
+# A master adaptive canvas of 108dp at 8 px per dp.
+MASTER = 864
+DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
-def star_svg(shape=""):
-    """The part of the icon a phone shows. `shape` clips it for old phones."""
-    paths, stroke = star_paths()
-    drawn = "".join(
-        f'<path d="{d}" fill="none" stroke="{GOLD}" stroke-width="{stroke:.3f}" '
-        f'stroke-linejoin="miter" stroke-miterlimit="8" stroke-linecap="butt"/>'
-        for d in paths
-    )
-    clip = f'<clipPath id="c">{shape}</clipPath>' if shape else ""
-    use = ' clip-path="url(#c)"' if shape else ""
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">{clip}<g{use}>'
-        f'<rect x="18" y="18" width="72" height="72" fill="{GREEN}"/>{drawn}</g></svg>\n'
-    )
+def artwork():
+    source = Image.open(ROOT / "brand/nalipo-w1.jpg").convert("RGB")
+    a = np.asarray(source).astype(np.float32)
+
+    # The inner tile, without the grey presentation background and its rounded corners.
+    tile = a[230:782, 238:786]
+    neutral = (tile.max(axis=2) - tile.min(axis=2)) < 10
+    background = tuple(int(v) for v in np.median(tile[neutral], axis=0))
+
+    # Silhouette of the supplied lime n, preserving the original pixels, fold and shading.
+    chroma = a[:, :, 1] - a[:, :, 2]
+    alpha = np.clip((chroma - 22.0) / (80.0 - 22.0), 0.0, 1.0)
+    alpha[a[:, :, 1] < 45] = 0.0
+    region = np.zeros(alpha.shape, dtype=bool)
+    region[316:693, 333:691] = True
+    alpha[~region] = 0.0
+    mask = Image.fromarray(np.round(alpha * 255).astype(np.uint8), "L")
+
+    # Unmix the dark background from antialiased edge pixels only.
+    bg = np.array(background, dtype=np.float32)
+    edge = (alpha > 0.0) & (alpha < 1.0)
+    rgb = a.copy()
+    rgb[edge] = np.clip(bg + (a[edge] - bg) / alpha[edge, None], 0, 255)
+    splash = Image.fromarray(np.dstack([np.round(rgb).astype(np.uint8), np.asarray(mask)]), "RGBA")
+
+    mono = Image.new("RGBA", source.size, (255, 255, 255, 0))
+    mono.putalpha(mask)
+    return splash, splash, mono, background
 
 
-def png(source, px, path):
-    """Drawn 8 times too big, then reduced, so small sizes get smooth edges."""
-    big = Image.open(io.BytesIO(cairosvg.svg2png(source.encode(), output_width=px * 8, output_height=px * 8))).convert("RGBA")
-    big.resize((px, px), Image.Resampling.BOX).save(path, optimize=True)
+def adaptive(image):
+    """The original tile fills the middle 72dp of the 108dp adaptive canvas."""
+    span = TILE * 108.0 / 72.0
+    scale = span / MASTER
+    # Transform with Pillow's affine mapping; premultiplied alpha avoids dark fringes.
+    left = CENTRE[0] - span / 2
+    top = CENTRE[1] - span / 2
+    return image.convert("RGBa").transform(
+        (MASTER, MASTER), Image.Transform.AFFINE, (scale, 0, left, 0, scale, top),
+        resample=Image.Resampling.BICUBIC,
+    ).convert("RGBA")
+
+
+def resize(image, px):
+    return image.convert("RGBa").resize((px, px), Image.Resampling.LANCZOS).convert("RGBA")
 
 
 def main():
-    draw = RES / "drawable"
-    (draw / "ic_launcher_foreground.xml").write_text(
-        star_vector("The app icon: the DeenBites star, kept inside the adaptive safe zone.", GOLD)
-    )
-    (draw / "ic_launcher_monochrome.xml").write_text(
-        star_vector("Themed-icon layer. The system tints this star.", "#FFFFFFFF")
-    )
-    (draw / "ic_splash_icon.xml").write_text(
-        star_vector("The launch screen mark. Same star and place as the app icon.", GOLD)
-    )
-    (draw / "ic_orbit_wordmark.xml").write_text(wordmark_vector("The Orbit wordmark for dark surfaces.", BONE, False))
-    (draw / "ic_orbit_wordmark_ink.xml").write_text(wordmark_vector("The Orbit wordmark for light surfaces.", VOID, False))
-    (RES / "values/ic_launcher_background.xml").write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#133924</color>\n</resources>\n'
-    )
+    foreground, splash, mono, background = artwork()
+    colour = "#{:02X}{:02X}{:02X}".format(*background)
+    fg, sp, mo = adaptive(foreground), adaptive(splash), adaptive(mono)
 
-    # Android 7 only. Newer phones draw the vector above.
-    for density, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
-        folder = RES / f"mipmap-{density}"
-        png(star_svg('<rect x="18" y="18" width="72" height="72" rx="16"/>'), px, folder / "ic_launcher.png")
-        png(star_svg('<circle cx="54" cy="54" r="36"/>'), px, folder / "ic_launcher_round.png")
+    for name in ("ic_launcher_foreground", "ic_launcher_monochrome", "ic_splash_icon"):
+        (RES / f"drawable/{name}.xml").unlink(missing_ok=True)
 
-    # Google Play rounds the corners itself, so this one is a full square.
-    (ROOT / "brand/orbit-icon.svg").write_text(star_svg())
-    png(star_svg(), 512, ROOT / "brand/play-store-icon-512.png")
+    for density, factor in DENSITIES.items():
+        folder = RES / f"drawable-{density}"
+        folder.mkdir(exist_ok=True)
+        for name, image in (
+            ("ic_launcher_foreground", fg),
+            ("ic_launcher_monochrome", mo),
+            ("ic_splash_icon", sp),
+        ):
+            resize(image, int(108 * factor)).save(folder / f"{name}.png", optimize=True)
+
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">BACKGROUND</color>
+</resources>
+"""
+    (RES / "values/ic_launcher_background.xml").write_text(xml.replace("BACKGROUND", colour))
+
+    full = Image.new("RGBA", (MASTER, MASTER), (*background, 255))
+    full.alpha_composite(fg)
+    inset = MASTER * 18 // 108
+    visible = full.crop((inset, inset, MASTER - inset, MASTER - inset))
+    resize(visible, 512).save(ROOT / "brand/play-store-icon-512.png", optimize=True)
+
+    # Android 7 only. Newer phones draw the adaptive icon.
+    size = visible.width
+    for name in ("ic_launcher", "ic_launcher_round"):
+        mask = Image.new("L", (size, size), 0)
+        draw = ImageDraw.Draw(mask)
+        if name == "ic_launcher_round":
+            draw.ellipse((0, 0, size - 1, size - 1), fill=255)
+        else:
+            draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=size * 16 / 72, fill=255)
+        legacy = visible.copy()
+        legacy.putalpha(mask)
+        for density, factor in DENSITIES.items():
+            resize(legacy, int(48 * factor)).save(RES / f"mipmap-{density}/{name}.png", optimize=True)
+
+    (ROOT / "brand/orbit-icon.svg").unlink(missing_ok=True)
+
+    # The in-app Orbit wordmarks are unchanged and do not need to be redrawn.
+    drawables = RES / "drawable"
+    for name, note, letter in (
+        ("ic_orbit_wordmark", "The Orbit wordmark for dark surfaces.", BONE),
+        ("ic_orbit_wordmark_ink", "The Orbit wordmark for light surfaces.", VOID),
+    ):
+        (drawables / f"{name}.xml").write_text(wordmark_vector(note, letter, False))
 
 
 if __name__ == "__main__":

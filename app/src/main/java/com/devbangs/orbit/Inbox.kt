@@ -362,7 +362,7 @@ internal fun NoticeRow(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(if (n.fromOrbit) "DeenBites" else group.who, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (n.fromOrbit) "Nalipo" else group.who, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val time = InboxLogic.noticeTime(n.createdAt, now)
             // News about your account is read in full, never cut short.
             if (n.fromOrbit) Text(InboxLogic.phrase(n) + " · " + time, color = c.muted, style = OrbitText.body)

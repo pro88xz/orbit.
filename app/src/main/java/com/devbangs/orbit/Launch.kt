@@ -22,7 +22,7 @@ internal fun LaunchScreen() {
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         Image(
             painter = painterResource(R.drawable.ic_splash_icon),
-            contentDescription = "DeenBites",
+            contentDescription = "Nalipo",
             modifier = Modifier.align(Alignment.Center).size(288.dp)
         )
     }
