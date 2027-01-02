@@ -68,13 +68,13 @@ internal fun CameraShutterRow(
     }
     LaunchedEffect(named) { if (named != null) { delay(1400); named = null } }
     val ring: @Composable () -> Unit = {
-        ShutterRing(isPhoto = isPhoto, recording = recording, paused = started && !recording, progress = progress, look = worn) { pressed(onShutter) }
+        ShutterRing(isPhoto = isPhoto, recording = recording, paused = started && !recording && !isPhoto, progress = progress, look = worn) { pressed(onShutter) }
     }
     if (busy) ring() else Box(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.md), contentAlignment = Alignment.Center) {
         CameraLookRow(pick, worn, onSelect = { onLook(it); named = it }, shows = offers, shutter = ring)
         Box(Modifier.align(Alignment.CenterStart)) {
             if (started) SessionSideButton(OrbitVoid.copy(alpha = OrbitAlpha.control), OrbitBone.copy(alpha = OrbitAlpha.edge), { pressed(onUndo) }) {
-                Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                Icon(Ph.BackspaceBold, if (isPhoto) "Leave out the last photo" else "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
             } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 gallery()
                 Spacer(Modifier.height(OrbitSpace.xxs))
@@ -82,7 +82,7 @@ internal fun CameraShutterRow(
             }
         }
         if (started) Box(Modifier.align(Alignment.CenterEnd)) {
-            SessionSideButton(OrbitBone, Color.Transparent, { pressed(onDone) }) { Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp)) }
+            SessionSideButton(OrbitBone, Color.Transparent, { pressed(onDone) }) { Icon(Ph.CheckBold, if (isPhoto) "Use these photos" else "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp)) }
         }
     }
 }

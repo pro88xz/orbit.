@@ -252,6 +252,12 @@ internal data class VideoFacts(val width: Int, val height: Int, val durationMs: 
 internal data class MakePlan(val width: Int, val height: Int, val bitrate: Int)
 
 internal object MakeRules {
+    /** Photos barely change from one frame to the next, so they need little. Ten of them for ten seconds each still fit in what Orbit takes. */
+    fun photoPlan(totalMs: Long, most: Int): MakePlan {
+        val rate = minOf(if (most >= 1080) 8_000_000L else 4_000_000L, 300_000_000_000L / totalMs.coerceAtLeast(1000)).toInt()
+        return if (most >= 1080) MakePlan(1080, 1920, rate) else MakePlan(720, 1280, rate)
+    }
+
     /** Orbit takes 50 MB. This leaves room for sound and for encoders that run over what they were asked. */
     const val TARGET_BYTES = 43L * 1024 * 1024
     const val LONGEST_MS = 600_000L

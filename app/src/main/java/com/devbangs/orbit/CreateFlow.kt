@@ -106,6 +106,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -149,17 +150,19 @@ internal fun CreateFlow(state: OrbitState) {
         }
     }
     val videoContext = LocalContext.current
-    LaunchedEffect(picked) { if (picked != null && state.words == null && state.layout == null) rememberLastVideo(videoContext, picked) }
+    LaunchedEffect(picked) { if (picked != null && state.words == null && state.layout == null && state.photos == null) rememberLastVideo(videoContext, picked) }
     Box(Modifier.fillMaxSize().background(if (state.onPostPage) OrbitTheme.colors.bg else OrbitVoid)) {
         when {
             state.writingPost -> TextPostScreen(state)
             state.layoutOpen -> LayoutScreen(state)
+            state.arranging -> PhotosScreen(state)
             picked != null && state.editing -> EditorScreen(
-                picked, state.edit, still = state.words != null, onChange = { state.edit = it }, onNext = { state.editing = false },
+                picked, state.edit, still = state.words != null, first = state.firstTool, onPhotos = if (state.photos != null) ({ state.arranging = true }) else null, onChange = { state.edit = it }, onNext = { state.editing = false },
                 onClose = {
                     // A draft goes back to how it was saved, and a text post to its words alone. A new video goes back to the camera.
                     val draft = state.openDraft
                     if (draft == null && state.layout != null) { state.edit = VideoEdit(); state.layoutOpen = true }
+                    else if (draft == null && state.photos != null) { state.edit = VideoEdit(); state.arranging = true }
                     else if (draft == null && state.words == null) state.dropPicked() else { state.edit = draft?.edit ?: VideoEdit(); state.editing = false }
                 }
             )
@@ -252,7 +255,7 @@ private fun CameraScreen(state: OrbitState) {
             )
             PermissionState(
                 title = "Camera and microphone are off",
-                body = "Orbit needs the camera to record and the microphone for sound. You can still import a video you already made.",
+                body = "Orbit needs the camera to record and the microphone for sound. You can still choose photos or a video from your phone.",
                 action = "Try camera again",
                 onAction = { ask() },
                 secondary = "Open system settings",
@@ -265,13 +268,11 @@ private fun CameraScreen(state: OrbitState) {
                 ink = OrbitBone,
                 mute = CfMuted
             )
-            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                if (uri != null) state.startEditing(uri)
-            }
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoPost.MOST)) { state.fromPhone(context, it) }
             Text(
-                "Import a video", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
+                "Choose from your phone", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable {
-                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }.padding(12.dp)
             )
         }
@@ -286,8 +287,9 @@ private fun CameraCapture(state: OrbitState) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.startEditing(uri)
+        if (uri != null) state.fromPhone(context, listOf(uri))
     }
+    val pickPhotos = rememberPhotoPicker(PhotoPost.MOST - state.taken.size) { state.fromPhone(context, it) }
     var modeIndex by remember { mutableIntStateOf(1) }
     // To a song, the part is the length, at the quality of the shortest mode it fits in.
     val song = state.songToRecord
@@ -315,6 +317,8 @@ private fun CameraCapture(state: OrbitState) {
     }
     val clipsMs = clips.sumOf { it.durationMs }
     val sessionMs = clipsMs + if (recording) elapsedMs else 0L
+    // Photos taken one after another wait like clips do: leave out the last, or go on.
+    val shots = isPhoto && state.taken.isNotEmpty()
     val inSession = recording || clips.isNotEmpty() || finishing || liningUp
     var camera by remember { mutableStateOf<Camera?>(null) }
     // Tools: timer, grid, zoom, brightness, tap-to-focus.
@@ -446,6 +450,7 @@ private fun CameraCapture(state: OrbitState) {
 
     fun takePhoto() {
         if (photoStep != null) return
+        if (state.taken.size >= PhotoPost.MOST) { Notice.show("${PhotoPost.MOST} photos is the most"); return }
         // Dim: one shot if the phone's night mode is doing the work, or several for Orbit to put together.
         if (light.dim && !flashOn && CameraQuality.canMerge(context)) {
             val night = useNight
@@ -455,16 +460,15 @@ private fun CameraCapture(state: OrbitState) {
                 val saved = try {
                     val shots = CameraQuality.takeShots(app, camera, imageCapture, night)
                     photoStep = "Finishing your photo"
-                    CameraQuality.finish(app, shots, stamp(), night) != null
+                    CameraQuality.finish(app, shots, stamp(), night)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    false
+                    null
                 } finally {
                     photoStep = null
                 }
-                if (saved) photoTick++
-                Notice.show(if (saved) "Photo saved to your gallery (Pictures/Orbit)" else "Couldn't take the photo")
+                if (saved == null) Notice.show("Couldn't take the photo") else { photoTick++; keepPhoto(state, app, saved) }
             }
             return
         }
@@ -476,7 +480,7 @@ private fun CameraCapture(state: OrbitState) {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 photoStep = null
                 photoTick++
-                Notice.show("Photo saved to your gallery (Pictures/Orbit)")
+                output.savedUri?.let { from -> PhotoWork.launch { keepPhoto(state, context.applicationContext, from) } } ?: Notice.show("Photo saved to your gallery (Pictures/Orbit)")
             }
             override fun onError(exception: ImageCaptureException) {
                 photoStep = null
@@ -742,7 +746,8 @@ private fun CameraCapture(state: OrbitState) {
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (inSession) {
+            if (shots) TakenCount(state.taken.size, Modifier.weight(1f)) { closeCreate(state) }
+            else if (inSession) {
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitSignal))
@@ -831,12 +836,13 @@ private fun CameraCapture(state: OrbitState) {
                 }
             }
             CameraShutterRow(
-                looks.pick, look, offers = !isPhoto && looksWork, isPhoto = isPhoto, recording = recording, started = inSession, progress = fraction,
-                busy = finishing || joining != null, onLook = { look = it }, onShutter = { onShutter() }, onUndo = { discardLastClip() }, onDone = { completeRecording() }
+                looks.pick, look, offers = !isPhoto && looksWork, isPhoto = isPhoto, recording = recording, started = inSession || shots, progress = fraction,
+                busy = finishing || joining != null, onLook = { look = it }, onShutter = { onShutter() },
+                onUndo = { if (shots) state.taken = state.taken.dropLast(1) else discardLastClip() }, onDone = { if (shots) state.arrange(state.taken) else completeRecording() }
             ) {
-                GalleryThumb(photoTick) { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+                GalleryThumb(photoTick) { if (isPhoto) pickPhotos() else pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             }
-            if (!inSession) {
+            if (!inSession && !shots) {
                 Spacer(Modifier.height(12.dp))
                 CameraTabs(state, Modifier.fillMaxWidth())
             }
@@ -847,6 +853,22 @@ private fun CameraCapture(state: OrbitState) {
             if (timerSeconds == 0) timerSeconds = 3
         }, onClose = { choosingSong = false })
     }
+}
+
+/** A photo that was just taken joins the ones before it. It is in the gallery already, so leaving loses nothing. */
+private suspend fun keepPhoto(state: OrbitState, app: Context, from: Uri) {
+    val photo = PhotoFiles.take(app, from)
+    if (photo == null) Notice.show("Photo saved to your gallery (Pictures/Orbit)")
+    else if (state.createOpen && state.pickedVideo == null && !state.arranging) state.taken = (state.taken + photo).take(PhotoPost.MOST)
+}
+
+@Composable
+private fun TakenCount(n: Int, modifier: Modifier, onClose: () -> Unit) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    BareIcon(Ph.XBold, "Close", onClick = onClose)
+    Text(
+        if (n == 1) "1 photo" else "$n photos", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        style = OverPicture.copy(fontFeatureSettings = "tnum"), modifier = Modifier.weight(1f)
+    )
 }
 
 /** The stops a tap goes through: the widest this lens has, then 1x, 2x and 5x where it can. */

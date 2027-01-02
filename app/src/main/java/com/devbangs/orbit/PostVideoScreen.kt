@@ -95,7 +95,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val info by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
     // Orbit made a text post itself, so there is nobody else's mark to look for and nothing to be blurry.
     val fromWords = state.words != null
-    val soundless = fromWords && edit.track == null
+    val soundless = (fromWords || state.fromPhotos) && edit.track == null
     val scan by produceState<WatermarkCheck.Result?>(null, uri) {
         value = if (fromWords) WatermarkCheck.Result.Clear else try {
             WatermarkCheck.scan(context, uri)
@@ -106,7 +106,8 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         }
     }
     val quality by produceState<String?>(null, uri) {
-        value = if (fromWords) "" else try {
+        // Photos were measured when they were chosen.
+        value = if (fromWords || state.fromPhotos) "" else try {
             QualityCheck.problem(context, uri)
         } catch (e: CancellationException) {
             throw e
@@ -131,7 +132,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         if (saving) return
         saving = true
         scope.launch {
-            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade)
+            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade, state.photos)
             saving = false
             if (saved == null) {
                 Notice.show("Couldn't save this draft. Your phone may be out of space.")
@@ -255,7 +256,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     modifier = Modifier.align(Alignment.CenterStart).size(28.dp).noRippleClickable { state.backFromPost() }
                 )
                 Text(
-                    if (fromWords) "New text post" else "New video", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold,
+                    if (fromWords) "New text post" else if (state.fromPhotos) "New photo post" else "New video", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -317,11 +318,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            if (fromWords) PostAction(Ph.TextTBold, "Words", !uploading && !waiting) { state.writingPost = true }
-                            PostAction(Ph.PencilSimpleLineBold, "Edit", !uploading && !waiting) { state.editing = true }
-                            if (!fromWords) PostAction(Ph.ArrowClockwiseBold, "Change", !uploading && !waiting) {
-                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            }
+                            PostActions(state, enabled = !uploading && !waiting) { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
                         }
                     }
                 }
@@ -342,7 +339,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                         decorationBox = { field ->
                             Box {
                                 if (caption.isEmpty()) {
-                                    Text(if (fromWords) "Add a caption if you like" else "Say something about your video...", color = c.muted, fontSize = OrbitType.body)
+                                    Text(if (fromWords) "Add a caption if you like" else if (state.fromPhotos) "Say something about your photos..." else "Say something about your video...", color = c.muted, fontSize = OrbitType.body)
                                 }
                                 field()
                             }
@@ -366,7 +363,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 SettingsPostRow(Ph.GlobeBold, visTitle, visSub) { sheet = PostSheet.Visibility }
                 Hairline()
                 AboutRows(state, enabled = !uploading) { sheet = PostSheet.Topic }
-                if (!fromWords) {
+                if (!fromWords && !state.fromPhotos) {
                     val lines = edit.captions.size
                     SettingsPostRow(Ph.SubtitlesBold, "Captions", when (lines) { 0 -> "For people watching without sound"; 1 -> "1 line"; else -> "$lines lines" }) { if (!uploading && !waiting) state.captionsOpen = true }
                     Hairline()
@@ -467,6 +464,15 @@ private fun TopicSheet(state: OrbitState, onClose: () -> Unit) {
         if (it != shown) state.postTopic = it
         onClose()
     }
+}
+
+/** What can still be changed. Kept out of the screen above, which is as big as Android lets one function be. */
+@Composable
+private fun PostActions(state: OrbitState, enabled: Boolean, onChange: () -> Unit) {
+    if (state.words != null) PostAction(Ph.TextTBold, "Words", enabled) { state.writingPost = true }
+    if (state.photos != null) PostAction(Ph.ImagesBold, "Photos", enabled) { state.arranging = true }
+    PostAction(Ph.PencilSimpleLineBold, "Edit", enabled) { state.firstTool = null; state.editing = true }
+    if (state.words == null && state.photos == null) PostAction(Ph.ArrowClockwiseBold, "Change", enabled, onChange)
 }
 
 @Composable
