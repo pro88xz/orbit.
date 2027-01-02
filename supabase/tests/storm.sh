@@ -12,11 +12,12 @@ create or replace function public.assert_pace(p_user uuid, p_kind text) returns 
 insert into auth.users (email, raw_user_meta_data) select 'u' || n, jsonb_build_object('username', 'user' || n) from generate_series(1, 40) n;
 insert into public.live_streams (host_id, host_handle, room_name, asks_open) select id, 'x', 'storm', true from auth.users where email = 'u1';
 insert into public.live_words (host_id, word, fold) select id, 'rotten', 'rotten' from auth.users where email = 'u1';
+insert into public.follows (follower_id, follower_handle, followed_id, followed_handle) select a.id, a.email, b.id, b.email from auth.users a, auth.users b where a.id <> b.id and a.email <> 'u1' and b.email <> 'u1' and length(a.email) = length(b.email);
 create table tally (k int, ok boolean, why text);
 -- close is the half of the time in which everyone only does what meets at the same few rows. Spread over everything, a
 -- wrong order there showed once in 20,000 actions.
 create function public.storm(p int, close boolean default false) returns void language plpgsql security definer as $$
-declare s public.live_streams; me uuid := (select id from auth.users where email = 'u' || p); k int := case when close then (array[10, 11, 14, 15, 20, 20, 21, 22])[1 + floor(random() * 8)] else floor(random() * 24) end; q uuid;
+declare s public.live_streams; me uuid := (select id from auth.users where email = 'u' || p); k int := case when close then (array[10, 11, 14, 15, 20, 20, 21, 22, 24, 25, 26])[1 + floor(random() * 11)] else floor(random() * 27) end; q uuid;
 begin
   select * into s from public.live_streams limit 1; perform set_config('request.jwt.claim.sub', case when k in (4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 22) then s.host_id::text else me::text end, true);
   select id into q from public.live_asks where state = (array['waiting', 'waiting', 'held', 'on'])[1 + floor(random() * 4)] order by random() limit 1;
@@ -40,6 +41,8 @@ begin
   elsif k = 19 then update public.live_guests set status = 'left' where stream_id = s.id and user_id = me;
   elsif k in (20, 21) then perform public.live_nudge(s.id, (array['again', 'slower', 'closer', 'loving'])[1 + floor(random() * 4)], random() < 0.8);
   elsif k = 22 then perform public.live_heard(s.id, (array['again', 'slower'])[1 + floor(random() * 2)]);
+  elsif k = 24 then perform public.live_watch_together(s.id, random() < 0.8);
+  elsif k in (25, 26) then perform public.live_friend_say(s.id, gen_random_uuid(), 'hi');
   else perform public.live_sync(s.id); end if;
   -- Looked at after every change, because it only has to be wrong for a moment.
   if (select count(*) from public.live_guests where stream_id = s.id and status in ('approved', 'invited')) > 4 then insert into tally values (k, false, '00000 more than four on stage'); end if;

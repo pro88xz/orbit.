@@ -1517,6 +1517,43 @@ select public.live_date_set('A no-show', 'Talk', 'public', now() + interval '20 
 select t.ok(not exists (select 1 from public.live_dates) and t.told() = 'nobody', 'an hour after a no-show it is gone, and nobody was told anything');
 delete from auth.users where email in ('pia', 'w1', 'w2', 'w3', 'w4');
 
+\echo '— live, watching with friends'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['hugo', 'pal1', 'pal2', 'pal3', 'oddly']) u;
+-- pal1 is friends with pal2 and pal3, who aren't friends with each other. odd only follows pal1.
+insert into public.follows (follower_id, follower_handle, followed_id, followed_handle) select t.id(a), a, t.id(b), b from (values ('pal1', 'pal2'), ('pal2', 'pal1'), ('pal1', 'pal3'), ('pal3', 'pal1'), ('oddly', 'pal1')) x(a, b);
+create function t.fr() returns jsonb language sql as $$ select coalesce(public.live_sync((select id from public.live_streams where room_name = 'r-hugo'))->'friends', 'null') $$;
+create function t.pals() returns text language sql as $$ select coalesce(string_agg(x->>'handle', ',' order by x->>'handle'), '') from jsonb_array_elements(t.fr()->'here') x $$;
+create function t.said_to_pals() returns text language sql as $$ select coalesce(string_agg((x->>'handle') || ':' || (x->>'body'), ' | '), '') from jsonb_array_elements(t.fr()->'notes') x $$;
+grant execute on all functions in schema t to public;
+select t.be('hugo'); insert into public.live_streams (host_id, room_name) values (t.id('hugo'), 'r-hugo') returning id as fl \gset
+select t.be('pal1'); select t.ok(t.fr() = 'null', 'nobody is watching with friends before they open it'); select public.live_watch_together(:'fl'); select t.ok(t.pals() = '' and t.said_to_pals() = '', 'and nobody is shown just because they are in the live');
+select t.says(format('select public.live_friend_say(%L, gen_random_uuid(), ''Hi'')', :'fl'), 'None of your friends are here%', 'writing to nobody');
+select t.be('pal2'); select public.live_watch_together(:'fl'); select t.ok(t.pals() = 'pal1', 'pal2 sees pal1'); select t.be('pal3'); select public.live_watch_together(:'fl'); select t.ok(t.pals() = 'pal1', 'pal3 sees pal1 and not pal2');
+select t.be('oddly'); select public.live_watch_together(:'fl'); select t.ok(t.pals() = '', 'following somebody isn''t being friends'); select t.be('pal1'); select t.ok(t.pals() = 'pal2,pal3', 'pal1 sees both friends');
+select t.refused('select * from public.live_together', 'reading who watches with whom'); select t.refused('select * from public.live_friend_notes', 'reading what friends write');
+select seq as s0, rev as r0 from t.clock(:'fl') \gset
+select public.live_friend_say(:'fl', '11111111-aaaa-4111-8111-111111111111', ' Shall we try this tonight? '); select public.live_friend_say(:'fl', '11111111-aaaa-4111-8111-111111111111', 'Shall we try this tonight?');
+select t.ok(t.said_to_pals() = 'pal1:Shall we try this tonight?', 'sending twice is once'); select t.be('server');
+select t.ok((t.clock(:'fl')).seq = :s0 and (t.clock(:'fl')).rev = :r0, 'the room hears nothing'); select t.ok(array[t.id('pal2'), t.id('pal3')] <@ (t.clock(:'fl')).pull and not t.id('oddly') = any((t.clock(:'fl')).pull) and not t.id('hugo') = any((t.clock(:'fl')).pull), 'only friends'' phones are told to look');
+select t.be('pal2'); select t.ok(t.said_to_pals() like 'pal1:%', 'a friend reads it'); select public.live_friend_say(:'fl', '22222222-aaaa-4222-8222-222222222222', 'Yes, at mine');
+select t.be('pal1'); select t.ok(t.said_to_pals() like '% | pal2:Yes, at mine', 'and answers'); select t.be('pal3'); select t.ok(t.said_to_pals() = 'pal1:Shall we try this tonight?', 'pal3 doesn''t see what pal2 wrote, because they aren''t friends'); select t.be('oddly'); select t.ok(t.said_to_pals() = '', 'nor does somebody who only follows');
+select t.be('hugo'); select t.ok(t.fr() = 'null' and public.live_sync(:'fl')::text not like '%tonight%', 'the host can''t read any of it'); select t.says(format('select public.live_watch_together(%L)', :'fl'), 'This is for people watching', 'a host joining');
+select t.be('pal3'); select t.says(format('select public.live_friend_say(%L, ''22222222-aaaa-4222-8222-222222222222'', ''x'')', :'fl'), 'Couldn''t send that', 'writing under somebody else''s message');
+select t.says($$select public.submit_report('message', '22222222-aaaa-4222-8222-222222222222', 'scam')$$, 'That can no longer be reported', 'reporting what one can''t read');
+select public.submit_report('message', '11111111-aaaa-4111-8111-111111111111', 'scam'); select t.be('server'); select t.ok(exists (select 1 from public.reports where target_id = '11111111-aaaa-4111-8111-111111111111' and subject_id = t.id('pal1') and snapshot like 'Shall we%'), 'a friend can report it, and the report keeps a copy');
+select t.be('pal2'); select public.live_watch_together(:'fl', false); select t.ok(t.fr() = 'null', 'closing it ends it'); select t.be('pal1'); select t.ok(t.pals() = 'pal3', 'and friends no longer see them here');
+select t.be('pal2'); select public.live_watch_together(:'fl'); select t.ok(t.said_to_pals() = '', 'coming back shows nothing from before');
+select t.be('server'); update public.live_together set seen_at = now() - interval '2 minutes' where user_id = t.id('pal2'); select t.be('pal1'); select t.ok(t.pals() = 'pal3', 'somebody whose phone went quiet isn''t shown');
+select t.be('pal2'); select t.ok(t.pals() = 'pal1', 'asking again is being here'); select t.be('pal1'); select t.ok(t.pals() = 'pal2,pal3', 'and shows them again');
+select t.be('server'); insert into public.blocks (blocker_id, blocked_id) values (t.id('pal3'), t.id('pal1')); select t.be('pal3'); select t.ok(t.pals() = '' and t.said_to_pals() = '', 'a block takes away the person and their words'); select t.be('pal1'); select t.ok(t.pals() = 'pal2', 'for both');
+select t.be('hugo'); select public.live_remove(:'fl', t.id('pal2')); select t.be('server'); select t.ok(not exists (select 1 from public.live_together where user_id = t.id('pal2')) and not exists (select 1 from public.live_friend_notes where user_id = t.id('pal2')), 'being removed from the live takes them out of this too');
+select t.be('pal2'); select t.says(format('select public.live_watch_together(%L)', :'fl'), 'You cannot join this live', 'and they can''t open it again');
+select t.be('hugo'); update public.live_streams set status = 'ended' where id = :'fl'; select t.be('server'); select t.ok(not exists (select 1 from public.live_together) and not exists (select 1 from public.live_friend_notes), 'when the live ends, nothing is kept');
+insert into public.live_friend_notes (id, stream_id, user_id, body) values (gen_random_uuid(), :'fl', t.id('pal1'), 'late'); select public.live_sweep(); select t.ok(not exists (select 1 from public.live_friend_notes), 'not even what was written at that very moment');
+select t.be('pal1'); select t.says(format('select public.live_watch_together(%L)', :'fl'), 'This live has ended', 'opening it afterwards');
+select t.be('server'); delete from public.live_streams where id = :'fl'; delete from auth.users where email in ('hugo', 'pal1', 'pal2', 'pal3', 'oddly');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');
