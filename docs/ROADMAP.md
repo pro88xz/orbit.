@@ -73,7 +73,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Add sound: a sound from the phone, with separate volume for it and the video, and a choice of where it starts. Orbit asks people to use only sound they made or may use, and cannot check it yet. Phone
 - [x] The songs on the phone inside Orbit: search them, listen, and choose the part while the video plays along. Orbit asks for the music on the phone only after Add a sound, and the list never leaves it. Phone
 - [x] Record to a song: it plays while the camera films, a part can be any length up to three minutes, and takes carry on where the last one stopped. The microphone hears the song, so the clean one is put exactly there. Phone
-- [ ] Sync video: match the moments in a video to the beat of the chosen part
+- [x] Sync video: Orbit watches a video for cuts and sudden moves, listens for the beat of the chosen part, and bends the video's time a little so that they meet. Natural or Tight, and always back to the original. All of it on the phone. Phone
 - [x] Text posts: words on Void or on a Bone card, posted as a short video. Drafts keep the words so they can be changed. Phone
 - [x] Captions typed by the maker, before or after posting, that viewers can switch off. Phone
 

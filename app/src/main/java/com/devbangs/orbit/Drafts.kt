@@ -135,7 +135,7 @@ internal object Drafts {
     }
 
     /** Names of the added sounds that any draft on this phone still needs, whoever it belongs to. */
-    fun everySound(c: Context): Set<String> = decode(prefs(c).getString(KEY, null)).mapNotNull { it.edit.track?.file }.toSet()
+    fun everySound(c: Context): Set<String> = decode(prefs(c).getString(KEY, null)).flatMap { listOfNotNull(it.edit.track?.file, it.edit.sync?.song?.file) }.toSet()
 
     fun deleteAll(c: Context) {
         prefs(c).edit().remove(KEY).remove(OLD_KEY).apply()

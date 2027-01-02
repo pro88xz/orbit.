@@ -192,11 +192,27 @@ class ScreenSizesTest {
         settle()
     }
 
+    @Test fun syncing() {
+        val moments = listOf(0.9 to true, 2.1 to false, 3.3 to true, 4.2 to true, 5.9 to false, 7.4 to true, 8.8 to true, 10.1 to false, 11.6 to true, 13.0 to true, 14.4 to false, 16.2 to true).map { (t, cut) -> Moment(t, cut, 0.8) }
+        val beats = SongBeat.Beats(104.0, DoubleArray(40) { 0.31 + it * 60 / 104.0 }); val ticks = beats.times.map { Math.round(it * 1000) }
+        val natural = SyncMatch.bend(moments, beats, 0.5, 18.0, 0.10); val tight = SyncMatch.bend(moments, beats, 0.5, 18.0, 0.25); val frames = List(8) { Sample.still(it) }
+        draw("sync-tell") { SyncTell({}, {}) }
+        draw("sync-watch", only = listOf("phone")) { SyncWork(SyncNews(0, 0.46f, 18_000), frames) {} }
+        draw("sync-listen", only = listOf("phone")) { SyncWork(SyncNews(1, 1f, 18_000, moments), frames) {} }
+        draw("sync-match") { SyncWork(SyncNews(2, 1f, 18_000, moments, 104.0, ticks, tight), frames) {} }
+        val cut = AddedSound("c.wav", "Palm Wine Sunday", 25_000, fromMs = 500); val track = AddedSound("a.mp3", "Palm Wine Sunday", 214_000, 0.5f, 40_000); val facts = VideoFacts(1080, 1920, 18_000, 9_000_000)
+        fun synced(mode: SyncMode) = VideoEdit(track = track, sync = Synced(mode, cut, natural, tight, 104.0, moments.map { Math.round(it.t * 1000) }, moments.map { it.cut }, ticks, "a.mp3", 40_000, 0, 0))
+        for ((name, edit) in listOf("sync-tight" to synced(SyncMode.Tight), "sync-original" to synced(SyncMode.Original), "sync-before" to VideoEdit(track = track))) draw(name) {
+            EditorPage(edit, facts, frames, EditTool.Sound, 6_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        }
+        settle()
+    }
+
     @Test fun aSongInTheEditor() {
         val cut = AddedSound("c.wav", "Palm Wine Sunday", 62_500); val facts = VideoFacts(1080, 1920, 61_000, 9_000_000)
         val tied = songEdit(cut, 700, 60_000, 61_000, 43); val loose = VideoEdit(track = AddedSound("a.mp3", "Palm Wine Sunday", 214_000, 0.5f, 40_000))
         for ((name, edit) in listOf("editor-tied" to tied, "editor-loose" to loose)) draw(name, only = listOf("small", "phone")) {
-            EditorPage(edit, facts, emptyList(), EditTool.Sound, 9_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            EditorPage(edit, facts, emptyList(), EditTool.Sound, 9_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
         settle()
     }
