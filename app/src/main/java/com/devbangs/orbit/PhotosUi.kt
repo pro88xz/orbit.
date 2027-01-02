@@ -88,11 +88,16 @@ private val Corner = RoundedCornerShape(OrbitRadius.input)
 /** What somebody chose with Android's own picker, which shows Orbit nothing but that. */
 internal fun OrbitState.fromPhone(context: Context, uris: List<Uri>) {
     val app = context.applicationContext
-    when (val chosen = Chosen.of(uris.map { it to WatermarkCheck.isPhoto(app, it) })) {
-        null -> Unit
-        is Chosen.No -> Notice.show(chosen.why)
-        is Chosen.Video -> startEditing(chosen.uri)
-        is Chosen.Photos -> bringPhotos(app, chosen.uris) { arrange(taken + it) }
+    scope?.launch {
+        // Asking what a file is can mean opening it.
+        val chosen = withContext(Dispatchers.IO) { Chosen.of(uris.map { it to WatermarkCheck.isPhoto(app, it) }) }
+        if (!createOpen) return@launch
+        when (chosen) {
+            null -> Unit
+            is Chosen.No -> Notice.show(chosen.why)
+            is Chosen.Video -> startEditing(chosen.uri)
+            is Chosen.Photos -> bringPhotos(app, chosen.uris) { arrange(taken + it) }
+        }
     }
 }
 
