@@ -152,6 +152,19 @@ internal object LiveRepository {
         Session.authedCall(context, "POST", "rest/v1/rpc/$name", "application/json", body.toString().toByteArray())
     }.getOrDefault(0 to "")
 
+    /** Lives by title or host, past the first ones the list shows. Null without a connection. */
+    suspend fun search(context: Context, words: String): List<LiveStream>? = withContext(Dispatchers.IO) {
+        val like = q("*${LiveLogic.searchWords(words)}*")
+        val (code, text) = rest("GET", "live_streams?status=eq.live&or=(title.ilike.$like,host_handle.ilike.$like)&select=*&order=viewer_count.desc&limit=30", token = token(context))
+        if (code !in 200..299) null else parseRows(text, LiveLogic::parseStream).filter { it.live }
+    }
+
+    /** What this host has on now, as far as this person may watch it. Null without a connection. */
+    suspend fun fetchByHost(context: Context, host: String): List<LiveStream>? = withContext(Dispatchers.IO) {
+        val (code, text) = rest("GET", "live_streams?host_handle=eq.${q(host.lowercase())}&status=eq.live&select=*&order=started_at.desc&limit=1", token = token(context))
+        if (code !in 200..299) null else parseRows(text, LiveLogic::parseStream).filter { it.live }
+    }
+
     /** For what can also be seen without an account. */
     internal suspend fun anyone(context: Context, name: String, body: JSONObject): Pair<Int, String> = withContext(Dispatchers.IO) { rest("POST", "rpc/$name", body.toString(), token(context)) }
 

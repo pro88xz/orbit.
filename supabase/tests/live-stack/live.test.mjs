@@ -71,6 +71,8 @@ try {
     await ama.rpc("live_date_set", { p_title: "Rice, part 2", p_topic: "Food", p_visibility: "public", p_at: new Date(Date.now() + 864e5).toISOString() });
     const plan = (await cal.rpc("live_dates_near", {})).data.find((d) => d.title === "Rice, part 2"); await cal.rpc("live_remind", { p_date: plan.id, p_on: true });
     seen.soon = (await cal.rpc("live_dates_near", {})).data; seen.plan = (await ama.rpc("live_dates_near", {})).data; await ama.rpc("live_date_drop", {});
+    await q("insert into public.follows (follower_id, follower_handle, followed_id, followed_handle) values ($1, 'cal', $2, 'fay'), ($2, 'fay', $1, 'cal') on conflict do nothing", [cal.id, fay.id]);
+    for (const p of [cal, fay]) await p.rpc("live_watch_together", { p_stream: live }); await fay.rpc("live_friend_say", { p_stream: live, p_id: crypto.randomUUID(), p_body: "You came!" }); seen.friends = await fresh(cal); seen.without = await fresh(dee);
     fs.writeFileSync(process.env.FIXTURE, JSON.stringify(seen, null, 1) + "\n");
 console.log("RECORDED"); process.exit(0);
   }
@@ -130,6 +132,18 @@ console.log("RECORDED"); process.exit(0);
   ok(true, "and the room sees and hears them");
   await guest.call(`rest/v1/live_guests?stream_id=eq.${live}&user_id=eq.${guest.id}`, { status: "left" }, "PATCH");
   await until("the guest to be off", () => [...ben.room.remoteParticipants.values()].find((p) => p.identity === guest.id)?.trackPublications.size === 0); await guest.room.disconnect(); await guest.join(live);
+  }
+
+  section("watching with friends");
+  {
+    const [one, two, other] = fans;
+    await q("insert into public.follows (follower_id, follower_handle, followed_id, followed_handle) values ($1, 'x', $2, 'y'), ($2, 'y', $1, 'x') on conflict do nothing", [one.id, two.id]);
+    for (const p of [one, two]) await p.rpc("live_watch_together", { p_stream: live });
+    await wait(1500); const before = other.packets.length; t0 = performance.now();
+    const said = await one.rpc("live_friend_say", { p_stream: live, p_id: crypto.randomUUID(), p_body: "Shall we try this tonight?" }); ok(said.ok, "one writes to friends");
+    await until("the friend to read it", () => two.last?.friends?.notes?.at(-1)?.body === "Shall we try this tonight?"); ok(two.last.friends.here.length === 1, "the friend's phone looks by itself and has it", `${Math.round(performance.now() - t0)} ms`);
+    await wait(1000); ok(other.packets.length === before && other.last?.friends === undefined, "nobody else's phone hears anything");
+    ok(![ama, ben, ...fans].some((p) => p.packets.some((x) => x.raw.includes("tonight"))), "and the words never travel through the streaming service");
   }
 
   section("quiet feedback");

@@ -37,6 +37,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
                 when (box) {
                     LiveToolbox.Poll -> if (ui.poll == null) panel = LivePanel.Poll
                     LiveToolbox.Screen -> shareScreen()
+                    LiveToolbox.Share -> panel = LivePanel.Share
                     LiveToolbox.Comments -> look(LiveSafetyPage.Comments)
                     LiveToolbox.Held -> look(LiveSafetyPage.Held)
                     LiveToolbox.Mods -> look(LiveSafetyPage.Mods)
@@ -50,6 +51,10 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
             },
             onClose = { if (panel == LivePanel.Tools) panel = LivePanel.None }
         )
+        LivePanel.Share -> LiveShareSheet(
+            current.hostHandle, LiveAudience.of(current.visibility), if (signedIn) people else emptyList(), onCopy = { LiveLink.copy(context, current.hostHandle) }, onElsewhere = { LiveLink.elsewhere(context, current.title, current.hostHandle) },
+            onSend = { to -> scope.launch { LiveLink.send(context, current.title, current.hostHandle, to).let { (sent, problem) -> Notice.show(LiveLink.sentWords(sent, to.size, problem)) } } }, onClose = { if (panel == LivePanel.Share) panel = LivePanel.None }
+        )
         LivePanel.Asks -> LiveAsksSheet(
             asksTool, shown, plan.takeIf { served && LiveNextKind.FirstQuestion !in usedNext } ?: LivePlan(), story?.answered.orEmpty(), act = { act(it); if (it is LiveToolAction.Answer) panel = LivePanel.None },
             onOpen = { q -> if (served) { about = q.asMessage(stream.id); aboutKind = LiveAbout.Question; panel = LivePanel.Person } },
@@ -58,22 +63,25 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
         LivePanel.Person -> about?.let { msg ->
             val who = LivePerson(msg.userId, msg.authorHandle)
             LivePersonSheet(
-                msg, mine = msg.userId == me, power = power, canAct = LiveSafetyLogic.canActOn(power, msg.userId, me, stream.hostId, feed.desk),
+                msg, mine = msg.userId == me, power = if (aboutKind == LiveAbout.Friend) LivePower.None else power, canAct = aboutKind != LiveAbout.Friend && LiveSafetyLogic.canActOn(power, msg.userId, me, stream.hostId, feed.desk),
                 isMod = feed.desk?.mods.orEmpty().any { it.userId == msg.userId }, mutedUntil = feed.desk?.mutedUntil(msg.userId, now), now = now,
                 onPin = { scope.launch { if (!LiveRepository.pinMessage(context, current.id, msg)) Notice.show("Couldn't pin that. Try again.") } },
                 onTakeDown = { if (aboutKind == LiveAbout.Question) safety.dropAsk(msg.id) else safety.takeDown(msg.id) }, onMute = { safety.mute(who, it) }, onUnmute = { safety.unmute(who) }, onRemove = { safety.remove(who) },
                 onModerator = { safety.moderator(who, it) }, onProfile = { go.onOpenProfile(msg.authorHandle) },
-                onReport = { go.onReport(if (aboutKind == LiveAbout.Guest) ReportTarget("person", msg.authorHandle, msg.authorHandle) else ReportTarget(if (aboutKind == LiveAbout.Question) "live_ask" else "live_comment", msg.id, msg.authorHandle)) },
+                onReport = { go.onReport(if (aboutKind == LiveAbout.Guest) ReportTarget("person", msg.authorHandle, msg.authorHandle) else ReportTarget(when (aboutKind) { LiveAbout.Question -> "live_ask"; LiveAbout.Friend -> "message"; else -> "live_comment" }, msg.id, msg.authorHandle)) },
                 onBlock = { blocking = msg.authorHandle; panel = LivePanel.Block }, onClose = { panel = LivePanel.None }, about = aboutKind,
                 onInvite = if (asHost && current.allowGuests && ui.guests.none { it.userId == msg.userId }) ({ invite(msg.userId, msg.authorHandle) }) else null,
                 onHide = if (!asHost && aboutKind == LiveAbout.Comment && msg.userId != stream.hostId) ({ hiddenHere = hiddenHere + msg.authorHandle.lowercase(); Notice.show("${msg.authorHandle} is hidden for you") }) else null
             )
         }
+        LivePanel.Friends -> LiveTogetherSheet(feed.friends, friendsOnly, friendsBusy, onOpen = { watchTogether(it) }, onOnly = { friendsOnly = it; panel = LivePanel.None }, onClose = { panel = LivePanel.None })
         LivePanel.Safety -> LiveSafetySheet(desk, power, current, feed.desk ?: LiveDesk(), now, safety, rules.takeIf { asHost }, onBack = if (asHost) ({ panel = LivePanel.Tools }) else null) { panel = LivePanel.None }
         LivePanel.About -> LiveAboutSheet(
             current, LiveLogic.elapsedLabel(current.startedAt, now), onProfile = { go.onOpenProfile(current.hostHandle) }, onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
             onReport = { if (signedIn) go.onReport(ReportTarget("live", stream.id, current.hostHandle)) else go.onNeedSignIn() },
-            onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else go.onNeedSignIn() }, onClose = { panel = LivePanel.None }, next = next.takeIf { !onStage }, why = why
+            onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else go.onNeedSignIn() }, onClose = { panel = LivePanel.None }, next = next.takeIf { !onStage }, why = why,
+            onFriends = if (signedIn && friends.isNotEmpty() && power != LivePower.None && !onStage) ({ panel = LivePanel.Friends }) else null,
+            onShare = { panel = LivePanel.Share }
         )
         LivePanel.Block -> LiveConfirm(
             "Block $blocking?", if (blocking.equals(current.hostHandle, true)) "You leave this live, and you won't see each other anywhere in Orbit." else if (asHost) "They leave your live, and you won't see each other anywhere in Orbit." else "You won't see each other anywhere in Orbit. They aren't told.",

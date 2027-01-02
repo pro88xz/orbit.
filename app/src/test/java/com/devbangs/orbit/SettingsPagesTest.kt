@@ -99,12 +99,12 @@ class SettingsPagesTest {
     fun theLegalRowsOpenTheWeb() {
         signIn(); open { SettingsScreen(OrbitState()) }
         fun tap(row: String): Intent { rule.onNodeWithText(row).performScrollTo().performClick(); rule.waitForIdle(); return shadowOf(rule.activity.application).nextStartedActivity }
-        tap("Privacy policy").let { assertEquals(Intent.ACTION_VIEW, it.action); assertEquals("https://mebs.app/orbit/privacy", it.dataString) }
-        assertEquals("https://mebs.app/orbit/terms", tap("Terms").dataString); assertEquals("https://mebs.app/orbit/guidelines", tap("Community guidelines").dataString); assertEquals("https://mebs.app/orbit/guidelines#child-safety", tap("Child safety").dataString)
+        tap("Privacy policy").let { assertEquals(Intent.ACTION_VIEW, it.action); assertEquals("https://mebs.app/nalipo/privacy", it.dataString) }
+        assertEquals("https://mebs.app/nalipo/terms", tap("Terms").dataString); assertEquals("https://mebs.app/nalipo/guidelines", tap("Community guidelines").dataString); assertEquals("https://mebs.app/nalipo/guidelines#child-safety", tap("Child safety").dataString)
         rule.onNodeWithText("Account").performScrollTo().performClick()
-        assertEquals("https://mebs.app/orbit/privacy#account-deletion", tap("How deleting works").dataString)
+        assertEquals("https://mebs.app/nalipo/privacy#account-deletion", tap("How deleting works").dataString)
         rule.onNodeWithText("Delete account").performScrollTo().performClick()
-        assertEquals("and from the page that deletes", "https://mebs.app/orbit/privacy#account-deletion", tap("How deleting works").dataString)
+        assertEquals("and from the page that deletes", "https://mebs.app/nalipo/privacy#account-deletion", tap("How deleting works").dataString)
     }
 
     @Test
@@ -121,7 +121,7 @@ class SettingsPagesTest {
         var reason by mutableStateOf<ReportReason?>(ReportReason.MinorSafety)
         open { ReportSteps(ReportTarget("video", "1", "ama"), reason, "", false, false, false, { reason = it }, {}, {}, {}, {}) }; picture("report-child")
         rule.onNodeWithText("Send report").assertIsDisplayed(); rule.onNodeWithText("How Orbit protects young people").performClick()
-        assertEquals("https://mebs.app/orbit/guidelines#child-safety", shadowOf(rule.activity.application).nextStartedActivity.dataString)
+        assertEquals("https://mebs.app/nalipo/guidelines#child-safety", shadowOf(rule.activity.application).nextStartedActivity.dataString)
         rule.runOnUiThread { reason = ReportReason.Scam }; rule.waitForIdle(); rule.onNodeWithText("How Orbit protects young people").assertDoesNotExist()
     }
 }

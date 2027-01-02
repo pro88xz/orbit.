@@ -4,25 +4,29 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
@@ -32,6 +36,7 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ProfilePicturesTest {
+    @get:Rule val rule = createComposeRule()
     private val app: Context get() = ApplicationProvider.getApplicationContext()
     private fun plain(colour: Int) = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(colour) }
     private var away = false
@@ -89,13 +94,15 @@ class ProfilePicturesTest {
     /** The mistake people saw: a new address, and the old picture stayed. */
     @Test
     fun aNewVersionReplacesThePictureAndNobodyWearsAnothersFace() {
-        var url by mutableStateOf("https://p/ama/avatar?v=1")
-        HeldPictures.hold("https://p/ama/avatar?v=1", plain(Color.RED)); HeldPictures.hold("https://p/ama/avatar?v=2", plain(Color.GREEN))
-        val a = Robolectric.buildActivity(ComponentActivity::class.java).setup().get(); a.setContent { RemotePicture(url, Modifier.size(60.dp)) }
-        fun seen(): Int { Snapshot.sendApplyNotifications(); repeat(6) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
-            val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b)); return b.getPixel(20, 20) }
-        assertEquals(Color.RED, seen()); url = "https://p/ama/avatar?v=2"; assertEquals("the new one", Color.GREEN, seen())
-        url = "https://p/ama/avatar?v=3"; assertEquals("it stays while the next one loads", Color.GREEN, seen())
-        url = "https://p/ben/avatar?v=1"; assertFalse("but never on somebody else", seen() == Color.GREEN)
+        var url by mutableStateOf("")
+        rule.setContent { Box(Modifier.size(60.dp)) { if (url.isNotBlank()) RemotePicture(url, Modifier.size(60.dp).testTag("picture")) } }
+        fun seen(): Int? { rule.waitForIdle(); return if (rule.onAllNodesWithTag("picture").fetchSemanticsNodes().isEmpty()) null else rule.onNodeWithTag("picture").captureToImage().toPixelMap()[20, 20].toArgb() }
+        repeat(15) { n ->
+            HeldPictures.hold("https://p/$n/avatar?v=1", plain(Color.RED)); HeldPictures.hold("https://p/$n/avatar?v=2", plain(Color.GREEN))
+            url = "https://p/$n/avatar?v=1"; assertEquals(Color.RED, seen())
+            url = "https://p/$n/avatar?v=2"; assertEquals("the new one", Color.GREEN, seen())
+            url = "https://p/$n/avatar?v=3"; assertEquals("it stays while the next one loads", Color.GREEN, seen())
+            url = "https://p/somebody/$n?v=1"; assertNull("but never on somebody else", seen())
+        }
     }
 }

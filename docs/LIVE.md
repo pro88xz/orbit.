@@ -22,7 +22,7 @@ Who may watch, speak, come on stage or be removed is decided in one place, in th
 | The hook | `functions/live-hook` | Hears from the streaming service that a room closed |
 | The feed | `LiveFeed.kt` | Keeps one phone up to date, and notices when it isn't |
 | The engine | `LiveEngine.kt` | Camera, microphone, screen and the streaming connection |
-| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt`, `LiveRoomWatch.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
+| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt`, `LiveRoomWatch.kt`, `LiveShare.kt`, `LiveOrder.kt`, `LiveDates.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
 
 ## The clock
 
@@ -184,6 +184,22 @@ What someone chose (`LiveChoices`) is kept on their phone and is the same in eve
 
 **Comments** from everyone, people you follow, friends, or none. The host and your own words always show. Hiding someone's comments is for this live and this phone. All of that only changes what is shown here: what you write still goes to everyone.
 
+## Watching with friends
+
+A chat in a live that only friends can read (`live_watch_together`, `live_friend_say`). Friends are two people who follow each other and haven't blocked each other (`live_friend_of`).
+
+- **Nobody is shown as watching until they turn it on,** in this live. Then only their friends who turned it on too see them. It is off again in the next live.
+- **Everybody has their own circle.** What someone writes reaches their friends here and nobody else. Two people who both know the writer but not each other don't see each other's answers.
+- People see what is written from the moment they turn it on, never what was said before.
+- **The host and moderators can't read it,** and can't moderate it. A friend can report it, and the report keeps a copy for the reviewer. Being removed from the live, or a paused account, ends it.
+- All of it is deleted when the live ends. `live_sweep` takes what was written at that very moment.
+- Friends' phones are told to ask again through the same targeted push as everything personal. The words never travel through the streaming service, and nobody else's phone hears that anything happened.
+- A phone that hasn't asked for 70 seconds isn't shown any more.
+- **In the app the two chats have a box each** (`friendDraft`). With one box, words meant for friends could end up in everyone's chat when the friends chat closes.
+- Lock order: `live_together` and `live_friend_notes` come before `live_nudges`, so before anything that moves the clock.
+
+A moderator's dock is full, so they find it under More.
+
 ## Planned lives
 
 A host plans one live at a time (`live_dates`), up to 30 days ahead, with a title. It shows under **Starting soon** for seven days before, to the people who could watch it (`live_dates_near`). The host changes it or calls it off in the same place. Whoever asked to be told stays on the list when it moves.
@@ -203,6 +219,19 @@ A swipe up, or **Next live** under More, leads to another live (`LiveOrder`). In
 Each live nobody opened themselves says once why it came up, and "Why you're seeing this" under More says it again. All of it is worked out on the phone from what it already has. Nothing is sent and nothing is learned.
 
 Lives that start later join at the end, so nobody is moved out of the one they are watching.
+
+## Sharing a live
+
+`https://mebs.app/nalipo/live/<handle>` is one lasting address for each host. It shows the live that is on, or the next one that is planned, and opens Orbit where it is installed. The page itself is in the repository of mebs.app.
+
+- **Nothing new gets anybody in.** The link only says who. `can_view_live` still decides, so a live for followers stays one, and the sheet says so.
+- **What the page may show** comes from `live_card` and nowhere else: lives and plans open to everyone, by somebody 18 or over with an open account who is live, has a plan, or has hosted before. Everyone else gives the same answer as a name that doesn't exist.
+- Copy link, Send to friends (as a message in Orbit, ten at a time) and Other apps. A message with such a link has **Open the live** under it.
+- `LiveLink.host` only accepts exactly our own address. A link comes from outside, so anything else is nobody's.
+- Android opens these links in Orbit by itself once `mebs.app/.well-known/assetlinks.json` names the key the app is signed with. Google Play signs with a key of its own, so both belong there.
+- A host with fewer than eight people is reminded once to invite some.
+
+The page has been up since 2 January 2027. If it ever moves, the old address has to keep working, because shared links can't be changed.
 
 ## Who can watch
 
@@ -239,5 +268,5 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 4. Bringing people in: share link, friends-only chat, a moving preview and search in the list | The link needs a page on mebs.app |
+| 4. Bringing people in: inviting friends into a live, and a moving preview in the list | A preview takes one of the streaming connections viewers need |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |
