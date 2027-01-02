@@ -162,6 +162,7 @@ class ScreenSizesTest {
         draw("live-soon") { LiveText { LiveListPage(emptyList(), false, false, true, true, {}, {}, {}, {}, {}, listOf(soon.copy(mine = true, asked = 12), soon.copy(id = "e"))) } }
         draw("live-friends") { LiveText { LiveTogetherSheet(LiveFriends(listOf(LivePerson("1", "a.rather.long.name"), LivePerson("2", "lulu.sings"))), true, false, {}, {}, {}) } }
         draw("live-dock") { LiveText { androidx.compose.foundation.layout.Column { LiveCommandDock(false, false, true, true, false, true, false, 0, 0, "Ask", null, LiveTool.Questions, true, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, friends = LiveDockFriends(true, 12) {}) } } }
+        draw("live-share") { LiveText { LiveShareSheet("a.rather.long.name", LiveAudience.of("followers"), Sample.people, {}, {}, {}, {}) } }
         draw("live-schedule") { LiveText { LiveDateSheet(soon, "Harmonies", false, {}, {}, {}, {}) } }
         draw("watch-leave") { LiveText { LiveBeforeYouGo("Can I use brown rice instead of the long one?", true, {}, {}, {}) } }
         draw("watch-listen") { LiveText { androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { LiveListenPage("mamaj.pots", true, maxHeight, {}) } } }

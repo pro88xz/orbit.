@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class LiveNextKind { Held, Stage, TopQuestion, FirstQuestion, Poll }
+internal enum class LiveNextKind { Held, Stage, TopQuestion, FirstQuestion, Poll, Share }
 
 /** One thing a host could do now. [id] is what it is about. */
 internal data class LiveNext(val kind: LiveNextKind, val text: String, val button: String, val id: String = "")
@@ -37,6 +37,7 @@ internal object LiveNextLogic {
     const val HIDE_MS = 5 * 60_000L
     private const val SETTLED_MS = 20_000L
     private const val WARM_MS = 120_000L
+    private const val FEW = 8
 
     /** Nothing while a poll runs: that is what everyone is looking at. */
     fun pick(m: LiveMoment): LiveNext? = if (m.pollRunning) null else ideas(m).firstOrNull { (m.hiddenUntil[it.kind] ?: 0L) <= m.now }
@@ -49,6 +50,9 @@ internal object LiveNextLogic {
         if (!m.answering && m.top == null && m.plan.question.isNotBlank() && LiveNextKind.FirstQuestion !in m.used && m.viewers > 0 && m.elapsedMs > SETTLED_MS)
             add(LiveNext(LiveNextKind.FirstQuestion, "Your first question is ready", "Show"))
         if (!m.answering && m.plan.hasPoll && LiveNextKind.Poll !in m.used && m.viewers > 1 && m.elapsedMs > WARM_MS) add(LiveNext(LiveNextKind.Poll, "Your poll is ready", "Start"))
+        // Last, because whoever is here comes before whoever could be.
+        if (!m.answering && LiveNextKind.Share !in m.used && m.viewers < FEW && m.elapsedMs > SETTLED_MS)
+            add(LiveNext(LiveNextKind.Share, if (m.viewers == 0) "Nobody is here yet. Invite people" else "Bring more people in", "Share"))
     }
 }
 

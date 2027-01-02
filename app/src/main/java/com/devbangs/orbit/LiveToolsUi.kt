@@ -310,7 +310,7 @@ internal fun LiveAsksSheet(
 // What the host uses
 
 /** What else the toolbox opens, besides the things that go on the live. */
-internal enum class LiveToolbox { Poll, Screen, Comments, Held, Mods, Log, Rules, Light, Flip, Details, Clean }
+internal enum class LiveToolbox { Share, Poll, Screen, Comments, Held, Mods, Log, Rules, Light, Flip, Details, Clean }
 
 /** The host's toolbox. What suits this type of live comes first, then people, then the phone. */
 @Composable
@@ -335,6 +335,7 @@ internal fun LiveToolsSheet(
         return
     }
     LiveSheet("Tools", onClose) {
+        LiveSheetRow(Ph.PaperPlaneTiltBold, "Share this live", "Bring more people in") { onOpen(LiveToolbox.Share) }
         LiveSheetRow(Ph.ChartBarBold, if (pollOn) "Poll is running" else "Start a poll", if (plan.hasPoll) plan.pollQuestion else "Let people choose") { onOpen(LiveToolbox.Poll) }
         LiveToolLogic.toolsFor(topic).filter { it != LiveTool.Poll && it != LiveTool.Screen && it != LiveTool.Questions && it != LiveTool.Requests }.forEach { t ->
             LiveSheetRow(t.icon, t.label, status(t, state, sharing, pollOn) ?: t.hint, more = true) { open = t }

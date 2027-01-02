@@ -14,6 +14,8 @@ internal object OrbitWeb {
     const val DELETION = "https://mebs.app/nalipo/privacy#account-deletion"
     const val GUIDELINES = "https://mebs.app/nalipo/guidelines"
     const val CHILD_SAFETY = "https://mebs.app/nalipo/guidelines#child-safety"
+    /** With a host's name behind it. The app opens these itself, see AndroidManifest.xml. */
+    const val LIVE = "https://mebs.app/nalipo/live/"
     const val WRITE_TO = "mebssoftware9@gmail.com"
 
     /** Opens over Orbit where the browser can do that, so Back returns to where someone was. Any other browser just opens the page. */

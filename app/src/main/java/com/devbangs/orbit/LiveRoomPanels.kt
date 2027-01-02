@@ -37,6 +37,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
                 when (box) {
                     LiveToolbox.Poll -> if (ui.poll == null) panel = LivePanel.Poll
                     LiveToolbox.Screen -> shareScreen()
+                    LiveToolbox.Share -> panel = LivePanel.Share
                     LiveToolbox.Comments -> look(LiveSafetyPage.Comments)
                     LiveToolbox.Held -> look(LiveSafetyPage.Held)
                     LiveToolbox.Mods -> look(LiveSafetyPage.Mods)
@@ -49,6 +50,10 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
                 }
             },
             onClose = { if (panel == LivePanel.Tools) panel = LivePanel.None }
+        )
+        LivePanel.Share -> LiveShareSheet(
+            current.hostHandle, LiveAudience.of(current.visibility), if (signedIn) people else emptyList(), onCopy = { LiveLink.copy(context, current.hostHandle) }, onElsewhere = { LiveLink.elsewhere(context, current.title, current.hostHandle) },
+            onSend = { to -> scope.launch { LiveLink.send(context, current.title, current.hostHandle, to).let { (sent, problem) -> Notice.show(LiveLink.sentWords(sent, to.size, problem)) } } }, onClose = { if (panel == LivePanel.Share) panel = LivePanel.None }
         )
         LivePanel.Asks -> LiveAsksSheet(
             asksTool, shown, plan.takeIf { served && LiveNextKind.FirstQuestion !in usedNext } ?: LivePlan(), story?.answered.orEmpty(), act = { act(it); if (it is LiveToolAction.Answer) panel = LivePanel.None },
@@ -75,7 +80,8 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
             current, LiveLogic.elapsedLabel(current.startedAt, now), onProfile = { go.onOpenProfile(current.hostHandle) }, onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
             onReport = { if (signedIn) go.onReport(ReportTarget("live", stream.id, current.hostHandle)) else go.onNeedSignIn() },
             onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else go.onNeedSignIn() }, onClose = { panel = LivePanel.None }, next = next.takeIf { !onStage }, why = why,
-            onFriends = if (signedIn && friends.isNotEmpty() && power != LivePower.None && !onStage) ({ panel = LivePanel.Friends }) else null
+            onFriends = if (signedIn && friends.isNotEmpty() && power != LivePower.None && !onStage) ({ panel = LivePanel.Friends }) else null,
+            onShare = { panel = LivePanel.Share }
         )
         LivePanel.Block -> LiveConfirm(
             "Block $blocking?", if (blocking.equals(current.hostHandle, true)) "You leave this live, and you won't see each other anywhere in Orbit." else if (asHost) "They leave your live, and you won't see each other anywhere in Orbit." else "You won't see each other anywhere in Orbit. They aren't told.",

@@ -612,6 +612,12 @@ internal object LiveLogic {
     /** People watching: everyone connected who is not on stage. */
     fun audience(present: Set<String>, onStage: Set<String>): Int = (present - onStage).size
 
+    /** Only what can be in a title or a name. The rest means something else in the address of the question. */
+    fun searchWords(typed: String): String = typed.filter { it.isLetterOrDigit() || it in " ._'&-" }.trim().replace(Regex("\\s+"), " ").take(40)
+
+    /** Every word somewhere in the title, the host's name or the kind of live. */
+    fun matches(typed: String, vararg places: String): Boolean = searchWords(typed).lowercase().split(' ').all { w -> places.any { w in it.lowercase() } }
+
     /**
      * The order of lives while swiping. It must not change under the viewer's thumb: a refresh only adds new
      * lives at the end, and one that ended keeps its place.

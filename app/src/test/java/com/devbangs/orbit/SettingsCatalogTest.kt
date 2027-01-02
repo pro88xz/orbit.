@@ -74,7 +74,7 @@ class SettingsCatalogTest {
     @Test
     fun privacyTermsAndDeletionOpenTheWebPages() {
         assertEquals("https://mebs.app/nalipo/privacy", OrbitWeb.PRIVACY); assertEquals("https://mebs.app/nalipo/terms", OrbitWeb.TERMS); assertEquals("https://mebs.app/nalipo/privacy#account-deletion", OrbitWeb.DELETION)
-        assertEquals("https://mebs.app/nalipo/guidelines", OrbitWeb.GUIDELINES); assertEquals("https://mebs.app/nalipo/guidelines#child-safety", OrbitWeb.CHILD_SAFETY)
+        assertEquals("https://mebs.app/nalipo/guidelines", OrbitWeb.GUIDELINES); assertEquals("https://mebs.app/nalipo/guidelines#child-safety", OrbitWeb.CHILD_SAFETY); assertEquals("https://mebs.app/nalipo/live/", OrbitWeb.LIVE)
         assertEquals(setOf("privacy_policy", "terms", "deletion", "guidelines", "child_safety"), SettingsCatalog.onTheWeb)
         source.listFiles()!!.filter { it.name != "OrbitWeb.kt" }.forEach { assertFalse("${it.name} has an address of its own", "mebs.app" in it.readText()) }
         assertTrue("signing up links to all three", code("Legal.kt").let { "OrbitWeb.TERMS" in it && "OrbitWeb.PRIVACY" in it && "OrbitWeb.GUIDELINES" in it }); assertTrue("so does deleting", "OrbitWeb.DELETION" in code("TrustUi.kt"))
