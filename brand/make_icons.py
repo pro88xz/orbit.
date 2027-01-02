@@ -1,18 +1,20 @@
-"""Builds the Nalipo launcher icon from the W1 artwork without its fold and draws the Orbit wordmark.
+"""Builds the Nalipo ribbon N launcher icon and draws the Orbit wordmark.
 
     pip install pillow numpy
     python3 brand/make_icons.py
 
-The launcher, splash, legacy mipmaps and Play Store icon all come from
-brand/nalipo-w1.jpg, which is kept as supplied. The diagonal fold is removed here
-and filled with a continuous gradient matching the original colours.
-The in-app wordmark is still the Orbit letters. Change the source here and run
+The launcher, splash, legacy mipmaps and Play Store icon all come from the
+ribbon N paths below. Lit strokes are Signal. The fold segments use a mid-tone
+between Signal and Signal Dark, because Signal Dark is too dark beside the lime.
+The mark sits on #1B1B1B, inside the adaptive safe zone.
+The in-app wordmark is still the Orbit letters. Change the paths here and run
 this script; never edit a generated file. OrbitIconTest checks they still match.
 """
+import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
@@ -63,191 +65,192 @@ def wordmark_vector(note, letter, icon):
 
 
 
-# Centre of the lime n in the supplied image, and the width of its original tile.
-CENTRE = (512.0, 504.0)
-TILE = 570.0
-# A master adaptive canvas of 108dp at 8 px per dp.
-MASTER = 864
+
+# Ribbon N on the 108dp adaptive canvas. Height is 46dp, centred, inside the 66dp safe zone.
+OUTER = "M38.22,31.02 C38.97,30.96 39.75,31.06 40.48,31.22 C41.21,31.38 41.94,31.66 42.61,31.98 C43.29,32.31 43.93,32.75 44.53,33.19 C45.14,33.64 45.70,34.16 46.26,34.67 C46.82,35.17 47.37,35.70 47.92,36.22 C48.46,36.75 48.99,37.29 49.53,37.83 C50.06,38.37 50.60,38.90 51.13,39.44 C51.67,39.98 52.19,40.52 52.72,41.07 C53.25,41.61 53.77,42.16 54.29,42.70 C54.82,43.25 55.36,43.79 55.88,44.33 C56.41,44.88 56.92,45.43 57.45,45.97 C57.99,46.51 58.52,47.05 59.09,47.55 C59.65,48.05 60.21,48.63 60.86,48.96 C61.52,49.29 62.42,49.71 63.02,49.54 C63.62,49.38 64.20,48.62 64.45,47.99 C64.70,47.35 64.52,46.47 64.53,45.72 C64.54,44.96 64.53,44.20 64.53,43.44 C64.53,42.68 64.50,41.92 64.53,41.17 C64.55,40.41 64.58,39.65 64.69,38.90 C64.81,38.16 64.97,37.41 65.22,36.70 C65.47,36.00 65.79,35.29 66.20,34.66 C66.60,34.03 67.10,33.42 67.66,32.93 C68.23,32.44 68.89,32.01 69.57,31.71 C70.25,31.40 71.01,31.20 71.75,31.09 C72.49,30.99 73.27,30.97 74.01,31.08 C74.75,31.18 75.54,31.37 76.18,31.72 C76.82,32.08 77.50,32.59 77.88,33.20 C78.26,33.80 78.48,34.64 78.45,35.36 C78.42,36.07 78.01,36.79 77.70,37.48 C77.39,38.16 76.91,38.77 76.57,39.45 C76.24,40.13 75.92,40.82 75.69,41.54 C75.47,42.26 75.33,43.02 75.24,43.77 C75.14,44.51 75.14,45.27 75.12,46.03 C75.10,46.79 75.12,47.55 75.12,48.30 C75.12,49.06 75.12,49.82 75.12,50.58 C75.12,51.34 75.12,52.09 75.12,52.85 C75.12,53.61 75.12,54.37 75.12,55.13 C75.12,55.88 75.12,56.64 75.12,57.40 C75.12,58.16 75.12,58.92 75.12,59.67 C75.12,60.43 75.13,61.19 75.12,61.95 C75.11,62.71 75.06,63.46 75.05,64.22 C75.04,64.97 75.05,65.73 75.05,66.49 C75.05,67.25 75.04,68.01 75.05,68.77 C75.06,69.52 75.16,70.29 75.09,71.03 C75.03,71.78 74.94,72.56 74.67,73.25 C74.40,73.94 73.98,74.64 73.47,75.17 C72.97,75.70 72.29,76.15 71.62,76.45 C70.94,76.75 70.16,76.90 69.41,76.96 C68.67,77.02 67.89,76.94 67.16,76.79 C66.43,76.64 65.70,76.36 65.02,76.03 C64.35,75.70 63.72,75.26 63.12,74.81 C62.51,74.35 61.96,73.83 61.40,73.32 C60.85,72.80 60.32,72.26 59.78,71.72 C59.25,71.18 58.73,70.64 58.20,70.09 C57.68,69.54 57.17,68.98 56.65,68.43 C56.14,67.87 55.61,67.33 55.10,66.77 C54.59,66.21 54.09,65.64 53.59,65.08 C53.08,64.51 52.57,63.95 52.06,63.39 C51.55,62.83 51.05,62.27 50.52,61.72 C50.00,61.18 49.49,60.61 48.91,60.12 C48.34,59.64 47.73,59.09 47.06,58.81 C46.39,58.52 45.47,58.18 44.89,58.40 C44.32,58.61 43.85,59.46 43.63,60.12 C43.40,60.79 43.56,61.63 43.55,62.39 C43.54,63.15 43.55,63.91 43.55,64.66 C43.55,65.42 43.57,66.18 43.54,66.94 C43.52,67.69 43.51,68.46 43.41,69.20 C43.30,69.95 43.16,70.71 42.92,71.42 C42.68,72.13 42.35,72.83 41.94,73.46 C41.53,74.09 41.03,74.70 40.46,75.17 C39.88,75.65 39.20,76.04 38.51,76.33 C37.82,76.62 37.06,76.81 36.32,76.91 C35.58,77.01 34.79,77.03 34.05,76.94 C33.31,76.84 32.52,76.68 31.88,76.33 C31.23,75.99 30.56,75.46 30.17,74.86 C29.78,74.26 29.52,73.43 29.55,72.73 C29.58,72.02 30.03,71.30 30.34,70.62 C30.65,69.93 31.10,69.31 31.41,68.62 C31.72,67.93 32.00,67.21 32.19,66.49 C32.39,65.76 32.52,65.00 32.60,64.25 C32.68,63.50 32.67,62.74 32.67,61.98 C32.67,61.23 32.61,60.47 32.60,59.71 C32.60,58.96 32.64,58.20 32.64,57.45 C32.64,56.69 32.61,55.94 32.60,55.18 C32.60,54.42 32.60,53.66 32.60,52.90 C32.60,52.15 32.60,51.39 32.60,50.63 C32.60,49.87 32.60,49.11 32.60,48.36 C32.60,47.60 32.60,46.84 32.60,46.08 C32.61,45.32 32.61,44.57 32.62,43.81 C32.63,43.05 32.66,42.30 32.67,41.54 C32.68,40.78 32.67,40.02 32.67,39.26 C32.67,38.51 32.62,37.74 32.67,36.99 C32.73,36.24 32.75,35.45 33.00,34.76 C33.25,34.07 33.67,33.38 34.18,32.84 C34.68,32.31 35.35,31.85 36.02,31.55 C36.70,31.24 37.48,31.07 38.22,31.02 Z"
+HOLE = "M47.40,43.54 C47.84,43.46 48.31,43.49 48.75,43.52 C49.20,43.55 49.65,43.61 50.09,43.72 C50.52,43.83 50.95,43.99 51.37,44.16 C51.78,44.33 52.19,44.53 52.58,44.75 C52.98,44.96 53.35,45.22 53.73,45.47 C54.10,45.72 54.47,45.98 54.83,46.25 C55.20,46.52 55.56,46.79 55.91,47.07 C56.26,47.35 56.60,47.65 56.94,47.94 C57.29,48.24 57.63,48.53 57.97,48.83 C58.30,49.13 58.63,49.44 58.96,49.75 C59.28,50.06 59.60,50.39 59.91,50.71 C60.23,51.03 60.55,51.35 60.86,51.68 C61.17,52.01 61.47,52.34 61.75,52.69 C62.04,53.04 62.33,53.39 62.59,53.75 C62.85,54.12 63.11,54.50 63.33,54.89 C63.55,55.28 63.75,55.68 63.92,56.10 C64.08,56.52 64.22,56.96 64.32,57.39 C64.42,57.83 64.49,58.28 64.52,58.73 C64.56,59.18 64.56,59.64 64.53,60.08 C64.50,60.53 64.44,60.98 64.35,61.42 C64.26,61.86 64.15,62.31 63.98,62.72 C63.80,63.13 63.57,63.54 63.29,63.88 C63.01,64.23 62.68,64.56 62.30,64.79 C61.93,65.02 61.48,65.17 61.04,65.26 C60.61,65.35 60.14,65.37 59.69,65.35 C59.25,65.32 58.80,65.22 58.37,65.09 C57.94,64.96 57.53,64.77 57.12,64.57 C56.72,64.37 56.33,64.14 55.94,63.91 C55.56,63.67 55.18,63.42 54.82,63.16 C54.45,62.89 54.10,62.61 53.75,62.33 C53.40,62.05 53.05,61.76 52.71,61.47 C52.37,61.17 52.04,60.86 51.71,60.56 C51.37,60.25 51.04,59.95 50.72,59.64 C50.39,59.33 50.08,59.00 49.76,58.68 C49.44,58.36 49.11,58.05 48.80,57.72 C48.49,57.39 48.20,57.05 47.90,56.72 C47.60,56.38 47.29,56.05 47.00,55.70 C46.71,55.36 46.43,55.01 46.16,54.64 C45.89,54.28 45.62,53.92 45.37,53.54 C45.13,53.16 44.91,52.77 44.69,52.37 C44.48,51.98 44.26,51.58 44.10,51.16 C43.95,50.74 43.83,50.29 43.76,49.85 C43.69,49.41 43.68,48.95 43.69,48.50 C43.71,48.05 43.75,47.60 43.85,47.16 C43.95,46.72 44.08,46.28 44.28,45.88 C44.48,45.48 44.72,45.08 45.03,44.76 C45.34,44.45 45.73,44.19 46.13,43.98 C46.52,43.78 46.96,43.61 47.40,43.54 Z"
+LEFT_FOLD = "M29.55,43.62 C29.70,43.62 30.15,43.62 30.45,43.62 C30.75,43.61 31.05,43.61 31.35,43.61 C31.65,43.61 31.95,43.62 32.25,43.61 C32.55,43.61 32.85,43.60 33.14,43.57 C33.44,43.55 33.74,43.48 34.04,43.46 C34.34,43.44 34.64,43.44 34.94,43.45 C35.24,43.45 35.54,43.46 35.83,43.50 C36.13,43.54 36.43,43.60 36.72,43.67 C37.01,43.74 37.30,43.82 37.58,43.93 C37.86,44.04 38.13,44.16 38.39,44.31 C38.65,44.46 38.90,44.63 39.14,44.81 C39.38,45.00 39.60,45.20 39.82,45.40 C40.04,45.60 40.26,45.81 40.47,46.02 C40.68,46.23 40.89,46.45 41.09,46.67 C41.29,46.89 41.49,47.12 41.67,47.36 C41.85,47.60 42.02,47.85 42.19,48.10 C42.35,48.35 42.50,48.61 42.66,48.87 C42.81,49.12 42.94,49.41 43.14,49.63 C43.34,49.84 43.72,50.09 43.84,50.18 L51.84,50.18 L51.84,96.00 L21.55,96.00 L21.55,43.62 Z"
+RIGHT_FOLD = "M64.39,58.09 C64.48,58.16 64.80,58.33 64.96,58.50 C65.13,58.66 65.23,58.88 65.36,59.08 C65.49,59.28 65.61,59.49 65.73,59.69 C65.86,59.89 65.98,60.09 66.11,60.28 C66.24,60.48 66.38,60.67 66.52,60.86 C66.66,61.05 66.80,61.24 66.95,61.43 C67.09,61.61 67.24,61.80 67.39,61.97 C67.55,62.15 67.70,62.33 67.87,62.50 C68.03,62.67 68.20,62.83 68.38,62.98 C68.57,63.13 68.76,63.27 68.96,63.39 C69.16,63.51 69.38,63.61 69.60,63.69 C69.82,63.78 70.05,63.85 70.28,63.90 C70.51,63.95 70.75,63.97 70.98,63.99 C71.21,64.00 71.45,64.00 71.69,63.99 C71.92,63.99 72.16,63.99 72.39,63.96 C72.63,63.93 72.86,63.88 73.09,63.82 C73.32,63.77 73.54,63.70 73.77,63.63 C73.99,63.55 74.21,63.45 74.43,63.38 C74.66,63.32 75.01,63.25 75.12,63.23 L83.12,63.23 L83.12,12.00 L56.39,12.00 L56.39,58.09 Z"
+BODY = OUTER + " " + HOLE
+
+TILE = "#1B1B1B"
+# Mid-tone of Signal #D9FF3D and Signal Dark #7A9A00. Signal Dark reads too dark beside the lime.
+FOLD = "#AACC1E"
+MASTER = 864  # 108dp at 8 px per dp
 DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
 
-def artwork():
-    source = Image.open(ROOT / "brand/nalipo-w1.jpg").convert("RGB")
-    a = np.asarray(source).astype(np.float32)
-
-    # The inner tile, without the grey presentation background and its rounded corners.
-    tile = a[230:782, 238:786]
-    neutral = (tile.max(axis=2) - tile.min(axis=2)) < 10
-    background = tuple(int(v) for v in np.median(tile[neutral], axis=0))
-
-    # Silhouette of the supplied lime n, extracting the original pixels and shading.
-    chroma = a[:, :, 1] - a[:, :, 2]
-    alpha = np.clip((chroma - 22.0) / (80.0 - 22.0), 0.0, 1.0)
-    alpha[a[:, :, 1] < 45] = 0.0
-    region = np.zeros(alpha.shape, dtype=bool)
-    region[316:693, 333:691] = True
-    alpha[~region] = 0.0
-    mask = Image.fromarray(np.round(alpha * 255).astype(np.uint8), "L")
-
-    # Unmix the dark background from antialiased edge pixels only.
-    bg = np.array(background, dtype=np.float32)
-    edge = (alpha > 0.0) & (alpha < 1.0)
-    rgb = a.copy()
-    rgb[edge] = np.clip(bg + (a[edge] - bg) / alpha[edge, None], 0, 255)
-    splash = Image.fromarray(np.dstack([np.round(rgb).astype(np.uint8), np.asarray(mask)]), "RGBA")
-
-    splash = remove_fold(splash)
-    mono = Image.new("RGBA", source.size, (255, 255, 255, 0))
-    mono.putalpha(splash.getchannel("A"))
-    return splash, splash, mono, background
-
-
-def _smooth(v):
-    t=np.clip(v,0.0,1.0)
-    return t*t*(3.0-2.0*t)
-
-def remove_fold(image):
-    """Remove the diagonal crease and shadowed flap from the right shoulder of the n."""
-    a=np.array(image).astype(np.float32)
-    rgb=a[:,:,:3].copy()
-    alpha=a[:,:,3]/255.0
-    h,w=alpha.shape
-    yy,xx=np.mgrid[:h,:w].astype(np.float32)
-    X=(xx-512.0)/170.0
-    Y=(yy-504.0)/180.0
-    B=np.stack([np.ones_like(X),X,Y,X*X,X*Y,Y*Y],axis=-1)
-
-    # The original crease runs diagonally along x + y = 1063.
-    d=(xx+yy-1063.0)/np.sqrt(2.0)
-    interior=np.asarray(image.getchannel('A').filter(ImageFilter.MinFilter(9)))==255
-    affected=(xx>=540)&(d>=-6)&(yy<=540)
-    clean=interior&~affected
-    coef=np.linalg.lstsq(B[clean],rgb[clean],rcond=None)[0]
-    fitted=(B@coef).astype(np.float32)
-
-    mirror_alpha=alpha[:,::-1]
-    shape_weight=_smooth((d+14)/8)*(1-_smooth((yy-530)/25))*(xx>=512)
-    new_alpha=alpha*(1-shape_weight)+mirror_alpha*shape_weight
-
-    residual=rgb-fitted
-
-    y0,y1,x0,x1=350,580,530,700
-    sl=np.s_[y0:y1,x0:x1]
-    hole=((d>=-5)&(yy<=535)&(xx>=540))[sl]
-    valid=interior[sl]
-    known=(~hole)&valid
-
-    # Smoothly extend the surrounding colour variation into the repaired area.
-    full_known=np.zeros_like(alpha)
-    full_known[sl]=known
-    weights=full_known
-    values=residual*weights[...,None]
-
-    def blurf(v,radius):
-        # Separable Gaussian convolution, implemented with numpy to retain float precision.
-        r=int(np.ceil(radius*3))
-        k=np.exp(-.5*(np.arange(-r,r+1)/radius)**2).astype(np.float32)
-        k/=k.sum()
-        out=v
-        for axis in (0,1):
-            pad=[(0,0)]*out.ndim
-            pad[axis]=(r,r)
-            padded=np.pad(out,pad,mode='constant')
-            acc=np.zeros_like(out)
-            for j,kv in enumerate(k):
-                idx=[slice(None)]*out.ndim
-                idx[axis]=slice(j,j+out.shape[axis])
-                acc+=kv*padded[tuple(idx)]
-            out=acc
-        return out
-
-    correction=np.zeros_like(rgb)
-    # Work on a padded crop.
-    cl=np.s_[300:620,480:740]
-    # Combine short-range and long-range estimates.
-    estimate=None
-    for radius in (48,24,12,6):
-        ws=weights[cl]; vs=values[cl]
-        # Downsample by four for speed.
-        hh,ww=ws.shape
-        wd=ws.reshape(hh//4,4,ww//4,4).mean(axis=(1,3))
-        vd=vs.reshape(hh//4,4,ww//4,4,3).mean(axis=(1,3))
-        bw=blurf(wd,radius/4)
-        bv=blurf(vd,radius/4)
-        current=bv/np.maximum(bw[...,None],1e-6)
-        if estimate is None:
-            estimate=current
+def _tokens(d):
+    parts = re.findall(r"[MLCZ]|-?\d+(?:\.\d+)?", d)
+    out = []
+    i = 0
+    while i < len(parts):
+        cmd = parts[i]
+        i += 1
+        if cmd in ("M", "L"):
+            out.append((cmd, (float(parts[i]), float(parts[i + 1]))))
+            i += 2
+        elif cmd == "C":
+            pts = []
+            for _ in range(3):
+                pts.append((float(parts[i]), float(parts[i + 1])))
+                i += 2
+            out.append((cmd, pts))
+        elif cmd == "Z":
+            out.append((cmd, None))
         else:
-            confidence=_smooth(bw/.25)[...,None]
-            estimate=estimate*(1-confidence)+current*confidence
-    channels=[]
-    for c in range(3):
-        ch=Image.fromarray(estimate[:,:,c].astype(np.float32),'F').resize((ww,hh),Image.Resampling.BICUBIC)
-        channels.append(np.asarray(ch))
-    correction[cl]=np.stack(channels,axis=-1)
+            raise ValueError(cmd)
+    return out
 
-    # Preserve the original dark antialiased boundary by using mirrored edge colours.
-    edge_res=residual[:,::-1]
-    lower=np.median(residual[555:575],axis=0)
-    t=_smooth((yy-465)/45)[...,None]
-    edge_res=edge_res*(1-t)+lower[None,:,:]*t
-    blur=np.asarray(Image.fromarray(np.round(new_alpha*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5))).astype(np.float32)/255
-    edge_amount=1-_smooth((blur-.7)/.28)
 
-    rng=np.random.default_rng(1)
-    grain=rng.normal(0,.7,(h,w,1)).astype(np.float32)
-    fill=fitted+correction*(1-edge_amount[...,None])+edge_res*edge_amount[...,None]+grain*(1-edge_amount[...,None])
+def flatten(d, steps=16):
+    pts = []
+    cx = cy = 0.0
+    start = (0.0, 0.0)
+    for cmd, data in _tokens(d):
+        if cmd == "M":
+            cx, cy = data
+            start = (cx, cy)
+            pts.append((cx, cy))
+        elif cmd == "L":
+            cx, cy = data
+            pts.append((cx, cy))
+        elif cmd == "Z":
+            pts.append(start)
+        else:
+            p0 = np.array([cx, cy])
+            c1, c2, p2 = (np.array(p) for p in data)
+            for s in range(1, steps + 1):
+                t = s / steps
+                u = 1 - t
+                pt = u**3 * p0 + 3 * u**2 * t * c1 + 3 * u * t**2 * c2 + t**3 * p2
+                pts.append((float(pt[0]), float(pt[1])))
+            cx, cy = float(p2[0]), float(p2[1])
+    return pts
 
-    weight=_smooth((d+45)/43)*_smooth((xx-512)/55)*(1-_smooth((yy-515)/35))
-    visible=(alpha>0)|(new_alpha>0)
-    weight=weight*visible
-    out_rgb=rgb*(1-weight[...,None])+fill*weight[...,None]
-    out=np.dstack([np.clip(np.round(out_rgb),0,255),np.clip(np.round(new_alpha*255),0,255)]).astype(np.uint8)
-    return Image.fromarray(out,'RGBA')
 
-def adaptive(image):
-    """The original tile fills the middle 72dp of the 108dp adaptive canvas."""
-    span = TILE * 108.0 / 72.0
-    scale = span / MASTER
-    # Transform with Pillow's affine mapping; premultiplied alpha avoids dark fringes.
-    left = CENTRE[0] - span / 2
-    top = CENTRE[1] - span / 2
-    return image.convert("RGBa").transform(
-        (MASTER, MASTER), Image.Transform.AFFINE, (scale, 0, left, 0, scale, top),
-        resample=Image.Resampling.BICUBIC,
-    ).convert("RGBA")
+def _mask(size, d, scale):
+    im = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(im).polygon([(x * scale, y * scale) for x, y in flatten(d)], fill=255)
+    return np.asarray(im)
+
+
+def render_mark(size, colour=True):
+    """Transparent 108dp canvas with the ribbon N. colour=False is the white silhouette."""
+    ss = 4
+    canvas = size * ss
+    scale = canvas / 108.0
+    outer = _mask(canvas, OUTER, scale)
+    hole = _mask(canvas, HOLE, scale)
+    body = np.clip(outer.astype(np.int16) - hole.astype(np.int16), 0, 255).astype(np.uint8)
+    rgba = np.zeros((canvas, canvas, 4), np.uint8)
+    if colour:
+        lit = np.array([0xD9, 0xFF, 0x3D, 255], np.uint8)
+        fold = np.array([0xAA, 0xCC, 0x1E, 255], np.uint8)
+        rgba[body > 0] = lit
+        folds = np.maximum(_mask(canvas, LEFT_FOLD, scale), _mask(canvas, RIGHT_FOLD, scale))
+        rgba[(folds > 0) & (body > 0)] = fold
+        # Keep antialiased edges from the body mask.
+        rgba[:, :, 3] = body
+        edge = (body > 0) & (body < 255)
+        rgba[edge, 3] = body[edge]
+    else:
+        rgba[:, :, 0:3] = 255
+        rgba[:, :, 3] = body
+    return Image.fromarray(rgba, "RGBA").resize((size, size), Image.Resampling.LANCZOS)
 
 
 def resize(image, px):
     return image.convert("RGBa").resize((px, px), Image.Resampling.LANCZOS).convert("RGBA")
 
 
+def foreground_vector():
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- Nalipo ribbon N. Generated by brand/make_icons.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="{SIGNAL}"
+        android:fillType="evenOdd"
+        android:pathData="{BODY}" />
+    <group>
+        <clip-path
+            android:fillType="evenOdd"
+            android:pathData="{BODY}" />
+        <path
+            android:fillColor="{FOLD}"
+            android:pathData="{LEFT_FOLD}" />
+        <path
+            android:fillColor="{FOLD}"
+            android:pathData="{RIGHT_FOLD}" />
+    </group>
+</vector>
+"""
+
+
+def monochrome_vector():
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- Nalipo ribbon N silhouette. Generated by brand/make_icons.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="{BODY}" />
+</vector>
+"""
+
+
+def icon_svg():
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- Nalipo ribbon N. Generated by brand/make_icons.py. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <rect width="108" height="108" fill="{TILE}"/>
+  <path fill="{SIGNAL}" fill-rule="evenodd" d="{BODY}"/>
+  <clipPath id="body">
+    <path fill-rule="evenodd" d="{BODY}"/>
+  </clipPath>
+  <g clip-path="url(#body)">
+    <path fill="{FOLD}" d="{LEFT_FOLD}"/>
+    <path fill="{FOLD}" d="{RIGHT_FOLD}"/>
+  </g>
+</svg>
+"""
+
+
 def main():
-    foreground, splash, mono, background = artwork()
-    colour = "#{:02X}{:02X}{:02X}".format(*background)
-    fg, sp, mo = adaptive(foreground), adaptive(splash), adaptive(mono)
+    fg = render_mark(MASTER, True)
+    mono = render_mark(MASTER, False)
+    splash = fg
 
-    for name in ("ic_launcher_foreground", "ic_launcher_monochrome", "ic_splash_icon"):
-        (RES / f"drawable/{name}.xml").unlink(missing_ok=True)
+    drawables = RES / "drawable"
+    (drawables / "ic_launcher_foreground.xml").write_text(foreground_vector())
+    (drawables / "ic_launcher_monochrome.xml").write_text(monochrome_vector())
+    (ROOT / "brand/orbit-icon.svg").write_text(icon_svg())
 
-    for density, factor in DENSITIES.items():
+    # Density PNGs would hide the vector foreground, so the adaptive layers stay vectors.
+    for density in DENSITIES:
+        for name in ("ic_launcher_foreground", "ic_launcher_monochrome"):
+            (RES / f"drawable-{density}/{name}.png").unlink(missing_ok=True)
         folder = RES / f"drawable-{density}"
         folder.mkdir(exist_ok=True)
-        for name, image in (
-            ("ic_launcher_foreground", fg),
-            ("ic_launcher_monochrome", mo),
-            ("ic_splash_icon", sp),
-        ):
-            resize(image, int(108 * factor)).save(folder / f"{name}.png", optimize=True)
+        resize(splash, int(108 * DENSITIES[density])).save(folder / "ic_splash_icon.png", optimize=True)
 
-    xml = """<?xml version="1.0" encoding="utf-8"?>
+    (RES / "values/ic_launcher_background.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">BACKGROUND</color>
+    <color name="ic_launcher_background">#1B1B1B</color>
 </resources>
 """
-    (RES / "values/ic_launcher_background.xml").write_text(xml.replace("BACKGROUND", colour))
+    )
 
-    full = Image.new("RGBA", (MASTER, MASTER), (*background, 255))
+    full = Image.new("RGBA", (MASTER, MASTER), (0x1B, 0x1B, 0x1B, 255))
     full.alpha_composite(fg)
     inset = MASTER * 18 // 108
     visible = full.crop((inset, inset, MASTER - inset, MASTER - inset))
@@ -267,10 +270,7 @@ def main():
         for density, factor in DENSITIES.items():
             resize(legacy, int(48 * factor)).save(RES / f"mipmap-{density}/{name}.png", optimize=True)
 
-    (ROOT / "brand/orbit-icon.svg").unlink(missing_ok=True)
-
     # The in-app Orbit wordmarks are unchanged and do not need to be redrawn.
-    drawables = RES / "drawable"
     for name, note, letter in (
         ("ic_orbit_wordmark", "The Orbit wordmark for dark surfaces.", BONE),
         ("ic_orbit_wordmark_ink", "The Orbit wordmark for light surfaces.", VOID),

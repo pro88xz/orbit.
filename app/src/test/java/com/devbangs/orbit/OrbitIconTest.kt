@@ -61,11 +61,13 @@ class OrbitIconTest {
 
     private fun lime(pixel: List<Int>) = pixel[1] - pixel[2] > 60 && pixel[1] > 90 && pixel[3] > 128
 
+    private fun paths(xml: String) = Regex("(?:pathData| d)=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+
     private fun edges(image: Picture): List<Double> {
         val lit = (0 until image.height).flatMap { y ->
             (0 until image.width).filter { x -> lime(image.at(x, y)) }.map { x -> x to y }
         }
-        assertTrue("the Nalipo n must be drawn", lit.isNotEmpty())
+        assertTrue("the Nalipo N must be drawn", lit.isNotEmpty())
         return listOf(lit.minOf { it.first }, lit.maxOf { it.first } + 1, lit.minOf { it.second }, lit.maxOf { it.second } + 1)
             .map { it.toDouble() / image.width }
     }
@@ -74,10 +76,15 @@ class OrbitIconTest {
 
     @Test
     fun theNalipoArtworkIsOneImage() {
-        val source = File(root, "brand/nalipo-w1.jpg")
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(source.readBytes())
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        assertEquals("the supplied W1 image is unchanged", "4913cb12cf7e1ef777652b4f26e20d9816e18513d3bd6e18cd0bb9627211bf66", digest)
+        val svg = File(root, "brand/orbit-icon.svg").readText()
+        val foreground = drawable("ic_launcher_foreground")
+        val mono = drawable("ic_launcher_monochrome")
+        assertTrue(svg.contains("#1B1B1B") && svg.contains("#D9FF3D") && svg.contains("#AACC1E"))
+        assertTrue(foreground.contains("#D9FF3D") && foreground.contains("#AACC1E"))
+        assertTrue(foreground.contains("evenOdd") && foreground.contains("clip-path"))
+        assertTrue("the monochrome icon is a single silhouette", !mono.contains("#AACC1E") && mono.contains("evenOdd"))
+        assertEquals("the vector and the master share one drawing", paths(svg).distinct(), paths(foreground).distinct())
+        assertTrue(mono.contains(paths(foreground).first()))
         assertTrue(File(root, "app/src/main/res/values/ic_launcher_background.xml").readText().contains("#1B1B1B"))
         for (name in listOf("ic_launcher", "ic_launcher_round")) {
             val adaptive = File(root, "app/src/main/res/mipmap-anydpi-v26/$name.xml").readText()
@@ -87,24 +94,25 @@ class OrbitIconTest {
         }
         for ((density, half) in densityHalves) {
             val px = 108 * half / 2
-            val foreground = picture("app/src/main/res/drawable-$density/ic_launcher_foreground.png")
             val splash = picture("app/src/main/res/drawable-$density/ic_splash_icon.png")
-            val mono = picture("app/src/main/res/drawable-$density/ic_launcher_monochrome.png")
-            for (image in listOf(foreground, splash, mono)) {
-                assertEquals("$density width", px, image.width)
-                assertEquals("$density height", px, image.height)
-                assertEquals("$density transparent corner", 0, image.at(0, 0)[3])
-            }
+            assertEquals("$density width", px, splash.width)
+            assertEquals("$density height", px, splash.height)
+            assertEquals("$density transparent corner", 0, splash.at(0, 0)[3])
+            assertTrue("$density foreground stays a vector", !File(root, "app/src/main/res/drawable-$density/ic_launcher_foreground.png").exists())
+            var lit = false
+            var fold = false
             for (y in 0 until px) for (x in 0 until px) {
-                val pixel = foreground.at(x, y)
-                assertEquals("$density splash artwork", pixel, splash.at(x, y))
-                assertEquals("$density themed silhouette", pixel[3], mono.at(x, y)[3])
+                val pixel = splash.at(x, y)
                 if (pixel[3] > 128) {
                     val distance = hypot(x + 0.5 - px / 2.0, y + 0.5 - px / 2.0)
                     assertTrue("$density artwork stays inside the adaptive safe zone", distance < px * 33.0 / 108.0)
+                    if (pixel[0] > 200 && pixel[1] > 240) lit = true
+                    if (pixel[0] in 160..180 && pixel[1] in 190..215 && pixel[2] < 50) fold = true
                 }
             }
-            edges(foreground)
+            assertTrue("$density shows the lit ribbon", lit)
+            assertTrue("$density shows the fold segments", fold)
+            edges(splash)
         }
     }
 
@@ -125,9 +133,9 @@ class OrbitIconTest {
             assertEquals("corners must be solid dark grey", listOf(0x1B, 0x1B, 0x1B, 0xFF), image.at(x, y))
         }
         val box = edges(image)
-        assertEquals("n stays centred", 0.5, (box[0] + box[1]) / 2, 0.02)
-        assertEquals("n stays centred", 0.5, (box[2] + box[3]) / 2, 0.02)
-        assertTrue("n keeps the proportions of the supplied icon", box[1] - box[0] in 0.57..0.63 && box[3] - box[2] in 0.60..0.66)
+        assertEquals("N stays centred", 0.5, (box[0] + box[1]) / 2, 0.02)
+        assertEquals("N stays centred", 0.5, (box[2] + box[3]) / 2, 0.02)
+        assertTrue("N keeps the proportions of the ribbon icon", box[1] - box[0] in 0.66..0.70 && box[3] - box[2] in 0.62..0.66)
     }
 
     @Test
