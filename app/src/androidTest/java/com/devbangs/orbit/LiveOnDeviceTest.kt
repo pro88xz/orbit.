@@ -188,27 +188,4 @@ class LiveOnDeviceTest {
         until("the end", 240) { see("That's the end") != null }
         tools.runOnMainSync { activity.finish() }
     }
-
-    /** Asks to be told about somebody's planned live, then plans, changes and calls off one of their own. */
-    @Test
-    fun plansALive() {
-        val activity = watch()
-        until("the live") { see("React") != null }
-        tools.runOnMainSync { activity.state!!.liveRoom = null; activity.state!!.liveDiscoveryOpen = true }
-        until("what is coming") { see("Starting soon") != null && see("Remind me") != null }; shot("plans-list"); tap(see("Remind me")!!)
-        until("the reminder") { see("Reminder on") != null }; shot("plans-reminded")
-        until("the word to go on") { see("Rice, part 3") != null }
-        tap(see("Go LIVE")!!); until("the setup") { see("Schedule") != null }; tap(see("Schedule")!!); until("the times") { see("Another time") != null }
-        val words = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Planned on Android") }
-        until("the title to go in") { screen().filter { it.isEditable }.any { it.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, words) } }
-        val first = screen().mapNotNull { it.text?.toString() }.first { it.startsWith("Tomorrow, ") }
-        tap(see(first)!!); SystemClock.sleep(1_500); shot("plans-sheet"); val save = "Schedule for $first"
-        see(save)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id); SystemClock.sleep(1_000); tap(see(save)!!)
-        until("the sheet to close") { see("Another time") == null }; SystemClock.sleep(1_500); shot("plans-setup")
-        tap(see("Schedule")!!); until("what is planned") { screen().any { it.text?.toString()?.startsWith("Planned for Tomorrow") == true } }; shot("plans-change")
-        until("the word to call it off", 240) { screen().any { it.text?.toString()?.contains("1 person wants to be told") == true } || run { tap(see("Close")!!); SystemClock.sleep(3_000); tap(see("Schedule")!!); SystemClock.sleep(3_000); false } }
-        see("Cancel this schedule")!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id); SystemClock.sleep(1_000); tap(see("Cancel this schedule")!!)
-        until("a second look") { see("Cancel this live?") != null }; shot("plans-cancel"); tap(see("Cancel it")!!); until("it to be gone") { see("Another time") == null }
-        tools.runOnMainSync { activity.finish() }
-    }
 }

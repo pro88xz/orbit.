@@ -15,7 +15,7 @@ export const received = async () => {
 
 export async function onDevice(test, extras) {
   await new Promise((r) => execFile(adb, ["root"], () => r())); await wait(3000);
-  await sh(`rm -f ${PICTURES}/live-*.png ${PICTURES}/host-*.png ${PICTURES}/stage-*.png ${PICTURES}/watch-*.png ${PICTURES}/plans-*.png`);
+  await sh(`rm -f ${PICTURES}/live-*.png ${PICTURES}/host-*.png ${PICTURES}/stage-*.png ${PICTURES}/watch-*.png`);
   const args = ["shell", "am", "instrument", "-w", "-e", "class", `${APP}.LiveOnDeviceTest#${test}`, ...Object.entries(extras).flatMap(([k, v]) => ["-e", k, v]), `${APP}.test/androidx.test.runner.AndroidJUnitRunner`];
   let out = ""; const run = spawn(adb, args); run.stdout.on("data", (d) => { out += d; }); run.stderr.on("data", (d) => { out += d; });
   const finished = new Promise((r) => run.on("close", r));
