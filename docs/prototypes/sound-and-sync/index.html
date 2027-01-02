@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbit sound and sync</title>
+<meta name="claude:search" content="A working phone prototype for the video app Orbit. You add a song from a music library with search and previews, choose which part of it to use, then tap Sync video and hear the clip's cuts and bounces land on the beat. Near-black screens with one lime accent. Also known as a music picker, beat sync or auto-cut mock-up.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--void:#0b0b0c;--bone:#f2efe9;--signal:#d9ff3d;--clay:#e4572e;--mute:rgba(242,239,233,.6);--line:rgba(242,239,233,.14);--wash:rgba(242,239,233,.06);--fill:rgba(242,239,233,.1)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}[hidden]{display:none!important}
+body{background:var(--void);color:var(--bone);font:15px/1.4 system-ui,-apple-system,Roboto,"Segoe UI",sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.98)}:focus-visible{outline:2px solid var(--bone);outline-offset:2px}
+h1,h2,p{margin:0}h2{font-size:18px;line-height:1.25}svg{display:block;width:24px;height:24px;fill:currentColor;flex:none}
+#page{height:100dvh;display:flex;justify-content:center;gap:72px}
+#phone{position:relative;width:100%;height:100%;overflow:hidden;background:var(--void);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#beside{display:none}
+.screen{position:absolute;inset:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);display:flex;flex-direction:column;background:var(--void);transition:transform .26s cubic-bezier(.2,.7,.2,1),visibility .26s}
+.screen{isolation:isolate}#lib{z-index:2}#part{z-index:3}
+.screen.off{transform:translateY(100%);visibility:hidden}
+.bar{display:flex;align-items:center;height:56px;padding:0 16px 0 4px;flex:none}.bar h1{font-size:18px;font-weight:700;flex:1}
+.ic{width:48px;height:48px;display:grid;place-items:center;flex:none}
+.pill{height:40px;padding:0 20px;border-radius:99px;background:var(--bone);color:var(--void);font-weight:700;white-space:nowrap;position:relative}.pill::after{content:"";position:absolute;inset:-4px}
+.big{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:48px;border-radius:12px;background:var(--bone);color:var(--void);font-weight:700}.big svg{width:20px;height:20px}
+.big.soft{background:var(--fill);color:var(--bone)}.big.line{background:none;border:1px solid var(--line);color:var(--bone)}
+.num{font-variant-numeric:tabular-nums}.small{font-size:13px;color:var(--mute)}.tiny{font-size:12px;color:var(--mute)}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage{flex:1;min-height:0;display:grid;place-items:center;padding:4px 16px 8px;position:relative}
+#stage button.vid,#pstage button.vid{position:relative;height:100%;aspect-ratio:9/16;max-width:100%;border-radius:18px;overflow:hidden;background:var(--wash)}canvas{display:block;width:100%;height:100%}
+.vid .go{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;background:rgba(11,11,12,.55);display:grid;place-items:center}.vid.on .go{display:none}
+.tag{position:absolute;left:10px;top:10px;height:26px;padding:0 10px;border-radius:99px;background:rgba(11,11,12,.72);font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}.tag i{width:7px;height:7px;border-radius:50%;background:var(--signal)}
+#panel{flex:none;padding:4px 20px 4px;display:grid;gap:8px}
+.row{display:flex;align-items:center;gap:12px}.vol{display:grid;grid-template-columns:92px 1fr;align-items:center;height:40px}.vol label{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600}.vol svg{width:18px;height:18px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--bone) var(--v,50%),var(--line) var(--v,50%))}input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:var(--line)}input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--bone)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--bone)}input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:var(--bone)}
+.art{width:48px;height:48px;border-radius:8px;overflow:hidden;flex:none;position:relative}.art svg{width:100%;height:100%}
+.art.on::after{content:"";position:absolute;inset:0;background:rgba(11,11,12,.55)}.eq{position:absolute;inset:0;z-index:1;display:none;align-items:flex-end;justify-content:center;gap:3px;padding:14px 0}.art.on .eq{display:flex}.eq i{width:4px;height:100%;background:var(--signal);border-radius:2px;transform-origin:bottom;animation:eq .7s infinite alternate ease-in-out}.eq i:nth-child(2){animation-duration:.45s}.eq i:nth-child(3){animation-duration:.6s}.still .eq i{animation-play-state:paused}@keyframes eq{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--fill);border-radius:99px;padding:4px}.seg button{height:40px;border-radius:99px;font-weight:700;font-size:13px}.seg button[aria-pressed=true]{background:var(--bone);color:var(--void)}
+#lanes{height:64px}
+#tools{display:flex;padding:4px 8px 6px;flex:none}#tools button{flex:1;height:52px;display:grid;justify-items:center;align-content:center;gap:4px;font-size:12px;font-weight:600;color:var(--mute)}#tools button.on{color:var(--bone)}
+.field{display:flex;align-items:center;gap:10px;height:48px;margin:0 20px;padding:0 14px;border-radius:12px;background:var(--fill)}.field svg{width:20px;height:20px;color:var(--mute)}.field input{flex:1;height:100%;border:0;background:none;outline:none;font-size:16px}.field input::placeholder{color:var(--mute)}.field:focus-within{outline:2px solid var(--bone)}.field input::-webkit-search-cancel-button{display:none}
+.chips{display:flex;gap:8px;padding:12px 20px 8px;overflow-x:auto;flex:none;scrollbar-width:none}.chips button{height:36px;padding:0 14px;border-radius:99px;background:var(--fill);font-size:13px;font-weight:600;flex:none;position:relative}.chips button::after{content:"";position:absolute;inset:-6px 0}.chips button[aria-pressed=true]{background:var(--bone);color:var(--void)}
+#list{flex:1;overflow-y:auto;padding:0 0 12px}#list .song{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 20px;text-align:left}#list .song:active{transform:none;background:var(--wash)}.song b{display:block;font-size:16px;font-weight:600}.song .t{flex:1}
+#list .own{border-top:1px solid var(--line);margin-top:8px;padding-top:16px}
+#mini{flex:none;border-top:1px solid var(--line);padding:12px 20px;display:grid;gap:8px;background:var(--void)}#mini[hidden]{display:none}.wave{height:36px;touch-action:none}
+.round{width:48px;height:48px;border-radius:50%;background:var(--fill);display:grid;place-items:center;flex:none}
+#pstage{flex:1;min-height:0;display:grid;place-items:center;padding:4px 16px}
+#whole{height:60px;touch-action:none}#close{height:84px;touch-action:none}
+.sheet{position:absolute;inset:0;z-index:5;display:flex;align-items:flex-end;background:rgba(11,11,12,.72);opacity:0;visibility:hidden;transition:opacity .18s,visibility .18s}.sheet.on{opacity:1;visibility:visible}
+.sheet>div{width:100%;max-height:92%;overflow:auto;background:#1b1b1c;border-radius:18px 18px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom));display:grid;gap:14px;transform:translateY(24px);transition:transform .26s}.sheet.on>div{transform:none}
+.sheet h2{font-size:22px;font-weight:700}.sheet p{color:var(--mute)}.sheet ul{margin:0;padding:0;list-style:none;display:grid;gap:12px}.sheet li{display:grid;grid-template-columns:24px 1fr;gap:12px}.sheet li svg{width:20px;height:20px}
+#show{height:132px;border-radius:12px;background:var(--void)}
+#busy{position:absolute;inset:0;z-index:4;background:var(--void);display:none;flex-direction:column;justify-content:center;padding:0 24px;gap:18px}#busy.on{display:flex}#busy canvas{height:180px}#busy ol{margin:0;padding:0;list-style:none;display:grid;gap:10px;color:var(--mute);font-size:16px;font-weight:600}#busy li{display:flex;gap:10px;align-items:center;min-height:24px}#busy li svg{width:18px;height:18px;visibility:hidden}#busy li.now{color:var(--bone)}#busy li.done{color:var(--bone)}#busy li.done svg{visibility:visible}
+#news{position:absolute;left:0;right:0;bottom:96px;z-index:6;display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .18s}#news.on{opacity:1}#news span{background:#1b1b1c;border:1px solid var(--line);border-radius:99px;padding:10px 18px;font-weight:600;font-size:13px;max-width:88%;text-align:center}
+@media(min-width:760px) and (min-height:560px){#page{align-items:center;padding:24px}#phone{width:390px;height:min(844px,100%);border-radius:36px;box-shadow:0 0 0 1px var(--line),0 0 0 9px #161617}#beside{display:grid;gap:16px;max-width:380px}#beside h2{font-size:34px;line-height:1.1;letter-spacing:-.02em}#beside p{font-size:16px;color:var(--mute)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="page">
+  <main id="phone">
+    <section class="screen" id="edit" aria-label="Editor">
+      <div class="bar"><button class="ic" id="e-back" aria-label="Start over"></button><span style="flex:1"></span><button class="ic" id="e-info" aria-label="About this prototype"></button><span class="small num" id="e-len" style="font-weight:600;margin:0 16px 0 4px">0:12</span><button class="pill" id="e-next">Next</button></div>
+      <div id="stage"><button class="vid" id="e-vid" aria-label="Play the video"><canvas id="film"></canvas><span class="go"></span><span class="tag" id="e-tag" hidden><i></i><span>On the beat</span></span></button></div>
+      <div id="panel"></div>
+      <nav id="tools" aria-label="Editing tools"></nav>
+      <div id="busy" role="status"><canvas id="work"></canvas><ol id="steps"></ol></div>
+    </section>
+    <section class="screen off" id="lib" aria-label="Add a sound">
+      <div class="bar"><button class="ic" id="l-close" aria-label="Close"></button><h1>Add a sound</h1><span class="small num" id="l-count"></span></div>
+      <label class="field"><span id="l-find"></span><input id="q" type="search" placeholder="Search songs and artists" autocomplete="off" aria-label="Search songs and artists"></label>
+      <div class="chips" id="chips"></div>
+      <div id="list"></div>
+      <div id="mini" hidden></div>
+    </section>
+    <section class="screen off" id="part" aria-label="Choose the part">
+      <div class="bar"><button class="ic" id="p-back" aria-label="Back to the songs"></button><h1>Choose the part</h1><button class="pill" id="p-use">Use this part</button></div>
+      <div id="pstage"><button class="vid" id="p-vid" aria-label="Play this part"><canvas id="film2"></canvas><span class="go"></span></button></div>
+      <div style="padding:8px 20px 16px;display:grid;gap:10px">
+        <div class="row"><div style="flex:1"><b class="cut" id="p-name" style="display:block"></b><span class="small num" id="p-time"></span></div><button class="pill" id="p-best" style="background:var(--fill);color:var(--bone);font-size:13px;padding:0 16px">Strongest part</button></div>
+        <canvas id="close" role="slider" tabindex="0" aria-label="Move the part by one beat at a time"></canvas>
+        <canvas id="whole" aria-hidden="true"></canvas>
+        <p class="tiny">Drag the frame across the song. It always starts on a beat.</p>
+      </div>
+    </section>
+    <div class="sheet" id="ask" role="dialog" aria-modal="true" aria-label="Show your music"><div><h2>Your music, right here</h2><p>Orbit can list the songs on this phone, so you can search and listen without leaving your video.</p><ul id="ask-list"></ul><button class="big" id="ask-yes">Show my music</button><button class="big line" id="ask-no">Pick one file instead</button></div></div>
+    <div class="sheet" id="tell" role="dialog" aria-modal="true" aria-label="What Sync video does"><div><canvas id="show"></canvas><h2>Make them one</h2><p>Sync video watches your clip and listens to your part of the song. Then it moves your cuts and your moves onto the beat.</p><ul id="tell-list"></ul><button class="big" id="tell-yes">Sync video</button><button class="big line" id="tell-no">Not now</button></div></div>
+    <div class="sheet" id="about" role="dialog" aria-modal="true" aria-label="About this prototype"><div><h2>What is real here</h2><p>The listening, the watching and the matching are real and run on your phone right now. The songs are made up for this demo, and the video is a drawing.</p><p>A web page can't see your music, so this one lists samples. You can still try a song of your own: it's at the end of the list, and it never leaves your phone.</p><button class="big" id="about-ok">Got it</button><button class="big line" id="about-new">Start over</button></div></div>
+    <div id="news" role="status"><span></span></div>
+  </main>
+  <aside id="beside"><h2>Add a song, then make it one with the video</h2><p>Tap Add a sound, listen, choose a part, and press Sync video. Turn your sound on.</p><p>The song list, the beat finding and the match all work. The songs are made up for this demo.</p></aside>
+</div>
+<script src="icons.js"></script><script src="sync.js"></script><script src="songs.js"></script><script src="clip.js"></script><script src="app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Orbit roadmap
 
-Everything from "TikTok platform research: features, flaws and gaps" (27 December 2026), in the order it gives. The promise behind it: **you control your feed, and you always know why.**
+Everything from ["TikTok platform research: features, flaws and gaps"](plan/orbit-plan-and-tiktok-research.pdf) (27 December 2026), in the order it gives. What the screens should look like is in [prototypes](prototypes/README.md). The promise behind it: **you control your feed, and you always know why.**
 
 A line is ticked when it is built and its automatic tests pass. "Phone" means it still needs trying on real phones.
 
@@ -80,6 +80,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 - [x] Captions typed by the maker, before or after posting, that viewers can switch off. Phone
 
 **3. On top of the editor**
+- [x] Camera effects while you film: warm, mono, smoother skin, a blurred background and shades. All of it on the phone. Phone
 - [x] Templates: six of our own mixes of look, words and timing, and every text can now come and go at its own time. Phone
 - [x] Layout: two or three clips on one screen, framed by dragging, with a choice of whose sound is heard. Phone
 
@@ -108,6 +109,7 @@ Everything taken out in Stage 3 comes back here, one at a time, each when it wor
 ## Stage 5: Reach and comfort
 
 - [x] Promote, free: a maker sends a video further, a reviewer looks first, it is always marked, and every number is counted. Phone
+- [ ] Promote shows only what is real: its page has prices, a balance, Pay, an audience and a link, and nothing uses them
 - [ ] Paid Promote. Only once Orbit has about 10,000 views a day, or it would sell what it can't give. Pay for views that happened, and the rest back
 - [ ] Orbit links that open the video, or a simple page without the app
 - [ ] Lighter versions of videos for slow networks
@@ -169,4 +171,3 @@ How it all fits together is in [LIVE.md](LIVE.md).
 ## Waiting on a decision
 
 - How long replays are kept (30 days suggested)
-- Whether the live tables can be copied into this public repository
