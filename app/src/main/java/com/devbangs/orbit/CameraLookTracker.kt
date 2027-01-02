@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
@@ -54,7 +55,7 @@ internal class CameraLookTracker(context: Context) : LookFinder {
                 .setNumFaces(1)
                 .build()
         )
-        }.getOrNull()
+        }.onFailure { Log.w("Looks", "The face model didn't start", it) }.getOrNull()
     }
     private val personModel = lazy {
         runCatching {
@@ -67,7 +68,7 @@ internal class CameraLookTracker(context: Context) : LookFinder {
                 .setOutputConfidenceMasks(true)
                 .build()
         )
-        }.getOrNull()
+        }.onFailure { Log.w("Looks", "The person model didn't start", it) }.getOrNull()
     }
 
     override fun submit(small: Bitmap, look: CameraLook, turn: Int) {

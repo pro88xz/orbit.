@@ -128,4 +128,11 @@ class CameraLookTest {
         assertTrue(source("CameraLookProcessor.kt").contains("PREVIEW or CameraEffect.VIDEO_CAPTURE") || source("CameraLookProcessor.kt").contains("PREVIEW or VIDEO_CAPTURE"))
         CameraLook.pack.forEach { assertNotNull(it.id) }
     }
+
+    /** Without these two the looks work in every test and do nothing in the version people get. */
+    @Test
+    fun theReleaseKeepsWhatTheModelsNeed() {
+        val rules = listOf("proguard-rules.pro", "app/proguard-rules.pro").map(::File).first { it.isFile }.readText()
+        for (name in listOf("com.google.mediapipe", "com.google.common.flogger")) assertTrue(name, rules.contains("-keep class $name.** { *; }"))
+    }
 }

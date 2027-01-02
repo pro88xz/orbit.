@@ -27,7 +27,11 @@
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 
 -dontwarn com.google.mlkit.**
+# The camera looks. MediaPipe's native code calls back by name. Its logger looks for its caller on the stack by name as it
+# starts, and when R8 folds that step into the caller nothing is found, no model starts and the looks do nothing.
 -keep class com.google.mediapipe.** { *; }
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.protobuf.**
 -dontwarn io.livekit.**
