@@ -20,6 +20,8 @@ import java.util.concurrent.Executor
 internal class CameraLookProcessor(
     context: Context,
     private val pick: CameraLookPick,
+    /** Told once, on any thread, when this phone can't draw looks. The camera then has to go on without them. */
+    private val onFail: () -> Unit,
 ) : SurfaceProcessor, SurfaceTexture.OnFrameAvailableListener {
     private val thread = HandlerThread("NalipoLookGl").also { it.start() }
     private val handler = Handler(thread.looper)
@@ -36,19 +38,26 @@ internal class CameraLookProcessor(
     private var frames = 0
     private var lastFrameAt = 0L
     @Volatile private var closed = false
+    @Volatile private var broken = false
 
-    init {
-        tracker.prepare()
-        executor.execute {
-            runCatching { gl.init() }
-        }
+    init { executor.execute { safely { gl.init() } } }
+
+    /** Graphics fail in ways nobody can foresee. Then the looks go, and never the whole app. */
+    private inline fun safely(work: () -> Unit) {
+        if (broken) return
+        try { work() } catch (_: Exception) { broken = true; onFail() }
     }
 
     override fun onInputSurface(request: SurfaceRequest) {
-        if (closed) {
+        if (closed || broken) {
             request.willNotProvideSurface()
             return
         }
+        safely { provide(request) }
+        if (broken) request.willNotProvideSurface()
+    }
+
+    private fun provide(request: SurfaceRequest) {
         gl.makeCurrentOffscreen()
         gl.setSize(request.resolution.width, request.resolution.height)
         val texture = SurfaceTexture(gl.oesTexture)
@@ -79,7 +88,11 @@ internal class CameraLookProcessor(
     }
 
     override fun onFrameAvailable(surfaceTexture: SurfaceTexture) {
-        if (closed || surfaceTexture in released) return
+        if (closed || broken || surfaceTexture in released) return
+        safely { draw(surfaceTexture) }
+    }
+
+    private fun draw(surfaceTexture: SurfaceTexture) {
         gl.makeCurrentOffscreen()
         surfaceTexture.updateTexImage()
         surfaceTexture.getTransformMatrix(textureTransform)
@@ -96,7 +109,7 @@ internal class CameraLookProcessor(
         gl.apply(look, (now % 10_000L) / 1000f, tracker.oval, tracker.shades, mask, tracker.maskW, tracker.maskH)
         for ((output, surface) in outputs) {
             output.updateTransformMatrix(surfaceTransform, identity)
-            gl.drawTo(surface, surfaceTransform)
+            gl.drawTo(surface, surfaceTransform, surfaceTexture.timestamp)
         }
     }
 
@@ -106,7 +119,7 @@ internal class CameraLookProcessor(
             closed = true
             outputs.keys.toList().forEach { it.close() }
             outputs.clear()
-            gl.release()
+            runCatching { gl.release() }
             tracker.release()
             thread.quitSafely()
         }
@@ -115,18 +128,17 @@ internal class CameraLookProcessor(
 
 internal class CameraLookEffect(
     processor: CameraLookProcessor,
-    photo: Boolean,
 ) : CameraEffect(
-    if (photo) PREVIEW else PREVIEW or VIDEO_CAPTURE,
+    PREVIEW or VIDEO_CAPTURE,
     processor.executor,
     processor,
     { },
 )
 
 /** Lives with the camera screen: one processor, one chosen look, released when the screen leaves. */
-internal class CameraLookSession(context: Context) {
+internal class CameraLookSession(context: Context, onFail: () -> Unit) {
     val pick = CameraLookPick()
-    private val processor = CameraLookProcessor(context, pick)
-    fun effect(photo: Boolean) = CameraLookEffect(processor, photo)
+    private val processor = CameraLookProcessor(context, pick, onFail)
+    fun effect() = CameraLookEffect(processor)
     fun release() = processor.release()
 }

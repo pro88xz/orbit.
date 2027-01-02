@@ -248,7 +248,7 @@ internal fun FeedMenuLayer(state: OrbitState, menu: FeedMenu) {
                         scaleX = grow; scaleY = grow
                         transformOrigin = TransformOrigin(0.15f, 0f)
                     }
-                    .clip(shape).background(OrbitVoid.copy(alpha = 0.84f)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), shape)
+                    .clip(shape).background(OrbitVoid.copy(alpha = OrbitAlpha.cover)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.line), shape)
                     .width(IntrinsicSize.Max).widthIn(min = OrbitFrame.menuMin)
                     .padding(vertical = OrbitSpace.xs)
             ) {

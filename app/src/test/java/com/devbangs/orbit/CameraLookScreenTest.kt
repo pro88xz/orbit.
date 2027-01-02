@@ -103,8 +103,6 @@ class CameraLookScreenTest {
             val picture = rule.onRoot().captureToImage().asAndroidBitmap()
             val dir = File("build/screens").apply { mkdirs() }
             File(dir, name).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            File("/opt/cursor/artifacts").mkdirs()
-            File("/opt/cursor/artifacts/$name").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         save("camera-effects-side-filter.png")
         rule.onNodeWithContentDescription("Black and white").performClick()

@@ -45,6 +45,8 @@ internal fun CameraLookRow(
     pick: CameraLookPick,
     selected: CameraLook,
     onSelect: (CameraLook) -> Unit,
+    /** Only the shutter, when there is nothing to choose. */
+    shows: Boolean = true,
     shutter: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -69,7 +71,7 @@ internal fun CameraLookRow(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().height(shutterSlot), contentAlignment = Alignment.Center) {
-        LazyRow(
+        if (shows) LazyRow(
             Modifier.fillMaxWidth().height(shutterSlot),
             state = list,
             flingBehavior = rememberSnapFlingBehavior(list),
@@ -132,7 +134,7 @@ internal val CameraLook.icon: ImageVector
         CameraLook.None -> Ph.ProhibitBold
         CameraLook.Warm -> Ph.SunBold
         CameraLook.Mono -> Ph.CircleHalfBold
-        CameraLook.Smooth -> Ph.UserBold
-        CameraLook.BlurBg -> Ph.PersonSimpleBold
-        CameraLook.Shades -> Ph.HeartBold
+        CameraLook.Smooth -> Ph.SparkleBold
+        CameraLook.BlurBg -> Ph.UserFocusBold
+        CameraLook.Shades -> Ph.SunglassesBold
     }

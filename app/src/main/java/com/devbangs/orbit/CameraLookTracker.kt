@@ -20,8 +20,6 @@ internal class CameraLookTracker(context: Context) {
     private val app = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
-    private var faces: FaceLandmarker? = null
-    private var people: ImageSegmenter? = null
     private var lastFaceMs = 0L
     private var lastPersonMs = 0L
     @Volatile var face: List<Pair<Float, Float>>? = null
@@ -40,30 +38,31 @@ internal class CameraLookTracker(context: Context) {
         private set
     private var frames = 0
 
-    fun prepare() {
-        worker.execute {
-            faces = runCatching {
-                FaceLandmarker.createFromOptions(
-                    app,
-                    FaceLandmarker.FaceLandmarkerOptions.builder()
-                        .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
-                        .setRunningMode(RunningMode.VIDEO)
-                        .setNumFaces(1)
-                        .build()
-                )
-            }.getOrNull()
-            people = runCatching {
-                ImageSegmenter.createFromOptions(
-                    app,
-                    ImageSegmenter.ImageSegmenterOptions.builder()
-                        .setBaseOptions(BaseOptions.builder().setModelAssetPath("selfie_segmenter.tflite").build())
-                        .setRunningMode(RunningMode.VIDEO)
-                        .setOutputCategoryMask(false)
-                        .setOutputConfidenceMasks(true)
-                        .build()
-                )
-            }.getOrNull()
-        }
+    // Loaded with the first look that needs them. Most people open the camera without one, and these are large.
+    private val faceModel = lazy {
+        runCatching {
+            FaceLandmarker.createFromOptions(
+            app,
+            FaceLandmarker.FaceLandmarkerOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
+                .setRunningMode(RunningMode.VIDEO)
+                .setNumFaces(1)
+                .build()
+        )
+        }.getOrNull()
+    }
+    private val personModel = lazy {
+        runCatching {
+            ImageSegmenter.createFromOptions(
+            app,
+            ImageSegmenter.ImageSegmenterOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath("selfie_segmenter.tflite").build())
+                .setRunningMode(RunningMode.VIDEO)
+                .setOutputCategoryMask(false)
+                .setOutputConfidenceMasks(true)
+                .build()
+        )
+        }.getOrNull()
     }
 
     fun submit(bitmap: Bitmap, look: CameraLook, rotationDegrees: Int) {
@@ -72,7 +71,7 @@ internal class CameraLookTracker(context: Context) {
             return
         }
         frames++
-        if (look.needsPerson && frames % CameraLookMath.segmentEvery(lastCostMs) != 0 && face != null) {
+        if (look.needsPerson && frames % CameraLookMath.segmentEvery(lastCostMs) != 0) {
             bitmap.recycle()
             return
         }
@@ -87,7 +86,7 @@ internal class CameraLookTracker(context: Context) {
                 val image = BitmapImageBuilder(upright).build()
                 if (look.needsFace) {
                     val stamp = nextStamp(lastFaceMs).also { lastFaceMs = it }
-                    val result = faces?.detectForVideo(image, stamp)
+                    val result = faceModel.value?.detectForVideo(image, stamp)
                     val raw = result?.faceLandmarks()?.firstOrNull()?.map { it.x() to it.y() }
                     val mapped = raw?.map { CameraLookMath.unrotate(it.first, it.second, rotationDegrees) }
                     face = mapped
@@ -96,7 +95,7 @@ internal class CameraLookTracker(context: Context) {
                 }
                 if (look.needsPerson) {
                     val stamp = nextStamp(lastPersonMs).also { lastPersonMs = it }
-                    val result = people?.segmentForVideo(image, stamp)
+                    val result = personModel.value?.segmentForVideo(image, stamp)
                     val masks = result?.confidenceMasks()?.orElse(null).orEmpty()
                     // Selfie models put the person in the last confidence mask when there are two.
                     val confidence = if (masks.size > 1) masks.last() else masks.firstOrNull()
@@ -119,10 +118,8 @@ internal class CameraLookTracker(context: Context) {
 
     fun release() {
         worker.execute {
-            runCatching { faces?.close() }
-            runCatching { people?.close() }
-            faces = null
-            people = null
+            if (faceModel.isInitialized()) runCatching { faceModel.value?.close() }
+            if (personModel.isInitialized()) runCatching { personModel.value?.close() }
         }
         worker.shutdown()
     }

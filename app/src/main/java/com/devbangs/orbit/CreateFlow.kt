@@ -333,7 +333,9 @@ private fun CameraCapture(state: OrbitState) {
     val countdownJob = remember { arrayOfNulls<Job>(1) }
     // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
     val alive = remember { booleanArrayOf(true) }
-    val looks = remember { CameraLookSession(context.applicationContext) }
+    // A phone that can't draw looks still has to film.
+    var looksWork by remember { mutableStateOf(true) }
+    val looks = remember { CameraLookSession(context.applicationContext) { ContextCompat.getMainExecutor(context).execute { looksWork = false } } }
     var look by remember { mutableStateOf(CameraLook.None) }
 
     val previewView = remember {
@@ -370,7 +372,7 @@ private fun CameraCapture(state: OrbitState) {
     if (photoStep == null || !isPhoto || nightMode == null) nightOn[0] = isPhoto && !flashOn && light.dim && nightMode != null
     val useNight = nightOn[0]
     LaunchedEffect(lens) { light.reset() }
-    DisposableEffect(lens, isPhoto, videoCapture, useNight) {
+    DisposableEffect(lens, isPhoto, videoCapture, useNight, looksWork) {
         var provider: ProcessCameraProvider? = null
         var gone = false
         val future = ProcessCameraProvider.getInstance(context)
@@ -379,7 +381,8 @@ private fun CameraCapture(state: OrbitState) {
                 val p = runCatching { future.get() }.getOrNull()
                 provider = p
                 val output = if (isPhoto) imageCapture else videoCapture
-                val effect = if (useNight) null else looks.effect(isPhoto)
+                // A photo is taken straight from the lens, so showing a look over it would promise what nobody gets.
+                val effect = if (isPhoto || !looksWork) null else looks.effect()
                 runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }, effect) }.onFailure {
                     // A night mode that won't start is dropped, which starts the camera again without it.
                     if (useNight) nightMode = null
@@ -840,13 +843,13 @@ private fun CameraCapture(state: OrbitState) {
             )
             if (!finishing && joining == null) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    CameraLookRow(looks.pick, look, onSelect = { look = it }) {
+                    CameraLookRow(looks.pick, if (isPhoto || !looksWork) CameraLook.None else look, onSelect = { look = it }, shows = !isPhoto && looksWork) {
                         ShutterRing(
                             isPhoto = isPhoto,
                             recording = recording,
                             paused = inSession && !recording,
                             progress = fraction,
-                            look = look
+                            look = if (isPhoto || !looksWork) CameraLook.None else look
                         ) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onShutter()

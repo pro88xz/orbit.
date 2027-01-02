@@ -46,8 +46,6 @@ class LoginSheetTest {
         File(folder, "login-$name.png").outputStream().use {
             rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
-        val artifacts = File("/opt/cursor/artifacts").apply { mkdirs() }
-        File(folder, "login-$name.png").copyTo(File(artifacts, "login-$name.png"), overwrite = true)
     }
 
     @Test

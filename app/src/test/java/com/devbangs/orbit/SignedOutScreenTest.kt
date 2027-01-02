@@ -42,8 +42,6 @@ class SignedOutScreenTest {
         File(folder, "$name.png").outputStream().use {
             rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
-        File("/opt/cursor/artifacts").apply { mkdirs() }
-        File(folder, "$name.png").copyTo(File("/opt/cursor/artifacts", "$name.png"), overwrite = true)
     }
 
     @Test

@@ -36,6 +36,7 @@ internal class CameraLookGl {
     private var scratch: Target? = null
     private var soft: Target? = null
     private var tiny: Target? = null
+    private var spare: Target? = null
     private var maskTex = 0
     private var stickerTex = 0
     private var programs = HashMap<String, Program>()
@@ -71,6 +72,7 @@ internal class CameraLookGl {
         programs[CameraLookShaders.SMOOTH] = Program(CameraLookShaders.VERTEX, CameraLookShaders.SMOOTH)
         programs[CameraLookShaders.PERSON] = Program(CameraLookShaders.VERTEX, CameraLookShaders.PERSON)
         programs[CameraLookShaders.STICKER] = Program(CameraLookShaders.VERTEX, CameraLookShaders.STICKER)
+        check(config != null && context != EGL14.EGL_NO_CONTEXT && programs.values.all { it.works }) { "This phone can't draw looks." }
         ready = true
     }
 
@@ -107,7 +109,8 @@ internal class CameraLookGl {
         }
     }
 
-    fun drawTo(surface: Surface, transform: FloatArray) {
+    /** [timeNs] is when the lens saw this picture. Without it Android writes down when it was drawn, and every recording would be behind its sound. */
+    fun drawTo(surface: Surface, transform: FloatArray, timeNs: Long) {
         val src = work ?: return
         val window = windows.getOrPut(surface) {
             EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
@@ -119,6 +122,7 @@ internal class CameraLookGl {
         EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, size, 1)
         GLES20.glViewport(0, 0, size[0].coerceAtLeast(1), size[1].coerceAtLeast(1))
         draw(programs.getValue(CameraLookShaders.COPY), src.texture, GLES20.GL_TEXTURE_2D, transform)
+        EGLExt.eglPresentationTimeANDROID(display, window, timeNs)
         EGL14.eglSwapBuffers(display, window)
         makeCurrent(pbuffer)
     }
@@ -166,7 +170,7 @@ internal class CameraLookGl {
         if (!ready) return
         windows.values.forEach { EGL14.eglDestroySurface(display, it) }
         windows.clear()
-        work?.delete(); scratch?.delete(); soft?.delete(); tiny?.delete()
+        work?.delete(); scratch?.delete(); soft?.delete(); tiny?.delete(); spare?.delete()
         programs.values.forEach { it.delete() }
         programs.clear()
         GLES20.glDeleteTextures(3, intArrayOf(oesTexture, maskTex, stickerTex), 0)
@@ -229,7 +233,8 @@ internal class CameraLookGl {
     }
 
     private fun blur(target: Target) {
-        val other = Target(target.w, target.h)
+        // Kept from one picture to the next. Making it anew thirty times a second would wear a phone out.
+        val other = spare?.takeIf { it.w == target.w && it.h == target.h } ?: Target(target.w, target.h).also { spare?.delete(); spare = it }
         val program = programs.getValue(CameraLookShaders.BLUR)
         other.bind()
         program.use()
@@ -241,7 +246,6 @@ internal class CameraLookGl {
         bind2d(0, other.texture, program, "uPicture")
         GLES20.glUniform2f(program.loc("uStep"), 0f, 1f / target.h)
         drawQuad(program)
-        other.delete()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
     }
 
@@ -353,6 +357,7 @@ internal class CameraLookGl {
             GLES20.glAttachShader(id, fs)
             GLES20.glLinkProgram(id)
         }
+        val works: Boolean get() = IntArray(1).also { GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, it, 0) }[0] == GLES20.GL_TRUE
         fun use() = GLES20.glUseProgram(id)
         fun loc(name: String) = GLES20.glGetUniformLocation(id, name)
         fun attrib(name: String) = GLES20.glGetAttribLocation(id, name)
