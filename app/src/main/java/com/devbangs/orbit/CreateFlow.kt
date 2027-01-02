@@ -12,6 +12,7 @@ import android.content.Intent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import android.Manifest
@@ -861,11 +862,11 @@ internal fun zoomLabel(ratio: Float): String {
 
 /** One button on the right rail: the icon with its label under it, inside the shared capsule. Brighter when it's switched on. */
 @Composable
-private fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+internal fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.size(OrbitSpace.touch, 52.dp).padding(vertical = 6.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
+        // At least this high, and higher when the letters need it: a fixed height cut the foot off "Flip".
+        Modifier.width(OrbitSpace.touch).heightIn(min = 52.dp).noRippleClickable(onClick = onClick).padding(vertical = OrbitSpace.xxs),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
         Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))

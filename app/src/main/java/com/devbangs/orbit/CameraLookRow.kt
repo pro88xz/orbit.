@@ -136,24 +136,27 @@ internal fun CameraLookRow(
     }
     // The room between the two buttons at the sides is the row's own.
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = OrbitShutter.side + OrbitSpace.xxs).height(shutterSlot), contentAlignment = Alignment.Center) {
+        // On a narrow phone the looks get smaller, so that the one at each side is always there whole.
+        val room = ((maxWidth - shutterSlot) / 2).coerceAtLeast(0.dp)
+        val slot = room.coerceIn(36.dp, OrbitSpace.touch)
         if (shows) LazyRow(
             Modifier.fillMaxWidth().height(shutterSlot),
             state = list,
             flingBehavior = snap,
-            contentPadding = PaddingValues(horizontal = ((maxWidth - shutterSlot) / 2).coerceAtLeast(0.dp)),
-            horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs),
+            contentPadding = PaddingValues(horizontal = room),
+            horizontalArrangement = Arrangement.spacedBy((room - slot).coerceIn(0.dp, OrbitSpace.xs)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             itemsIndexed(CameraLook.pack, key = { _, look -> look.id }) { place, look ->
                 val on = look == selected
                 val spoken = stringResource(look.spoken)
                 Box(
-                    Modifier.width(if (on) shutterSlot else OrbitSpace.touch).height(shutterSlot),
+                    Modifier.width(if (on) shutterSlot else slot).height(shutterSlot),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!on) {
                         Box(
-                            Modifier.size(OrbitSpace.touch).graphicsLayer { alpha = inView(place).let { it * it } }
+                            Modifier.size(slot, OrbitSpace.touch).graphicsLayer { alpha = inView(place).let { it * it } }
                                 .noRippleClickable(onClickLabel = spoken, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     pick.select(look)
@@ -163,7 +166,7 @@ internal fun CameraLookRow(
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
+                                Modifier.size(minOf(44.dp, slot - 2.dp)).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
                                     .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) { Icon(look.icon, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.bar)) }
@@ -173,7 +176,8 @@ internal fun CameraLookRow(
             }
         }
         val turned = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, false)
-        Box(Modifier.scrollable(list, Orientation.Horizontal, enabled = shows, reverseDirection = turned, flingBehavior = snap, interactionSource = overShutter)) { shutter() }
+        // No wider than the ring at its largest, or its empty corners would take a press meant for the look beside it.
+        Box(Modifier.size(shutterSlot).scrollable(list, Orientation.Horizontal, enabled = shows, reverseDirection = turned, flingBehavior = snap, interactionSource = overShutter), contentAlignment = Alignment.Center) { shutter() }
     }
 }
 

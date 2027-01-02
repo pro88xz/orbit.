@@ -69,10 +69,10 @@ class CameraLookScreenTest {
                             .padding(horizontal = 3.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Ph.TimerBold, "Timer", tint = OrbitBone, modifier = Modifier.size(22.dp).padding(vertical = 8.dp))
-                        Icon(Ph.GridNineBold, "Grid", tint = OrbitBone, modifier = Modifier.size(22.dp).padding(vertical = 8.dp))
-                        Icon(Ph.MagnifyingGlassPlusBold, "1x", tint = OrbitBone, modifier = Modifier.size(22.dp).padding(vertical = 8.dp))
-                        Icon(Ph.CameraRotateBold, "Flip", tint = OrbitBone, modifier = Modifier.size(22.dp).padding(vertical = 8.dp))
+                        RailItem(Ph.TimerBold, "Timer", false) {}
+                        RailItem(Ph.GridNineBold, "Grid", false) {}
+                        RailItem(Ph.MagnifyingGlassPlusBold, "1x", false) {}
+                        RailItem(Ph.CameraRotateBold, "Flip", false) {}
                     }
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
@@ -125,6 +125,7 @@ class CameraLookScreenTest {
         }
         for (w in listOf(320, 360, 393, 430, 673, 852)) for (look in CameraLook.pack) {
             wide = w; pick.select(look); selected = look; rule.waitForIdle()
+            if (look == CameraLook.Mono && w <= 360) rule.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screens").apply { mkdirs() }.resolve("camera-effects-w$w.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
             val left = rule.onNodeWithTag("left").fetchSemanticsNode().boundsInRoot; val right = rule.onNodeWithTag("right").fetchSemanticsNode().boundsInRoot; val ring = rule.onNodeWithTag("shutter").fetchSemanticsNode().boundsInRoot
             val place = CameraLook.pack.indexOf(look)
             for ((i, other) in CameraLook.pack.withIndex()) {
@@ -133,7 +134,7 @@ class CameraLookScreenTest {
                 assertTrue("$w, ${look.id}: ${other.id} $b lies under a side button", b.left >= left.right - 1 && b.right <= right.left + 1)
                 // The shutter's square has one empty dp at each side of what it draws.
                 assertTrue("$w, ${look.id}: ${other.id} $b lies under the shutter $ring", b.right <= ring.left + 2 || b.left >= ring.right - 2)
-                if (kotlin.math.abs(i - place) == 1 && w >= 360) assertTrue("$w, ${look.id}: ${other.id} is ${b.width / 2} wide", b.width / 2 >= 44f)
+                if (kotlin.math.abs(i - place) == 1) assertTrue("$w, ${look.id}: ${other.id} is ${b.width / 2} wide", b.width / 2 >= if (w >= 360) 44f else 36f)
             }
         }
     }
