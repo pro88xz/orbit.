@@ -1,35 +1,113 @@
-# Orbit
+# Nalipo
 
-Orbit is a short-video app for Android, built to compete directly with TikTok.
+Nalipo is a short-video and LIVE app for Android, built to compete with TikTok. Until January 2027 it was called **Orbit**, and the code, the database and some of the app's sentences still say so.
 
-**Original videos only.** Videos carrying another app’s watermark, under 480p, or blurred all the way through are refused at upload. Publishing now goes through a server-side Edge Function so a modified app cannot skip those rules.
+**The promise: you control your feed, and you always know why.** Original videos only.
 
-## How Orbit is different
+[What we are building](#what-we-are-building) · [Where we are](#where-we-are) · [Done](#done) · [Far from complete](#far-from-complete) · [Future work](#future-work) · [For developers](#for-developers)
 
-- **Quality bar.** Re-uploads and low-quality clips don’t get in.
-- **Your Orbit is private.** It is your own published videos, visible only to you. Discover is worldwide, Nearby is local, and Friends are mutual follows.
-- **Watch without an account.** The first screen plays a video, and “Just watch” goes straight to the feed.
+## What we are building
 
-## What works today
+![Six prototype screens: a video that says why you see it, a live with quiet feedback, hosting a live, a replay split by question, choosing the part of a song, and the menu of Home](docs/prototypes/pictures/overview.webp)
 
-- Vertical video feed with like, save, share, seek and real view counts
-- **Your Orbit** (private publishing history), **Nearby** (opt-in, city-level), **Discover** (worldwide), and **Friends** (mutual follows)
-- Record in the app (15 s and 60 s at 1080p, 3 min at 720p, flash and flip) or pick a video, then share it (up to 50 MB)
-- Email and password accounts, Continue with Google, saved passwords
-- Database-generated unique usernames, plus username editing on Edit profile
-- Profile name, bio, link, photo and cover synced to Supabase
-- Server-side comments, likes, saves, orbit rings, messages and notifications
-- Privacy controls: private account, who can message or comment, hide liked videos, Nearby opt-in
-- Light, Dark and System themes (the video feed stays black)
-- Live with guests on stage, chat, polls and tools for each type of live: screen share and scoreboard for Gaming, questions for Q&A, song requests for Music, and more
+These are prototype screens: the design, not the app. Tap a picture to see it large. People and numbers in them are made up.
 
-## Plan
+| | |
+|---|---|
+| **The plan** | [The full plan and the TikTok research](docs/plan/orbit-plan-and-tiktok-research.pdf), 29 pages, 27 December 2026. What it calls missing was true on that day. Most of it is built since |
+| **The prototypes** | [Every prototype next to the app as it is today](docs/prototypes/README.md), with pictures and files you can click through |
+| **The list** | [ROADMAP.md](docs/ROADMAP.md): every line of the plan, ticked or open |
+| **LIVE** | [LIVE.md](docs/LIVE.md): how it fits together and why |
+| **Sizes and movement** | [BLUEPRINT.md](docs/BLUEPRINT.md): every size, button and movement |
+| **The look** | [BRAND.md](docs/BRAND.md): colours, type, icons and wording. Read it before changing anything on screen |
 
-**[docs/ROADMAP.md](docs/ROADMAP.md)** is what is built, what is next, and why.
+## Where we are
 
-## Look and feel
+On 2 January 2027. "Built" means the lines of the roadmap that are ticked.
 
-**[docs/BRAND.md](docs/BRAND.md)** is the brand guide: colours, type, spacing, icons, motion and wording. Read it before changing anything on screen.
+| Part | Built | What is still open |
+|---|---|---|
+| Trust: private videos, blocks, reports, appeals, deleting | 10 of 10 | Trying it on real phones |
+| Ages, rules, limits, emails | 8 of 9 | Checking on the server that a video is original |
+| Nothing that pretends | 11 of 13 | What the camera keeps, on real phones. Asking once for location and camera. And see Promote [below](#far-from-complete) |
+| Built for every screen size, and offline | 7 of 8 | The camera on a half folded phone, and a choice of microphone |
+| Create studio | 18 of 22 | Photos to swipe by hand, automatic captions, activity status, retouch |
+| A feed that obeys | 10 of 11 | Topics in search |
+| Reach and comfort | 1 of 5 | Promote's prices, paid Promote, links to a video, lighter videos |
+| LIVE, steps 1 to 4 | 31 of 33 | Eight guests. Inviting friends and a moving preview |
+| LIVE, step 5: replays | Not started | All of it. Needs a budget |
+
+**38 finished things still have to be tried on real phones.** They pass their automatic tests, and the roadmap marks them "Phone".
+
+## Done
+
+**Watching**
+- Discover says under every video why you see it. Topics can be set to Never, Less, Normal or More, and never showing a creator, a topic or a video lasts.
+- It learns from what you watch (Gravity), and can be switched off or made to forget. It has no end, and new creators get a turn.
+- Your Orbit, Nearby and Discover are in one menu. Friends are people who follow each other. You can watch without an account.
+- Captions, autoplay, start muted, reduced motion and Data Saver do what they say. Videos you kept play without a connection.
+
+**Creating**
+- A camera for 15 seconds, 60 seconds, 3 minutes and photos, with zoom, timer, grid and effects: Warm, Mono, Smooth, Blur and Shades.
+- One editor: trim, eight looks, text, captions, six templates, cover, and two or three clips on one screen.
+- Photo posts with up to ten photos, text posts, and drafts that can be finished later.
+- Songs from the phone, recording to a song, and Sync video, which moves cuts and moves onto the beat.
+
+**LIVE**
+- Hosting: a setup that is remembered, cover, prepared poll and question, "what to do next", up to four guests in four layouts, and going back in after the app stopped.
+- Watching: a place in line for questions, quiet feedback, lighter data, sound only, a small window, and a chat only friends can read.
+- Bringing people in: alerts, planned lives with reminders, a lasting link for each host, search, and a next live that says why.
+- Safety: up to 30 moderators with a record, blocked words, held comments, mutes, reports, and lives for followers, friends or adults.
+
+**Reaching people**
+- Reach: every public video gets a fair start, and its maker sees how it did and why it slowed down.
+- Promote, free: a reviewer looks first, and a promoted video always says so.
+- Phone alerts for messages, comments, replies and lives.
+
+**Trust**
+- Videos for friends or only for you sit in a private place. Blocks and reports work on the server. A person decides, with a reason, and can be asked to look again.
+- Date of birth at sign-up, with limits for people under 18. Private accounts approve each follower. Deleting an account or a video is real.
+- The phone refuses videos with another app's mark, stock marks, under 480p, or blurred all the way through.
+
+**Checked by machines before anything goes out:** 572 app tests, 867 rules on the server, 14 tests of the small server programs, and a live on real streaming software.
+
+## Far from complete
+
+What people could trip over comes first.
+
+1. **Promote shows prices, and there is nothing to pay.** The page has a daily budget, a balance, Pay and "Confirm and pay". No money is taken, and it says so only in small print. Of the choices, only the goal, the days and the distance are used. Age, gender, interests and the link are not. Before the app is public, either take the prices off or build paying.
+2. **Real phones.** Guests with camera and voice, the friends' chat, shared links, reminders and photo posts have not been tried on two real phones. Neither has a live of one hour, for heat, battery and data.
+3. **Sharing a video sends the raw file.** A live has its own page, a video has not. It needs a link that opens the app, or a simple page.
+4. **Every phone gets the same large file,** up to 50 MB for a video. Slow networks need smaller versions.
+5. **Originality can still be fooled.** The mark check runs on the phone, and the server trusts it. Comparing posts with the web is built and [switched off](docs/ORIGINALS.md). It needs billing at Google and a line in the privacy policy.
+6. **Replays of lives.** Nothing is built: no recording, no jumping to an answer, no "send me the answer", no catching up. Streaming is on a free plan with 60 minutes of recording.
+7. **English only.** The app and its rules are not in the other languages its people speak.
+8. **The legal pages** have to be read by a lawyer before a big launch.
+
+## Future work
+
+In this order, unless something above changes it.
+
+1. A link and a page for every video
+2. Smaller versions of videos for slow networks
+3. Checking on the server that a video is original
+4. Inviting friends to a live, and one moving preview in the list
+5. Replays: only when the host turns it on, with chapters by question, catching up, and the answer sent to who asked
+6. Topics in search
+7. Photos people swipe through by hand
+8. Activity status, starting at No one
+9. Captions made automatically, for videos and then for lives, in the languages people here speak
+10. Eight guests, after half an hour with eight on a low-cost phone
+11. Paid Promote, once there are about 10,000 views a day, so it never sells what it can't give
+12. Retouch, off by default and never hidden
+
+**Not in the plan yet:** ways for creators to earn, and an iPhone app.
+
+**Left out on purpose:** paid rankings, guardian contests and masked comments. They push spending and hide conversations.
+
+**Waiting on a decision:** how long replays are kept (30 days suggested), and how much streaming may cost a month.
+
+# For developers
 
 ## Usernames
 
