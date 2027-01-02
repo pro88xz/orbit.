@@ -73,7 +73,8 @@ internal object Auth {
         } catch (e: GetCredentialCancellationException) {
             return ""
         } catch (e: Exception) {
-            return "Google sign-in didn't work on this phone. Use email instead."
+            android.util.Log.e("OrbitAuth", "Google sign-in failed", e)
+            return "Google sign-in failed (${e.javaClass.simpleName}: ${e.message?.take(120) ?: "no detail"}). Use email instead."
         }
         return post(c, "token?grant_type=id_token", JSONObject().put("provider", "google").put("id_token", token).put("nonce", nonce))
     }
@@ -184,6 +185,7 @@ internal object Auth {
         signOut(c)
         prefs(c).edit().remove("liked").remove("saved").apply()
         Drafts.deleteAll(c)
+        ProfilePictures.deleteAll(c)
         listOf("orbit_inbox", "orbit_live").forEach { c.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
         InboxCache.open(null)
     }

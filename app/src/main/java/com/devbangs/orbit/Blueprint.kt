@@ -119,7 +119,7 @@ internal object OrbitPhoto {
     /** Conversations. */
     val large = 56.dp
     /** A profile. */
-    val profile = 96.dp
+    val profile = 112.dp
 }
 
 /** Icons come in these sizes. The feed's column is larger because it sits on a moving picture. */
@@ -182,24 +182,14 @@ internal object OrbitMap {
     val card = 132.dp
 }
 
-/** The top of a profile: a photo, its print, and the videos that go round it. */
-internal object OrbitWorld {
-    /** From under the clock to the middle of the photo, and from there to the name. */
-    val above = 136.dp
-    val below = 120.dp
-    /** The photo with its print. */
-    val printed = 136.dp
-    /** Half the width of the path on a wide screen, and half its height. The near side clears the photo by the size of a moon. */
-    val across = 176.dp
-    val deep = 84.dp
-    val moon = 56.dp
-    /** With the empty place on your own profile, six. */
-    const val moons = 5
-    /** Degrees for each pixel a finger moves. */
-    const val TURN = 0.12f
+/** The top of a profile: a photo on its cover. */
+internal object OrbitProfile {
+    /** From under the clock to the photo, with a cover to see and without one. */
+    val sky = 64.dp
+    val bare = 16.dp
+    /** The line of page around the photo, so it stands clear of any cover. */
+    val edge = 4.dp
     val dock = 56.dp
-    /** The Create button at one and a half times its size. The shutter is twice. */
-    val follow = 64.dp
 }
 
 /**

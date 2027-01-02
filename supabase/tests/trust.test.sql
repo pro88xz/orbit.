@@ -1471,6 +1471,52 @@ select t.be('server'); select t.ok(not exists (select 1 from public.live_nudges)
 select t.be('v1'); select t.says(format('select public.live_nudge(%L, ''again'')', :'qf'), 'This live has ended', 'pressing afterwards');
 select t.be('server'); delete from public.live_streams where id = :'qf'; delete from auth.users where email in ('hal', 'v1', 'v2', 'v3', 'v4');
 
+\echo '— live, planned'
+select t.be('server');
+insert into auth.users (email, raw_user_meta_data) select u, jsonb_build_object('username', u) from unnest(array['pia', 'w1', 'w2', 'w3', 'w4']) u;
+insert into public.phone_devices (token, user_id) select 'phone-of-' || u || '-0123456789', t.id(u) from unnest(array['pia', 'w1', 'w2', 'w3', 'w4']) u;
+insert into public.follows (follower_id, follower_handle, followed_id, followed_handle) select t.id(u), u, t.id('pia'), 'pia' from unnest(array['w1', 'w2']) u; delete from public.alerts_due;
+create function t.near() returns jsonb language sql as $$ select coalesce((select x from jsonb_array_elements(public.live_dates_near()) x where x->>'host_handle' = 'pia'), 'null') $$;
+create function t.told() returns text language sql security definer as $$ select coalesce(string_agg(d.kind || ' ' || u.email, ', ' order by d.kind, u.email), 'nobody') from public.alerts_due d join auth.users u on u.id = d.recipient_id where u.email in ('pia', 'w1', 'w2', 'w3', 'w4') $$;
+grant execute on all functions in schema t to public;
+select t.be('pia');
+select t.says($$select public.live_date_set('  ', 'Music', 'public', now() + interval '1 hour')$$, 'Add a title%', 'a plan without a title');
+select t.says($$select public.live_date_set('Songs', 'Music', 'public', now() + interval '1 minute')$$, 'That is too soon%', 'a plan for right now');
+select t.says($$select public.live_date_set('Songs', 'Music', 'public', now() + interval '31 days')$$, 'You can plan up to%', 'a plan for next year');
+select t.says($$select public.live_date_set('Songs', 'Music', 'secret', now() + interval '1 hour')$$, 'Update Orbit%', 'a kind of audience there isn''t');
+select public.live_date_set('Songs by request', 'Music', 'public', now() + interval '2 days');
+select t.ok((t.near()->>'mine')::boolean and t.near()->>'asked' = '0', 'a host sees their plan');
+select t.refused('select * from public.live_dates', 'reading plans past the rules'); select t.refused('select * from public.live_reminders', 'reading who asked to be told');
+select t.near()->>'id' as plan \gset
+select t.says(format('select public.live_remind(%L)', :'plan'), 'This is your own live%', 'a host asking for a reminder');
+select t.be('w3'); select t.ok(t.near()->>'title' = 'Songs by request' and not (t.near()->>'reminded')::boolean and t.near()->>'asked' is null, 'a stranger sees it, but not how many asked');
+select public.live_remind(:'plan'); select public.live_remind(:'plan'); select t.ok((t.near()->>'reminded')::boolean, 'and asks to be told'); select t.be('w1'); select public.live_remind(:'plan');
+select t.be('pia'); select t.ok(t.near()->>'asked' = '2', 'the host sees how many, and asking twice is once');
+select public.live_date_set('Songs by request, part 2', 'Music', 'public', now() + interval '3 days'); select t.ok(t.near()->>'asked' = '2' and t.near()->>'id' = :'plan', 'moving it keeps whoever asked');
+select t.be('server'); select set_config('request.jwt.claim.sub', '', false); set role anon; select t.ok(t.near()->>'title' like 'Songs%', 'it can be seen without an account'); select t.refused(format('select public.live_remind(%L)', :'plan'), 'but not asked for'); reset role;
+select t.be('pia'); insert into public.live_streams (host_id, room_name) values (t.id('pia'), 'r-pia-0'); select t.be('server');
+select t.ok(t.told() = 'live w1, live w2' and exists (select 1 from public.live_dates where id = :'plan'), 'going live days before tells followers, and the plan stays');
+delete from public.live_streams where room_name = 'r-pia-0'; delete from public.alerts_due;
+select public.live_sweep(); select t.ok(t.told() = 'nobody', 'nobody is told days before');
+update public.live_dates set starts_at = now() + interval '14 minutes' where id = :'plan'; select public.live_sweep(); select public.live_sweep(); select t.ok(t.told() = 'plan pia', 'a quarter of an hour before, the host is told once');
+select t.be('pia'); select public.live_date_set('Songs by request', 'Music', 'public', now() + interval '10 minutes'); select t.be('server'); delete from public.alerts_due; select public.live_sweep(); select t.ok(t.told() = 'plan pia', 'and again when it was moved');
+delete from public.alerts_due; insert into public.user_privacy_settings (user_id, alert_lives) select t.id(u), false from unnest(array['w2', 'w3']) u on conflict (user_id) do update set alert_lives = false;
+select t.be('w4'); select public.live_remind(:'plan'); select t.be('server'); insert into public.blocks (blocker_id, blocked_id) values (t.id('pia'), t.id('w4'));
+select t.be('w4'); select t.ok(t.near() = 'null', 'someone who was blocked no longer sees it');
+select t.be('pia'); insert into public.live_streams (host_id, room_name) values (t.id('pia'), 'r-pia-1') returning id as pl \gset
+select t.be('server'); select t.ok(t.told() = 'live w1, live w3', 'when it starts, whoever asked is told once, also with alerts about lives off, and nobody who can''t watch');
+select t.ok(not exists (select 1 from public.live_dates where id = :'plan') and not exists (select 1 from public.live_reminders), 'and the plan is gone, with the list of who asked');
+delete from public.live_streams where id = :'pl'; delete from public.alerts_due;
+select t.be('pia'); select public.live_date_set('For followers', 'Talk', 'followers', now() + interval '20 minutes'); select t.near()->>'id' as plan \gset
+select t.be('w3'); select t.ok(t.near() = 'null', 'a plan for followers isn''t shown to a stranger'); select t.says(format('select public.live_remind(%L)', :'plan'), 'This live is no longer planned', 'or given to one who guesses');
+select t.be('w1'); select public.live_remind(:'plan'); select t.be('server'); delete from public.follows where follower_id = t.id('w1') and followed_id = t.id('pia');
+select t.be('pia'); insert into public.live_streams (host_id, room_name, visibility, tell_followers) values (t.id('pia'), 'r-pia-2', 'followers', false);
+select t.be('server'); select t.ok(t.told() = 'nobody', 'somebody who stopped following isn''t told about a live they can''t watch'); delete from public.live_streams where room_name = 'r-pia-2';
+select t.be('pia'); select public.live_date_set('A no-show', 'Talk', 'public', now() + interval '20 minutes'); select public.live_date_drop(); select t.ok(t.near() = 'null', 'a plan can be called off');
+select public.live_date_set('A no-show', 'Talk', 'public', now() + interval '20 minutes'); select t.be('server'); update public.live_dates set starts_at = now() - interval '61 minutes'; delete from public.alerts_due; select public.live_sweep();
+select t.ok(not exists (select 1 from public.live_dates) and t.told() = 'nobody', 'an hour after a no-show it is gone, and nobody was told anything');
+delete from auth.users where email in ('pia', 'w1', 'w2', 'w3', 'w4');
+
 \echo '— moving files and deleting an account'
 select t.be('server');
 update public.orbit_profiles set pinned = array[(select video_url from public.posts where id = :'pub')] where id = t.id('ama');

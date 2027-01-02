@@ -38,7 +38,8 @@ android {
         applicationId = "com.devbangs.orbit"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
+        // Google Play takes every number once, and only a higher one after it. The pipeline gives its own build number.
+        versionCode = (project.findProperty("orbit.number") as String?)?.toInt() ?: 1
         versionName = "0.1.0"
         // Temporary: phones are 64-bit ARM, and ML Kit's native OCR library is ~40 MB across four chip types.
         ndk {

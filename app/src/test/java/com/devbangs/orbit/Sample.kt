@@ -30,6 +30,11 @@ internal object Sample {
 
     val songs = listOf("Palm Wine Sunday" to "Kofi Lan\u00e9", "Copper Wire" to "Mara Quist", "Night Bus Home (the long version from the album nobody bought)" to "Mara Quist", "\u00c1bel" to "", "Lumley Beach" to "The Tide Tables", "Seven Rivers" to "Kofi Lan\u00e9", "Harmattan" to "Zainab K")
         .mapIndexed { i, (t, a) -> Song(i + 1L, t, a, "", i + 1L, 150_000L + 17_000 * i, i.toLong(), false) } + Song(99, "Voice 004", "", "", 99, 9_000, 99, true)
+    /** A still from a video that was never filmed: a sun over a hill, a little further on each time. */
+    fun still(i: Int): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(90, 160, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+        val c = android.graphics.Canvas(b); val p = android.graphics.Paint(1); c.drawColor(android.graphics.Color.HSVToColor(floatArrayOf(18f + i * 6, 0.5f, 0.45f + 0.05f * i))); p.color = 0xFFF2EFE9.toInt(); c.drawCircle(16f + i * 9, 90f - i * 7, 13f, p)
+        p.color = 0xFF1C1B1E.toInt(); c.drawOval(-30f + i * 4, 105f, 130f, 220f, p)
+    }
     /** Quiet, then louder, with a beat in it. */
     fun shape(lengthMs: Long) = SoundShape(FloatArray((lengthMs / SoundShape.STEP_MS).toInt()) { i -> val s = i / 20f; (if (s < 40) 0.35f else if (s < 100) 0.85f else 0.55f) * (0.45f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.31f + kotlin.math.sin(i * 0.07f)))) }, lengthMs, true)
 
@@ -120,7 +125,7 @@ internal fun BlueprintSheet() {
 @Composable
 internal fun MachineSheet() {
     Column(Modifier.fillMaxWidth().padding(OrbitSpace.gutter), verticalArrangement = Arrangement.spacedBy(OrbitSpace.lg), horizontalAlignment = Alignment.CenterHorizontally) {
-        for (on in listOf(false, true)) ProfileDock(DockSide(Ph.ChatCircleBold, "Message") {}, DockSide(Ph.ShareNetworkBold, "Share") {}) { FollowRing(if (on) "Following" else "Follow", on) {} }
+        for (on in listOf(false, true)) ProfileDock(DockSide(Ph.ChatCircleBold, "Message") {}, DockSide(Ph.ShareNetworkBold, "Share") {}, DockFollow(if (on) "Following" else "Follow", on) {})
         CreateNavItem(Modifier.padding(OrbitSpace.xs)) {}
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) { ShutterRing(isPhoto = false, recording = false, progress = 0f) {}; ShutterRing(isPhoto = true, recording = false, progress = 0f) {} }
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) { ShutterRing(isPhoto = false, recording = true, progress = 0.4f) {}; ShutterRing(isPhoto = false, recording = false, paused = true, progress = 0.7f) {} }

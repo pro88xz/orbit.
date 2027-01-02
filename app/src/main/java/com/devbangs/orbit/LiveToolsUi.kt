@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,8 +93,14 @@ internal fun LiveField(value: String, hint: String, max: Int, modifier: Modifier
         cursorBrush = SolidColor(OrbitBone),
         textStyle = TextStyle(color = OrbitBone, fontSize = OrbitType.body),
         keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(Fill).padding(horizontal = 14.dp, vertical = 13.dp),
-        decorationBox = { inner -> if (value.isEmpty()) Text(hint, color = OrbitBone.copy(alpha = 0.4f), fontSize = OrbitType.body); inner() }
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(Fill),
+        // The space around the words is part of the box, so a tap there starts typing too.
+        decorationBox = { inner ->
+            Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(hint, color = OrbitBone.copy(alpha = 0.4f), fontSize = OrbitType.body)
+                inner()
+            }
+        }
     )
 }
 
@@ -498,8 +505,11 @@ internal fun LiveTypePicker(selected: String, onSelect: (String) -> Unit, modifi
 }
 
 @Composable
-internal fun LiveChips(options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.lazy.LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
+internal fun LiveChips(
+    options: List<String>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
+) {
+    androidx.compose.foundation.lazy.LazyRow(modifier.fillMaxWidth(), state, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
         items(options.size) { i ->
             val option = options[i]
             val on = option == selected
@@ -508,7 +518,7 @@ internal fun LiveChips(options: List<String>, selected: String, onSelect: (Strin
                 modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else Fill)
                     .border(1.dp, if (on) Color.Transparent else Hairline, RoundedCornerShape(OrbitRadius.pill))
                     .noRippleClickable(role = Role.Tab) { onSelect(option) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .heightIn(min = 44.dp).widthIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp)
             )
         }
     }

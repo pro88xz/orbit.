@@ -135,6 +135,21 @@ class ScreenSizesTest {
     @Test fun profile() { draw("profile") { val s = remember { state(3) }; OrbitShell(s, true, true) { ProfileScreen(s) } }; draw("profile", dark = false, only = listOf("phone")) { val s = remember { state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
     @Test fun someoneElse() {
         for (dark in listOf(true, false)) draw("other", dark, if (dark) sizes.map { it.first } else listOf("phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, dark) { PublicProfileScreen(s, "kofi.films") } }
+        // The same bar once you follow them, and with the largest letters.
+        draw("other-followed", only = listOf("small", "phone")) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films"; following.add("kofi.films") } }; OrbitShell(s, true, true) { PublicProfileScreen(s, "kofi.films") } }
+        draw("other-large", only = listOf("small", "phone")) {
+            val at = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(at.density, 1.5f)) { val s = remember { state(0).apply { publicProfileHandle = "kofi.films" } }; OrbitShell(s, true, true) { PublicProfileScreen(s, "kofi.films") } }
+        }
+        settle()
+    }
+    /** With a photo just chosen. Edit profile says that it can be changed. */
+    @Test fun editProfile() {
+        val face = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 512f, 512f, 0xFF24483F.toInt(), 0xFFE0B98A.toInt(), android.graphics.Shader.TileMode.CLAMP) }) }
+        HeldPictures.hold("https://example.test/me", face)
+        fun mine() { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("profile_avatar", "https://example.test/me").commit() }
+        draw("mine", dark = false, only = listOf("phone")) { val s = remember { mine(); state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }
+        draw("mine-edit", dark = false, only = listOf("small", "phone")) { val s = remember { mine(); state(3).apply { editingProfile = true } }; OrbitShell(s, true, false) { ProfileScreen(s) } }
         settle()
     }
     @Test fun newAccount() { draw("new", dark = false, only = listOf("phone")) { val s = remember { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().remove("profile_cover").remove("profile_bio").remove("profile_link").commit(); state(3).apply { yourOrbitPosts = emptyList(); posts = emptyList(); friendsPosts = emptyList() } }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
@@ -151,6 +166,9 @@ class ScreenSizesTest {
         val told = mapOf(LiveNudge.Again to 5, LiveNudge.Slower to 0, LiveNudge.Loving to 21)
         draw("watch-view") { LiveText { LiveViewSheet(LiveWatchMode.Full, LiveChoices(), true, canFloat = true, metered = true, {}, {}, {}, {}, {}) } }
         draw("watch-told") { LiveText { androidx.compose.foundation.layout.Column { LiveToldBar(told, {}, {}); LiveNudgeRow(setOf(LiveNudge.Slower), {}) }; LiveToldSheet(told, {}, {}) } }
+        val soon = LiveDate("d", "h", "a.rather.long.name", "Harmonies, sing with me and bring your own song this time", "Music", "followers", System.currentTimeMillis() + 90_000_000)
+        draw("live-soon") { LiveText { LiveListPage(emptyList(), false, false, true, true, {}, {}, {}, {}, {}, listOf(soon.copy(mine = true, asked = 12), soon.copy(id = "e"))) } }
+        draw("live-schedule") { LiveText { LiveDateSheet(soon, "Harmonies", false, {}, {}, {}, {}) } }
         draw("watch-leave") { LiveText { LiveBeforeYouGo("Can I use brown rice instead of the long one?", true, {}, {}, {}) } }
         draw("watch-listen") { LiveText { androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { LiveListenPage("mamaj.pots", true, maxHeight, {}) } } }
         settle()
@@ -181,11 +199,27 @@ class ScreenSizesTest {
         settle()
     }
 
+    @Test fun syncing() {
+        val moments = listOf(0.9 to true, 2.1 to false, 3.3 to true, 4.2 to true, 5.9 to false, 7.4 to true, 8.8 to true, 10.1 to false, 11.6 to true, 13.0 to true, 14.4 to false, 16.2 to true).map { (t, cut) -> Moment(t, cut, 0.8) }
+        val beats = SongBeat.Beats(104.0, DoubleArray(40) { 0.31 + it * 60 / 104.0 }); val ticks = beats.times.map { Math.round(it * 1000) }
+        val natural = SyncMatch.bend(moments, beats, 0.5, 18.0, 0.10); val tight = SyncMatch.bend(moments, beats, 0.5, 18.0, 0.25); val frames = List(8) { Sample.still(it) }
+        draw("sync-tell") { SyncTell({}, {}) }
+        draw("sync-watch", only = listOf("phone")) { SyncWork(SyncNews(0, 0.46f, 18_000), frames) {} }
+        draw("sync-listen", only = listOf("phone")) { SyncWork(SyncNews(1, 1f, 18_000, moments), frames) {} }
+        draw("sync-match") { SyncWork(SyncNews(2, 1f, 18_000, moments, 104.0, ticks, tight), frames) {} }
+        val cut = AddedSound("c.wav", "Palm Wine Sunday", 25_000, fromMs = 500); val track = AddedSound("a.mp3", "Palm Wine Sunday", 214_000, 0.5f, 40_000); val facts = VideoFacts(1080, 1920, 18_000, 9_000_000)
+        fun synced(mode: SyncMode) = VideoEdit(track = track, sync = Synced(mode, cut, natural, tight, 104.0, moments.map { Math.round(it.t * 1000) }, moments.map { it.cut }, ticks, "a.mp3", 40_000, 0, 0))
+        for ((name, edit) in listOf("sync-tight" to synced(SyncMode.Tight), "sync-original" to synced(SyncMode.Original), "sync-before" to VideoEdit(track = track))) draw(name) {
+            EditorPage(edit, facts, frames, EditTool.Sound, 6_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        }
+        settle()
+    }
+
     @Test fun aSongInTheEditor() {
         val cut = AddedSound("c.wav", "Palm Wine Sunday", 62_500); val facts = VideoFacts(1080, 1920, 61_000, 9_000_000)
         val tied = songEdit(cut, 700, 60_000, 61_000, 43); val loose = VideoEdit(track = AddedSound("a.mp3", "Palm Wine Sunday", 214_000, 0.5f, 40_000))
         for ((name, edit) in listOf("editor-tied" to tied, "editor-loose" to loose)) draw(name, only = listOf("small", "phone")) {
-            EditorPage(edit, facts, emptyList(), EditTool.Sound, 9_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            EditorPage(edit, facts, emptyList(), EditTool.Sound, 9_000, true, null, false, false, { m -> Box(m.aspectRatio(9f / 16f).background(OrbitBone.copy(alpha = OrbitAlpha.edge))) }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
         settle()
     }
