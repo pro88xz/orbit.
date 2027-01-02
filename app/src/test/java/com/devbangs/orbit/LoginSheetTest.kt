@@ -106,8 +106,8 @@ class LoginSheetTest {
     fun legalPhrasesOpenTheExistingPages() {
         val source = listOf("src/main/java/com/devbangs/orbit/Legal.kt", "app/src/main/java/com/devbangs/orbit/Legal.kt").map { File(it) }.first { it.isFile }.readText()
         assertTrue(source.contains("OrbitWeb.TERMS") && source.contains("OrbitWeb.PRIVACY"))
-        assertEquals("https://mebs.app/orbit/terms", OrbitWeb.TERMS)
-        assertEquals("https://mebs.app/orbit/privacy", OrbitWeb.PRIVACY)
+        assertEquals("https://mebs.app/nalipo/terms", OrbitWeb.TERMS)
+        assertEquals("https://mebs.app/nalipo/privacy", OrbitWeb.PRIVACY)
         open()
         rule.onNodeWithText("Terms of Service", substring = true).performClick()
         rule.waitForIdle()
