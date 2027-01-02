@@ -113,7 +113,7 @@ private fun FriendsEmpty(state: OrbitState) {
             OrbitEmblem(Ph.UsersBold)
             Text("Find your friends", color = OrbitBone, style = OrbitText.title, modifier = Modifier.padding(top = OrbitSpace.lg))
             Text("Follow each other to become friends.", color = FriendsMuted, style = OrbitText.body, modifier = Modifier.padding(top = OrbitSpace.xxs, bottom = OrbitSpace.lg))
-            OrbitButton("Find people", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.tab = 0; state.feed = 2 }
+            OrbitButton("Find people", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { state.tab = 0; state.feed = 2 }
             Spacer(Modifier.height(OrbitSpace.xs))
             OrbitButton("Search creators", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large) { state.searchOpen = true }
         }
@@ -121,7 +121,7 @@ private fun FriendsEmpty(state: OrbitState) {
             Text("Suggested from Discover", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             suggestions.forEach { post ->
                 PersonRow(post.handle, "From Discover", onOpen = { state.openProfile(post.handle, deviceHandle(context)) }) {
-                    OrbitButton("Follow", role = ButtonRole.Solid, size = ButtonSize.Small) {
+                    OrbitButton("Follow", role = ButtonRole.Signal, size = ButtonSize.Small) {
                         if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
                         else if (post.handle !in state.following) state.following.add(post.handle)
                     }

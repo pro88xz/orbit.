@@ -124,7 +124,7 @@ internal fun LiveShareSheet(host: String, audience: LiveAudience, friends: List<
             ) {
                 LivePhoto(f.username)
                 Text(f.username, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (on) Icon(Ph.CheckBold, null, tint = OrbitBone, modifier = Modifier.size(21.dp))
+                if (on) Icon(Ph.CheckBold, null, tint = OrbitSignal, modifier = Modifier.size(21.dp))
             }
         }
     }

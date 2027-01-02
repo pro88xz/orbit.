@@ -262,13 +262,13 @@ private fun LevelRow(topic: Topic, chosen: Level, gravity: Boolean, onPick: (Lev
             val off = on && level == Level.Never
             Box(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(OrbitRadius.pill))
-                    .background(if (on && !off) OrbitBone else Color.Transparent)
-                    .border(if (off) 1.5.dp else 1.dp, if (off) OrbitClay else if (on) OrbitBone else Line, RoundedCornerShape(OrbitRadius.pill))
+                    .background(if (on && !off) choicePaint(true, OrbitDarkColors).fill else Color.Transparent)
+                    .border(if (on) 1.5.dp else 1.dp, if (off) OrbitClay else if (on) OrbitSignal else Line, RoundedCornerShape(OrbitRadius.pill))
                     .selectable(on, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { if (!on) onPick(level) }
                     .semantics { contentDescription = "${topic.label}: ${word(level, gravity)}" },
                 contentAlignment = Alignment.Center
             ) {
-                Text(word(level, gravity), color = if (off) OrbitClay else if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(word(level, gravity), color = if (off) OrbitClay else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -306,8 +306,8 @@ private fun AboutSheet(state: OrbitState, post: FeedPost, onClose: () -> Unit) {
     LiveSheet("Topic and AI label", onClose) {
         Text("A topic helps the right people find your video.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-            LiveButton("No topic", quiet = topic != null) { topic = null }
-            Topic.entries.forEach { t -> LiveButton(t.label, quiet = topic != t) { topic = t } }
+            LiveChoice("No topic", topic == null) { topic = null }
+            Topic.entries.forEach { t -> LiveChoice(t.label, topic == t) { topic = t } }
         }
         Spacer(Modifier.height(OrbitSpace.sm))
         SwitchRow("AI-made", "Made, or mostly changed, with AI", aiMade) { aiMade = it }

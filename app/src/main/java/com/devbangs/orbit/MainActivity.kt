@@ -82,8 +82,6 @@ import kotlin.math.sin
 private val Ink = OrbitVoid
 private val Muted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val White = OrbitBone
-private val Accent = OrbitAccent
-private val OnAccent = OrbitOnAccent
 internal val LikeFill = OrbitHeartRed
 
 /** The two rings around you. Inner circle posts come first in "Your Orbit". */
@@ -1358,15 +1356,7 @@ private fun FeedTrouble(offline: Boolean, onRetry: () -> Unit) {
             color = White.copy(alpha = OrbitAlpha.soft), fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)
         ) else {
             Spacer(Modifier.height(12.dp))
-            Text(
-                "Try again",
-                color = OrbitVoid,
-                fontSize = OrbitType.body,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone)
-                    .noRippleClickable(onClick = onRetry)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            )
+            OrbitButton("Try again", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, onClick = onRetry)
         }
     }
 }
@@ -1588,7 +1578,7 @@ private fun YourOrbitSignedOut(onSignIn: () -> Unit, modifier: Modifier = Modifi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Ph.LockBold, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Icon(Ph.LockBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
         Text("Sign in to view Your Orbit", color = White, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
         Text(
@@ -1607,7 +1597,7 @@ private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Ph.PlanetBold, null, tint = Accent, modifier = Modifier.size(42.dp))
+        Icon(Ph.PlanetBold, null, tint = OrbitBone, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
         Text("Nothing published yet", color = White, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
         Text(
@@ -1616,7 +1606,7 @@ private fun EmptyYourOrbit(state: OrbitState, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 6.dp)
         )
         Spacer(Modifier.height(22.dp))
-        OrbitButton("Create a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.createOpen = true }
+        OrbitButton("Create a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { state.createOpen = true }
     }
 }
 
@@ -1736,17 +1726,7 @@ internal fun NavItem(
         // BadgedBox measures the badge inside the icon slot so an ancestor clip cannot cut it off.
         if (badge > 0) BadgedBox(
             badge = {
-                Box(
-                    Modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(CircleShape).background(indicator),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (badge > 9) "9+" else "$badge",
-                        color = if (indicator == OrbitBone) OrbitVoid else OrbitBone,
-                        style = OrbitText.micro.merge(OrbitType.tabular),
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
+                CountBadge(badge, most = 9)
             }
         ) { glyph() } else glyph()
     }

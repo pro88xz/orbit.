@@ -4,7 +4,7 @@ Nalipo is a short-video and LIVE app for Android, built to compete with TikTok. 
 
 **The promise: you control your feed, and you always know why.** Original videos only.
 
-[What we are building](#what-we-are-building) · [Where we are](#where-we-are) · [Done](#done) · [Far from complete](#far-from-complete) · [Future work](#future-work) · [For developers](#for-developers)
+[What we are building](#what-we-are-building) · [Design rules](#design-rules) · [Where we are](#where-we-are) · [Done](#done) · [Far from complete](#far-from-complete) · [Future work](#future-work) · [For developers](#for-developers)
 
 ## What we are building
 
@@ -19,7 +19,59 @@ These are prototype screens: the design, not the app. Tap a picture to see it la
 | **The list** | [ROADMAP.md](docs/ROADMAP.md): every line of the plan, ticked or open |
 | **LIVE** | [LIVE.md](docs/LIVE.md): how it fits together and why |
 | **Sizes and movement** | [BLUEPRINT.md](docs/BLUEPRINT.md): every size, button and movement |
-| **The look** | [BRAND.md](docs/BRAND.md): colours, type, icons and wording. Read it before changing anything on screen |
+| **The look** | [Design rules](#design-rules) first, then [BRAND.md](docs/BRAND.md): type, icons and wording. Read both before changing anything on screen |
+
+## Design rules
+
+**Every screen follows these, the ones we have and the ones still to come.** They are short so that nobody has to guess. `OneAccentTest` reads the whole app and fails when a screen breaks one. GitHub runs it with all the other app tests on every pull request (**App tests and design rules**). **Don't merge while that is red.** Want something they don't allow? Ask the owner, change it here first, then build it.
+
+![The six colours: Void, Bone, Signal, Signal Dark, Clay and Heart Red](docs/blueprint/palette.webp)
+
+| Colour | Hex | What it is for |
+|---|---|---|
+| **Void** | `#0B0B0C` | The dark page. Words and icons on light, and on Signal |
+| **Bone** | `#F2EFE9` | The light page, our white. Words and icons on dark |
+| **Signal** | `#D9FF3D` | **The one accent.** The main button, what is chosen or on, what is new, LIVE, and progress |
+| **Signal Dark** | `#7A9A00` | Signal by day, for a dot, an edge or a word with nothing on it. Signal itself can't be seen on Bone |
+| **Clay** | `#E4572E` | Errors, and what can't be undone |
+| **Heart Red** | `#FF2D55` | Likes, and nothing else |
+
+There is no seventh colour.
+
+### One accent
+
+1. **Signal is the only accent.** Void and Bone are for pages, words and icons. A button, chip, switch, dot or count is never filled with white or black.
+2. **The same thing looks the same everywhere.** Follow is Signal in a list, on a profile and in a live. The main button is the same lime by day and by night.
+3. **One main button at a time:** one on a page, one in a sheet, one in a card, one in a row. Never two beside each other. The second one is quiet.
+4. **Filled lime does something. A lime edge is chosen.** That is how people tell a button from a choice.
+5. **New is lime:** the unread dot, the number on Inbox, a count on a button.
+6. **Cards are quiet.** The page's own colour a step lighter, corners of 12, and no colour of their own. Sheets have corners of 18, buttons and chips are pills.
+
+### Which part to use
+
+Nobody picks a colour for a button. Say what it is for, and the part paints itself.
+
+| For | Use | Looks like |
+|---|---|---|
+| The main thing: post, follow, send, save, next, log in, try again | `OrbitButton`, `Signal` | Void on lime |
+| Something else you can do | `OrbitButton`, `Quiet` | A faint fill |
+| Already done: Following, Requested | `OrbitButton`, `Outline` | A thin edge |
+| Can't be undone | `OrbitButton`, `Danger` | Void on Clay |
+| Taking something away, in a list with other choices | `OrbitButton`, `Remove` | Clay words |
+| The way out: Not now, Cancel | `OrbitButton`, `Plain` | Words alone |
+| A button in a live | `LiveButton` | The same colours |
+| One of several | `OrbitChip`, in a live `LiveChoice`, anything else `Modifier.choice` | Lime edge when chosen |
+| On or off | `OrbitSwitch` | Lime when on |
+| Something new | `NewDot`, or `CountBadge` with a number | Lime |
+
+### Adding a screen or a feature
+
+1. Look at its [prototype](docs/prototypes/README.md) for what is on it and where. **Colours come from here**, also where a prototype shows a white button.
+2. Build it from the parts above. If a part is missing, add it once to `Components.kt`, and to this table.
+3. Look at it by day and by night, with no connection and with nothing to show.
+4. Run the tests. `OneAccentTest` says which part to use instead. Never add a file to its lists to get past it.
+
+Wording, type, movement and every size are in [BRAND.md](docs/BRAND.md) and [BLUEPRINT.md](docs/BLUEPRINT.md). If they ever disagree with this page, this page is right.
 
 ## Where we are
 
@@ -64,12 +116,16 @@ On 2 January 2027. "Built" means the lines of the roadmap that are ticked.
 - Promote, free: a reviewer looks first, and a promoted video always says so.
 - Phone alerts for messages, comments, replies and lives.
 
+**One look**
+- One accent on every screen: main buttons, what is chosen, switches that are on and what is new are Signal, by day and by night. White and black buttons are gone.
+- The [design rules](#design-rules) are written down, and a test holds every new screen to them.
+
 **Trust**
 - Videos for friends or only for you sit in a private place. Blocks and reports work on the server. A person decides, with a reason, and can be asked to look again.
 - Date of birth at sign-up, with limits for people under 18. Private accounts approve each follower. Deleting an account or a video is real.
 - The phone refuses videos with another app's mark, stock marks, under 480p, or blurred all the way through.
 
-**Checked by machines before anything goes out:** 572 app tests, 867 rules on the server, 14 tests of the small server programs, and a live on real streaming software.
+**Checked by machines on every change:** 578 app tests, 867 rules on the server, 14 tests of the small server programs, and a live on real streaming software.
 
 ## Far from complete
 

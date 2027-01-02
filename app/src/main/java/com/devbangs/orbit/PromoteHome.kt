@@ -262,7 +262,7 @@ internal fun PromoteHome(state: OrbitState, startTab: Int, onBack: () -> Unit, o
                 if (picked.size > 1) Row(Modifier.fillMaxWidth().padding(top = OrbitSpace.sm), horizontalArrangement = Arrangement.Center) {
                     picked.forEachIndexed { i, _ ->
                         Box(Modifier.size(OrbitSpace.xl).noRippleClickable(role = Role.Button) { previewIndex = i }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(OrbitSpace.xs).clip(CircleShape).background(if (i == idx) c.ink else c.line))
+                            Box(Modifier.size(OrbitSpace.xs).clip(CircleShape).background(if (i == idx) c.signalText else c.line))
                         }
                     }
                 }
@@ -313,7 +313,7 @@ private fun PromoteTabs(tab: PromoteTab, onTab: (PromoteTab) -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(item.name, color = if (on) c.ink else c.muted, style = if (on) OrbitText.name else OrbitText.body)
-                if (on) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = OrbitSpace.md).fillMaxWidth().height(2.dp).background(c.ink))
+                if (on) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = OrbitSpace.md).fillMaxWidth().height(2.dp).background(c.signalText))
             }
         }
     }
@@ -348,13 +348,12 @@ private fun GoalCard(goal: PromoteGoal, objectiveOn: Boolean, onGoal: (PromoteGo
             PromoteGoal.entries.forEach { g ->
                 val on = g == goal
                 Box(
-                    Modifier.weight(g.chip.length.toFloat()).heightIn(min = OrbitSpace.xl).clip(RoundedCornerShape(OrbitRadius.compact))
-                        .background(if (on) c.ink else c.ink.copy(alpha = OrbitAlpha.wash))
+                    Modifier.weight(g.chip.length.toFloat()).heightIn(min = OrbitSpace.xl).choice(on, RoundedCornerShape(OrbitRadius.compact))
                         .noRippleClickable(role = Role.Button) { onGoal(g) }
                         .padding(horizontal = OrbitSpace.xxs, vertical = OrbitSpace.xs)
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center
-                ) { Text(g.chip, color = if (on) c.bg else c.muted, style = OrbitText.meta, maxLines = 1, softWrap = false) }
+                ) { Text(g.chip, color = if (on) c.ink else c.muted, style = OrbitText.meta, maxLines = 1, softWrap = false) }
             }
         }
         Row(
@@ -386,7 +385,7 @@ private fun goalIcon(goal: PromoteGoal): ImageVector = when (goal) {
 @Composable
 private fun RadioMark(on: Boolean) {
     val c = OrbitTheme.colors
-    Box(Modifier.size(22.dp).border(if (on) 7.dp else 2.dp, if (on) c.ink else c.muted, CircleShape).background(c.raised, CircleShape))
+    Box(Modifier.size(22.dp).border(if (on) 7.dp else 2.dp, if (on) c.signalText else c.muted, CircleShape).background(c.raised, CircleShape))
 }
 
 @Composable
@@ -421,17 +420,17 @@ private fun CreativeThumb(post: FeedPost, selected: Boolean, modifier: Modifier,
     val c = OrbitTheme.colors
     Box(
         modifier.aspectRatio(3f / 4f).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitVoid)
-            .then(if (selected) Modifier.border(1.5.dp, c.ink, RoundedCornerShape(OrbitRadius.compact)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, OrbitSignal, RoundedCornerShape(OrbitRadius.compact)) else Modifier)
             .noRippleClickable(role = Role.Button, onClick = onToggle)
             .semantics { contentDescription = LaunchWords.name(post) + ", ${post.viewCount} views" + if (selected) ", chosen" else "" }
     ) {
         post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
         Box(
             Modifier.align(Alignment.TopEnd).padding(OrbitSpace.xxs).size(20.dp).clip(CircleShape)
-                .background(if (selected) c.ink else OrbitVoid.copy(alpha = OrbitAlpha.control))
-                .border(1.5.dp, OrbitBone, CircleShape),
+                .background(if (selected) OrbitSignal else OrbitVoid.copy(alpha = OrbitAlpha.control))
+                .border(1.5.dp, if (selected) OrbitVoid else OrbitBone, CircleShape),
             contentAlignment = Alignment.Center
-        ) { if (selected) Icon(Ph.CheckBold, null, Modifier.size(12.dp), tint = OrbitBone) }
+        ) { if (selected) Icon(Ph.CheckBold, null, Modifier.size(12.dp), tint = OrbitVoid) }
         Row(Modifier.align(Alignment.BottomEnd).padding(OrbitSpace.xxs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Icon(Ph.PlayFill, null, Modifier.size(11.dp), tint = OrbitBone)
             Text(LaunchWords.number(post.viewCount), color = OrbitBone, style = OrbitText.meta.copy(shadow = overVideoShadow()))
@@ -482,7 +481,7 @@ private fun PromotionCard(
                 val on = i == packId
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(OrbitRadius.compact)).background(if (on) c.bg else c.raised)
-                        .border(if (on) 2.dp else 1.dp, if (on) c.ink else c.line, RoundedCornerShape(OrbitRadius.compact))
+                        .border(if (on) 2.dp else 1.dp, if (on) c.signalText else c.line, RoundedCornerShape(OrbitRadius.compact))
                         .noRippleClickable(role = Role.Button) { onPack(i) }.padding(OrbitSpace.sm).semantics { selected = on },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -518,7 +517,7 @@ private fun PromotionCard(
         if (!packMode) Slider(
             value = daily.toFloat(), onValueChange = { onDaily(PromoteForm.roundMoney(it.toDouble())) },
             valueRange = PromoteForm.BUDGET_MIN.toFloat()..PromoteForm.BUDGET_MAX.toFloat(),
-            colors = SliderDefaults.colors(thumbColor = c.raised, activeTrackColor = c.ink, inactiveTrackColor = c.line)
+            colors = SliderDefaults.colors(thumbColor = c.raised, activeTrackColor = c.signalText, inactiveTrackColor = c.line)
         )
         val low = daily < 5
         Row(
@@ -533,7 +532,7 @@ private fun PromotionCard(
         if (!packMode) Slider(
             value = days.toFloat(), onValueChange = { onDays(it.toInt().coerceIn(PromoteForm.DAYS_MIN, PromoteForm.DAYS_MAX)) },
             valueRange = PromoteForm.DAYS_MIN.toFloat()..PromoteForm.DAYS_MAX.toFloat(), steps = PromoteForm.DAYS_MAX - PromoteForm.DAYS_MIN - 1,
-            colors = SliderDefaults.colors(thumbColor = c.raised, activeTrackColor = c.ink, inactiveTrackColor = c.line)
+            colors = SliderDefaults.colors(thumbColor = c.raised, activeTrackColor = c.signalText, inactiveTrackColor = c.line)
         )
     }
 }
@@ -674,7 +673,7 @@ private fun PromoteDashboard(modifier: Modifier) {
                     Row(Modifier.fillMaxWidth().height(140.dp).padding(top = OrbitSpace.md), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalAlignment = Alignment.Bottom) {
                         dash.daily.forEach { (name, n) ->
                             Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.fillMaxWidth().height((112 * n / top).dp.coerceAtLeast(4.dp)).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink))
+                                Box(Modifier.fillMaxWidth().height((112 * n / top).dp.coerceAtLeast(4.dp)).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.signalText))
                                 Text(name.removePrefix("Day "), color = c.muted, style = OrbitText.meta, modifier = Modifier.padding(top = OrbitSpace.xs))
                             }
                         }
@@ -780,10 +779,10 @@ private fun ChipGroup(title: String, options: List<String>, chosen: Set<String>,
         options.forEach { option ->
             val on = option in chosen
             Box(
-                Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(if (on) c.ink else c.ink.copy(alpha = OrbitAlpha.wash))
+                Modifier.heightIn(min = 36.dp).choice(on, RoundedCornerShape(OrbitRadius.compact))
                     .noRippleClickable(role = Role.Button) { onPick(option) }.padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs).semantics { selected = on },
                 contentAlignment = Alignment.Center
-            ) { Text(option, color = if (on) c.bg else c.ink, style = OrbitText.body) }
+            ) { Text(option, color = c.ink, style = OrbitText.body) }
         }
     }
 }

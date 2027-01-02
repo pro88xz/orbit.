@@ -73,7 +73,7 @@ internal fun SyncTell(onSync: () -> Unit, onClose: () -> Unit) {
             )) Row(Modifier.padding(vertical = OrbitSpace.xs), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
                 Icon(icon, null, tint = c.ink, modifier = Modifier.size(OrbitIcon.button)); Text(words, color = c.ink, style = OrbitText.body, modifier = Modifier.weight(1f))
             }
-            OrbitButton("Sync video", Modifier.fillMaxWidth().padding(top = OrbitSpace.md), ButtonRole.Solid, ButtonSize.Large, onClick = onSync)
+            OrbitButton("Sync video", Modifier.fillMaxWidth().padding(top = OrbitSpace.md), ButtonRole.Signal, ButtonSize.Large, onClick = onSync)
             OrbitButton("Not now", Modifier.fillMaxWidth().padding(top = OrbitSpace.xs), ButtonRole.Plain, onClick = onClose)
         }
     }

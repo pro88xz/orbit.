@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.border
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -550,10 +551,13 @@ private fun SettingsDivider() {
 @Composable
 internal fun OrbitSwitch(on: Boolean) {
     val c = OrbitTheme.colors
-    Box(Modifier.width(50.dp).height(30.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(if (on) c.ink else c.line).padding(2.dp)) {
+    val slide by androidx.compose.animation.core.animateDpAsState(if (on) 20.dp else 0.dp, androidx.compose.animation.core.tween(OrbitMotion.COMPONENT_MS), label = "switch")
+    Box(Modifier.width(50.dp).height(30.dp).clip(CircleShape).background(if (on) c.signal else c.line)
+        // By day lime alone melts into the page, so the switch keeps an edge.
+        .then(if (on && !c.isDark) Modifier.border(1.dp, c.ink.copy(alpha = OrbitAlpha.edge), CircleShape) else Modifier).padding(2.dp)) {
         Box(
-            Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(26.dp)
-                .clip(CircleShape).background(c.bg)
+            Modifier.padding(start = slide).size(26.dp)
+                .clip(CircleShape).background(if (on) c.onSignal else c.bg)
         )
     }
 }

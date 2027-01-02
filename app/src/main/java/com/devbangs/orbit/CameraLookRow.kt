@@ -82,7 +82,7 @@ internal fun CameraShutterRow(
             }
         }
         if (started) Box(Modifier.align(Alignment.CenterEnd)) {
-            SessionSideButton(OrbitBone, Color.Transparent, { pressed(onDone) }) { Icon(Ph.CheckBold, if (isPhoto) "Use these photos" else "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp)) }
+            SessionSideButton(OrbitSignal, Color.Transparent, { pressed(onDone) }) { Icon(Ph.CheckBold, if (isPhoto) "Use these photos" else "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp)) }
         }
     }
 }

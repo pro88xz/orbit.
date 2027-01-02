@@ -303,10 +303,7 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
                 Spacer(Modifier.height(28.dp))
                 Primary("Continue with Google", !busy) { google() }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { create = true; message = null }, modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(OrbitRadius.input)
-                ) { Text("Sign up with email", color = OrbitBone, fontSize = OrbitType.name, fontWeight = FontWeight.Bold) }
+                OrbitTheme(true) { OrbitButton("Sign up with email", Modifier.fillMaxWidth(), ButtonRole.Quiet, ButtonSize.Large) { create = true; message = null } }
                 message?.let { Text(it, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.padding(top = 8.dp)) }
                 TextButton(onClick = { create = false; message = null }) { Text("I already have an account", color = OrbitBone) }
                 TextButton(onClick = { onDone(false) }) { Text("Just watch", color = Soft) }

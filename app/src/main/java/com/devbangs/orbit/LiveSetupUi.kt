@@ -105,7 +105,7 @@ internal fun LiveAudienceSheet(chosen: String, onPick: (String) -> Unit, onBack:
                     Text(a.label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
                     Text(a.hint, color = Quiet, fontSize = OrbitType.label)
                 }
-                if (a.id == chosen) Icon(Ph.CheckBold, "Chosen", tint = OrbitBone, modifier = Modifier.size(OrbitSpace.lg))
+                if (a.id == chosen) Icon(Ph.CheckBold, "Chosen", tint = OrbitSignal, modifier = Modifier.size(OrbitSpace.lg))
             }
         }
     }

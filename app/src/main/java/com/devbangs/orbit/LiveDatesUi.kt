@@ -81,7 +81,7 @@ internal fun LiveDateSheet(plan: LiveDate?, title: String, busy: Boolean, onTitl
             DateRule()
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(LiveDateLogic.label(q, now, zone, h24), color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular, modifier = Modifier.weight(1f))
-                if (q == at) Icon(Ph.CheckBold, null, tint = OrbitBone, modifier = Modifier.size(21.dp))
+                if (q == at) Icon(Ph.CheckBold, null, tint = OrbitSignal, modifier = Modifier.size(21.dp))
             }
         }
     }

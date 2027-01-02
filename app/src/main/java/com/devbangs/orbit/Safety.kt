@@ -192,8 +192,8 @@ internal fun BlockedParts(blocked: List<String>, muted: List<String>, onUnblock:
         if (list.isEmpty()) Text(nobody, color = c.muted, style = OrbitText.body, modifier = Modifier.padding(OrbitSpace.md))
         list.forEach { handle ->
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(OrbitPhoto.small).clip(CircleShape).background(c.ink), contentAlignment = Alignment.Center) {
-                    Text(handle.take(1).uppercase(), color = c.bg, style = OrbitText.name)
+                Box(Modifier.size(OrbitPhoto.small).clip(CircleShape).background(c.ink.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center) {
+                    Text(handle.take(1).uppercase(), color = c.ink, style = OrbitText.name)
                     AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
                 }
                 Text("@$handle", color = c.ink, style = OrbitText.name, modifier = Modifier.weight(1f).padding(horizontal = OrbitSpace.sm))

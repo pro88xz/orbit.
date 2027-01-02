@@ -132,10 +132,10 @@ internal fun profileLook(): ProfileLook {
         bio = c.ink,
         halo = c.ink,
         pill = c.ink,
-        pillInk = c.onAccent,
-        followFill = c.accent,
-        followInk = c.onAccent,
-        followBorder = c.accent,
+        pillInk = c.bg,
+        followFill = c.signal,
+        followInk = c.onSignal,
+        followBorder = c.signal,
         secondaryFill = c.bg,
         secondaryInk = c.ink,
         secondaryBorder = c.line,
@@ -367,7 +367,7 @@ internal fun ProfileScreen(state: OrbitState) {
                             SetupStep("Write a short bio", aboutMe.isNotBlank()) { state.editingProfile = true }
                         }
                         Spacer(Modifier.height(OrbitSpace.md))
-                        OrbitButton("Make your first video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large) { state.createOpen = true }
+                        OrbitButton("Make your first video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { state.createOpen = true }
                     }
                     1 -> EmptyState("Nothing liked yet", "Videos you like gather here.", icon = Ph.HeartBold)
                     else -> EmptyState("Nothing saved yet", "Saved videos stay private. Only you see them.", icon = Ph.BookmarkSimpleBold)
@@ -458,7 +458,7 @@ internal fun ProfileScreen(state: OrbitState) {
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
             OrbitTopBar("Edit profile", onBack = { close() }) {
-                OrbitButton("Save", Modifier.padding(end = OrbitSpace.sm), ButtonRole.Solid, ButtonSize.Small, busy = saving) { save() }
+                OrbitButton("Save", Modifier.padding(end = OrbitSpace.sm), ButtonRole.Signal, ButtonSize.Small, busy = saving) { save() }
             }
             Column(Modifier.align(Alignment.CenterHorizontally).weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = OrbitSpace.gutter).column()) {
                 // Both pictures together, the way they sit on the profile. Tap either one to change it.
@@ -484,9 +484,9 @@ internal fun ProfileScreen(state: OrbitState) {
                     // Says that the photo can be changed. The tap belongs to the photo.
                     Box(
                         Modifier.align(Alignment.BottomCenter).offset(x = OrbitPhoto.profile * 0.36f, y = OrbitPhoto.profile / 2 - OrbitSpace.xxs).size(OrbitPhoto.small)
-                            .clip(CircleShape).background(look.canvas).padding(3.dp).clip(CircleShape).background(OrbitVoid),
+                            .clip(CircleShape).background(look.canvas).padding(3.dp).clip(CircleShape).background(look.ink.copy(alpha = OrbitAlpha.fill)),
                         contentAlignment = Alignment.Center
-                    ) { Icon(Ph.CameraBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.small)) }
+                    ) { Icon(Ph.CameraBold, null, tint = look.ink, modifier = Modifier.size(OrbitIcon.small)) }
                 }
                 pictureNote?.let { Text(it, color = look.mute, style = OrbitText.label, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = OrbitSpace.xs)) }
                 EditCard("Identity") {
@@ -668,9 +668,9 @@ private fun SetupStep(label: String, done: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
         Box(
-            Modifier.size(24.dp).clip(CircleShape).background(if (done) c.accent else Color.Transparent).border(1.dp, if (done) Color.Transparent else c.ink.copy(alpha = OrbitAlpha.edge), CircleShape),
+            Modifier.size(24.dp).clip(CircleShape).background(if (done) c.signal else Color.Transparent).border(1.dp, if (done) Color.Transparent else c.ink.copy(alpha = OrbitAlpha.edge), CircleShape),
             contentAlignment = Alignment.Center
-        ) { if (done) Icon(Ph.CheckBold, "Done", tint = c.onAccent, modifier = Modifier.size(12.dp)) }
+        ) { if (done) Icon(Ph.CheckBold, "Done", tint = c.onSignal, modifier = Modifier.size(12.dp)) }
         Text(label, color = if (done) c.muted else c.ink, style = OrbitText.body, modifier = Modifier.weight(1f))
         if (!done) Icon(Ph.CaretRightBold, null, tint = c.muted, modifier = Modifier.size(OrbitIcon.small))
     }

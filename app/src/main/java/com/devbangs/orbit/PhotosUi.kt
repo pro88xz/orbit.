@@ -204,7 +204,7 @@ internal fun PhotosPage(
             Spacer(Modifier.weight(1f))
             Text(formatScrubTime(post.totalMs), color = Faint, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
             Spacer(Modifier.width(OrbitSpace.md))
-            OrbitButton("Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, enabled = making == null && !busy && post.photos.isNotEmpty()) { onTool(null) }
+            OrbitButton("Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, enabled = making == null && !busy && post.photos.isNotEmpty()) { onTool(null) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
             if (one != null) StillPhoto(one, reader, task == PhotoTask.Crop) { onPost(post.with(it)) } else PlayingPhotos(post, reader, edit)
@@ -383,7 +383,7 @@ private fun OnePhoto(post: PhotoPost, photo: Photo, task: PhotoTask, onTask: (Ph
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Task(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) = Column(
-    Modifier.weight(1f).heightIn(min = 64.dp).clip(Corner).background(Quiet).then(if (on) Modifier.border(2.dp, OrbitBone, Corner) else Modifier)
+    Modifier.weight(1f).heightIn(min = 64.dp).choice(on, Corner, OrbitDarkColors)
         .noRippleClickable(role = Role.Button, onClick = onClick).padding(vertical = OrbitSpace.xs),
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
 ) {

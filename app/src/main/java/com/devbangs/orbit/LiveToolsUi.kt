@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,22 +69,31 @@ internal val LiveTool.icon: ImageVector
         LiveTool.Poll -> Ph.ChartBarBold
     }
 
-/** Bone button for everything in a live except going live, which is the only Signal one. */
+/** A button in a live. It has the colours every button in Orbit has: Signal for the main thing, quiet for the rest. */
 @Composable
-internal fun LiveButton(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun LiveButton(text: String, modifier: Modifier = Modifier, quiet: Boolean = false, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+    val paint = buttonPaint(if (danger) ButtonRole.Danger else if (quiet || !enabled) ButtonRole.Quiet else ButtonRole.Signal, OrbitDarkColors)
     Box(
         modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(OrbitRadius.pill))
-            .background(if (quiet) Fill else OrbitBone.copy(alpha = if (enabled) 1f else 0.3f))
+            .background(paint.fill)
             .noRippleClickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1,
-            color = if (quiet) OrbitBone.copy(alpha = if (enabled) 1f else 0.4f) else OrbitVoid
+            color = if (enabled) paint.ink else paint.ink.copy(alpha = OrbitAlpha.off)
         )
     }
 }
+
+/** One of several to choose in a live. */
+@Composable
+internal fun LiveChoice(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    modifier.heightIn(min = 44.dp).choice(on, RoundedCornerShape(OrbitRadius.pill), OrbitDarkColors).noRippleClickable(role = Role.RadioButton, onClick = onClick)
+        .semantics { selected = on }.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm),
+    contentAlignment = Alignment.Center
+) { Text(text, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, maxLines = 1) }
 
 @Composable
 internal fun LiveField(value: String, hint: String, max: Int, modifier: Modifier = Modifier, number: Boolean = false, onValue: (String) -> Unit) {
@@ -140,13 +151,7 @@ internal fun LiveConfirm(title: String, body: String, yes: String, no: String, d
         ) {
             Text(title, color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
             Text(body, color = Quiet, fontSize = OrbitType.body, modifier = Modifier.padding(top = OrbitSpace.xs, bottom = OrbitSpace.lg))
-            if (destructive) {
-                Box(
-                    Modifier.fillMaxWidth().height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitClay)
-                        .noRippleClickable(role = Role.Button, onClick = onYes),
-                    contentAlignment = Alignment.Center
-                ) { Text(yes, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
-            } else LiveButton(yes, Modifier.fillMaxWidth(), onClick = onYes)
+            LiveButton(yes, Modifier.fillMaxWidth(), danger = destructive, onClick = onYes)
             Spacer(Modifier.height(OrbitSpace.xs))
             LiveButton(no, Modifier.fillMaxWidth(), quiet = true, onClick = onNo)
         }
@@ -405,7 +410,7 @@ private fun GoalEditor(s: LiveToolState, sparks: Int, viewers: Int, act: (LiveTo
     var kind by remember { mutableStateOf(LiveGoalKind.Sparks) }
     var target by remember { mutableStateOf("100") }
     LiveField(title, "What happens when you get there?", 40) { title = it }
-    Buttons { LiveGoalKind.entries.forEach { k -> LiveButton(k.label, quiet = k != kind) { kind = k } } }
+    Buttons { LiveGoalKind.entries.forEach { k -> LiveChoice(k.label, k == kind) { kind = k } } }
     Spacer(Modifier.height(OrbitSpace.sm))
     LiveField(target, "How many", 7, number = true) { target = it }
     Buttons {
@@ -429,7 +434,7 @@ private fun TimerEditor(s: LiveToolState, act: (LiveToolAction) -> Unit) {
     var label by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("5") }
     LiveField(label, "What for? Starting soon, last round", 30) { label = it }
-    Buttons { listOf("1", "3", "5", "10", "15").forEach { m -> LiveButton(m, Modifier.weight(1f), quiet = m != minutes) { minutes = m } } }
+    Buttons { listOf("1", "3", "5", "10", "15").forEach { m -> LiveChoice(m, m == minutes, Modifier.weight(1f)) { minutes = m } } }
     Spacer(Modifier.height(OrbitSpace.sm))
     LiveField(minutes, "Minutes", 3, number = true) { minutes = it }
     Buttons {
@@ -515,9 +520,8 @@ internal fun LiveChips(
             val option = options[i]
             val on = option == selected
             Text(
-                option, color = if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else Fill)
-                    .border(1.dp, if (on) Color.Transparent else Hairline, RoundedCornerShape(OrbitRadius.pill))
+                option, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.choice(on, RoundedCornerShape(OrbitRadius.pill), OrbitDarkColors)
                     .noRippleClickable(role = Role.Tab) { onSelect(option) }
                     .heightIn(min = 44.dp).widthIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp)
             )

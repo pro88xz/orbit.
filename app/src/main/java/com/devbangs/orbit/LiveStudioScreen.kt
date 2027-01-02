@@ -204,34 +204,28 @@ internal fun LiveStudioScreen(
             }
             error?.let { Text(it, color = OrbitClay, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.height(12.dp))
-            Box(
-                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitSignal)
-                    .noRippleClickable(enabled = !starting && granted) {
-                        starting = true
-                        error = null
-                        scope.launch {
-                            try {
-                                for (n in 3 downTo 1) {
-                                    countdown = n
-                                    delay(700)
-                                }
-                                countdown = 0
-                                val stream = LiveRepository.createStream(context, draft)
-                                starting = false
-                                if (stream == null) error = "Couldn't start live. Sign in and try again."
-                                else onLive(stream, draft)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Throwable) {
-                                countdown = 0
-                                starting = false
-                                error = "Couldn't start live. Sign in and try again."
-                            }
+            OrbitButton(if (starting) "Starting" else "Go LIVE", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large, enabled = granted, busy = starting) {
+                starting = true
+                error = null
+                scope.launch {
+                    try {
+                        for (n in 3 downTo 1) {
+                            countdown = n
+                            delay(700)
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(if (starting) "Starting" else "Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        countdown = 0
+                        val stream = LiveRepository.createStream(context, draft)
+                        starting = false
+                        if (stream == null) error = "Couldn't start live. Sign in and try again."
+                        else onLive(stream, draft)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        countdown = 0
+                        starting = false
+                        error = "Couldn't start live. Sign in and try again."
+                    }
+                }
             }
         }
         val shut = { panel = StudioPanel.None }
@@ -331,12 +325,12 @@ private fun StudioRound(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** On is a Bone disc. Something switched off that people will notice is Clay. */
+/** On is lime in a lime edge. Something switched off that people will notice is Clay. */
 @Composable
 internal fun StudioControl(icon: ImageVector, label: String, active: Boolean = false, off: Boolean = false, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp).noRippleClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)) {
-        Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (active) OrbitBone else OrbitBone.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (off) OrbitClay else if (active) OrbitVoid else OrbitBone, modifier = Modifier.size(21.dp))
+        Box(Modifier.size(OrbitSpace.touch).choice(active, CircleShape, OrbitDarkColors), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (off) OrbitClay else if (active) OrbitSignal else OrbitBone, modifier = Modifier.size(21.dp))
         }
         Text(label, color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
     }

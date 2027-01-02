@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,28 +61,25 @@ internal object LiveNextLogic {
 @Composable
 internal fun LivePlace(text: String, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector = Ph.QuestionBold, onOpen: () -> Unit) {
     Row(
-        modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = 13.dp),
+        modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = OrbitAlpha.panel)).border(1.5.dp, OrbitSignal, RoundedCornerShape(OrbitRadius.pill)).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Icon(icon, null, tint = OrbitVoid, modifier = Modifier.size(OrbitSpace.md))
-        Text(text, color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular)
+        Icon(icon, null, tint = OrbitSignal, modifier = Modifier.size(OrbitSpace.md))
+        Text(text, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, style = OrbitType.tabular)
     }
 }
 
-/** The next useful step, in the brightest thing on the screen after LIVE itself. Only a host sees it. */
+/** The next useful step, with the one lime button under the top. Only a host sees it. */
 @Composable
 internal fun LiveNextBar(next: LiveNext, onDo: () -> Unit, onHide: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone).padding(start = 13.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid.copy(alpha = OrbitAlpha.cover)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), RoundedCornerShape(OrbitRadius.input)).padding(start = 13.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(next.text, color = OrbitVoid, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Box(
-            Modifier.padding(start = OrbitSpace.xs).heightIn(min = 44.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid).noRippleClickable(role = Role.Button, onClick = onDo).padding(horizontal = OrbitSpace.md),
-            contentAlignment = Alignment.Center
-        ) { Text(next.button, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold) }
+        Text(next.text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        LiveButton(next.button, Modifier.padding(start = OrbitSpace.xs), onClick = onDo)
         Box(Modifier.size(44.dp).noRippleClickable(role = Role.Button, onClick = onHide), contentAlignment = Alignment.Center) {
-            Icon(Ph.XBold, "Not now", tint = OrbitVoid.copy(alpha = 0.6f), modifier = Modifier.size(14.dp))
+            Icon(Ph.XBold, "Not now", tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(14.dp))
         }
     }
 }

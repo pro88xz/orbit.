@@ -139,8 +139,8 @@ internal fun LiveTopBar(
                 Modifier.weight(1f, fill = false).height(44.dp).clip(pill).background(glass).noRippleClickable(role = Role.Button, onClick = onOpenProfile).padding(start = 4.dp, end = if (isHost || following) 12.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
-                    Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(36.dp).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.line)), contentAlignment = Alignment.Center) {
+                    Text(stream.hostHandle.firstOrNull()?.uppercase() ?: "?", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
                     AvatarPhoto(stream.hostHandle, Modifier.fillMaxSize().clip(CircleShape))
                 }
                 Column(Modifier.weight(1f, fill = false).padding(horizontal = OrbitSpace.xs)) {
@@ -266,7 +266,7 @@ internal fun LiveChatFeed(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .clip(RoundedCornerShape(OrbitRadius.pill))
-                        .background(OrbitBone)
+                        .background(OrbitSignal)
                         .noRippleClickable { scope.launch { listState.animateScrollToItem(messages.lastIndex) } }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
@@ -322,7 +322,7 @@ internal fun LiveComposer(
                 }
                 // Only there when there is something to send, like the keyboard's own key.
                 if (open && value.isNotBlank()) Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(OrbitBone).noRippleClickable(role = Role.Button, onClick = onSend), contentAlignment = Alignment.Center
+                    Modifier.size(44.dp).clip(CircleShape).background(OrbitSignal).noRippleClickable(role = Role.Button, onClick = onSend), contentAlignment = Alignment.Center
                 ) { Icon(Ph.PaperPlaneTiltBold, "Send", tint = OrbitVoid, modifier = Modifier.size(20.dp)) }
             }
         }
@@ -496,23 +496,20 @@ internal fun LiveCommandDock(
 /** [news] is how much friends wrote that wasn't seen yet. */
 internal class LiveDockFriends(val only: Boolean, val news: Int, val onOpen: () -> Unit)
 
-/** On is a Bone disc, off is a Clay icon. Signal stays with LIVE. */
+/** On is lime in a lime edge, off is a Clay icon. */
 @Composable
 private fun DockIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, off: Boolean = false, count: Int = 0) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.noRippleClickable(role = Role.Button, onClick = onClick).padding(horizontal = 2.dp)) {
         Box {
             Box(
                 Modifier.size(OrbitSpace.touch).clip(CircleShape)
-                    .background(if (active) OrbitBone else OrbitVoid.copy(alpha = 0.55f))
-                    .border(1.dp, OrbitBone.copy(alpha = 0.14f), CircleShape),
+                    .background(toolPaint(active).fill)
+                    .border(if (active) 1.5.dp else 1.dp, toolPaint(active).edge, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, null, tint = if (active) OrbitVoid else if (off) OrbitClay else OrbitBone, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = if (off) OrbitClay else toolPaint(active).ink, modifier = Modifier.size(20.dp))
             }
-            if (count > 0) Text(
-                if (count > 99) "99+" else "$count", color = OrbitVoid, fontSize = 11.sp, fontWeight = FontWeight.Bold, style = OrbitType.tabular, textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone).widthIn(min = 20.dp).padding(horizontal = 5.dp, vertical = 2.dp)
-            )
+            if (count > 0) CountBadge(count, modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
         }
         Spacer(Modifier.height(4.dp))
         Text(label, color = OrbitBone.copy(alpha = 0.86f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)

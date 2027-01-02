@@ -124,7 +124,10 @@ class CameraLookTest {
         assertFalse(camera.contains("Flip camera"))
         assertTrue(row.contains("OrbitBone"))
         assertTrue(row.contains("shutter()"))
-        assertFalse(row.contains("OrbitSignal"))
+        // The looks are Bone. The one Signal thing on the row is the button that finishes the recording.
+        assertFalse(row.substringAfter("internal fun CameraLookRow(").contains("OrbitSignal"))
+        assertEquals(1, Regex("SessionSideButton\\(OrbitSignal").findAll(row).count())
+        assertEquals(1, Regex("OrbitSignal").findAll(row.lines().filter { !it.startsWith("import") }.joinToString("\n")).count())
         assertTrue(source("CameraLookProcessor.kt").contains("PREVIEW or CameraEffect.VIDEO_CAPTURE") || source("CameraLookProcessor.kt").contains("PREVIEW or VIDEO_CAPTURE"))
         CameraLook.pack.forEach { assertNotNull(it.id) }
     }

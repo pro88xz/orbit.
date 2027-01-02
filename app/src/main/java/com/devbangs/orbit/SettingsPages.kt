@@ -255,7 +255,7 @@ internal fun LookPage(mode: ThemeMode, onMode: (ThemeMode) -> Unit) {
             ThemeMode.entries.forEach { m ->
                 Column(Modifier.weight(1f).semantics { selected = m == mode }.noRippleClickable(role = Role.RadioButton) { onMode(m) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     val shape = RoundedCornerShape(OrbitRadius.input)
-                    Row(Modifier.fillMaxWidth().height(120.dp).clip(shape).border(if (m == mode) 2.dp else 1.dp, if (m == mode) c.ink else c.line, shape)) {
+                    Row(Modifier.fillMaxWidth().height(120.dp).clip(shape).border(if (m == mode) 2.dp else 1.dp, if (m == mode) c.signalText else c.line, shape)) {
                         if (m != ThemeMode.Dark) SmallPage(OrbitLightColors, Modifier.weight(1f))
                         if (m != ThemeMode.Light) SmallPage(OrbitDarkColors, Modifier.weight(1f))
                     }

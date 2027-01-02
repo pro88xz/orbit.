@@ -495,7 +495,7 @@ private fun LiveRoom.Trouble(shareScreen: () -> Unit) {
     if (engineState.sharingScreen) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(OrbitRadius.pill))
-                .background(OrbitBone).noRippleClickable { shareScreen() }.padding(horizontal = 12.dp, vertical = 8.dp)
+                .background(OrbitSignal).noRippleClickable { shareScreen() }.padding(horizontal = 12.dp, vertical = 8.dp)
         ) { Text("Sharing your screen · Stop", color = OrbitVoid, fontSize = OrbitType.label, fontWeight = FontWeight.Bold) }
     }
 }
@@ -644,7 +644,7 @@ private fun LiveRoom.TheEnd(following: Boolean, onOther: (LiveStream) -> Unit, g
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("You can't join this live.", color = OrbitBone, fontSize = 16.sp)
                 Spacer(Modifier.height(12.dp))
-                LiveButton("Leave", onClick = go.onClose)
+                LiveButton("Leave", quiet = true, onClick = go.onClose)
             }
         }
     }

@@ -355,7 +355,7 @@ internal fun LaunchAsk(state: OrbitState, post: FeedPost) {
     val context = LocalContext.current
     val words = post.launchGoal.button ?: return
     if (post.launchGoal == LaunchGoal.Follows && post.handle in state.following) return
-    OrbitButton(words, role = ButtonRole.Solid, size = ButtonSize.Small) {
+    OrbitButton(words, role = ButtonRole.Signal, size = ButtonSize.Small) {
         if (post.launchGoal == LaunchGoal.Visits) state.openMaker(context, post)
         else { state.following.add(post.handle); Notice.show("Following ${post.handle}") }
     }
@@ -390,7 +390,7 @@ internal fun LookView(post: FeedPost, plan: LaunchPlan, country: String?, busy: 
             WhyLine(post.copy(launchId = "preview"), Modifier.closeSet(OrbitText.label.lineHeight)) {}
             Text(post.handle, color = OrbitBone, style = OrbitText.name.copy(shadow = overVideoShadow()), modifier = Modifier.padding(top = OrbitSpace.xxs))
             if (post.description.isNotBlank()) Text(post.description, color = OrbitBone, style = OrbitText.body.copy(shadow = overVideoShadow()), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            plan.goal.button?.let { OrbitButton(it, role = ButtonRole.Solid, size = ButtonSize.Small) {} }
+            plan.goal.button?.let { OrbitButton(it, role = ButtonRole.Signal, size = ButtonSize.Small) {} }
         }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = OrbitSpace.md, bottom = OrbitSpace.xl).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(OrbitSpace.lg)) {
             listOf(Ph.HeartFill, Ph.ChatCircleFill, Ph.PaperPlaneTiltFill, Ph.BookmarkSimpleFill).forEach { OverVideoIcon(it, OrbitBone, Modifier.size(OrbitIcon.feed)) }
@@ -475,7 +475,7 @@ private fun SentPage(id: String, onSee: () -> Unit, onDone: () -> Unit) {
             Text("Somebody at Orbit looks at it first. It says so in your Inbox when it goes out.", color = Soft, style = OrbitText.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = OrbitSpace.xs).widthIn(max = OrbitFrame.buttonMax))
         }
         Column(Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md).column(OrbitFrame.buttonMax), verticalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-            OrbitButton("See how it's going", Modifier.fillMaxWidth(), ButtonRole.Solid, ButtonSize.Large, onClick = onSee)
+            OrbitButton("See how it's going", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large, onClick = onSee)
             OrbitButton("Done", Modifier.fillMaxWidth(), ButtonRole.Quiet, ButtonSize.Large, onClick = onDone)
         }
     }
@@ -537,7 +537,7 @@ internal fun ResultsView(l: Launch, picture: android.graphics.Bitmap?, tint: Vid
                 Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
             ) {
-                Box(Modifier.size(OrbitSpace.xs).clip(CircleShape).background(if (l.state == LaunchState.Run) OrbitSignal else OrbitBone))
+                Box(Modifier.size(OrbitSpace.xs).clip(CircleShape).background(if (l.state == LaunchState.Run) OrbitSignal else OrbitBone.copy(alpha = OrbitAlpha.muted)))
                 Text(LaunchWords.state(l), color = OrbitBone, style = OrbitText.label)
             }
             Column(

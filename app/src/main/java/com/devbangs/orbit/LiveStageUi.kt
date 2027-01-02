@@ -130,7 +130,7 @@ private fun LiveLayoutPicker(now: LiveLayout, onPick: (LiveLayout) -> Unit) {
         LiveLayout.entries.forEach { l ->
             val shape = RoundedCornerShape(OrbitRadius.input)
             Column(
-                Modifier.weight(1f).clip(shape).then(if (l == now) Modifier.border(2.dp, OrbitBone, shape) else Modifier)
+                Modifier.weight(1f).clip(shape).then(if (l == now) Modifier.choice(true, shape, OrbitDarkColors) else Modifier)
                     .noRippleClickable(role = Role.RadioButton) { onPick(l) }.semantics { selected = l == now }.padding(vertical = OrbitSpace.xs),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -206,13 +206,11 @@ internal fun LiveYoureNextSheet(host: String, viewers: Int, camera: Boolean, mic
 @Composable
 internal fun LiveInvitedBar(host: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     Row(
-        modifier.fillMaxWidth().padding(top = 9.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitBone).padding(start = 13.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+        modifier.fillMaxWidth().padding(top = 9.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitVoid.copy(alpha = OrbitAlpha.cover)).border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), RoundedCornerShape(OrbitRadius.input)).padding(start = 13.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("$host invited you on stage", color = OrbitVoid, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
-            Text("Get ready", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.Bold)
-        }
+        Text("$host invited you on stage", color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        LiveButton("Get ready", onClick = onOpen)
     }
 }
 

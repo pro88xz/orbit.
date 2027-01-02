@@ -77,10 +77,11 @@ internal enum class ButtonSize(val height: Dp, val side: Dp, val icon: Dp, val g
 
 /** What a button is for. The colour follows from this and nobody picks it by hand. */
 internal enum class ButtonRole {
-    /** Publish, record, go live, sign in, follow. At most one on a screen. */
+    /**
+     * The main thing to do, whatever it is: post, follow, send, save, next, try again. Never two beside each other.
+     * There is no white or black one. There was, and the same step was lime on one screen, white on the next and black by day.
+     */
     Signal,
-    /** The main thing to do where nothing is being put out into the world. */
-    Solid,
     /** Something else you can do. */
     Quiet,
     /** Already done, or the lesser of two. */
@@ -100,13 +101,24 @@ internal data class ButtonPaint(val fill: Color, val ink: Color, val edge: Color
 internal fun buttonPaint(role: ButtonRole, c: OrbitColors): ButtonPaint = when (role) {
     // Signal on Bone is 1.0 to 1, so by itself the shape would melt into the page. The shadow draws its edge.
     ButtonRole.Signal -> ButtonPaint(OrbitSignal, OrbitVoid, Color.Transparent, lift = !c.isDark)
-    ButtonRole.Solid -> ButtonPaint(c.accent, c.onAccent, Color.Transparent)
     ButtonRole.Quiet -> ButtonPaint(c.ink.copy(alpha = OrbitAlpha.fill), c.ink, Color.Transparent)
     ButtonRole.Outline -> ButtonPaint(Color.Transparent, c.ink, c.ink.copy(alpha = OrbitAlpha.edge))
     ButtonRole.Danger -> ButtonPaint(OrbitClay, OrbitVoid, Color.Transparent)
     ButtonRole.Plain -> ButtonPaint(Color.Transparent, c.ink, Color.Transparent)
     ButtonRole.Remove -> ButtonPaint(Color.Transparent, c.clay, Color.Transparent)
 }
+
+/**
+ * One of several: a chip, a card, a tool. The chosen one has a lime edge and a breath of lime. It is never filled,
+ * because a filled lime shape is a button that does something, and a white or black one is nothing in Orbit.
+ */
+internal fun choicePaint(on: Boolean, c: OrbitColors): ButtonPaint =
+    if (on) ButtonPaint(c.signalText.copy(alpha = OrbitAlpha.line), c.ink, c.signalText)
+    else ButtonPaint(c.ink.copy(alpha = OrbitAlpha.fill), c.ink, Color.Transparent)
+
+/** The same for a tool that lies on a video or the camera, where the page behind it can have any colour. */
+internal fun toolPaint(on: Boolean): ButtonPaint =
+    ButtonPaint(OrbitVoid.copy(alpha = OrbitAlpha.control), if (on) OrbitSignal else OrbitBone, if (on) OrbitSignal else OrbitBone.copy(alpha = OrbitAlpha.line))
 
 /** Round photos of people come in these sizes. */
 internal object OrbitPhoto {

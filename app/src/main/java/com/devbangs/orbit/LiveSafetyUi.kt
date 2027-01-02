@@ -66,7 +66,6 @@ private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(Orb
 /** Something that is on or off, and what that means. */
 @Composable
 internal fun LiveToggle(text: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    val slide by androidx.compose.animation.core.animateDpAsState(if (on) 23.dp else 3.dp, androidx.compose.animation.core.tween(OrbitMotion.COMPONENT_MS), label = "liveToggle")
     Column(Modifier.noRippleClickable(role = Role.Switch) { onChange(!on) }.semantics { stateDescription = if (on) "On" else "Off" }) {
         Hairline()
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -74,17 +73,15 @@ internal fun LiveToggle(text: String, hint: String, on: Boolean, onChange: (Bool
                 Text(text, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
                 Text(hint, color = Quiet, fontSize = OrbitType.label)
             }
-            Box(Modifier.size(width = 50.dp, height = 30.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = 0.14f))) {
-                Box(Modifier.padding(start = slide, top = 3.dp).size(24.dp).clip(CircleShape).background(if (on) OrbitVoid else OrbitBone))
-            }
+            OrbitTheme(true) { OrbitSwitch(on) }
         }
     }
 }
 
 @Composable
 internal fun LivePhoto(handle: String, size: androidx.compose.ui.unit.Dp = 40.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(OrbitBone), contentAlignment = Alignment.Center) {
-        Text(handle.take(1).uppercase(), color = OrbitVoid, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Box(Modifier.size(size).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center) {
+        Text(handle.take(1).uppercase(), color = OrbitBone, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         AvatarPhoto(handle, Modifier.fillMaxSize().clip(CircleShape))
     }
 }
@@ -112,7 +109,7 @@ internal fun LivePersonLine(handle: String, detail: String?, action: String, qui
 @Composable
 internal fun <T> Choices(options: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs), verticalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-        options.forEach { (value, label) -> LiveButton(label, quiet = value != chosen) { onPick(value) } }
+        options.forEach { (value, label) -> LiveChoice(label, value == chosen) { onPick(value) } }
     }
 }
 

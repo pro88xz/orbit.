@@ -23,7 +23,7 @@ class BlueprintTest {
             val on = paint.fill.compositeOver(c.bg)
             assertTrue("$role words, dark=${c.isDark}: ${contrast(paint.ink, on)}", contrast(paint.ink, on) >= 4.5f)
             // Either the shape stands out by itself or it is lifted off the page. Signal on Bone can only do the second.
-            if (role == ButtonRole.Signal || role == ButtonRole.Solid || role == ButtonRole.Danger) assertTrue("$role shape, dark=${c.isDark}", contrast(on, c.bg) >= 3f || paint.lift)
+            if (role == ButtonRole.Signal || role == ButtonRole.Danger) assertTrue("$role shape, dark=${c.isDark}", contrast(on, c.bg) >= 3f || paint.lift)
         }
     }
 

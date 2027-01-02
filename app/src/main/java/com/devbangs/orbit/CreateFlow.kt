@@ -831,7 +831,7 @@ private fun CameraCapture(state: OrbitState) {
                                 fontSize = OrbitType.name, fontWeight = FontWeight.Bold, softWrap = false, style = OverPicture
                             )
                             Spacer(Modifier.height(4.dp))
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitSignal else Color.Transparent))
                         }
                     }
                 }
@@ -891,10 +891,10 @@ internal fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick
         Modifier.width(OrbitSpace.touch).heightIn(min = 52.dp).noRippleClickable(onClick = onClick).padding(vertical = OrbitSpace.xxs),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, label, tint = if (active) OrbitAccent else OrbitBone, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = if (active) OrbitSignal else OrbitBone, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = if (active) OrbitAccent else OrbitBone, fontSize = OrbitType.micro,
+            label, color = if (active) OrbitSignal else OrbitBone, fontSize = OrbitType.micro,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false
         )
     }
@@ -904,10 +904,10 @@ internal fun RailItem(icon: ImageVector, label: String, active: Boolean, onClick
 @Composable
 private fun BareIcon(icon: ImageVector, description: String, highlight: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (highlight) OrbitBone.copy(alpha = OrbitAlpha.edge) else OrbitVoid.copy(alpha = OrbitAlpha.control))
+        Modifier.size(OrbitSpace.touch).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).then(if (highlight) Modifier.border(1.5.dp, OrbitSignal, CircleShape) else Modifier)
             .noRippleClickable(onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center
-        ) { Icon(icon, description, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.bar)) }
+        ) { Icon(icon, description, tint = if (highlight) OrbitSignal else OrbitBone, modifier = Modifier.size(OrbitIcon.bar)) }
 }
 
 /** Create - Layout - Text - Live - Drafts. Create is this camera, Layout puts clips on one screen, Text is a post made of words, Live opens its hub, Drafts opens what was saved for later. */
@@ -940,7 +940,7 @@ private fun CameraTabs(state: OrbitState, modifier: Modifier = Modifier) {
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitBone else Color.Transparent))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) OrbitSignal else Color.Transparent))
             }
         }
     }

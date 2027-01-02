@@ -94,8 +94,8 @@ internal fun OrbitTip(label: String, modifier: Modifier = Modifier, always: Bool
             positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(androidx.compose.material3.TooltipAnchorPosition.Below),
             tooltip = {
                 androidx.compose.material3.Text(
-                    label, color = OrbitTheme.colors.onAccent, style = OrbitText.meta,
-                    modifier = Modifier.background(OrbitTheme.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)
+                    label, color = OrbitTheme.colors.bg, style = OrbitText.meta,
+                    modifier = Modifier.background(OrbitTheme.colors.ink, androidx.compose.foundation.shape.RoundedCornerShape(OrbitRadius.compact)).padding(horizontal = OrbitSpace.xs, vertical = OrbitSpace.xxs)
                 )
             },
             state = androidx.compose.material3.rememberTooltipState(),

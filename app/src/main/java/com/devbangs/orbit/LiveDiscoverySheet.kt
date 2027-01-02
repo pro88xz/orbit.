@@ -150,10 +150,7 @@ internal fun LiveListPage(
             }
         }
         if (mayHost) Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = OrbitSpace.sm)) {
-            Box(
-                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitSignal).noRippleClickable(role = Role.Button) { if (signedIn) onGoLive() else onNeedSignIn() },
-                contentAlignment = Alignment.Center
-            ) { Text("Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+            OrbitButton("Go LIVE", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large) { if (signedIn) onGoLive() else onNeedSignIn() }
         }
     }
 }

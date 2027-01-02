@@ -297,7 +297,7 @@ internal fun InboxFriends(friends: List<SocialPerson>, onOpen: (String) -> Unit)
 
 @Composable
 private fun UnreadDot() {
-    Box(Modifier.size(8.dp).clip(CircleShape).background(OrbitTheme.colors.ink).semantics { contentDescription = "Unread" })
+    NewDot("Unread")
 }
 
 /** One conversation. When it happened stands alone on the right, with the mark for something new under it. */
@@ -371,7 +371,7 @@ internal fun NoticeRow(
         }
         when {
             n.kind == "follow" -> OrbitButton(
-                if (following) "Following" else "Follow back", role = if (following) ButtonRole.Outline else ButtonRole.Solid, size = ButtonSize.Small, enabled = !following, onClick = onFollow
+                if (following) "Following" else "Follow back", role = if (following) ButtonRole.Outline else ButtonRole.Signal, size = ButtonSize.Small, enabled = !following, onClick = onFollow
             )
             videoUrl != null -> Box(
                 Modifier.size(width = 40.dp, height = 48.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(c.ink.copy(alpha = OrbitAlpha.wash))
@@ -485,8 +485,8 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
                         else RoundedCornerShape(if (starts) round else tight, round, round, if (ends) round else tight)
                     SelectionContainer {
                         Text(
-                            m.body, color = if (m.mine) c.onAccent else c.ink, style = OrbitText.body,
-                            modifier = Modifier.widthIn(max = 296.dp).clip(shape).background(if (m.mine) c.accent else c.ink.copy(alpha = OrbitAlpha.fill))
+                            m.body, color = if (m.mine) c.bg else c.ink, style = OrbitText.body,
+                            modifier = Modifier.widthIn(max = 296.dp).clip(shape).background(if (m.mine) c.ink else c.ink.copy(alpha = OrbitAlpha.fill))
                                 .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)
                         )
                     }
@@ -506,7 +506,7 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
             OrbitField(
                 draft, { draft = it.take(2000) }, "Message ${thread.otherHandle}", Modifier.weight(1f).sendsOnEnter { if (ready) send(draft.trim()) }, lines = 5
             )
-            OrbitIconButton(Ph.PaperPlaneTiltFill, "Send", style = DiscStyle.Solid, glyph = OrbitIcon.button, enabled = ready) { send(draft.trim()) }
+            OrbitIconButton(Ph.PaperPlaneTiltFill, "Send", style = DiscStyle.Signal, glyph = OrbitIcon.button, enabled = ready) { send(draft.trim()) }
         }
     }
 

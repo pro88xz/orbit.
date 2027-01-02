@@ -78,18 +78,22 @@ What a button is for decides its colour. Nobody picks one. `buttonPaint` is the 
 
 | Role | For | Dark | Light |
 |---|---|---|---|
-| `Signal` | Publish, record, go live, sign in. One on a screen | Void on Signal, 17.2:1 | Void on Signal, with a soft shadow |
-| `Solid` | The main thing where nothing goes out into the world | Void on Bone, 17.1:1 | Bone on Void, 17.1:1 |
+| `Signal` | The main thing, whatever it is. Never two beside each other | Void on Signal, 17.2:1 | Void on Signal, with a soft shadow |
 | `Quiet` | Something else you can do | Bone on 10%, 13.9:1 | Void on 10%, 13.8:1 |
 | `Outline` | Already done, or the lesser of two | Bone, edge 24% | Void, edge 24% |
 | `Danger` | Can't be undone | Void on Clay, 5.3:1 | Void on Clay, 5.3:1 |
 | `Plain` | The way out | Bone | Void |
+| `Remove` | Taking something away, in a list with other choices | Clay words | Clay words, laid over Void |
+
+There was a seventh, `Solid`: white by night and black by day, for main things that don't go out into the world. Nobody using the app could know that difference, so the same step looked different from screen to screen. It is gone. Don't bring it back.
+
+**One of several** (`choicePaint`) has a Signal edge of 1.5 and 14% of it inside, with the words in ink. Over a video (`toolPaint`) it is a Signal icon and edge on Void at 55%. **New** is `NewDot`, 8 across, or `CountBadge`, 16 high: Void on Signal in both themes. A switch that is on is Signal with a Void knob, and by day it has an edge of 24%.
 
 Switched off, every role is the same quiet shape, so none of them looks like the one to press.
 
 What the measuring found, and what follows from it:
 
-- Signal on Bone is **1.0:1**. A Signal shape on a light page can only be seen by its shadow, and Signal is never a line, a dot or a word on Bone.
+- Signal on Bone is **1.0:1**. A Signal shape on a light page can only be seen by its shadow or by what lies on it, and Signal is never a line, a dot or a word on Bone. That is `colors.signalText`.
 - Clay words on Bone are 3.2:1 and Signal Dark ones 2.8:1. Both need 4.5. On light they are laid over Void (`colors.clay`, `colors.signalText`), which keeps the colour and passes. **Use those, not `OrbitClay`, for words on a page that follows the theme.**
 - The phone's own clock and buttons are drawn over Orbit, and only `OrbitState.barShades` says whether they are light or dark. A screen that is Void whatever the theme has to be known there, or the back button vanishes on it. Add it to `SystemBarsTest`, which draws every screen and looks.
 - Muted on light is 62%, not 55%, which was 4.2:1.

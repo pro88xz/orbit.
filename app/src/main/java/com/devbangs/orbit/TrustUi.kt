@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 /** Filled for the main step, outlined for the other, Clay for what cannot be undone. */
 @Composable
 internal fun TrustButton(text: String, modifier: Modifier = Modifier, filled: Boolean = true, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) = OrbitButton(
-    text, modifier, when { filled -> if (danger) ButtonRole.Danger else ButtonRole.Solid; danger -> ButtonRole.Remove; else -> ButtonRole.Outline }, ButtonSize.Large, enabled = enabled, onClick = onClick
+    text, modifier, when { filled -> if (danger) ButtonRole.Danger else ButtonRole.Signal; danger -> ButtonRole.Remove; else -> ButtonRole.Outline }, ButtonSize.Large, enabled = enabled, onClick = onClick
 )
 
 @Composable
@@ -174,13 +174,14 @@ internal fun FollowRequestsRow(count: Int, first: String, onOpen: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 64.dp).noRippleClickable(role = Role.Button, onClick = onOpen).padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(Ph.UserPlusBold, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(44.dp).clip(CircleShape).background(c.ink.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center) {
+            Icon(Ph.UserPlusBold, null, tint = c.ink, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
             Text("Follow requests", color = c.ink, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
             Text(if (count == 1) first else "$first and ${count - 1} more", color = c.muted, fontSize = OrbitType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        NewDot("Waiting for you")
         Icon(Ph.CaretRightBold, null, tint = c.muted, modifier = Modifier.size(16.dp))
     }
 }
@@ -473,7 +474,7 @@ private fun LaunchReviewCard(item: Launch, now: Long, onOpenVideo: (String) -> U
         ReportReason.entries.forEach { r ->
             Row(Modifier.fillMaxWidth().heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.RadioButton) { rule = r }, verticalAlignment = Alignment.CenterVertically) {
                 Text(r.label, color = c.ink, fontSize = OrbitType.label, fontWeight = if (r == rule) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                if (r == rule) Icon(Ph.CheckBold, "Chosen", tint = c.ink, modifier = Modifier.size(OrbitIcon.small))
+                if (r == rule) Icon(Ph.CheckBold, "Chosen", tint = c.signalText, modifier = Modifier.size(OrbitIcon.small))
             }
         }
         TrustField(note, "Why, in words they'll understand", 500, lines = 2) { note = it }
@@ -535,7 +536,7 @@ private fun ReviewCard(
         (item.reasons + ReportReason.entries).distinct().forEach { r ->
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).noRippleClickable(role = Role.RadioButton) { rule = r }, verticalAlignment = Alignment.CenterVertically) {
                 Text(r.label, color = c.ink, fontSize = OrbitType.label, fontWeight = if (r == rule) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                if (r == rule) Icon(Ph.CheckBold, "Chosen", tint = c.ink, modifier = Modifier.size(16.dp))
+                if (r == rule) Icon(Ph.CheckBold, "Chosen", tint = c.signalText, modifier = Modifier.size(16.dp))
             }
         }
         TrustField(note, "Why, in words they'll understand", 500, lines = 2) { note = it }
@@ -558,8 +559,8 @@ private fun ReviewCard(
 private fun Pick(text: String, on: Boolean, onClick: () -> Unit) {
     val c = OrbitTheme.colors
     Text(
-        text, color = if (on) c.onAccent else c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) c.accent else c.ink.copy(alpha = OrbitAlpha.wash))
+        text, color = c.ink, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.choice(on, RoundedCornerShape(OrbitRadius.pill))
             .noRippleClickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp)
     )
 }

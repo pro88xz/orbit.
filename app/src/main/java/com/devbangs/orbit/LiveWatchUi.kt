@@ -53,15 +53,15 @@ internal fun LiveNudgeRow(pressed: Set<LiveNudge>, onPress: (LiveNudge) -> Unit,
     ) { LiveNudge.entries.forEach { n -> Pill(n.label, n in pressed, 0.55f) { onPress(n) } } }
 }
 
-/** One of several to choose. Chosen is Void on Bone, as everywhere in Orbit. */
+/** One of several to choose, over the video. Chosen has the lime edge, as everywhere in Orbit. */
 @Composable
 private fun Pill(text: String, on: Boolean, back: Float = 0f, onClick: () -> Unit) {
     val shape = RoundedCornerShape(OrbitRadius.pill)
     Box(
-        Modifier.heightIn(min = 48.dp).clip(shape).background(if (on) OrbitBone else OrbitVoid.copy(alpha = back)).then(if (on) Modifier else Modifier.border(1.dp, OrbitBone.copy(alpha = 0.14f), shape))
+        Modifier.heightIn(min = 48.dp).clip(shape).background(OrbitVoid.copy(alpha = back)).border(if (on) 1.5.dp else 1.dp, toolPaint(on).edge, shape)
             .noRippleClickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center
-    ) { Text(text, color = if (on) OrbitVoid else OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) { Text(text, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 /** What people watching need, in one line for the host. Only ever a number. */
@@ -88,7 +88,7 @@ internal fun LiveToldSheet(nudges: Map<LiveNudge, Int>, onHeard: (LiveNudge) -> 
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
             Text(n.label, color = OrbitBone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(112.dp))
             Box(Modifier.weight(1f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(OrbitBone.copy(alpha = 0.08f))) {
-                if (count != null) Box(Modifier.fillMaxHeight().fillMaxWidth(maxOf(count, 1) / most.toFloat()).background(OrbitBone))
+                if (count != null) Box(Modifier.fillMaxHeight().fillMaxWidth(maxOf(count, 1) / most.toFloat()).background(OrbitSignal))
             }
             Text(if (count == null) "" else if (count == 0) "1\u20132" else "$count", color = OrbitBone, fontSize = 14.sp, style = OrbitType.tabular, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
         }
@@ -117,12 +117,12 @@ internal fun LiveViewSheet(
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             two.forEach { w ->
                 Column(
-                    Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(if (w.on) OrbitBone else OrbitBone.copy(alpha = 0.1f))
+                    Modifier.weight(1f).heightIn(min = 58.dp).choice(w.on, RoundedCornerShape(OrbitRadius.input), OrbitDarkColors)
                         .noRippleClickable(role = Role.Button, onClick = w.go).semantics { selected = w.on }.padding(horizontal = OrbitSpace.xs, vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                 ) {
-                    Text(w.name, color = if (w.on) OrbitVoid else OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
-                    Text(w.hint, color = if (w.on) OrbitVoid else OrbitBone, fontSize = OrbitType.meta)
+                    Text(w.name, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.Bold)
+                    Text(w.hint, color = OrbitBone, fontSize = OrbitType.meta)
                 }
             }
             if (two.size == 1) Spacer(Modifier.weight(1f))
@@ -146,7 +146,7 @@ internal fun LiveViewSheet(
                     Text(d.label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold)
                     Text(hint, color = Quiet, fontSize = OrbitType.label)
                 }
-                if (d == now) Icon(Ph.CheckBold, null, tint = OrbitBone, modifier = Modifier.size(21.dp))
+                if (d == now) Icon(Ph.CheckBold, null, tint = OrbitSignal, modifier = Modifier.size(21.dp))
             }
         }
     }
@@ -181,7 +181,7 @@ private fun LiveSoundMark(speaking: Boolean) {
     val beat = if (still) null else rememberInfiniteTransition(label = "sound").animateFloat(0.25f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "beat")
     Row(Modifier.height(44.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(22, 38, 16, 44, 28, 36, 14, 30).forEachIndexed { i, high ->
-            Box(Modifier.width(5.dp).height(high.dp).graphicsLayer { val b = beat?.value ?: 0.3f; scaleY = if (i % 2 == 0) b else 1.25f - b }.clip(RoundedCornerShape(5.dp)).background(OrbitBone))
+            Box(Modifier.width(5.dp).height(high.dp).graphicsLayer { val b = beat?.value ?: 0.3f; scaleY = if (i % 2 == 0) b else 1.25f - b }.clip(RoundedCornerShape(5.dp)).background(OrbitSignal))
         }
     }
 }
@@ -191,5 +191,5 @@ private fun LiveSoundMark(speaking: Boolean) {
 internal fun LiveBeforeYouGo(question: String, canFloat: Boolean, onFloat: () -> Unit, onLeave: () -> Unit, onClose: () -> Unit) = LiveSheet("Before you go", onClose) {
     Text("Your question, \u201c$question\u201d, hasn't been answered yet.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
     if (canFloat) { LiveButton("Keep it in a small window", Modifier.fillMaxWidth(), onClick = onFloat); Spacer(Modifier.height(10.dp)) }
-    LiveButton("Leave", Modifier.fillMaxWidth(), quiet = canFloat, onClick = onLeave)
+    LiveButton("Leave", Modifier.fillMaxWidth(), quiet = true, onClick = onLeave)
 }

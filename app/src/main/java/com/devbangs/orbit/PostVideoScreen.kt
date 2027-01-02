@@ -570,11 +570,7 @@ private fun MessageSheet(title: String, body: String, onClose: () -> Unit) {
     SheetScaffold(title, onClose) {
         Text(body, color = c.muted, fontSize = OrbitType.body)
         Spacer(Modifier.height(16.dp))
-        Box(
-            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(c.accent)
-                .noRippleClickable(onClick = onClose),
-            contentAlignment = Alignment.Center
-        ) { Text("Got it", color = c.onAccent, fontWeight = FontWeight.Bold) }
+        OrbitButton("Got it", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large, onClick = onClose)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -256,11 +257,7 @@ internal fun CaptionsPage(
                 Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.size(24.dp))
             }
             Text("Captions", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (saving) OrbitBone.copy(alpha = OrbitAlpha.line) else OrbitBone)
-                    .noRippleClickable(enabled = !saving, role = Role.Button, onClick = onDone).padding(horizontal = OrbitSpace.lg),
-                contentAlignment = Alignment.Center
-            ) { Text(if (saving) "Saving" else "Done", color = if (saving) faint else OrbitVoid, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
+            OrbitButton(if (saving) "Saving" else "Done", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, enabled = !saving, onClick = onDone)
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md), contentAlignment = Alignment.Center) {
             Box {
@@ -314,11 +311,7 @@ internal fun CaptionsPage(
                 }
             )
             val ready = typed.isNotBlank() && !saving
-            Box(
-                Modifier.height(OrbitSpace.touch).clip(RoundedCornerShape(OrbitRadius.input)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill))
-                    .noRippleClickable(enabled = ready, role = Role.Button, onClick = onSave).padding(horizontal = OrbitSpace.md),
-                contentAlignment = Alignment.Center
-            ) { Text(if (changing != null) "Save" else "Add", color = if (ready) OrbitVoid else faint, fontSize = OrbitType.body, fontWeight = FontWeight.Bold) }
+            OrbitButton(if (changing != null) "Save" else "Add", Modifier.width(IntrinsicSize.Max), ButtonRole.Quiet, enabled = ready, onClick = onSave)
         }
         Spacer(Modifier.height(OrbitSpace.xxs))
     }

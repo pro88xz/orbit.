@@ -1,5 +1,6 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.translate
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
@@ -176,7 +177,11 @@ internal fun OrbitButton(
 }
 
 /** Where a round button sits decides what is behind its icon. */
-internal enum class DiscStyle { Bare, Quiet, OverVideo, Solid,     /** Straight on a video, with the shadow the words there have. */
+internal enum class DiscStyle {
+    Bare, Quiet, OverVideo,
+    /** The main thing to do, as an icon: send. */
+    Signal,
+    /** Straight on a video, with the shadow the words there have. */
     Shadowed
 }
 
@@ -198,11 +203,11 @@ internal fun OrbitIconButton(
         DiscStyle.Bare, DiscStyle.Shadowed -> Color.Transparent
         DiscStyle.Quiet -> c.ink.copy(alpha = OrbitAlpha.fill)
         DiscStyle.OverVideo -> OrbitVoid.copy(alpha = OrbitAlpha.control)
-        DiscStyle.Solid -> c.accent
+        DiscStyle.Signal -> c.signal
     }
     val ink = if (tint != Color.Unspecified) tint else when (style) {
         DiscStyle.OverVideo, DiscStyle.Shadowed -> OrbitBone
-        DiscStyle.Solid -> c.onAccent
+        DiscStyle.Signal -> c.onSignal
         else -> c.ink
     }
     OrbitTip(label, modifier) { place ->
@@ -218,10 +223,42 @@ internal fun OrbitIconButton(
     }
 }
 
-/** One choice in a row of them. On is solid, off is quiet, so the choice can be seen without colour. */
+/** One choice in a row of them. The chosen one has an edge the others don't, so it can be seen without colour. */
 @Composable
 internal fun OrbitChip(label: String, on: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
-    OrbitButton(label, modifier.semantics { selected = on }, if (on) ButtonRole.Solid else ButtonRole.Quiet, ButtonSize.Small, icon, onClick = onClick)
+    val paint = choicePaint(on, OrbitTheme.colors)
+    val size = ButtonSize.Small
+    Box(modifier.heightIn(min = OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClick).semantics { selected = on }, contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.height(size.height).choice(on, RoundedCornerShape(OrbitRadius.pill)).padding(horizontal = size.side),
+            horizontalArrangement = Arrangement.spacedBy(size.gap, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) Icon(icon, null, tint = paint.ink, modifier = Modifier.size(size.icon))
+            Text(label, color = paint.ink, style = size.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Paints one of several, chosen or not: see [choicePaint]. In places that are always dark, hand it [OrbitDarkColors]. */
+internal fun Modifier.choice(on: Boolean, shape: Shape, c: OrbitColors): Modifier {
+    val paint = choicePaint(on, c)
+    return clip(shape).background(paint.fill).then(if (on) border(1.5.dp, paint.edge, shape) else Modifier)
+}
+
+@Composable
+internal fun Modifier.choice(on: Boolean, shape: Shape): Modifier = choice(on, shape, OrbitTheme.colors)
+
+/** Something new that was not seen yet. */
+@Composable
+internal fun NewDot(says: String, modifier: Modifier = Modifier) =
+    Box(modifier.size(8.dp).clip(CircleShape).background(OrbitTheme.colors.signalText).semantics { contentDescription = says })
+
+/** How many new things there are, on the corner of an icon. The same in every place and by day and night. */
+@Composable
+internal fun CountBadge(count: Int, most: Int = 99, modifier: Modifier = Modifier) = Box(
+    modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(CircleShape).background(OrbitSignal), contentAlignment = Alignment.Center
+) {
+    Text(if (count > most) "$most+" else "$count", color = OrbitVoid, style = OrbitText.micro.merge(OrbitType.tabular), modifier = Modifier.padding(horizontal = OrbitSpace.xxs))
 }
 
 /** The soft shadow under things that stand off a light page. */
@@ -252,8 +289,7 @@ internal fun OrbitTabs(
         if (target == null) return@LaunchedEffect
         if (at.value < 0f) at.snapTo(target) else at.animateTo(target, tween(OrbitMotion.ROUTE_MS, easing = OrbitMotion.easeOut))
     }
-    // On Bone the satellite is Void. Signal can't be seen there.
-    val mark = if (c.isDark) OrbitSignal else c.ink
+    val mark = c.signalText
     Row(
         modifier.height(OrbitFrame.tab).drawBehind {
             if (at.value < 0f) return@drawBehind
@@ -392,7 +428,7 @@ internal fun OrbitEmblem(icon: ImageVector, modifier: Modifier = Modifier, diame
             val (x, y) = orbitCreateSatelliteOffset(radius)
             val at = Offset(center.x + x, center.y + y)
             drawCircle(c.bg, 9.dp.toPx(), at)
-            drawCircle(c.ink, 5.dp.toPx(), at)
+            drawCircle(c.signalText, 5.dp.toPx(), at)
         },
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = c.ink, modifier = Modifier.size(diameter / 3)) }

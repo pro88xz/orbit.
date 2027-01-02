@@ -109,8 +109,8 @@ internal fun BlueprintSheet() {
         }
         Text("Switched off and working", color = c.muted, style = OrbitText.meta)
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
-            OrbitButton("Off", Modifier.weight(1f), ButtonRole.Solid, enabled = false) {}
-            OrbitButton("Working", Modifier.weight(1f), ButtonRole.Solid, busy = true) {}
+            OrbitButton("Off", Modifier.weight(1f), ButtonRole.Signal, enabled = false) {}
+            OrbitButton("Working", Modifier.weight(1f), ButtonRole.Signal, busy = true) {}
         }
         Text("Chips, tabs, discs, field", color = c.muted, style = OrbitText.meta)
         Row(horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) { OrbitChip("On", true) {}; OrbitChip("Off", false) {}; OrbitChip("With icon", false, icon = Ph.HeartBold) {} }

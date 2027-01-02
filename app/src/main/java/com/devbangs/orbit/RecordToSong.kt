@@ -243,7 +243,7 @@ internal fun SongPartPage(
         }
     }
     Column(Modifier.fillMaxSize().background(c.bg).keepsTouches {}.statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        OrbitTopBar("Choose the part", { if (!busy) onBack() }) { OrbitButton("Use it", Modifier.padding(end = OrbitSpace.xs).width(IntrinsicSize.Max), ButtonRole.Solid, busy = busy, onClick = onUse) }
+        OrbitTopBar("Choose the part", { if (!busy) onBack() }) { OrbitButton("Use it", Modifier.padding(end = OrbitSpace.xs).width(IntrinsicSize.Max), ButtonRole.Signal, busy = busy, onClick = onUse) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { listen(Modifier.weight(1f).verticalScroll(rememberScrollState())); Box(Modifier.weight(1f)) { choose(Modifier.column()) } }
             else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) { listen(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())); choose(Modifier.column()) }

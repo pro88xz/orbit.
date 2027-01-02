@@ -385,7 +385,7 @@ internal fun CommentsSheet(
                 }
             )
             AnimatedVisibility(draft.isNotBlank(), enter = fadeIn(tween(OrbitMotion.MICRO_MS)), exit = fadeOut(tween(OrbitMotion.MICRO_MS))) {
-                OrbitIconButton(Ph.PaperPlaneTiltFill, "Post comment", style = DiscStyle.Solid, glyph = OrbitIcon.button, enabled = !posting) { post() }
+                OrbitIconButton(Ph.PaperPlaneTiltFill, "Post comment", style = DiscStyle.Signal, glyph = OrbitIcon.button, enabled = !posting) { post() }
             }
         }
     }

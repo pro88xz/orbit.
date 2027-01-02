@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.compositeOver
 val OrbitVoid = Color(0xFF0B0B0C)
 /** Day background; text and icons on Void. */
 val OrbitBone = Color(0xFFF2EFE9)
-/** Filled Publish / Record / live / current progress only. */
+/** The one accent: the main button, what is chosen or on, what is new, what is live, and progress. */
 val OrbitSignal = Color(0xFFD9FF3D)
 /** Signal text or icon on Bone, where bright Signal would fail contrast. */
 val OrbitSignalDark = Color(0xFF7A9A00)
@@ -28,7 +28,8 @@ val OrbitHeartRed = Color(0xFFFF2D55)
 
 /**
  * Orbit is Void / Bone / Signal. Dark Void is the hero mode; Day Bone is the calm counterpart.
- * Neutrals carry structure. Signal is the single action colour, never decoration.
+ * Neutrals carry structure. Signal is the one accent, never decoration. There is no neutral accent beside it: a white
+ * or black button is how the app came to look like several. The rules are in README.md, under Design rules.
  *
  * The feed and camera stay Void in both themes, so video is judged on Void. Every other screen
  * follows Light / Dark / System.
@@ -50,15 +51,11 @@ internal class OrbitColors(
     val muted: Color,
     /** Hairlines and outlines. */
     val line: Color,
-    /** Neutral filled controls: follow, save, send. Not Signal. */
-    val accent: Color,
-    /** Text and icons on top of [accent]. */
-    val onAccent: Color,
-    /** Publish, record, live, and current progress. */
+    /** The one accent, as a shape with something on it: the main button, a count, a switch that is on, LIVE. */
     val signal: Color,
     /** Text and icons on [signal]. */
     val onSignal: Color,
-    /** Signal used as text or an icon on this background. */
+    /** The one accent where nothing lies on it: a dot, an edge, a line, a word. Signal at night, deep enough to be seen by day. */
     val signalText: Color,
     /** Error and destructive text. */
     val clay: Color,
@@ -73,8 +70,6 @@ internal val OrbitDarkColors = OrbitColors(
     ink = OrbitBone,
     muted = OrbitBone.copy(alpha = 0.60f),
     line = OrbitBone.copy(alpha = 0.14f),
-    accent = OrbitBone,
-    onAccent = OrbitVoid,
     signal = OrbitSignal,
     onSignal = OrbitVoid,
     signalText = OrbitSignal,
@@ -90,8 +85,6 @@ internal val OrbitLightColors = OrbitColors(
     ink = OrbitVoid,
     muted = OrbitVoid.copy(alpha = OrbitAlpha.mutedLight),
     line = OrbitVoid.copy(alpha = 0.12f),
-    accent = OrbitVoid,
-    onAccent = OrbitBone,
     signal = OrbitSignal,
     onSignal = OrbitVoid,
     // Both are too pale to read as words on Bone (2.8 and 3.2 to 1). Laid over Void they keep their colour and pass 4.5.
@@ -135,19 +128,12 @@ internal fun OrbitTheme(dark: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalOrbitColors provides (if (dark) OrbitDarkColors else OrbitLightColors), content = content)
 }
 
-/**
- * Stays fixed for places that are always dark (the launch screen, onboarding, anything drawn over video).
- * Neutral Bone on Void — Signal is reserved for publish, record, live, and progress.
- */
-internal val OrbitAccent = OrbitBone
-internal val OrbitOnAccent = OrbitVoid
-
 /** Material components (dialogs, buttons, fields) pick up Orbit's colours instead of Material's purple defaults. */
 internal fun orbitColorScheme(c: OrbitColors): ColorScheme {
     val base = if (c.isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = c.signal, onPrimary = c.onSignal,
-        secondary = c.accent, onSecondary = c.onAccent,
+        secondary = c.signal, onSecondary = c.onSignal,
         background = c.bg, onBackground = c.ink,
         surface = c.bg, onSurface = c.ink,
         surfaceVariant = c.tile, onSurfaceVariant = c.muted,

@@ -368,7 +368,7 @@ internal fun AlertsAsk(busy: Boolean, onYes: () -> Unit, onNo: () -> Unit, modif
         }
         Row(Modifier.fillMaxWidth().padding(top = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.End)) {
             OrbitButton("Not now", role = ButtonRole.Plain, size = ButtonSize.Small, enabled = !busy, onClick = onNo)
-            OrbitButton("Turn on", role = ButtonRole.Solid, size = ButtonSize.Small, busy = busy, onClick = onYes)
+            OrbitButton("Turn on", role = ButtonRole.Signal, size = ButtonSize.Small, busy = busy, onClick = onYes)
         }
     }
 }

@@ -256,7 +256,7 @@ internal fun OrbitSearchScreen(state: OrbitState) {
                                 Text("@${person.username}", color = c.muted, fontSize = OrbitType.label, maxLines = 1)
                             }
                             val following = person.username in state.following
-                            OrbitButton(if (following) "Following" else "Follow", role = if (following) ButtonRole.Outline else ButtonRole.Solid, size = ButtonSize.Small) {
+                            OrbitButton(if (following) "Following" else "Follow", role = if (following) ButtonRole.Outline else ButtonRole.Signal, size = ButtonSize.Small) {
                                 if (Auth.email(context) == null) state.promptSignIn("Sign in to follow people")
                                 else if (following) state.following.remove(person.username) else state.following.add(person.username)
                             }

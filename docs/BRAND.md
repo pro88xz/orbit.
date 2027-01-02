@@ -1,8 +1,8 @@
 # Orbit brand guide
 
-Read this before changing anything a person can see. It describes the app as it is built, and the code is the source of truth: `Theme.kt` holds the colours, `Design.kt` the spacing, radius, type and motion, `PhosphorIcons.kt` the icons. `DesignTokensTest` fails if a locked value changes. **Exact sizes, button roles, movement, wide screens and bad connections are in [`BLUEPRINT.md`](BLUEPRINT.md).**
+Read this before changing anything a person can see. It describes the app as it is built, and the code is the source of truth: `Theme.kt` holds the colours, `Design.kt` the spacing, radius, type and motion, `PhosphorIcons.kt` the icons. `DesignTokensTest` fails if a locked value changes. **The short version, and the one that wins if they disagree, is [Design rules in the README](../README.md#design-rules).** **Exact sizes, button roles, movement, wide screens and bad connections are in [`BLUEPRINT.md`](BLUEPRINT.md).**
 
-**The feeling:** near-black, quiet, confident. The video is the loudest thing on screen. One bright colour, used rarely, so it always means something.
+**The feeling:** near-black, quiet, confident. The video is the loudest thing on screen. One bright colour, and only one, so it always means something: do this, this is chosen, this is new, this is happening.
 
 ## Colour
 
@@ -12,19 +12,24 @@ Six colours. There is no seventh. Results of a launch may still take the colour 
 |---|---|---|---|
 | Void | `#0B0B0C` | `OrbitVoid` | Dark background, text on Bone or Signal, scrims over video |
 | Bone | `#F2EFE9` | `OrbitBone` | Light background, text and icons on Void. Orbit's white |
-| Signal | `#D9FF3D` | `OrbitSignal` | The one main action, and things happening right now |
-| Signal Dark | `#7A9A00` | `OrbitSignalDark` | Signal as text or an icon on Bone, where Signal itself can't be read |
+| Signal | `#D9FF3D` | `OrbitSignal` | The one accent: the main action, what is chosen or on, what is new, and things happening right now |
+| Signal Dark | `#7A9A00` | `OrbitSignalDark` | Signal as text, an icon, a dot or an edge on Bone, where Signal itself can't be seen |
 | Clay | `#E4572E` | `OrbitClay` | Errors, destructive actions, something switched off that matters |
 | Heart Red | `#FF2D55` | `OrbitHeartRed` | Likes only |
 
 ### When Signal is allowed
 
-- Publish, record, Go LIVE, and the main sign-in or follow button on a screen. In the feed and in a live that is the plus by the photo, until you follow them
+- The main button, whatever it does: post, record, Go LIVE, sign in, follow, send, save, next, try again. In the feed and in a live Follow is the plus by the photo, until you follow them
+- What is chosen: a lime edge and a breath of lime, with the words in ink. Never a full lime fill, because that is a button
+- A switch or a tool that is on
+- What is new: the unread dot, the number on Inbox, a count on a button
 - The LIVE badge, and the ring around someone who is speaking
 - Progress: seek bar, upload, loader, a live goal
-- A saved bookmark, a spark, and a small dot that says something is waiting
+- A saved bookmark and a spark
 
-Not for: selected chips, on/off switches, borders, Send, Done, Retry, links, or decoration. Those use Bone on Void, or Void on Bone. One filled Signal button per screen. Two marks are Signal too because they say something: the satellite under the tab you are on (dark only), and this week's videos in an orbit print.
+Not for: links, headings, cards, backgrounds or decoration. One filled Signal button on a page, in a sheet, in a card or in a row, and never two beside each other. Two marks are Signal too because they say something: the satellite under the tab you are on, and this week's videos in an orbit print.
+
+**White and black are never an accent.** Until January 2027 the main button was Signal on some screens, Bone on others and Void by day, and chosen chips, switches, the unread dot and the number on Inbox were Bone or Void. It looked like several apps. What stays Bone: the disc of Create and the shutter, what you wrote yourself in a chat, the light card of a text post, Host, Mod and Guest beside a name, and the handles of the trim strip.
 
 ### Light and dark
 
@@ -36,8 +41,8 @@ Screens read colours from `OrbitTheme.colors`, never directly, so both themes wo
 | `ink` | Bone | Void |
 | `muted` | Bone 60% | Void 62% |
 | `line` | Bone 14% | Void 12% |
-| `accent` / `onAccent` | Bone / Void | Void / Bone |
-| `signalText` | Signal | Signal Dark at 70% over Void |
+| `signal` / `onSignal`, with something on it | Signal / Void | Signal / Void |
+| `signalText`, with nothing on it: a dot, an edge, a word | Signal | Signal Dark at 70% over Void |
 | `clay` | Clay | Clay at 78% over Void |
 | `raised` | Bone 10% | White 62% over Bone |
 
@@ -103,15 +108,15 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 ## Live
 
 - Somebody who is live has a Signal ring around their photo in the feed, only while it is true. The way to every live always stands beside search on Home.
-- LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
-- A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
+- LIVE is Signal, and so is the main button of a sheet or a card. Everything else in the room is Bone on Void.
+- A tool that is on is a Signal icon in a Signal edge. A mic, camera or sound that is off is a Clay icon.
 - Ending a live is Clay and always asks first.
-- The Bone bar under the top is for the host's next step, and there is only ever one. A viewer's place in line is the Bone pill in the same spot.
-- A question or poll on screen is a `LiveCard` at the top. Whoever asked it sees it outlined in Signal. Smaller things go in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`. Don't draw a new kind.
+- The bar under the top is for the host's next step, and there is only ever one. It is Void with a Signal button. A viewer's place in line is a pill with a Signal edge in the same spot.
+- A question or poll on screen is a `LiveCard` at the top. Whoever asked it sees it outlined in Signal. Smaller things go in `LiveToolShelf`. Panels open in `LiveSheet`, questions in `LiveConfirm`, buttons are `LiveButton`, one of several is `LiveChoice`. Don't draw a new kind.
 - Each live type lists its tools in `LiveToolLogic.toolsFor`.
 - Tapping a comment opens what can be done about it. Tapping the host's name opens what can be done about the live. Rows are `LiveSheetRow`, with Clay for what puts someone out.
 - Names in a live have no @. A comment is one line: the name in Bold, then the words. Host, Mod and Guest are small Bone badges.
-- Numbers on buttons are Bone pills with the count, never a dot.
+- Numbers on buttons are `CountBadge`, never a dot.
 - The list shows covers as pictures: one large, then two side by side. Without a cover it is the host's photo.
 - Someone who can't comment is told why, and for how long, where they would have typed.
 
@@ -123,13 +128,13 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 - Tapping that line opens what can be changed. Your Discover, with everything someone chose, is the last line of the menu at the top of Home.
 - **Gravity** is the default: Discover learns from what people do, and topics they leave alone say Gravity. It is always a word, never a mode with its own look. What somebody chose always beats it, and what it learned is shown and can be forgotten.
 - **Reach** decides how many people a video goes to, Gravity which ones. A maker sees it in How it's doing: where it stands, one plain reason and one thing to try. Never blame them, and never show a number that says who.
-- Never is a Clay outline. Less, Gravity or Normal, and More are Bone when chosen.
+- Never is a Clay outline. Less, Gravity or Normal, and More have the Signal edge when chosen.
 - Whatever takes a video away says so with Undo, and nobody is told they were turned off.
 - Topics are in `Topic` and in `known_topic` on the server. Only add to them.
 
 ## Promote
 
-- The Create, Dashboard and Mine tabs sit on Bone, with raised cards, Void words and selected states, and one Signal Pay button.
+- The Create, Dashboard and Mine tabs sit on Bone, with raised cards, Void words, the lime edge around what is chosen, and one Signal Pay button.
 - **Launching** a video sends it further. On a promoted video in Discover the words stay take it further, launch, on its way, reach.
 - A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
 - That holds however somebody comes to it in Discover: brought by the launch, or by itself while it is out. Only what the launch brought is counted for its maker.
@@ -144,7 +149,7 @@ Inbox sets the pattern. Everything starts at the 20 gutter and the text lines up
 
 - Photo, 12, then two lines: the name (16, SemiBold) over what happened and when (15, muted): "liked your video · 16:15". Long words shorten, the time never does.
 - Photos are 56 in Messages and 44 in Notifications, with a small mark for what kind of news it is. Video thumbnails are 40 by 48 with 8 corners.
-- One thing at most on the right: a thumbnail, or a small button. In Messages it is the time, with an 8 dot in ink under it for unread. Unread notifications also lie on a 6% wash.
+- One thing at most on the right: a thumbnail, or a small button. In Messages it is the time, with `NewDot` under it for unread. Unread notifications also lie on a 6% wash.
 - Several people liking one video is one row: "ama and 3 others".
 - Day headings are 13, SemiBold, muted. No lines or cards between rows. Space does that.
 
@@ -178,7 +183,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 - Captions are Bone on a Void card with 8 corners, always through `CaptionLabel`, above the name in the feed. They are never drawn into the video, so people can switch them off.
 - Templates live in `Template`. A new one has to be something people here would use, keep its words between the tabs and the buttons, and leave empty suggestions out of the video. Words that come and go fade over 160 ms.
 - Clips that share a screen meet at a fine Void line and are never stretched. `ClipLayout.frame` decides what shows, for the preview and the finished video alike.
-- Next is a Bone button. Post, on the screen after it, is the Signal one.
+- Next is the Signal button while you edit, and Post is on the screen after it. Everything else in the editor is quiet.
 
 ## Nothing pretends
 
@@ -193,7 +198,7 @@ Off-palette colours, icons from another set, text under 11, "coming soon" button
 ## Before you ship a screen
 
 1. Only the six colours, only the tokens.
-2. At most one filled Signal button.
+2. One filled Signal button on a page, in a sheet, in a card or in a row. No white or black one.
 3. Looks right in Light and Dark, or is one of the always-Void screens.
 4. Works with no signal and with no content.
 5. Every tap target is 44 or more, and every icon button has a label for screen readers.

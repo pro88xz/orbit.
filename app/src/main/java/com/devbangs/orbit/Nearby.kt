@@ -292,7 +292,7 @@ internal fun NearbyControlsSheet(state: OrbitState) {
                 }
             )
             Spacer(Modifier.height(14.dp))
-            OrbitButton(if (busy) "Looking it up" else "Use this area", Modifier.fillMaxWidth(), ButtonRole.Solid, ButtonSize.Large, enabled = !busy && city.isNotBlank()) {
+            OrbitButton(if (busy) "Looking it up" else "Use this area", Modifier.fillMaxWidth(), ButtonRole.Signal, ButtonSize.Large, enabled = !busy && city.isNotBlank()) {
                     busy = true
                     scope.launch {
                         val found = geohashForPlace(context, city)
@@ -394,14 +394,14 @@ internal fun NearbyGate(
             !optedIn -> {
                 Text("Nearby is off", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
                 Text("Turn on Nearby to share a coarse area and see videos from around you. Exact location is never stored.", color = NearbyMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                OrbitButton("Turn on Nearby", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
+                OrbitButton("Turn on Nearby", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
                 Spacer(Modifier.height(8.dp))
                 Text("Privacy settings", color = NearbyMuted, fontSize = OrbitType.body, modifier = Modifier.noRippleClickable(onClick = onOpenSettings).padding(8.dp))
             }
             !permission -> {
                 Text("Allow coarse location", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
                 Text("Orbit only uses a city-level area so Nearby can find videos around you.", color = NearbyMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                OrbitButton("Allow location", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) })
+                OrbitButton("Allow location", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) })
             }
             state.nearbyReady && state.nearbyLocationMissing -> {
                 Text("Couldn't find your area", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
@@ -409,12 +409,12 @@ internal fun NearbyGate(
                     "Orbit couldn't get a coarse location fix. Pick a city or area to see Nearby videos around that place.",
                     color = NearbyMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
                 )
-                OrbitButton("Choose a city", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
+                OrbitButton("Choose a city", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
             }
             state.nearbyReady && state.nearbyFailed && state.nearbyPosts.isEmpty() -> {
                 Text("Nearby didn't load", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
                 Text("Check your connection and try again.", color = NearbyMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
-                OrbitButton("Try again", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = { state.reload() })
+                OrbitButton("Try again", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = { state.reload() })
             }
             state.nearbyReady && state.nearbyPosts.isEmpty() -> {
                 Text("Nothing nearby yet", color = OrbitBone, fontSize = OrbitType.title, fontWeight = FontWeight.Bold)
@@ -422,7 +422,7 @@ internal fun NearbyGate(
                     "When people around ${state.nearbyRegion ?: "you"} share with Nearby on, their videos show up here. You can change the area or browse Discover.",
                     color = NearbyMuted, fontSize = OrbitType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
                 )
-                OrbitButton("Change area", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
+                OrbitButton("Change area", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = { state.nearbyControlsOpen = true })
             }
             else -> FeedLoadingState()
         }

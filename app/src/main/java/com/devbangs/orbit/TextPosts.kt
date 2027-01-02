@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -187,16 +189,7 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
                 Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.line))
-                    .noRippleClickable(enabled = ready, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    making?.let { "Making it ${(it * 100).toInt()}%" } ?: "Next", color = if (ready) OrbitVoid else OrbitBone.copy(alpha = OrbitAlpha.muted),
-                    fontSize = OrbitType.body, fontWeight = FontWeight.Bold, style = OrbitType.tabular
-                )
-            }
+            OrbitButton(making?.let { "Making it ${(it * 100).toInt()}%" } ?: "Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, enabled = ready, onClick = onNext)
         }
         val light = post.card == TextCard.Light
         val ink = if (light) OrbitVoid else OrbitBone
@@ -226,8 +219,8 @@ internal fun TextPostPage(post: TextPost, making: Float?, onPost: (TextPost) -> 
             listOf(TextCard.Dark to "Dark", TextCard.Light to "Light").forEach { (card, label) ->
                 val on = card == post.card
                 Text(
-                    label, color = if (on) OrbitVoid else OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill))
+                    label, color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.choice(on, RoundedCornerShape(OrbitRadius.pill), OrbitDarkColors)
                         .noRippleClickable(enabled = making == null && PostPainter.fits(post.copy(card = card)), role = Role.RadioButton) { onPost(post.copy(card = card)) }
                         .padding(horizontal = OrbitSpace.md, vertical = 13.dp)
                 )

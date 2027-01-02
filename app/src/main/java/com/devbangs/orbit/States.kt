@@ -70,7 +70,7 @@ internal fun EmptyState(
         )
         if (action != null && onAction != null) {
             Spacer(Modifier.height(OrbitSpace.lg))
-            OrbitButton(action, Modifier.column(OrbitFrame.buttonMax), ButtonRole.Solid, ButtonSize.Large, onClick = onAction)
+            OrbitButton(action, Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large, onClick = onAction)
         }
         if (secondary != null && onSecondary != null) {
             Spacer(Modifier.height(OrbitSpace.xs))

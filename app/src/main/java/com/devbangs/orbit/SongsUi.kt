@@ -298,7 +298,7 @@ private fun NowListening(song: Song, playing: Boolean, at: () -> Long, busy: Boo
                 Text(song.title, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${formatScrubTime(now)} of ${formatScrubTime(song.lengthMs)}", color = c.muted, style = OrbitText.label.merge(OrbitType.tabular))
             }
-            OrbitButton("Use it", Modifier.width(IntrinsicSize.Max), ButtonRole.Solid, busy = busy, onClick = onUse)
+            OrbitButton("Use it", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, busy = busy, onClick = onUse)
         }
     }
 }
@@ -367,7 +367,7 @@ internal fun PartPage(sound: AddedSound, needMs: Long, shape: SoundShape?, playi
         }
     }
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        OrbitTopBar("Choose the part", onBack) { OrbitButton("Use it", Modifier.padding(end = OrbitSpace.xs).width(IntrinsicSize.Max), ButtonRole.Solid, onClick = onUse) }
+        OrbitTopBar("Choose the part", onBack) { OrbitButton("Use it", Modifier.padding(end = OrbitSpace.xs).width(IntrinsicSize.Max), ButtonRole.Signal, onClick = onUse) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // On a phone turned sideways the video and the song stand beside each other, or the video would be a thumbnail.
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {

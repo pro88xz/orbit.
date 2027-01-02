@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
 import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
@@ -212,10 +214,7 @@ internal fun LayoutPage(
             Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Ph.ArrowLeftBold, "Back", tint = OrbitBone, modifier = Modifier.size(24.dp)) }
             Text("Layout", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             val ready = layout.full && step == null
-            Box(
-                Modifier.height(40.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(if (ready) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.line)).noRippleClickable(enabled = ready, role = Role.Button, onClick = onNext).padding(horizontal = OrbitSpace.lg),
-                contentAlignment = Alignment.Center
-            ) { Text(step ?: "Next", color = if (ready) OrbitVoid else faint, fontSize = OrbitType.body, fontWeight = FontWeight.Bold, style = OrbitType.tabular) }
+            OrbitButton(step ?: "Next", Modifier.width(IntrinsicSize.Max), ButtonRole.Signal, enabled = ready, onClick = onNext)
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid)) {
@@ -260,8 +259,8 @@ internal fun LayoutPage(
             ScreenSplit.entries.forEach { split ->
                 val on = split == layout.split
                 Column(Modifier.weight(1f).noRippleClickable(enabled = step == null, role = Role.RadioButton) { if (!on) onLayout(layout.arranged(split)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(OrbitSpace.touch).clip(CircleShape).background(if (on) OrbitBone else OrbitBone.copy(alpha = OrbitAlpha.fill)), contentAlignment = Alignment.Center) {
-                        val ink = if (on) OrbitVoid else OrbitBone
+                    Box(Modifier.size(OrbitSpace.touch).choice(on, CircleShape, OrbitDarkColors), contentAlignment = Alignment.Center) {
+                        val ink = if (on) OrbitSignal else OrbitBone
                         Canvas(Modifier.size(15.dp, 24.dp)) {
                             val gap = 2.dp.toPx()
                             split.cells.forEach { c ->
