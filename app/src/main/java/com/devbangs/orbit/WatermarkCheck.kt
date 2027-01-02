@@ -145,7 +145,7 @@ internal object WatermarkCheck {
 
     private suspend fun look(context: Context, uri: Uri): Result = withContext(Dispatchers.Default) {
         quick(context, uri)?.let { return@withContext Result.Blocked(it) }
-        val photo = context.contentResolver.getType(uri)?.startsWith("image/") == true
+        val photo = withContext(Dispatchers.IO) { isPhoto(context, uri) }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             val kind = if (photo) {
@@ -156,6 +156,14 @@ internal object WatermarkCheck {
         } finally {
             recognizer.close()
         }
+    }
+
+    /** Not every app that hands over a file says what it is. Then the file itself is asked, or a photo would be taken for a video and never looked at. */
+    internal fun isPhoto(context: Context, uri: Uri): Boolean {
+        runCatching { context.contentResolver.getType(uri) }.getOrNull()?.let { if (it.startsWith("image/")) return true; if (it.startsWith("video/")) return false }
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) } }
+        return size.outWidth > 0
     }
 
     /** Its name and what is written at both ends of it, which is where credits are kept. */
