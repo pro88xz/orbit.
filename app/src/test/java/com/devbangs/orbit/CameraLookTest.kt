@@ -129,10 +129,11 @@ class CameraLookTest {
         CameraLook.pack.forEach { assertNotNull(it.id) }
     }
 
-    /** Without these two the looks work in every test and do nothing in the version people get. */
+    /** Without these the looks and the check for other apps' marks work in every test and do nothing in the version people get. */
     @Test
     fun theReleaseKeepsWhatTheModelsNeed() {
         val rules = listOf("proguard-rules.pro", "app/proguard-rules.pro").map(::File).first { it.isFile }.readText()
         for (name in listOf("com.google.mediapipe", "com.google.common.flogger")) assertTrue(name, rules.contains("-keep class $name.** { *; }"))
+        assertTrue("and the reader of other apps' marks", rules.contains("-keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }"))
     }
 }
