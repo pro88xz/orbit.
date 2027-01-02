@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nalipo</string>
+
+    <string name="login_title">Log in to Nalipo</string>
+    <string name="login_tagline">Original videos only.</string>
+    <string name="login_create_title">Create your account</string>
+    <string name="login_email_title">Log in</string>
+    <string name="login_continue_google">Continue with Google</string>
+    <string name="login_continue_email">Continue with email</string>
+    <string name="login_faq">FAQ</string>
+    <string name="login_back">Back</string>
+    <string name="login_legal">By continuing, you agree to our %1$s and acknowledge our %2$s.</string>
+    <string name="login_terms">Terms of Service</string>
+    <string name="login_privacy">Privacy Policy</string>
+    <string name="login_no_account">Don\'t have an account?</string>
+    <string name="login_sign_up">Sign up</string>
+    <string name="login_have_account">I already have an account</string>
+    <string name="login_forgot_password">Forgot password</string>
+    <string name="login_create_account">Create account</string>
+    <string name="login_please_wait">Please wait\u2026</string>
+    <string name="login_username">Username</string>
+    <string name="login_email">Email</string>
+    <string name="login_password">Password, 6 or more</string>
+    <string name="login_mark">Nalipo</string>
+
+    <string name="login_faq_title">FAQ</string>
+    <string name="login_faq_google_q">How do I log in with Google?</string>
+    <string name="login_faq_google_a">Tap Continue with Google and choose the Google account on this phone. If that account already has a Nalipo account, you are signed in. If Google sign-in fails, use email instead.</string>
+    <string name="login_faq_email_q">How do I log in with email?</string>
+    <string name="login_faq_email_a">Tap Continue with email, then enter the email and password for your account. The password is at least 6 characters. If you signed up with Google, continue with Google instead.</string>
+    <string name="login_faq_create_q">How do I create an account?</string>
+    <string name="login_faq_create_a">Tap Sign up. You must be 13 or older, and you enter your date of birth first. Then choose a username of 3 to 24 letters, numbers, dots or underscores, and an email and a password of at least 6 characters. If we ask you to confirm the email, enter the 6-digit code we send.</string>
+    <string name="login_faq_reset_q">I forgot my password. What now?</string>
+    <string name="login_faq_reset_a">Tap Continue with email, then Forgot password. We send a 6-digit code to that email if it has an account. The code works for 15 minutes. Enter it and choose a new password of at least 6 characters, and you are signed in.</string>
+    <string name="login_faq_watch_q">Can I use Nalipo without an account?</string>
+    <string name="login_faq_watch_a">Yes. You can watch public videos without an account. Log in to post, follow, comment and send messages. Friends, Inbox and your profile need an account.</string>
+
+    <string name="signed_out_login">Log in or sign up</string>
+    <string name="signed_out_invite">Invite friends</string>
+    <string name="signed_out_profile_title">Your profile lives here</string>
+    <string name="signed_out_profile_body">Log in to post videos, follow creators and keep your likes in one place.</string>
+    <string name="signed_out_profile_placeholder">Profile photo</string>
+    <string name="signed_out_friends_title">Connect with friends to view their posts</string>
+    <string name="signed_out_friends_body">Friends are people you follow who follow you back.</string>
+    <string name="signed_out_friends_placeholder">Friends</string>
+    <string name="signed_out_inbox_title">Log in to see your messages and activity</string>
+    <string name="signed_out_inbox_body">Messages and notifications stay with your account.</string>
+    <string name="signed_out_inbox_placeholder">Inbox</string>
+
+    <string name="look_none">None</string>
+    <string name="look_warm">Warm</string>
+    <string name="look_mono">Mono</string>
+    <string name="look_smooth">Smooth</string>
+    <string name="look_blur">Blur BG</string>
+    <string name="look_shades">Shades</string>
+    <string name="look_none_spoken">No effect</string>
+    <string name="look_warm_spoken">Warm colour</string>
+    <string name="look_mono_spoken">Black and white</string>
+    <string name="look_smooth_spoken">Smooth skin</string>
+    <string name="look_blur_spoken">Blur background</string>
+    <string name="look_shades_spoken">Sunglasses</string>
+    <string name="look_row">Camera effects</string>
+    <string name="camera_flip">Flip</string>
+</resources>

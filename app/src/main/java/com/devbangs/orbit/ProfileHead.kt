@@ -78,9 +78,14 @@ internal fun ProfileHead(
                             Text(link.substringAfter("://").trimEnd('/'), color = c.ink, style = OrbitText.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    if (bio.isBlank() && onAddBio != null) Box(
+                        Modifier.height(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onAddBio),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Add a bio", color = c.ink, style = OrbitText.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), maxLines = 1)
+                    }
                 }
                 if (bio.isNotBlank()) Box(Modifier.padding(top = if (link.isBlank()) OrbitSpace.xs else 0.dp)) { ProfileBio(bio) }
-                else if (onAddBio != null) OrbitButton("Add a bio", role = ButtonRole.Quiet, size = ButtonSize.Small, onClick = onAddBio)
                 // On the narrowest phones, or with large text, a number that has no room goes to a second line. None is ever cut.
                 androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(bottom = OrbitSpace.xxs), horizontalArrangement = Arrangement.spacedBy(if (orbitWindow.size.width < 360.dp) OrbitSpace.xs else OrbitSpace.md, Alignment.CenterHorizontally)
@@ -132,7 +137,7 @@ private fun ProfileTop(handle: String, photo: String, cover: String, onPhoto: ((
 }
 
 /** One side of [ProfileDock]. */
-internal class DockSide(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+internal class DockSide(val icon: ImageVector, val label: String, val word: String = label, val onClick: () -> Unit)
 
 /**
  * What you can do on a profile, in one piece. On somebody else's, [follow] is the button in the middle, so it is under
@@ -140,11 +145,14 @@ internal class DockSide(val icon: ImageVector, val label: String, val onClick: (
  * sides keep their icons and Follow keeps its word.
  */
 @Composable
-internal fun ProfileDock(left: DockSide, right: DockSide, follow: DockFollow? = null) {
+internal fun ProfileDock(left: DockSide, right: DockSide, follow: DockFollow? = null, third: DockSide? = null) {
     val c = OrbitTheme.colors
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.column(OrbitFrame.buttonMax), contentAlignment = Alignment.Center) {
-        val words = if (follow == null) true else with(LocalDensity.current) {
+        val words = if (third != null) with(LocalDensity.current) {
+            val widest = listOf(left, right, third).maxOf { measurer.measure(it.word, ButtonSize.Medium.text, maxLines = 1).size.width.toDp() }
+            (widest + ButtonSize.Medium.icon + ButtonSize.Medium.gap + OrbitSpace.sm) * 3 <= maxWidth
+        } else if (follow == null) true else with(LocalDensity.current) {
             fun wide(text: String) = measurer.measure(text, ButtonSize.Medium.text, maxLines = 1).size.width.toDp()
             val icon = ButtonSize.Medium.icon + ButtonSize.Medium.gap
             // Measured with the widest word it can say, or the bar would change under the finger that follows.
@@ -163,6 +171,10 @@ internal fun ProfileDock(left: DockSide, right: DockSide, follow: DockFollow? = 
                 icon = if (follow.on) null else Ph.PlusBold, onClick = follow.onClick
             )
             Side(right, words)
+            if (third != null) {
+                Box(Modifier.width(1.dp).height(OrbitSpace.xl).background(c.line))
+                Side(third, words)
+            }
         }
     }
 }
@@ -177,7 +189,7 @@ private fun RowScope.Side(side: DockSide, words: Boolean) {
         Modifier.weight(1f).fillMaxHeight().noRippleClickable(role = Role.Button, onClick = side.onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs, Alignment.CenterHorizontally)
     ) {
-        Icon(side.icon, if (words) null else side.label, tint = c.ink, modifier = Modifier.size(OrbitIcon.button))
-        if (words) Text(side.label, color = c.ink, style = ButtonSize.Medium.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(side.icon, if (words) null else side.word, tint = c.ink, modifier = Modifier.size(OrbitIcon.button))
+        if (words) Text(side.word, color = c.ink, style = ButtonSize.Medium.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

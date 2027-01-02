@@ -3,40 +3,59 @@ package com.devbangs.orbit
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.view.LayoutInflater
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 
 /** Keeps the latest import or recording so the Create screen can show the user's own work. */
 internal fun rememberLastVideo(context: Context, uri: Uri) {
@@ -44,111 +63,135 @@ internal fun rememberLastVideo(context: Context, uri: Uri) {
     context.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("last_video", uri.toString()).apply()
 }
 
-/** Newest draft first, then the latest import; only one that still opens. */
-private fun ownVideo(context: Context): Uri? {
-    val prefs = context.getSharedPreferences("orbit", Context.MODE_PRIVATE)
-    Drafts.list(context).firstOrNull()?.let { return Uri.fromFile(Drafts.file(context, it)) }
-    val candidates = listOfNotNull(prefs.getString("last_video", null))
-    return candidates.filter { it.isNotBlank() }.map(Uri::parse).firstOrNull { uri ->
-        runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
-    }
-}
-
-/** A short silent loop, blurred and dimmed so it reads as colour and motion, not as something to watch. */
-@OptIn(UnstableApi::class)
-@Composable
-private fun OwnVideoBackdrop(uri: Uri) {
-    val context = LocalContext.current
-    val player = remember(uri) {
-        ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                    if (uri.scheme?.startsWith("http") == true) heroSourceFactory(context.applicationContext)
-                    else androidx.media3.datasource.DefaultDataSource.Factory(context.applicationContext)
-                )
-            )
-            .build().apply {
-            setMediaItem(
-                MediaItem.Builder().setUri(uri)
-                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(6_000).build())
-                    .build()
-            )
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
-            playWhenReady = true
-            prepare()
-        }
-    }
-    DisposableEffect(player) {
-        val lifecycle = (context as? ComponentActivity)?.lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
-            else if (event == Lifecycle.Event.ON_RESUME) player.play()
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); player.release() }
-    }
-    AndroidView(
-        factory = {
-            (LayoutInflater.from(it).inflate(R.layout.feed_player_view, null) as PlayerView).apply {
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                useController = false
-                this.player = player
-            }
-        },
-        // Blur needs Android 12; the heavy dim covers older phones.
-        modifier = Modifier.fillMaxSize().clipToBounds().blur(48.dp)
-    )
-    Box(Modifier.fillMaxSize().background(OrbitVoid.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .6f else .86f)))
-}
-
 @Composable
 internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val own = remember { ownVideo(context) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) state.startEditing(uri)
     }
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val drafts = remember { Drafts.list(context).size }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
-        // Your own video if you have one, otherwise the best one in the feed.
-        val backdrop = own ?: remember(state.posts) {
-            (context.getSharedPreferences("orbit", Context.MODE_PRIVATE).getString("hero_url", null)
-                ?: rankHeroVideos(state.posts).firstOrNull()?.videoUrl)?.let(Uri::parse)
-        }
-        if (backdrop != null) OwnVideoBackdrop(backdrop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to OrbitVoid.copy(alpha = 0f), 0.75f to OrbitVoid)))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(360.dp).align(Alignment.TopCenter)
+                .background(Brush.radialGradient(listOf(OrbitSignal.copy(alpha = OrbitAlpha.wash), OrbitVoid.copy(alpha = 0f))))
+        )
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = OrbitSpace.xl, vertical = OrbitSpace.sm)
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OrbitIconButton(Ph.XBold, "Close", tint = OrbitBone) { closeCreate(state) }
+                Box(
+                    Modifier.size(OrbitSpace.touch).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
+                        .noRippleClickable(role = Role.Button, onClickLabel = "Close") { closeCreate(state) },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Ph.XBold, "Close", Modifier.size(OrbitIcon.button), tint = OrbitBone) }
                 Spacer(Modifier.weight(1f))
                 OrbitWordmark(height = OrbitFrame.wordmark, onDark = true)
             }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.width(24.dp).height(2.dp).background(OrbitSignal))
-            Text("Create an\noriginal video", color = OrbitBone, fontSize = OrbitType.display, lineHeight = 39.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
-            Text("Record here, or import one you already made.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.name, modifier = Modifier.padding(top = 12.dp, bottom = 28.dp))
-            if (onAllowCamera != null) {
-                OrbitButton("Record in Orbit", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Signal, ButtonSize.Large) { onAllowCamera() }
-                Spacer(Modifier.height(OrbitSpace.xs))
-            }
-            OrbitButton("Import a video", Modifier.column(OrbitFrame.buttonMax), ButtonRole.Quiet, ButtonSize.Large, Ph.UploadSimpleBold) { choose() }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("Write a text post" to { state.writingPost = true }, "Combine clips" to { state.layoutOpen = true }).forEach { (label, open) ->
-                    Text(label, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.noRippleClickable(onClick = open).padding(horizontal = 8.dp, vertical = 14.dp))
-                }
-            }
-            val drafts = remember { Drafts.list(context).size }
-            if (drafts > 0) Text(
-                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = 16.dp, vertical = 14.dp)
+            CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(835f / 608f))
+            Text(
+                buildAnnotatedString {
+                    append("Create an\n")
+                    withStyle(SpanStyle(color = OrbitSignal)) { append("original") }
+                    append(" video")
+                },
+                color = OrbitBone,
+                style = OrbitText.display.copy(fontSize = OrbitType.count, lineHeight = OrbitText.poster.lineHeight, fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(top = OrbitSpace.xs).semantics { heading() }
             )
-            if (onAllowCamera != null) Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(14.dp))
-                Text("Camera and mic are asked only if you record.", color = OrbitBone.copy(alpha = OrbitAlpha.muted), fontSize = OrbitType.meta, modifier = Modifier.padding(start = 6.dp))
+            Text(
+                "Record here, or import one you already made.",
+                color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+                style = OrbitText.name,
+                modifier = Modifier.padding(top = OrbitSpace.sm, bottom = OrbitSpace.xl)
+            )
+            if (onAllowCamera != null) {
+                CreatePill("Record in Orbit", Ph.VideoCameraBold, signal = true, onClick = onAllowCamera)
+                Spacer(Modifier.height(OrbitSpace.sm))
+            }
+            CreatePill("Import a video", Ph.UploadSimpleBold, signal = false, onClick = choose)
+            Spacer(Modifier.height(OrbitSpace.sm))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
+                CreateHalfPill("Write a text post", Ph.PencilSimpleBold, Modifier.weight(1f)) { state.writingPost = true }
+                CreateHalfPill("Combine clips", Ph.StackBold, Modifier.weight(1f)) { state.layoutOpen = true }
+            }
+            if (drafts > 0) Text(
+                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting",
+                color = OrbitBone, style = OrbitText.body.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm)
+            )
+            if (onAllowCamera != null) Row(
+                Modifier.fillMaxWidth().padding(top = OrbitSpace.lg, bottom = OrbitSpace.sm),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(OrbitIcon.small))
+                Text(
+                    "Camera and mic are asked only if you record.",
+                    color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+                    style = OrbitText.meta,
+                    modifier = Modifier.padding(start = OrbitSpace.xs)
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun CreateHero(modifier: Modifier) {
+    val reduced = rememberReducedMotion()
+    val drift = if (reduced) 0f else {
+        val t = rememberInfiniteTransition(label = "hero")
+        val v by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4_800, easing = LinearEasing), RepeatMode.Reverse), label = "float")
+        v
+    }
+    Image(
+        painter = painterResource(R.drawable.create_hero),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.graphicsLayer { translationY = (drift - 0.5f) * 10f }
+    )
+}
+
+@Composable
+private fun CreatePill(label: String, icon: ImageVector, signal: Boolean, onClick: () -> Unit) {
+    val fill = if (signal) OrbitSignal else OrbitVoid
+    val ink = if (signal) OrbitVoid else OrbitBone
+    val shape = RoundedCornerShape(OrbitRadius.pill)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (signal) Box(
+            Modifier.fillMaxWidth().height(72.dp).clip(shape)
+                .background(Brush.verticalGradient(listOf(OrbitSignal.copy(alpha = OrbitAlpha.off), OrbitSignal.copy(alpha = OrbitAlpha.line), OrbitSignal.copy(alpha = 0f))))
+        )
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).clip(shape).background(fill)
+                .then(if (signal) Modifier else Modifier.border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape))
+                .noRippleClickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = OrbitSpace.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, null, Modifier.size(OrbitIcon.button), tint = ink)
+            Box(Modifier.padding(horizontal = OrbitSpace.sm).width(1.dp).height(OrbitSpace.xl).background(ink.copy(alpha = OrbitAlpha.edge)))
+            Text(label, color = ink, style = OrbitText.name.copy(fontWeight = FontWeight.Bold))
+        }
+    }
+}
+
+@Composable
+private fun CreateHalfPill(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(OrbitRadius.pill)
+    Row(
+        modifier.height(52.dp).clip(shape).background(OrbitBone.copy(alpha = OrbitAlpha.wash))
+            .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.edge), shape)
+            .noRippleClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = OrbitSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, null, Modifier.size(OrbitIcon.small), tint = OrbitBone)
+        Text(label, color = OrbitBone, style = OrbitText.label, textAlign = TextAlign.Center, modifier = Modifier.padding(start = OrbitSpace.xxs), maxLines = 1, softWrap = false)
     }
 }

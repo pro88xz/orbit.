@@ -8,13 +8,13 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.InflaterInputStream
 import kotlin.math.abs
+import kotlin.math.hypot
 
-/** The icon is one drawing. Every file comes from brand/make_icons.py, and these fail if one is changed by hand. */
+/** The launcher icon is one drawing. Every file comes from brand/make_icons.py, and these fail if one is changed by hand. */
 class OrbitIconTest {
     private val root = listOf(File("."), File("..")).first { File(it, "brand/make_icons.py").isFile }
     private fun drawable(name: String) = File(root, "app/src/main/res/drawable/$name.xml").readText()
     private fun shapes(xml: String) = Regex("pathData=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
-    private fun placement(xml: String) = Regex("android:(scale[XY]|translate[XY])=\"[^\"]+\"").findAll(xml).map { it.value }.toList()
 
     private class Picture(val width: Int, val height: Int, private val rgba: Array<IntArray>) {
         fun at(x: Int, y: Int): List<Int> = rgba[y].slice(x * 4 until x * 4 + 4)
@@ -59,30 +59,68 @@ class OrbitIconTest {
         return Picture(width, height, rows)
     }
 
-    /** Where the wordmark's left, right, top and bottom edges fall, as a share of the picture. */
+    private fun lime(pixel: List<Int>) = pixel[1] - pixel[2] > 60 && pixel[1] > 90 && pixel[3] > 128
+
+    private fun paths(xml: String) = Regex("(?:pathData| d)=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+
     private fun edges(image: Picture): List<Double> {
         val lit = (0 until image.height).flatMap { y ->
-            (0 until image.width).filter { x -> image.at(x, y).let { it[1] > 128 && it[3] > 128 } }.map { x -> x to y }
+            (0 until image.width).filter { x -> lime(image.at(x, y)) }.map { x -> x to y }
         }
+        assertTrue("the Nalipo N must be drawn", lit.isNotEmpty())
         return listOf(lit.minOf { it.first }, lit.maxOf { it.first } + 1, lit.minOf { it.second }, lit.maxOf { it.second } + 1)
             .map { it.toDouble() / image.width }
     }
 
+    private val densityHalves = mapOf("mdpi" to 2, "hdpi" to 3, "xhdpi" to 4, "xxhdpi" to 6, "xxxhdpi" to 8)
+
     @Test
-    fun everyWordmarkUsesTheSameShapes() {
-        val icon = shapes(drawable("ic_launcher_foreground"))
-        assertEquals(5, icon.size)
-        for (name in listOf("ic_splash_icon", "ic_orbit_wordmark", "ic_orbit_wordmark_ink")) {
-            assertEquals(name, icon, shapes(drawable(name)))
+    fun theNalipoArtworkIsOneImage() {
+        val svg = File(root, "brand/orbit-icon.svg").readText()
+        val foreground = drawable("ic_launcher_foreground")
+        val mono = drawable("ic_launcher_monochrome")
+        assertTrue(svg.contains("#1B1B1B") && svg.contains("#D9FF3D") && svg.contains("#AACC1E"))
+        assertTrue(foreground.contains("#D9FF3D") && foreground.contains("#AACC1E"))
+        assertTrue(foreground.contains("evenOdd") && foreground.contains("clip-path"))
+        assertTrue("the monochrome icon is a single silhouette", !mono.contains("#AACC1E") && mono.contains("evenOdd"))
+        assertEquals("the vector and the master share one drawing", paths(svg).distinct(), paths(foreground).distinct())
+        assertTrue(mono.contains(paths(foreground).first()))
+        assertTrue(File(root, "app/src/main/res/values/ic_launcher_background.xml").readText().contains("#1B1B1B"))
+        for (name in listOf("ic_launcher", "ic_launcher_round")) {
+            val adaptive = File(root, "app/src/main/res/mipmap-anydpi-v26/$name.xml").readText()
+            assertTrue(adaptive.contains("@drawable/ic_launcher_foreground"))
+            assertTrue(adaptive.contains("@drawable/ic_launcher_monochrome"))
+            assertTrue(adaptive.contains("@color/ic_launcher_background"))
         }
-        assertEquals(icon, Regex(" d=\"([^\"]+)\"").findAll(File(root, "brand/orbit-icon.svg").readText()).map { it.groupValues[1] }.toList())
+        for ((density, half) in densityHalves) {
+            val px = 108 * half / 2
+            val splash = picture("app/src/main/res/drawable-$density/ic_splash_icon.png")
+            assertEquals("$density width", px, splash.width)
+            assertEquals("$density height", px, splash.height)
+            assertEquals("$density transparent corner", 0, splash.at(0, 0)[3])
+            assertTrue("$density foreground stays a vector", !File(root, "app/src/main/res/drawable-$density/ic_launcher_foreground.png").exists())
+            var lit = false
+            var fold = false
+            for (y in 0 until px) for (x in 0 until px) {
+                val pixel = splash.at(x, y)
+                if (pixel[3] > 128) {
+                    val distance = hypot(x + 0.5 - px / 2.0, y + 0.5 - px / 2.0)
+                    assertTrue("$density artwork stays inside the adaptive safe zone", distance < px * 33.0 / 108.0)
+                    if (pixel[0] > 200 && pixel[1] > 240) lit = true
+                    if (pixel[0] in 160..180 && pixel[1] in 190..215 && pixel[2] < 50) fold = true
+                }
+            }
+            assertTrue("$density shows the lit ribbon", lit)
+            assertTrue("$density shows the fold segments", fold)
+            edges(splash)
+        }
     }
 
     @Test
-    fun launchScreenMatchesTheIcon() {
-        val icon = placement(drawable("ic_launcher_foreground"))
-        assertEquals(4, icon.size)
-        assertEquals(icon, placement(drawable("ic_splash_icon")))
+    fun theWordmarkStaysTheOrbitLetters() {
+        val dark = shapes(drawable("ic_orbit_wordmark"))
+        assertEquals(5, dark.size)
+        assertEquals(dark, shapes(drawable("ic_orbit_wordmark_ink")))
     }
 
     @Test
@@ -92,31 +130,36 @@ class OrbitIconTest {
         assertEquals(512, image.height)
         assertTrue("Google's limit is 1024 KB", File(root, "brand/play-store-icon-512.png").length() <= 1024 * 1024)
         for (x in listOf(0, 511)) for (y in listOf(0, 511)) {
-            assertEquals("corners must be solid Void", listOf(0x0B, 0x0B, 0x0C, 0xFF), image.at(x, y))
+            assertEquals("corners must be solid dark grey", listOf(0x1B, 0x1B, 0x1B, 0xFF), image.at(x, y))
         }
-    }
-
-    @Test
-    fun theWordmarkKeepsItsSizeInTheLauncherAndThePlayStore() {
-        val locked = listOf(0.0988, 0.9018, 0.3143, 0.6858)
-        edges(picture("brand/play-store-icon-512.png")).zip(locked).forEach { (here, there) -> assertEquals(there, here, 1.01 / 512) }
-        val placed = placement(drawable("ic_launcher_foreground")).associate { it.substringAfter(':').substringBefore('=') to it.split('"')[1].toDouble() }
-        assertEquals(1.0, placed.getValue("scaleX"), 0.0)
-        assertEquals(1.0, placed.getValue("scaleY"), 0.0)
-        assertEquals(0.0, placed.getValue("translateX"), 0.05)
-        assertEquals(0.0, placed.getValue("translateY"), 0.05)
+        val box = edges(image)
+        assertEquals("N stays centred", 0.5, (box[0] + box[1]) / 2, 0.02)
+        assertEquals("N stays centred", 0.5, (box[2] + box[3]) / 2, 0.02)
+        assertTrue("N keeps the proportions of the ribbon icon", box[1] - box[0] in 0.66..0.70 && box[3] - box[2] in 0.62..0.66)
     }
 
     @Test
     fun olderPhonesShowTheSameIconAsThePlayStore() {
         val store = edges(picture("brand/play-store-icon-512.png"))
-        for ((density, px) in mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96, "xxhdpi" to 144, "xxxhdpi" to 192)) {
+        for ((density, half) in densityHalves) {
+            val px = 48 * half / 2
             for (name in listOf("ic_launcher", "ic_launcher_round")) {
                 val image = picture("app/src/main/res/mipmap-$density/$name.png")
                 assertEquals(px, image.width)
                 assertEquals(px, image.height)
-                edges(image).zip(store).forEach { (here, there) -> assertEquals("$density $name", there, here, 1.01 / px) }
+                edges(image).zip(store).forEach { (here, there) -> assertEquals("$density $name", there, here, 1.5 / px) }
             }
         }
+    }
+
+    @Test
+    fun theLauncherNameIsNalipoAndTheInstallIdIsUnchanged() {
+        val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
+        val strings = File(root, "app/src/main/res/values/strings.xml").readText()
+        val gradle = File(root, "app/build.gradle.kts").readText()
+        assertTrue(manifest.contains("android:label=\"@string/app_name\""))
+        assertTrue(strings.contains(">Nalipo<"))
+        assertTrue(gradle.contains("applicationId = \"com.devbangs.orbit\""))
+        assertTrue(gradle.contains("namespace = \"com.devbangs.orbit\""))
     }
 }

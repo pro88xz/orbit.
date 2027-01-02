@@ -243,7 +243,7 @@ internal fun PublicProfileScreen(state: OrbitState, handle: String) {
                                 p.username, p.displayName, p.avatarUrl, cover, p.bio.takeIf { it != "Original videos only." }.orEmpty(), p.link,
                                 counts = listOf(
                                     ProfileCount(SupabaseApi.compact(p.following), "Following"),
-                                    ProfileCount(if (statsReady) SupabaseApi.compact(followers) else "–", "Followers"),
+                                    ProfileCount(if (statsReady) SupabaseApi.compact(followers) else "–", if (statsReady && followers == 1) "Follower" else "Followers"),
                                     ProfileCount(if (statsReady) SupabaseApi.compact(likes) else "–", "Likes")
                                 ),
                                 left = { OrbitIconButton(Ph.ArrowLeftBold, "Back", style = disc) { state.publicProfileHandle = null } },

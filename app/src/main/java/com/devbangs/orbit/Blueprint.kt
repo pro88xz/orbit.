@@ -119,7 +119,7 @@ internal object OrbitPhoto {
     /** Conversations. */
     val large = 56.dp
     /** A profile. */
-    val profile = 112.dp
+    val profile = 96.dp
 }
 
 /** Icons come in these sizes. The feed's column is larger because it sits on a moving picture. */
@@ -127,7 +127,7 @@ internal object OrbitIcon {
     val small = 16.dp
     val button = 20.dp
     val bar = 24.dp
-    val feed = 28.dp
+    val feed = 32.dp
 }
 
 /** Fixed sizes of the parts that make up a screen. */
@@ -140,7 +140,7 @@ internal object OrbitFrame {
     val tabMark = 4.dp
     val field = 48.dp
     /** The menu under the word at the top of Home is never narrower. */
-    val menuMin = 176.dp
+    val menuMin = 160.dp
     val sheetHandleWidth = 36.dp
     val sheetHandleHeight = 4.dp
     /** Past these widths a line of words or a button only gets harder to use, so wide screens stop here. */
@@ -185,11 +185,11 @@ internal object OrbitMap {
 /** The top of a profile: a photo on its cover. */
 internal object OrbitProfile {
     /** From under the clock to the photo, with a cover to see and without one. */
-    val sky = 64.dp
+    val sky = 40.dp
     val bare = 16.dp
     /** The line of page around the photo, so it stands clear of any cover. */
     val edge = 4.dp
-    val dock = 56.dp
+    val dock = 48.dp
 }
 
 /**
@@ -198,9 +198,9 @@ internal object OrbitProfile {
  */
 internal object OrbitShutter {
     const val SCALE = 2f
-    val ring = (OrbitNav.CREATE_RING_DP * SCALE).dp
-    val stroke = (OrbitNav.CREATE_RING_STROKE_DP * SCALE).dp
-    val disc = (OrbitNav.CREATE_DISC_DP * SCALE).dp
+    val ring = 86.dp
+    val stroke = 4.dp
+    val disc = 66.dp
     val satellite = OrbitNav.CREATE_SATELLITE_DOT_DP * SCALE
     val halo = OrbitNav.CREATE_SATELLITE_HALO_DP * SCALE
     /** While recording the disc closes to a rounded square, half its width. */

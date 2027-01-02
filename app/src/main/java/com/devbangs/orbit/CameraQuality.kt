@@ -29,6 +29,7 @@ import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -115,7 +116,7 @@ internal object CameraQuality {
      */
     fun bind(
         provider: ProcessCameraProvider, owner: LifecycleOwner, lens: Int, view: PreviewView, output: UseCase,
-        light: SceneLight, night: ExtensionsManager?
+        light: SceneLight, night: ExtensionsManager?, effect: CameraEffect? = null
     ): Camera {
         val plain = CameraSelector.Builder().requireLensFacing(lens).build()
         val selector = night?.getExtensionEnabledCameraSelector(plain, ExtensionMode.NIGHT) ?: plain
@@ -129,6 +130,7 @@ internal object CameraQuality {
                 .setViewPort(ViewPort.Builder(shape, view.display?.rotation ?: Surface.ROTATION_0).build())
                 .addUseCase(preview(light, steady, if (night != null) null else if (output is ImageCapture) pace(provider, plain) else Range(15, 30), photo = output is ImageCapture).also { it.setSurfaceProvider(view.surfaceProvider) })
                 .addUseCase(output)
+                .also { if (effect != null && night == null) it.addEffect(effect) }
                 .build()
             return provider.bindToLifecycle(owner, selector, group)
         }

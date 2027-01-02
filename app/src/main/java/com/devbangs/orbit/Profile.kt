@@ -310,7 +310,7 @@ internal fun ProfileScreen(state: OrbitState) {
                     handle, name, avatar, cover, aboutMe, link,
                     counts = listOf(
                         ProfileCount(SupabaseApi.compact(state.following.size), "Following") { state.followingListOpen = true },
-                        ProfileCount(SupabaseApi.compact(followers), "Followers"),
+                        ProfileCount(SupabaseApi.compact(followers), if (followers == 1) "Follower" else "Followers"),
                         ProfileCount(SupabaseApi.compact(likesReceived), "Likes")
                     ),
                     under = pictureNote ?: "@$handle",
@@ -322,13 +322,19 @@ internal fun ProfileScreen(state: OrbitState) {
                         OrbitIconButton(Ph.DotsThreeBold, "Settings", style = disc) { state.settingsOpen = true }
                     },
                     dock = {
+                        // Promote is offered only with a video that can go, or one already out.
+                        val out = Launches.out
+                        val promotes = signedIn && !Ages.limited && (out.isNotEmpty() || sendable(mine).isNotEmpty())
                         ProfileDock(
-                            DockSide(Ph.PencilSimpleBold, "Edit profile") { state.editingProfile = true },
-                            DockSide(Ph.ShareNetworkBold, "Share profile") { shareProfile() }
+                            DockSide(Ph.PencilSimpleBold, "Edit profile", if (promotes) "Edit" else "Edit profile") { state.editingProfile = true },
+                            DockSide(Ph.ShareNetworkBold, "Share profile", if (promotes) "Share" else "Share profile") { shareProfile() },
+                            third = if (!promotes) null else DockSide(Ph.TargetBold, if (out.isEmpty()) "Promote" else "Promoting") {
+                                val launch = out.singleOrNull()
+                                if (launch == null) state.promote(PromoteAt.Deck) else state.promote(PromoteAt.Deck, PromoteAt.Results(launch.id))
+                            }
                         )
                     }
                 )
-                if (signedIn && !Ages.limited) PromoteCard(mine) { launch -> if (launch == null) state.promote(PromoteAt.Deck) else state.promote(PromoteAt.Deck, PromoteAt.Results(launch.id)) }
                 ProfileTabs(tab) { tab = it }
             }
         }

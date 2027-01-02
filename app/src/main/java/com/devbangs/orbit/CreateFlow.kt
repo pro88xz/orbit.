@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -332,6 +333,8 @@ private fun CameraCapture(state: OrbitState) {
     val countdownJob = remember { arrayOfNulls<Job>(1) }
     // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
     val alive = remember { booleanArrayOf(true) }
+    val looks = remember { CameraLookSession(context.applicationContext) }
+    var look by remember { mutableStateOf(CameraLook.None) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -359,6 +362,7 @@ private fun CameraCapture(state: OrbitState) {
             countdownJob[0]?.cancel()
             holder[0]?.stop()
             clipsRef[0].forEach { deleteCapturedClip(context, it.uri) }
+            looks.release()
         }
     }
     // Stays as it is while a photo is being taken, because changing it restarts the camera.
@@ -375,9 +379,14 @@ private fun CameraCapture(state: OrbitState) {
                 val p = runCatching { future.get() }.getOrNull()
                 provider = p
                 val output = if (isPhoto) imageCapture else videoCapture
-                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }) }.onFailure {
+                val effect = if (useNight) null else looks.effect(isPhoto)
+                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }, effect) }.onFailure {
                     // A night mode that won't start is dropped, which starts the camera again without it.
-                    if (useNight) nightMode = null else Notice.show("Couldn't start the camera")
+                    if (useNight) nightMode = null
+                    else if (effect != null) {
+                        runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, null, null) }
+                            .onFailure { Notice.show("Couldn't start the camera") }
+                    } else Notice.show("Couldn't start the camera")
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -758,7 +767,7 @@ private fun CameraCapture(state: OrbitState) {
         // Right rail: timer, grid, zoom.
         if (!inSession) {
             Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 168.dp)
                     .clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
                     .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.fill), RoundedCornerShape(OrbitRadius.sheet))
                     .padding(horizontal = 3.dp, vertical = 2.dp),
@@ -773,9 +782,11 @@ private fun CameraCapture(state: OrbitState) {
                 RailItem(Ph.MagnifyingGlassPlusBold, zoomLabel(zoomRatio), zoomRatio > 1.05f || zoomRatio < 0.95f) {
                     setZoom(nextZoom(zoomRatio, zoomRange))
                 }
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
+                RailItem(Ph.CameraRotateBold, stringResource(R.string.camera_flip), false) { flip() }
             }
         }
-        // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
+        // Bottom: lengths, gallery, looks around the shutter, then Create - Saved - Drafts.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -815,54 +826,77 @@ private fun CameraCapture(state: OrbitState) {
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
-                    if (inSession) {
-                        SessionSideButton(
-                            background = OrbitVoid.copy(alpha = OrbitAlpha.control),
-                            border = OrbitBone.copy(alpha = OrbitAlpha.edge),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                discardLastClip()
-                            }
+            var lookFlash by remember { mutableStateOf(false) }
+            var lookPrimed by remember { mutableStateOf(false) }
+            LaunchedEffect(look) {
+                if (!lookPrimed) { lookPrimed = true; return@LaunchedEffect }
+                lookFlash = true
+                delay(1400)
+                lookFlash = false
+            }
+            if (lookFlash) Text(
+                stringResource(look.label), color = OrbitBone, style = OrbitText.label,
+                modifier = Modifier.padding(bottom = OrbitSpace.xs)
+            )
+            if (!finishing && joining == null) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    CameraLookRow(looks.pick, look, onSelect = { look = it }) {
+                        ShutterRing(
+                            isPhoto = isPhoto,
+                            recording = recording,
+                            paused = inSession && !recording,
+                            progress = fraction,
+                            look = look
                         ) {
-                            Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onShutter()
                         }
-                    } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        GalleryThumb(photoTick) {
-                            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    }
+                    Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp), contentAlignment = Alignment.CenterStart) {
+                        if (inSession) {
+                            SessionSideButton(
+                                background = OrbitVoid.copy(alpha = OrbitAlpha.control),
+                                border = OrbitBone.copy(alpha = OrbitAlpha.edge),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    discardLastClip()
+                                }
+                            ) {
+                                Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
+                            }
+                        } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            GalleryThumb(photoTick) {
+                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("Upload", color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, style = OverPicture)
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text("Upload", color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, style = OverPicture)
+                    }
+                    if (inSession) {
+                        Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
+                            SessionSideButton(
+                                background = OrbitBone,
+                                border = Color.Transparent,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    completeRecording()
+                                }
+                            ) {
+                                Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
+                            }
+                        }
                     }
                 }
+            } else {
                 ShutterRing(
                     isPhoto = isPhoto,
                     recording = recording,
                     paused = inSession && !recording,
-                    progress = fraction
+                    progress = fraction,
+                    look = look
                 ) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onShutter()
-                }
-                Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
-                    if (inSession) {
-                        SessionSideButton(
-                            background = OrbitBone,
-                            border = Color.Transparent,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                completeRecording()
-                            }
-                        ) {
-                            Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
-                        }
-                    } else CameraButton(Ph.CameraRotateBold, "Flip camera", OrbitShutter.side) { flip() }
                 }
             }
             if (!inSession) {
