@@ -69,6 +69,8 @@ internal fun LiveRoomScreen(
     hostDraft: LiveStudioDraft = LiveStudioDraft(),
     friends: Set<String> = emptySet(),
     taste: LiveTaste = LiveTaste(),
+    /** Friends a live can be sent to. */
+    people: List<SocialPerson> = emptyList(),
     /** Whether this is Android's small window right now, and what that one needs to know. */
     floating: Boolean = false,
     onFloat: (LiveFloat?) -> Unit = {}
@@ -97,7 +99,7 @@ internal fun LiveRoomScreen(
             hostDraft = hostDraft, follows = remember(following) { following.mapTo(HashSet()) { it.lowercase() } }, friends = remember(friends) { friends.mapTo(HashSet()) { it.lowercase() } },
             floating = floating, onFloat = onFloat,
             next = rooms.getOrNull(page + 1)?.takeIf { !asHost }?.let { n -> LiveUpNext(n, LiveOrder.why(n, taste, start)) { scope.launch { pager.animateScrollToPage(page + 1) } } },
-            why = if (asHost || stream.id == start.id) null else LiveOrder.why(stream, taste, start)
+            why = if (asHost || stream.id == start.id) null else LiveOrder.why(stream, taste, start), people = people
         )
     }
 }
@@ -106,7 +108,7 @@ internal fun LiveRoomScreen(
 @Composable
 private fun LiveRoomPage(
     stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onStanding: (Boolean) -> Unit, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft,
-    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit, next: LiveUpNext?, why: String?
+    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit, next: LiveUpNext?, why: String?, people: List<SocialPerson>
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -124,7 +126,7 @@ private fun LiveRoomPage(
     }
     val shareScreen = { room.toggleScreen { share.launch(it) } }
     // Blocking reaches the server in a moment. Here it counts straight away.
-    androidx.compose.runtime.SideEffect { room.next = next; room.why = why }
+    androidx.compose.runtime.SideEffect { room.next = next; room.why = why; if (room.people != people) room.people = people }
     val blocks = remember(room.feed, room.panel) { SafetyStore.blocked(context) + SafetyStore.muted(context) }
 
     room.YourWay(active, follows, friends, { if (active) onFloat(it) }, go)
@@ -412,6 +414,7 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
                     LiveNextKind.TopQuestion -> act(LiveToolAction.Answer(next.id))
                     LiveNextKind.FirstQuestion -> firstQuestion()
                     LiveNextKind.Poll -> startPoll(plan.pollQuestion, plan.pollOptions)
+                    LiveNextKind.Share -> { usedNext = usedNext + LiveNextKind.Share; panel = LivePanel.Share }
                 }
             },
             onHide = { hiddenNext = hiddenNext + (next.kind to System.currentTimeMillis() + LiveNextLogic.HIDE_MS) }, modifier = side

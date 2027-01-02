@@ -42,6 +42,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A shared live. mebs.app names Orbit in /.well-known/assetlinks.json, so Android opens these here by itself. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="mebs.app" android:pathPrefix="/orbit/live/" />
+            </intent-filter>
             <!-- Two windows of Orbit can be open at once. Each keeps its own place. -->
             <property android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI" android:value="true" />
         </activity>

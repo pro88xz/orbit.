@@ -22,7 +22,7 @@ Who may watch, speak, come on stage or be removed is decided in one place, in th
 | The hook | `functions/live-hook` | Hears from the streaming service that a room closed |
 | The feed | `LiveFeed.kt` | Keeps one phone up to date, and notices when it isn't |
 | The engine | `LiveEngine.kt` | Camera, microphone, screen and the streaming connection |
-| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt`, `LiveRoomWatch.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
+| The room | `LiveRoom.kt`, `LiveRoomScreen.kt`, `LiveRoomPanels.kt`, `LiveRoomStage.kt`, `LiveRoomWatch.kt`, `LiveShare.kt`, `LiveOrder.kt`, `LiveDates.kt` | What this phone knows and can do, the screen, and the panels. Drawing never asks the server for anything by itself |
 
 ## The clock
 
@@ -204,6 +204,19 @@ Each live nobody opened themselves says once why it came up, and "Why you're see
 
 Lives that start later join at the end, so nobody is moved out of the one they are watching.
 
+## Sharing a live
+
+`https://mebs.app/orbit/live/<handle>` is one lasting address for each host. It shows the live that is on, or the next one that is planned, and opens Orbit where it is installed. The page itself is in the repository of mebs.app.
+
+- **Nothing new gets anybody in.** The link only says who. `can_view_live` still decides, so a live for followers stays one, and the sheet says so.
+- **What the page may show** comes from `live_card` and nowhere else: lives and plans open to everyone, by somebody 18 or over with an open account who is live, has a plan, or has hosted before. Everyone else gives the same answer as a name that doesn't exist.
+- Copy link, Send to friends (as a message in Orbit, ten at a time) and Other apps. A message with such a link has **Open the live** under it.
+- `LiveLink.host` only accepts exactly our own address. A link comes from outside, so anything else is nobody's.
+- Android opens these links in Orbit by itself once `mebs.app/.well-known/assetlinks.json` names the key the app is signed with. Google Play signs with a key of its own, so both belong there.
+- A host with fewer than eight people is reminded once to invite some.
+
+**The app must not be released with this before the page is up,** or people share an address that leads nowhere.
+
 ## Who can watch
 
 `visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
@@ -239,5 +252,5 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 4. Bringing people in: share link, friends-only chat, a moving preview and search in the list | The link needs a page on mebs.app |
+| 4. Bringing people in: friends-only chat, a moving preview and search in the list | |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

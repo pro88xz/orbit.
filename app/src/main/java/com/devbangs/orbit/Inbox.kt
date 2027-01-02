@@ -492,6 +492,7 @@ private fun ChatThread(state: OrbitState, thread: ConversationPreview, onBack: (
                                 .padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs)
                         )
                     }
+                    LiveLink.inWords(m.body)?.let { host -> OrbitButton("Open the live", Modifier.padding(top = OrbitSpace.xxs), ButtonRole.Quiet, ButtonSize.Small, Ph.VideoCameraBold) { LiveLink.tapped = host } }
                     if (ends) Text(
                         if (m.id.startsWith("local-")) "Sending" else shortTime(m.createdAt), color = c.muted, style = OrbitText.micro.merge(OrbitType.tabular),
                         modifier = Modifier.padding(top = 2.dp, start = OrbitSpace.xxs, end = OrbitSpace.xxs)

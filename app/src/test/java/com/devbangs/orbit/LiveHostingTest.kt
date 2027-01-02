@@ -103,8 +103,8 @@ class LiveHostingTest {
         assertEquals("4 questions waiting [Answer top]", says(quiet)); assertEquals("a", LiveNextLogic.pick(quiet)!!.id)
         assertNull("one at a time", next(quiet.copy(answering = true)))
         assertEquals("Your first question is ready [Show]", says(quiet.copy(top = null))); assertEquals("Your poll is ready [Start]", says(quiet.copy(top = null, used = setOf(LiveNextKind.FirstQuestion))))
-        assertNull("nobody is there to answer", next(quiet.copy(top = null, viewers = 0))); assertNull("give people time to arrive", next(quiet.copy(top = null, elapsedMs = 5_000)))
-        assertNull("a running poll has the floor", next(busy.copy(pollRunning = true))); assertNull(next(quiet.copy(top = null, plan = LivePlan())))
+        assertEquals("nobody is there to answer, so bring somebody", LiveNextKind.Share, next(quiet.copy(top = null, viewers = 0))); assertNull("give people time to arrive", next(quiet.copy(top = null, elapsedMs = 5_000)))
+        assertNull("a running poll has the floor", next(busy.copy(pollRunning = true))); assertNull(next(quiet.copy(top = null, plan = LivePlan(), used = setOf(LiveNextKind.Share))))
         val hidden = busy.copy(hiddenUntil = mapOf(LiveNextKind.Stage to busy.now + 1))
         assertEquals("Not now hides that one", LiveNextKind.Held, next(hidden)); assertEquals("for a while", LiveNextKind.Stage, next(hidden.copy(now = busy.now + 1)))
     }

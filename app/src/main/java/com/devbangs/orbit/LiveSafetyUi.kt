@@ -174,12 +174,13 @@ private fun AboutLine(icon: ImageVector, title: String, text: String) = Column {
 }
 
 @Composable
-internal fun LiveAboutSheet(stream: LiveStream, elapsed: String, onProfile: () -> Unit, onClean: (() -> Unit)?, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit, next: LiveUpNext? = null, why: String? = null) {
+internal fun LiveAboutSheet(stream: LiveStream, elapsed: String, onProfile: () -> Unit, onClean: (() -> Unit)?, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit, next: LiveUpNext? = null, why: String? = null, onShare: (() -> Unit)? = null) {
     LiveSheet(stream.title.ifBlank { stream.hostHandle }, onClose) {
         Text("${stream.hostHandle}, ${stream.topic}. Live for $elapsed.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
         if (why != null) AboutLine(Ph.InfoBold, "Why you're seeing this", why)
         if (stream.rules.isNotBlank()) AboutLine(Ph.FileTextBold, "Rules", stream.rules)
         LiveSheetRow(Ph.UserBold, "Open profile", "You leave this live") { onClose(); onProfile() }
+        if (onShare != null) LiveSheetRow(Ph.PaperPlaneTiltBold, "Share this live", "A link, or straight to friends", onClick = onShare)
         if (onClean != null) LiveSheetRow(Ph.EyeSlashBold, "Clean view", "Only the picture") { onClose(); onClean() }
         if (next != null) LiveSheetRow(Ph.CaretRightBold, "Next live: ${next.stream.hostHandle}", "${next.why}. A swipe up does the same.") { onClose(); next.go() }
         LiveSheetRow(Ph.FlagBold, "Report this live", "A person reviews it", danger = true) { onClose(); onReport() }
