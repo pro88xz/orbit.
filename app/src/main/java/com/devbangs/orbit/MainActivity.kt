@@ -836,7 +836,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
                 Notice.show("Blocked @$handle")
             },
-            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username },
+            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username }, taste = LiveTaste(state.following.toSet(), Discover.choices),
             floating = state.floating, onFloat = { state.liveFloat = it }
         ) }
         Route.LiveStudio -> LiveText { LiveStudioScreen(
