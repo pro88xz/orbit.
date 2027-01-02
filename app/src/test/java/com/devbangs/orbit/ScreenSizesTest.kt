@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -118,6 +120,12 @@ class ScreenSizesTest {
     }
 
     @Test fun photos() {
+        draw("photos-create", only = listOf("small", "phone")) { ChooseVideoScreen(remember { state(0) }, onAllowCamera = {}) }
+        draw("photos-waiting", only = listOf("small", "phone")) {
+            Box(Modifier.fillMaxSize().background(OrbitVoid)) { Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                CameraShutterRow(remember { CameraLookPick() }, CameraLook.None, offers = false, isPhoto = true, recording = false, started = true, progress = 0f, busy = false, {}, {}, {}, {}) {}
+            } }
+        }
         val four = Sample.photos(app)
         draw("photos-all", only = listOf("small", "phone")) { PhotosPage(four, null, null, VideoEdit(), false, {}, {}, {}, {}, {}, {}) }
         draw("photos-one", only = listOf("small", "phone")) { PhotosPage(four, four.photos[1].id, null, VideoEdit(), false, {}, {}, {}, {}, {}, {}) }

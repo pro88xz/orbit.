@@ -119,7 +119,7 @@ internal fun DiscoverEmpty(state: OrbitState, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.Center) {
         EmptyState(
             "Nothing left to show", "Your choices leave no videos. Turn something back on to fill Discover.",
-            "Your Discover", { state.discover.tuning = true }, ink = OrbitBone, mute = Quiet
+            "Tune Discover", { state.discover.tuning = true }, ink = OrbitBone, mute = Quiet
         )
     }
 }
@@ -177,7 +177,7 @@ internal fun WhySheet(
             onChoose("${topic.label} is off, and stays off", Choice.topic(topic, Level.Never))
         }
     }
-    LiveSheetRow(Ph.SlidersHorizontalBold, "Your Discover", "Every topic in one place", more = true, onClick = onTune)
+    LiveSheetRow(Ph.SlidersHorizontalBold, "Tune Discover", "Every topic in one place", more = true, onClick = onTune)
 }
 
 /**
@@ -187,7 +187,7 @@ internal fun WhySheet(
 @Composable
 internal fun YourDiscoverSheet(
     choices: DiscoverChoices, learned: Learned?, onForget: () -> Unit, onReset: () -> Unit, onClose: () -> Unit, onChoose: (List<Choice>) -> Unit
-) = LiveSheet("Your Discover", onClose) {
+) = LiveSheet("Tune Discover", onClose) {
     val gravity = choices.gravity && learned != null
     var open by remember { mutableStateOf<Topic?>(null) }
     if (learned == null) {

@@ -196,6 +196,14 @@ A host plans one live at a time (`live_dates`), up to 30 days ahead, with a titl
 - While Orbit is open it says these two itself, with a button. Other alerts stay quiet then (`LiveReminded`).
 - A phone that isn't allowed to show alerts is asked when somebody taps Remind me, because the reminder is no use without it.
 
+## The next live
+
+A swipe up, or **Next live** under More, leads to another live (`LiveOrder`). In this order: somebody you follow, a topic you set to More in Discover, the same kind as the live you opened, and then where most people are. A topic set to Less comes last. **Never means never,** also when you follow the host, and a creator you hid in Discover isn't shown here either.
+
+Each live nobody opened themselves says once why it came up, and "Why you're seeing this" under More says it again. All of it is worked out on the phone from what it already has. Nothing is sent and nothing is learned.
+
+Lives that start later join at the end, so nobody is moved out of the one they are watching.
+
 ## Who can watch
 
 `visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
@@ -231,5 +239,5 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 4. Bringing people in: share link, friends-only chat, next live with its reason, a moving preview and search in the list | The link needs a page on mebs.app |
+| 4. Bringing people in: share link, friends-only chat, a moving preview and search in the list | The link needs a page on mebs.app |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

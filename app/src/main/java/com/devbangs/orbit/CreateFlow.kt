@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,7 +116,7 @@ private val CfMuted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val CfChip = OrbitVoid
 
 /** Words straight on the camera's picture. The shadow keeps them readable without darkening it. */
-private val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.cover), Offset(0f, 1f), 14f))
+internal val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.cover), Offset(0f, 1f), 14f))
 
 internal fun closeCreate(state: OrbitState) {
     state.dropPicked()
@@ -336,6 +337,10 @@ private fun CameraCapture(state: OrbitState) {
     val countdownJob = remember { arrayOfNulls<Job>(1) }
     // False once the screen is gone, so a late "recording finished" doesn't open the New video screen.
     val alive = remember { booleanArrayOf(true) }
+    // A phone that can't draw looks still has to film.
+    var looksWork by remember { mutableStateOf(true) }
+    val looks = remember { CameraLookSession(context.applicationContext) { ContextCompat.getMainExecutor(context).execute { looksWork = false } } }
+    var look by remember { mutableStateOf(CameraLook.None) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -363,6 +368,7 @@ private fun CameraCapture(state: OrbitState) {
             countdownJob[0]?.cancel()
             holder[0]?.stop()
             clipsRef[0].forEach { deleteCapturedClip(context, it.uri) }
+            looks.release()
         }
     }
     // Stays as it is while a photo is being taken, because changing it restarts the camera.
@@ -370,7 +376,7 @@ private fun CameraCapture(state: OrbitState) {
     if (photoStep == null || !isPhoto || nightMode == null) nightOn[0] = isPhoto && !flashOn && light.dim && nightMode != null
     val useNight = nightOn[0]
     LaunchedEffect(lens) { light.reset() }
-    DisposableEffect(lens, isPhoto, videoCapture, useNight) {
+    DisposableEffect(lens, isPhoto, videoCapture, useNight, looksWork) {
         var provider: ProcessCameraProvider? = null
         var gone = false
         val future = ProcessCameraProvider.getInstance(context)
@@ -379,9 +385,15 @@ private fun CameraCapture(state: OrbitState) {
                 val p = runCatching { future.get() }.getOrNull()
                 provider = p
                 val output = if (isPhoto) imageCapture else videoCapture
-                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }) }.onFailure {
+                // A photo is taken straight from the lens, so showing a look over it would promise what nobody gets.
+                val effect = if (isPhoto || !looksWork) null else looks.effect()
+                runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, nightMode.takeIf { useNight }, effect) }.onFailure {
                     // A night mode that won't start is dropped, which starts the camera again without it.
-                    if (useNight) nightMode = null else Notice.show("Couldn't start the camera")
+                    if (useNight) nightMode = null
+                    else if (effect != null) {
+                        runCatching { camera = CameraQuality.bind(p!!, owner, lens, previewView, output, light, null, null) }
+                            .onFailure { Notice.show("Couldn't start the camera") }
+                    } else Notice.show("Couldn't start the camera")
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -763,7 +775,7 @@ private fun CameraCapture(state: OrbitState) {
         // Right rail: timer, grid, zoom.
         if (!inSession) {
             Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 40.dp)
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp, bottom = 168.dp)
                     .clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
                     .border(1.dp, OrbitBone.copy(alpha = OrbitAlpha.fill), RoundedCornerShape(OrbitRadius.sheet))
                     .padding(horizontal = 3.dp, vertical = 2.dp),
@@ -778,9 +790,11 @@ private fun CameraCapture(state: OrbitState) {
                 RailItem(Ph.MagnifyingGlassPlusBold, zoomLabel(zoomRatio), zoomRatio > 1.05f || zoomRatio < 0.95f) {
                     setZoom(nextZoom(zoomRatio, zoomRange))
                 }
+                Box(Modifier.width(26.dp).height(1.dp).background(OrbitBone.copy(alpha = OrbitAlpha.line)))
+                RailItem(Ph.CameraRotateBold, stringResource(R.string.camera_flip), false) { flip() }
             }
         }
-        // Bottom: lengths, gallery / shutter / flip, then Create - Saved - Drafts.
+        // Bottom: lengths, gallery, looks around the shutter, then Create - Saved - Drafts.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -820,59 +834,12 @@ private fun CameraCapture(state: OrbitState) {
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            CameraShutterRow(
+                looks.pick, look, offers = !isPhoto && looksWork, isPhoto = isPhoto, recording = recording, started = inSession || shots, progress = fraction,
+                busy = finishing || joining != null, onLook = { look = it }, onShutter = { onShutter() },
+                onUndo = { if (shots) state.taken = state.taken.dropLast(1) else discardLastClip() }, onDone = { if (shots) state.arrange(state.taken) else completeRecording() }
             ) {
-                Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
-                    if (shots) SessionSideButton(OrbitVoid.copy(alpha = OrbitAlpha.control), OrbitBone.copy(alpha = OrbitAlpha.edge), onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); state.taken = state.taken.dropLast(1) }) {
-                        Icon(Ph.BackspaceBold, "Leave out the last photo", tint = OrbitBone, modifier = Modifier.size(22.dp))
-                    } else if (inSession) {
-                        SessionSideButton(
-                            background = OrbitVoid.copy(alpha = OrbitAlpha.control),
-                            border = OrbitBone.copy(alpha = OrbitAlpha.edge),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                discardLastClip()
-                            }
-                        ) {
-                            Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
-                        }
-                    } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        GalleryThumb(photoTick) {
-                            if (isPhoto) pickPhotos() else pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text("Upload", color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, style = OverPicture)
-                    }
-                }
-                ShutterRing(
-                    isPhoto = isPhoto,
-                    recording = recording,
-                    paused = inSession && !recording,
-                    progress = fraction
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onShutter()
-                }
-                Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterEnd) {
-                    if (shots) SessionSideButton(OrbitBone, Color.Transparent, onClick = { state.arrange(state.taken) }) {
-                        Icon(Ph.CheckBold, "Use these photos", tint = OrbitVoid, modifier = Modifier.size(26.dp))
-                    } else if (inSession) {
-                        SessionSideButton(
-                            background = OrbitBone,
-                            border = Color.Transparent,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                completeRecording()
-                            }
-                        ) {
-                            Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
-                        }
-                    } else CameraButton(Ph.CameraRotateBold, "Flip camera", OrbitShutter.side) { flip() }
-                }
+                GalleryThumb(photoTick) { if (isPhoto) pickPhotos() else pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             }
             if (!inSession && !shots) {
                 Spacer(Modifier.height(12.dp))
@@ -1024,7 +991,7 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = OrbitSpace.touch, onClick: () -> Unit) {
+internal fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = OrbitSpace.touch, onClick: () -> Unit) {
     Box(
         Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
             .noRippleClickable(onClick = onClick),
@@ -1035,7 +1002,7 @@ private fun CameraButton(icon: ImageVector, description: String, size: androidx.
 }
 
 @Composable
-private fun SessionSideButton(
+internal fun SessionSideButton(
     background: Color,
     border: Color,
     onClick: () -> Unit,

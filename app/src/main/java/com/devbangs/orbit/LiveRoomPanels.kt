@@ -73,7 +73,7 @@ internal fun LiveRoom.Panels(blocks: Set<String>, go: LiveDoors, shareScreen: ()
         LivePanel.About -> LiveAboutSheet(
             current, LiveLogic.elapsedLabel(current.startedAt, now), onProfile = { go.onOpenProfile(current.hostHandle) }, onClean = { ui = LiveLogic.reduce(ui, LiveRoomEvent.Clean(true)) },
             onReport = { if (signedIn) go.onReport(ReportTarget("live", stream.id, current.hostHandle)) else go.onNeedSignIn() },
-            onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else go.onNeedSignIn() }, onClose = { panel = LivePanel.None }
+            onBlock = { if (signedIn) { blocking = current.hostHandle; panel = LivePanel.Block } else go.onNeedSignIn() }, onClose = { panel = LivePanel.None }, next = next.takeIf { !onStage }, why = why
         )
         LivePanel.Block -> LiveConfirm(
             "Block $blocking?", if (blocking.equals(current.hostHandle, true)) "You leave this live, and you won't see each other anywhere in Orbit." else if (asHost) "They leave your live, and you won't see each other anywhere in Orbit." else "You won't see each other anywhere in Orbit. They aren't told.",

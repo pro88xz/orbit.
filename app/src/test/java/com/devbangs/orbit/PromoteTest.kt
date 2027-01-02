@@ -253,7 +253,7 @@ class PromoteTest {
     fun backGoesThroughThePagesAndClosesOnce() {
         val s = OrbitState().apply { tab = 3; promote(PromoteAt.Deck, PromoteAt.Aim(video)) }
         assertEquals(listOf("promote", "tab:3"), s.openRoutes().map { it.key }); assertTrue(goesBack(Route.Promote, Route.Tab(3)))
-        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertTrue(it.dark); assertFalse(it.bar || it.top || it.bottom) }
+        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertFalse(it.dark); assertFalse(it.bar || it.top || it.bottom) }
         s.go(2); assertEquals("another place closes it", listOf("tab:2"), s.openRoutes().map { it.key })
     }
 
@@ -266,12 +266,12 @@ class PromoteTest {
         Launches.show(emptyList())
         try {
             prefs.edit().putString("age_group", "teen").commit(); Ages.load(app); assertTrue(Ages.limited)
-            open(page = shell {}); assertFalse("no card on the profile", shows("Take it further"))
+            open(page = shell {}); assertFalse("not offered on the profile", shows("Promote"))
             open(page = shell { settingsOpen = true }); picture("settings-closed"); assertTrue("but Settings has it, and says for whom", shows("Promote a video") && shows("18 and over"))
             rule.onNode(hasText("Promote a video")).performClick(); step(6); picture("settings-why"); assertTrue("and why, on the page where a wrong date is corrected", shows("Promote is closed") && shows("Correct it"))
             prefs.edit().putString("age_group", "adult").commit(); Ages.load(app); assertFalse(Ages.limited)
-            open(page = shell {}); assertTrue(shows("Take it further"))
-            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Which one goes further?"))
+            open(page = shell {}); assertTrue(shows("Promote"))
+            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Choose your goal"))
         } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
         assertTrue(TEEN_LIMITS.any { "Promote" in it })
     }

@@ -41,7 +41,7 @@ internal object SettingsCatalog {
         SettingEntry("autoplay", "Orbit on this phone", "Autoplay", "autoplay start muted sound playback", "watching"),
         SettingEntry("captions", "Orbit on this phone", "Captions", "captions subtitles", "watching"),
         SettingEntry("data_saver", "Orbit on this phone", "Data Saver", "data saver mobile", "watching"),
-        SettingEntry("discover", "Orbit on this phone", "Your Discover", "discover topics subjects interests what you see", "discover"),
+        SettingEntry("discover", "Orbit on this phone", "Tune Discover", "discover topics subjects interests what you see", "discover"),
         SettingEntry("download_mark", "Orbit on this phone", "Orbit mark on saved videos", "videos you save download mark watermark orbit gallery", "watching"),
         SettingEntry("reduce_motion", "Orbit on this phone", "Reduce motion", "accessibility reduce motion animation", "look"),
         SettingEntry("text_size", "Orbit on this phone", "Text size", "accessibility text size font bigger", "look"),

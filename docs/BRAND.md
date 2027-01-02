@@ -6,7 +6,7 @@ Read this before changing anything a person can see. It describes the app as it 
 
 ## Colour
 
-Six colours. There is no seventh. One page borrows: Promote takes the colour of the video being sent (`VideoTint`), always darkened until Bone reads on it. Nothing else may.
+Six colours. There is no seventh. Results of a launch may still take the colour of the video being sent (`VideoTint`), always darkened until Bone reads on it. Nothing else may.
 
 | Name | Hex | In code | Use it for |
 |---|---|---|---|
@@ -82,7 +82,7 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 ## Signature pieces
 
 - **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
-- **App icon**: the wordmark on Void, 80% as wide and 37% as tall as the part a phone shows. Don't shrink it. The app, the launch screen and Google Play (`brand/play-store-icon-512.png`) use one drawing, made by `brand/make_icons.py`. Change it there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching.
+- **App icon**: the Nalipo ribbon N, a lime capital N with a pill-shaped counter and fold segments, on dark grey `#1B1B1B`, kept inside the adaptive safe zone. Lit strokes are Signal `#D9FF3D`. The folds use `#AACC1E`, the mid-tone of Signal and Signal Dark, because Signal Dark `#7A9A00` is too dark beside the lime. The master is `brand/orbit-icon.svg`. The adaptive foreground and monochrome silhouette are vector drawables. The launch screen, legacy mipmaps and Google Play (`brand/play-store-icon-512.png`) are drawn by `brand/make_icons.py`. Change the paths there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching. The in-app wordmark is still the Orbit letters.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
 - **The machine**: Create and, while you film, the shutter are that ring at 1 and 2 times the size. See the blueprint.
 - **Bottom bar**: Home, Friends, Create, Inbox, You. Order, names and sizes are frozen in `OrbitNav`.
@@ -102,7 +102,7 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Live
 
-- Somebody who is live has a Signal ring around their photo in the feed, and the way to every live stands beside search on Home. Both are only there while it is true.
+- Somebody who is live has a Signal ring around their photo in the feed, only while it is true. The way to every live always stands beside search on Home.
 - LIVE is Signal. Go LIVE is Signal. Everything else in the room is Bone on Void.
 - A tool that is on is a Bone disc with a Void icon. A mic, camera or sound that is off is a Clay icon.
 - Ending a live is Clay and always asks first.
@@ -129,13 +129,13 @@ Every screen that loads something needs all of these. Use the shared ones in `St
 
 ## Promote
 
-- **Launching** a video sends it further. Those are the words: take it further, launch, on its way, reach. Never boost, ad, campaign or audience.
+- The Create, Dashboard and Mine tabs sit on Bone, with raised cards, Void words and selected states, and one Signal Pay button.
+- **Launching** a video sends it further. On a promoted video in Discover the words stay take it further, launch, on its way, reach.
 - A promoted video always says Promoted, in the line above the name, and that word is never cut short. It is the one reason that always shows. Its button stands under the caption. Tapping it says why, and how to see less.
 - That holds however somebody comes to it in Discover: brought by the launch, or by itself while it is out. Only what the launch brought is counted for its maker.
 - While it is out, Discover doesn't show it to its maker or to anyone under 18. The maker's own page of the video says "You're promoting this", with the day, and leads to what came of it.
-- Every number and every dot was counted by the server. Where there is nobody, it says nobody. Never show an estimate, a range or an example.
-- Signal is the ring, the people it can reach and the launch itself. People it can't reach are Bone at 24%.
-- Launching takes a finger held down. Anything that can't be taken back by accident later may use `HoldButton`. Nothing else should.
+- Dashboard and Mine show only what the server counted. Create may show an estimate range for the chosen budget, and says that results are estimates.
+- Pay stays off until a goal, at least one video, and a destination are set. Confirming sends the chosen videos for review.
 - A no from a reviewer is said to the person, not about them, with its reason, and that it doesn't count against them.
 
 ## Lists of people

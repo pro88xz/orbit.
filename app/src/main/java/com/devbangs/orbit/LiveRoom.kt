@@ -67,6 +67,10 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     var story by mutableStateOf<LiveStory?>(null)
     /** Who else is live, asked once this one is over. */
     var others by mutableStateOf<List<LiveStream>>(emptyList())
+    /** Why this one came up. Null for the one they opened themselves. */
+    var why by mutableStateOf<String?>(null)
+    /** What a swipe up leads to. */
+    var next by mutableStateOf<LiveUpNext?>(null)
     var rulesSeen by mutableStateOf(false)
     /** The poll someone put away. */
     var hiddenPoll by mutableStateOf("")

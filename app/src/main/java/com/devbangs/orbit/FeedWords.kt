@@ -1,5 +1,7 @@
 package com.devbangs.orbit
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -76,15 +78,17 @@ internal fun FeedCaption(state: OrbitState, post: FeedPost) {
         if (word.startsWith("@")) state.openProfile(word.drop(1), deviceHandle(context))
         else { state.searchText = word; state.searchOpen = true }
     }
-    val words = remember(post.description) { linked(post.description) { open(it) } }
+    // Closed, line breaks become spaces, or a short second line is cut off with room to spare.
+    val shown = if (expanded) post.description else post.description.replace(Regex("\\s*\\n\\s*"), " ")
+    val words = remember(shown) { linked(shown) { open(it) } }
     // The whole of it opens and closes, not only the small word at the end.
-    Column(if (long) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
+    Column(if (long || expanded) Modifier.heightIn(min = 44.dp).noRippleClickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded } else Modifier) {
         Text(
             words, color = OrbitBone, style = OrbitText.body.copy(shadow = overVideoShadow()),
             maxLines = if (expanded) 10 else 2, overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) long = it.hasVisualOverflow }
         )
-        if (long) Text(if (expanded) "less" else "more", color = OrbitBone, style = OrbitText.label)
+        if (long || expanded) Text(if (expanded) "less" else "more", color = OrbitBone, style = OrbitText.label)
     }
 }
 
@@ -108,7 +112,7 @@ internal fun LiveMark(modifier: Modifier = Modifier) = Text(
     modifier = modifier.clip(CircleShape).background(OrbitSignal).padding(horizontal = LiveSide, vertical = 2.dp)
 )
 
-/** The way to everybody who is live, beside search in the top line of Home. Only there while somebody is. */
+/** The way to everybody who is live, beside search in the top line of Home. Always there. */
 @Composable
 internal fun LiveDoor(state: OrbitState, modifier: Modifier = Modifier) = Box(
     modifier.sizeIn(minWidth = OrbitSpace.touch, minHeight = OrbitSpace.touch).noRippleClickable(onClickLabel = "Who is live") { state.liveDiscoveryOpen = true }, contentAlignment = Alignment.Center
@@ -136,8 +140,13 @@ internal fun FollowPlus(state: OrbitState, handle: String, modifier: Modifier = 
     val haptic = LocalHapticFeedback.current
     val signedIn = Auth.email(context) != null
     val there = !signedIn || (state.followingReady && handle !in state.following && handle.lowercase() !in state.requested)
-    val size by animateFloatAsState(if (there) 1f else 0f, if (rememberReducedMotion()) snap() else OrbitMotion.component(), label = "follow")
-    if (!there && size == 0f) return
+    // A tap turns the plus into a tick for a moment, then it leaves. Someone you already follow shows neither.
+    var tapped by remember(handle) { mutableStateOf(false) }
+    val ticked = tapped && handle in state.following
+    LaunchedEffect(tapped) { if (tapped) { kotlinx.coroutines.delay(900); tapped = false } }
+    val size by animateFloatAsState(if (there || ticked) 1f else 0f, if (rememberReducedMotion()) snap() else OrbitMotion.component(), label = "follow")
+    val turn by animateFloatAsState(if (ticked) 1f else 0f, if (rememberReducedMotion()) snap() else OrbitMotion.component(), label = "tick")
+    if (!there && !ticked && size == 0f) return
     // The mark is 24. What takes the tap for it is 44 and starts just under the middle of the photo.
     Box(
         modifier.size(44.dp).then(if (!there) Modifier else Modifier.noRippleClickable(onClickLabel = "Follow $handle", role = Role.Button) {
@@ -145,13 +154,17 @@ internal fun FollowPlus(state: OrbitState, handle: String, modifier: Modifier = 
             else {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 state.following.add(handle)
+                tapped = true
                 Notice.show("Following $handle", "Undo") { state.following.remove(handle) }
             }
         }),
         contentAlignment = Alignment.TopCenter
     ) {
         Box(Modifier.size(24.dp).graphicsLayer { scaleX = size; scaleY = size; alpha = size }.background(OrbitVoid, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(20.dp).background(OrbitSignal, CircleShape), contentAlignment = Alignment.Center) { Icon(Ph.PlusBold, null, tint = OrbitVoid, modifier = Modifier.size(12.dp)) }
+            Box(Modifier.size(20.dp).background(OrbitSignal, CircleShape), contentAlignment = Alignment.Center) { Icon(
+                    if (turn < 0.5f) Ph.PlusBold else Ph.CheckBold, null, tint = OrbitVoid,
+                    modifier = Modifier.size(12.dp).graphicsLayer { rotationZ = if (turn < 0.5f) turn * 180f else (turn - 1f) * 180f }
+                ) }
         }
     }
 }

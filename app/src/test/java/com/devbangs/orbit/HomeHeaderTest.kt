@@ -89,12 +89,12 @@ class HomeHeaderTest {
         assertEquals("the word stands on the page's margin", 20f, at(theWord).left / dp + 12f, 1f)
         tap(at(theWord).center); picture("open"); assertTrue(isOpen)
         assertEquals("one line is chosen", listOf("Discover"), nodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).filter { it.config[SemanticsProperties.Selected] }.map { it.config[SemanticsProperties.Text].single().text })
-        // One panel: it holds the word, and everything in it starts on the word's own edge.
+        // A card just below the word, and everything in it starts on the word's own edge.
         assertEquals("a line is as far in as the word is, less its own margin", at(theWord).left / dp + 8f, at(line("Nearby")).left / dp, 0.6f)
-        assertTrue("the lines start where the word ends", kotlin.math.abs(at(theWord).bottom - at(line("Your Orbit")).top) <= 1f)
-        for (l in OrbitNav.homeFilters + "Your Discover") assertTrue("$l is large enough to press", at(line(l)).height / dp >= 47.9f)
+        assertEquals("the first line is as far below the word as the card stands off and is padded", 12f, (at(line("Your Orbit")).top - at(theWord).bottom) / dp, 1f)
+        for (l in OrbitNav.homeFilters + "Tune Discover") assertTrue("$l is large enough to press", at(line(l)).height / dp >= 47.9f)
         tap(at(line("Nearby")).center); assertEquals(FEED_NEARBY, state.feed); assertEquals("Nearby", word()); assertFalse(isOpen); picture("nearby")
-        tap(at(theWord).center); picture("nearby-open"); tap(at(line("Your Discover")).center)
+        tap(at(theWord).center); picture("nearby-open"); tap(at(line("Tune Discover")).center)
         assertTrue("from any feed", state.discover.tuning); assertEquals("and the feed stays", FEED_NEARBY, state.feed)
     }
 
