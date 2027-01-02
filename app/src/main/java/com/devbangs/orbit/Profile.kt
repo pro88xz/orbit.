@@ -185,26 +185,36 @@ internal fun ProfileScreen(state: OrbitState) {
     val signedIn = signedInEarly
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf(prefs.getString("profile_link", "").orEmpty()) }
-    var avatar by remember { mutableStateOf(prefs.getString("profile_avatar", "").orEmpty()) }
-    var cover by remember { mutableStateOf(prefs.getString("profile_cover", "").orEmpty()) }
+    var knownAvatar by remember { mutableStateOf(prefs.getString("profile_avatar", "").orEmpty()) }
+    var knownCover by remember { mutableStateOf(prefs.getString("profile_cover", "").orEmpty()) }
+    val pictures = ProfilePictures.mine
+    // Only for whoever is signed in: what somebody else chose on this phone is not theirs to see.
+    val avatar = if (signedIn) pictures.shown(ProfilePictures.AVATAR, knownAvatar) else knownAvatar
+    val cover = if (signedIn) pictures.shown(ProfilePictures.COVER, knownCover) else knownCover
     var pins by remember { mutableStateOf(emptyList<String>()) }
     fun say(text: String) = Notice.show(text)
     LaunchedEffect(handle, signedIn, state.reloadTick) {
-        if (!signedIn) { link = ""; avatar = ""; cover = ""; pins = emptyList(); return@LaunchedEffect }
+        if (!signedIn) { link = ""; knownAvatar = ""; knownCover = ""; pins = emptyList(); return@LaunchedEffect }
         // Never call Session.ensure here: it can refresh over the network, and this effect runs on the main thread.
+        val asked = System.currentTimeMillis()
         val p = ProfileData.fetchMineOrPublic(context, handle) ?: return@LaunchedEffect
         fun text(k: String) = if (p.isNull(k)) "" else p.optString(k)
         if (!p.isNull("display_name")) name = text("display_name")
         if (!p.isNull("bio")) bio = text("bio")
-        link = text("link"); avatar = text("avatar_url"); cover = text("cover_url")
-        if (avatar.isBlank()) ProfileData.adoptGooglePhoto(context)?.let { avatar = it }
-        Avatars.set(handle, avatar)
+        link = text("link"); knownAvatar = text("avatar_url"); knownCover = text("cover_url")
+        pictures.heard(asked)
+        if (pictures.shown(ProfilePictures.AVATAR, knownAvatar).isBlank()) ProfileData.adoptGooglePhoto(context)?.let { knownAvatar = it }
+        Avatars.set(handle, pictures.shown(ProfilePictures.AVATAR, knownAvatar))
         pins = p.optJSONArray("pinned")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty()
-        prefs.edit().putString("profile_link", link).putString("profile_avatar", avatar).putString("profile_cover", cover)
+        prefs.edit().putString("profile_link", link).putString("profile_avatar", knownAvatar).putString("profile_cover", knownCover)
             .putString("profile_name", name).putString("profile_bio", bio).apply()
     }
     var column by remember { mutableStateOf("avatar") }
-    var uploading by remember { mutableStateOf(false) }
+    LaunchedEffect(handle, signedIn, Net.returns) {
+        val account = withContext(Dispatchers.IO) { Session.userId(context) }
+        if (signedIn && !account.isNullOrBlank()) pictures.resume(context, account, handle)
+    }
+    val pictureNote = when (if (signedIn) pictures.step else null) { ProfilePictures.Step.Saving -> "Saving"; ProfilePictures.Step.Waiting -> "Goes up when you're online"; null -> null }
     var cropping by remember { mutableStateOf<Bitmap?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -219,20 +229,14 @@ internal fun ProfileScreen(state: OrbitState) {
         CropDialog(picture, if (round) 1f else OrbitFrame.coverRatio, round, if (round) 512 else 1280, { cropping = null }) { cut ->
             cropping = null
             scope.launch {
-                uploading = true
-                val url = ProfileData.upload(context, cut, target)
-                uploading = false
-                if (url == null) say("Couldn't upload. Check your connection, or sign in again.")
-                else {
-                    if (round) { avatar = url; Avatars.set(handle, url) } else cover = url
-                    prefs.edit().putString("profile_$target", url).apply()
-                }
+                val account = withContext(Dispatchers.IO) { Session.userId(context) }
+                if (account.isNullOrBlank()) say("Sign in to add a photo") else pictures.choose(context, account, handle, target, cut)
             }
         }
     }
     fun pick(target: String) {
         if (!signedIn) say("Sign in to add a photo")
-        else if (!uploading) { column = target; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        else { column = target; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
     fun togglePin(url: String) {
         if (!signedIn) return say("Sign in to pin videos")
@@ -303,15 +307,13 @@ internal fun ProfileScreen(state: OrbitState) {
             Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
                 val disc = if (cover.isBlank()) DiscStyle.Bare else DiscStyle.OverVideo
                 ProfileHead(
-                    handle, name, avatar, cover, aboutMe, link, mine, pins,
+                    handle, name, avatar, cover, aboutMe, link,
                     counts = listOf(
                         ProfileCount(SupabaseApi.compact(state.following.size), "Following") { state.followingListOpen = true },
                         ProfileCount(SupabaseApi.compact(followers), "Followers"),
                         ProfileCount(SupabaseApi.compact(likesReceived), "Likes")
                     ),
-                    under = if (uploading) "Uploading" else "@$handle",
-                    turned = { if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset * 0.08f else 0f },
-                    onPlay = { state.play(it, mine) }, onNew = { state.createOpen = true },
+                    under = pictureNote ?: "@$handle",
                     onPhoto = { pick("avatar") }, onAddBio = { state.editingProfile = true },
                     // The cover is changed in Edit profile, with everything else about the profile.
                     left = {},
@@ -458,21 +460,29 @@ internal fun ProfileScreen(state: OrbitState) {
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(OrbitFrame.coverRatio).clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid)
                             .noRippleClickable(onClickLabel = "Change cover") { pick("cover") },
-                        contentAlignment = Alignment.Center
+                        // High enough that the photo never lies over it, however small the phone.
+                        contentAlignment = Alignment.TopCenter
                     ) {
                         if (cover.isNotBlank()) RemotePicture(cover, Modifier.fillMaxSize(), widest = OrbitFrame.columnMax)
                         Row(
-                            Modifier.clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs),
+                            Modifier.padding(top = OrbitSpace.md).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitVoid.copy(alpha = OrbitAlpha.control)).padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.xs),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)
                         ) {
                             Icon(Ph.ImageBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.button))
-                            Text(if (uploading) "Uploading" else if (cover.isBlank()) "Add a cover" else "Change cover", color = OrbitBone, style = OrbitText.label)
+                            Text(if (cover.isBlank()) "Add a cover" else "Change cover", color = OrbitBone, style = OrbitText.label)
                         }
                     }
                     Box(Modifier.align(Alignment.BottomCenter).offset(y = OrbitPhoto.profile / 2).clip(CircleShape).background(look.canvas).padding(4.dp).noRippleClickable(onClickLabel = "Change photo") { pick("avatar") }) {
                         OrbitAvatar(handle, OrbitPhoto.profile, photo = avatar)
                     }
+                    // Says that the photo can be changed. The tap belongs to the photo.
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).offset(x = OrbitPhoto.profile * 0.36f, y = OrbitPhoto.profile / 2 - OrbitSpace.xxs).size(OrbitPhoto.small)
+                            .clip(CircleShape).background(look.canvas).padding(3.dp).clip(CircleShape).background(OrbitVoid),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Ph.CameraBold, null, tint = OrbitBone, modifier = Modifier.size(OrbitIcon.small)) }
                 }
+                pictureNote?.let { Text(it, color = look.mute, style = OrbitText.label, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = OrbitSpace.xs)) }
                 EditCard("Identity") {
                     EditRow("Name") { EditField(draftName, { draftName = it.take(30) }, "Your name") }
                     EditRow("Username") {
@@ -482,14 +492,14 @@ internal fun ProfileScreen(state: OrbitState) {
                                     Text("@", color = look.mute, fontSize = OrbitType.body)
                                     EditField(draftUser, { draftUser = cleanUsername(it) }, "username")
                                 }
-                                userHint?.let { Text(it, color = if (it == "Available") look.mute else OrbitClay, fontSize = OrbitType.meta) }
+                                userHint?.let { Text(it, color = if (it == "Available") look.mute else OrbitClay, fontSize = OrbitType.meta, modifier = Modifier.padding(bottom = OrbitSpace.sm)) }
                             }
                         } else {
-                            Text("@$handle", color = look.mute, fontSize = OrbitType.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("@$handle", color = look.mute, fontSize = OrbitType.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
                         }
                         Text("Copy", color = look.ink, fontSize = OrbitType.label, fontWeight = FontWeight.Bold, modifier = Modifier.noRippleClickable {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString("@${if (signedIn) draftUser else handle}")); say("Copied")
-                        }.padding(start = 10.dp))
+                        }.padding(start = OrbitSpace.md, top = 14.dp, bottom = 14.dp))
                     }
                 }
                 EditCard("About") {
@@ -618,10 +628,11 @@ private fun EditCard(title: String, rows: @Composable () -> Unit) {
 }
 
 @Composable
+/** The whole height of a row belongs to its field, so a tap anywhere beside the words starts writing. */
 private fun EditRow(label: String, value: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val look = profileLook()
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 14.dp)) {
-        Text(label, color = look.mute, fontSize = OrbitType.body, modifier = Modifier.width(92.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Text(label, color = look.mute, fontSize = OrbitType.body, modifier = Modifier.padding(vertical = 14.dp).width(92.dp))
         value()
     }
 }
@@ -635,7 +646,7 @@ private fun androidx.compose.foundation.layout.RowScope.EditField(value: String,
         cursorBrush = androidx.compose.ui.graphics.SolidColor(look.ink),
         modifier = Modifier.weight(1f),
         decorationBox = { field ->
-            Box {
+            Box(Modifier.padding(vertical = 14.dp)) {
                 if (value.isEmpty()) Text(hint, color = look.mute.copy(alpha = .7f), fontSize = OrbitType.body)
                 field()
             }
