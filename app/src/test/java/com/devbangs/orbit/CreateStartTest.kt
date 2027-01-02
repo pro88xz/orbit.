@@ -29,7 +29,7 @@ class CreateStartTest {
             repeat(10) { rule.mainClock.advanceTimeByFrame() }
             val picture = rule.onRoot().captureToImage().asAndroidBitmap()
             File("build/screens").apply { mkdirs() }.resolve("create-start-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            for (words in listOf("Record a video", "Import a video", "Write a text post", "Combine clips")) {
+            for (words in listOf("Record a video", "Choose from your phone", "Write a text post", "Combine clips")) {
                 val n = rule.onAllNodes(hasText(words) and hasClickAction()).fetchSemanticsNodes().singleOrNull(); assertTrue("$name: $words", n != null && n.size.height / 2 >= 44)
                 // On its side a phone is low. The first two ways in have to be there without scrolling.
                 if (name != "large-letters" && name != "small" && words != "Write a text post" && words != "Combine clips") assertTrue("$name: $words is in view", n!!.boundsInRoot.height / 2 >= 44)
