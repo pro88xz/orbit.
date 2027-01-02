@@ -1,7 +1,6 @@
 package com.devbangs.orbit
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -20,8 +19,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -277,21 +274,6 @@ private fun LoginHeader(onBack: () -> Unit, onFaq: (() -> Unit)?) {
         if (onFaq != null) {
             OrbitIconButton(Ph.QuestionBold, stringResource(R.string.login_faq), style = DiscStyle.Quiet, onClick = onFaq)
         }
-    }
-}
-
-@Composable
-private fun NalipoMark() {
-    val tile = RoundedCornerShape(OrbitSpace.md)
-    Box(
-        Modifier.size(64.dp).clip(tile).background(colorResource(R.color.ic_launcher_background)),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = stringResource(R.string.login_mark),
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }
 

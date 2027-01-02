@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Size
 import android.view.Surface
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.SurfaceOutput
@@ -22,12 +23,12 @@ internal class CameraLookProcessor(
     private val pick: CameraLookPick,
     /** Told once, on any thread, when this phone can't draw looks. The camera then has to go on without them. */
     private val onFail: () -> Unit,
+    private val finder: LookFinder = CameraLookTracker(context),
 ) : SurfaceProcessor, SurfaceTexture.OnFrameAvailableListener {
     private val thread = HandlerThread("NalipoLookGl").also { it.start() }
     private val handler = Handler(thread.looper)
     val executor: Executor = Executor { command -> handler.post(command) }
     private val gl = CameraLookGl()
-    private val tracker = CameraLookTracker(context)
     private val outputs = LinkedHashMap<SurfaceOutput, Surface>()
     private val released = HashSet<SurfaceTexture>()
     private val textureTransform = FloatArray(16)
@@ -36,7 +37,7 @@ internal class CameraLookProcessor(
     private var input: SurfaceTexture? = null
     private var rotation = 0
     private var frames = 0
-    private var lastFrameAt = 0L
+    private var buffer = Size(0, 0)
     @Volatile private var closed = false
     @Volatile private var broken = false
 
@@ -59,7 +60,7 @@ internal class CameraLookProcessor(
 
     private fun provide(request: SurfaceRequest) {
         gl.makeCurrentOffscreen()
-        gl.setSize(request.resolution.width, request.resolution.height)
+        buffer = request.resolution
         val texture = SurfaceTexture(gl.oesTexture)
         texture.setDefaultBufferSize(request.resolution.width, request.resolution.height)
         val surface = Surface(texture)
@@ -96,17 +97,22 @@ internal class CameraLookProcessor(
         gl.makeCurrentOffscreen()
         surfaceTexture.updateTexImage()
         surfaceTexture.getTransformMatrix(textureTransform)
-        gl.copyCamera(textureTransform)
         val look = pick.current
-        val now = SystemClock.uptimeMillis()
-        val cost = if (lastFrameAt == 0L) 16L else now - lastFrameAt
-        lastFrameAt = now
-        frames++
-        if ((look.needsFace || look.needsPerson) && frames % 2 == 0) {
-            gl.readTiny(CameraLookMath.trackSide(maxOf(cost, tracker.lastCostMs)))?.let { tracker.submit(it, look, rotation) }
+        // Without a look the camera's picture goes straight through: nothing is lost and nothing is spent.
+        if (look == CameraLook.None) {
+            for ((output, surface) in outputs) {
+                output.updateTransformMatrix(surfaceTransform, textureTransform)
+                gl.passOn(surface, surfaceTransform, surfaceTexture.timestamp)
+            }
+            return
         }
-        val mask = if (look.needsPerson) tracker.mask else null
-        gl.apply(look, (now % 10_000L) / 1000f, tracker.oval, tracker.shades, mask, tracker.maskW, tracker.maskH)
+        val standing = CameraLookMath.standing(textureTransform, rotation)
+        // The buffer lies on its side on nearly every phone. The picture is worked on as it stands, or its height would be squeezed.
+        if (standing.swapped) gl.setSize(buffer.height, buffer.width) else gl.setSize(buffer.width, buffer.height)
+        gl.copyCamera(textureTransform)
+        frames++
+        if ((look.needsFace || look.needsPerson) && frames % 2 == 0 && finder.free) gl.readTiny(CameraLookMath.trackSide(finder.costMs))?.let { finder.submit(it, look, standing.turn) }
+        gl.apply(look, (SystemClock.uptimeMillis() % 10_000L) / 1000f, finder.found?.takeIf { it.look == look })
         for ((output, surface) in outputs) {
             output.updateTransformMatrix(surfaceTransform, identity)
             gl.drawTo(surface, surfaceTransform, surfaceTexture.timestamp)
@@ -120,7 +126,7 @@ internal class CameraLookProcessor(
             outputs.keys.toList().forEach { it.close() }
             outputs.clear()
             runCatching { gl.release() }
-            tracker.release()
+            finder.release()
             thread.quitSafely()
         }
     }

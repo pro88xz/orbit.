@@ -26,7 +26,7 @@ internal fun AgreeLine(modifier: Modifier = Modifier, align: TextAlign = TextAli
                 LinkAnnotation.Clickable(words, TextLinkStyles(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))) { OrbitWeb.open(context, page) }
             ) { append(words) }
             append("By going on you agree to the "); to("Terms", OrbitWeb.TERMS); append(" and the "); to("Community guidelines", OrbitWeb.GUIDELINES)
-            append(". "); to("Privacy", OrbitWeb.PRIVACY); append(" says what Orbit keeps and why.")
+            append(". The "); to("Privacy policy", OrbitWeb.PRIVACY); append(" says what Nalipo keeps and why.")
         },
         color = c.muted, fontSize = OrbitType.label, lineHeight = 20.sp, textAlign = align, modifier = modifier
     )

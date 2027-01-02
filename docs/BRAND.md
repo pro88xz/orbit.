@@ -81,7 +81,7 @@ Phosphor, through `Ph`. **Bold** when off, **Fill** when on, 24 on a 256 grid. O
 
 ## Signature pieces
 
-- **Wordmark**: `OrbitWordmark`, drawn from `ic_orbit_wordmark` (dark) or `ic_orbit_wordmark_ink` (light). Lowercase, with a Signal dot on the i. Never retype it in a font or recolour it.
+- **Mark and name**: `NalipoMark` is the app icon, cut as the phone cuts it. `NalipoName` puts the word Nalipo beside it. Use one of these wherever the app shows who it is. The old orbit wordmark (`ic_orbit_wordmark`) is only left in the mark on saved videos.
 - **App icon**: the Nalipo ribbon N, a lime capital N with a pill-shaped counter and fold segments, on dark grey `#1B1B1B`, kept inside the adaptive safe zone. Lit strokes are Signal `#D9FF3D`. The folds use `#AACC1E`, the mid-tone of Signal and Signal Dark, because Signal Dark `#7A9A00` is too dark beside the lime. The master is `brand/orbit-icon.svg`. The adaptive foreground and monochrome silhouette are vector drawables. The launch screen, legacy mipmaps and Google Play (`brand/play-store-icon-512.png`) are drawn by `brand/make_icons.py`. Change the paths there and run it, never edit a generated file. `OrbitIconTest` fails if they stop matching. The in-app wordmark is still the Orbit letters.
 - **Ring and satellite**: a ring with one dot at −38°. It is the Create button, the loader, the broken ring for errors and the notification icon.
 - **The machine**: Create and, while you film, the shutter are that ring at 1 and 2 times the size. See the blueprint.

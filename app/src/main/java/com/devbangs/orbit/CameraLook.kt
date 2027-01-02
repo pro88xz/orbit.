@@ -1,7 +1,8 @@
 package com.devbangs.orbit
 
-import kotlin.math.atan2
-import kotlin.math.hypot
+import androidx.compose.ui.geometry.Offset
+import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /** The first pack of camera looks. [None] leaves the picture as the lens saw it. */
 internal enum class CameraLook(
@@ -39,70 +40,88 @@ internal class CameraLookPick(start: CameraLook = CameraLook.None) {
     }
 }
 
-/** Eyes in 0..1 picture space, used to sit the sunglasses on a face. */
-internal data class FaceAnchor(
-    val leftX: Float,
-    val leftY: Float,
-    val rightX: Float,
-    val rightY: Float,
-) {
-    val midX: Float get() = (leftX + rightX) * 0.5f
-    val midY: Float get() = (leftY + rightY) * 0.5f
-    val span: Float get() = hypot((rightX - leftX).toDouble(), (rightY - leftY).toDouble()).toFloat()
-    val angleDeg: Float get() = Math.toDegrees(atan2((rightY - leftY).toDouble(), (rightX - leftX).toDouble())).toFloat()
-}
+/** Where the camera's picture is: whether its sides are swapped, and how far it still has to turn clockwise to stand upright. */
+internal data class Standing(val swapped: Boolean, val turn: Int)
+
+/** A face in the picture as it was seen: 0 to 1 from the left and from the top. */
+internal data class FaceSpot(val leftEye: Offset, val rightEye: Offset, val forehead: Offset, val chin: Offset)
+
+/** A face in real pixels, so a tilted one stays in proportion. [right] points from eye to eye and is one long. */
+internal data class FaceShape(val eyes: Offset, val span: Float, val right: Offset, val middle: Offset, val across: Float, val along: Float)
+
+/** What was found for one look. The mask is ready to be drawn: its first row is the lowest one. */
+internal class Found(val look: CameraLook, val face: FaceSpot?, val mask: ByteBuffer?, val maskW: Int, val maskH: Int)
 
 internal object CameraLookMath {
-    /** Outer corners of the eyes in MediaPipe's 478-point face. */
+    /** Outer corners of the eyes, the top of the forehead and the chin in MediaPipe's 478-point face. */
     const val LEFT_EYE = 33
     const val RIGHT_EYE = 263
     const val FOREHEAD = 10
     const val CHIN = 152
 
-    fun sunglasses(landmarks: List<Pair<Float, Float>>): FaceAnchor? {
-        if (landmarks.size <= RIGHT_EYE) return null
-        val left = landmarks[LEFT_EYE]
-        val right = landmarks[RIGHT_EYE]
-        val anchor = FaceAnchor(left.first, left.second, right.first, right.second)
-        return anchor.takeIf { it.span > 0.02f }
+    /**
+     * [matrix] is the SurfaceTexture's. It already turns the picture the way the lens is built into the phone, and mirrors it
+     * for the front camera. [asked] is how far CameraX wants the untouched picture turned. What is left between the two is
+     * how the phone is held. Turning it the whole way again would lay every face on its side.
+     */
+    fun standing(matrix: FloatArray, asked: Int): Standing {
+        val mirrored = matrix[4] * matrix[1] - matrix[0] * matrix[5] < 0f
+        val sign = if (mirrored) -1f else 1f
+        val x = matrix[0] * sign; val y = matrix[1] * sign
+        val done = if (abs(x) >= abs(y)) (if (x >= 0f) 0 else 180) else if (y < 0f) 90 else 270
+        val left = if (mirrored) done - asked else asked - done
+        return Standing(abs(y) > abs(x), (left % 360 + 360) % 360)
     }
 
-    /** Face oval from forehead, chin and the two eye corners, padded so hair and jaw stay covered. */
-    fun faceOval(landmarks: List<Pair<Float, Float>>): FloatArray? {
-        if (landmarks.size <= CHIN) return null
-        val eye = sunglasses(landmarks) ?: return null
-        val top = landmarks[FOREHEAD]
-        val chin = landmarks[CHIN]
-        val cx = (eye.midX + top.first + chin.first) / 3f
-        val cy = (eye.midY + top.second + chin.second) / 3f
-        val rx = (eye.span * 1.15f).coerceAtLeast(0.08f)
-        val ry = (hypot((chin.first - top.first).toDouble(), (chin.second - top.second).toDouble()).toFloat() * 0.62f).coerceAtLeast(0.10f)
-        return floatArrayOf(cx, cy, rx, ry)
+    /** A spot in a picture that was turned clockwise by [turn], as a spot in the picture before. */
+    fun turnBack(x: Float, y: Float, turn: Int): Offset = when (turn) {
+        90 -> Offset(y, 1f - x)
+        180 -> Offset(1f - x, 1f - y)
+        270 -> Offset(1f - y, x)
+        else -> Offset(x, y)
     }
 
-    /** Smaller copies when a frame is late, so tracking never holds the camera. */
+    /** Null when the eyes are so close together that it can't be a face worth dressing. */
+    fun spot(points: List<Offset>, turn: Int): FaceSpot? {
+        if (points.size <= RIGHT_EYE) return null
+        fun at(i: Int) = turnBack(points[i].x, points[i].y, turn)
+        return FaceSpot(at(LEFT_EYE), at(RIGHT_EYE), at(FOREHEAD), at(CHIN)).takeIf { (it.rightEye - it.leftEye).getDistance() > 0.02f }
+    }
+
+    fun shape(face: FaceSpot, width: Int, height: Int): FaceShape {
+        fun real(o: Offset) = Offset(o.x * width, o.y * height)
+        val left = real(face.leftEye); val right = real(face.rightEye); val top = real(face.forehead); val chin = real(face.chin)
+        val span = (right - left).getDistance().coerceAtLeast(1f)
+        return FaceShape((left + right) / 2f, span, (right - left) / span, (top + chin) / 2f, span * 0.95f, ((chin - top).getDistance() * 0.56f).coerceAtLeast(span * 0.8f))
+    }
+
+    /** The four corners of the glasses, in pixels from the top left: upper left, upper right, lower left, lower right. */
+    fun glasses(face: FaceShape): List<Offset> {
+        val w = face.span * GLASSES_WIDE / 2f; val h = face.span * GLASSES_WIDE * GLASSES_SHAPE / 2f
+        val down = Offset(-face.right.y, face.right.x)
+        return listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f).map { (x, y) -> face.eyes + face.right * (x * w) + down * (y * h) }
+    }
+
+    const val GLASSES_WIDE = 1.85f
+    const val GLASSES_SHAPE = 220f / 512f
+
+    /** The person found in a turned picture, put back the way the picture came and with its lowest row first, as the graphics want it. */
+    fun mask(seen: FloatArray, width: Int, height: Int, turn: Int, out: ByteBuffer): Pair<Int, Int> {
+        val swap = turn == 90 || turn == 270
+        val w = if (swap) height else width; val h = if (swap) width else height
+        out.clear()
+        for (row in h - 1 downTo 0) for (x in 0 until w) {
+            val at = when (turn) { 90 -> x * width + (width - 1 - row); 180 -> (height - 1 - row) * width + (width - 1 - x); 270 -> (height - 1 - x) * width + row; else -> row * width + x }
+            out.put((seen[at].coerceIn(0f, 1f) * 255f).toInt().toByte())
+        }
+        out.rewind()
+        return w to h
+    }
+
+    /** The longest side of the small copy that is searched. Smaller on a phone that takes long over it. */
     fun trackSide(costMs: Long): Int = when {
-        costMs > 36L -> 128
-        costMs > 24L -> 160
-        else -> 192
+        costMs > 60L -> 160
+        costMs > 36L -> 208
+        else -> 256
     }
-
-    fun segmentEvery(costMs: Long): Int = if (costMs > 28L) 3 else 2
-
-    /** Cheap skin test in YCbCr, used when a face oval is missing. */
-    fun skin(r: Int, g: Int, b: Int): Boolean {
-        val y = (77 * r + 150 * g + 29 * b) shr 8
-        val cb = 128 + ((-43 * r - 85 * g + 128 * b) shr 8)
-        val cr = 128 + ((128 * r - 107 * g - 21 * b) shr 8)
-        return y in 40..230 && cb in 77..135 && cr in 133..180
-    }
-
-    fun rotate(x: Float, y: Float, degrees: Int): Pair<Float, Float> = when ((degrees % 360 + 360) % 360) {
-        90 -> y to (1f - x)
-        180 -> (1f - x) to (1f - y)
-        270 -> (1f - y) to x
-        else -> x to y
-    }
-
-    fun unrotate(x: Float, y: Float, degrees: Int): Pair<Float, Float> = rotate(x, y, (360 - ((degrees % 360 + 360) % 360)) % 360)
 }

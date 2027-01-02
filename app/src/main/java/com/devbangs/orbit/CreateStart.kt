@@ -45,6 +45,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -76,66 +80,88 @@ internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? =
             Modifier.fillMaxWidth().height(360.dp).align(Alignment.TopCenter)
                 .background(Brush.radialGradient(listOf(OrbitSignal.copy(alpha = OrbitAlpha.wash), OrbitVoid.copy(alpha = 0f))))
         )
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = OrbitSpace.xl, vertical = OrbitSpace.sm)
+        val beside = orbitWindow.size.width > orbitWindow.size.height && orbitWindow.size.width >= 560.dp
+        // Next to each other on a screen that is wider than high: below it the picture would leave no room for a button.
+        if (beside) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = OrbitSpace.xl, vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xl)) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                CreateTop(state, mark = false)
+                CreateHero(Modifier.weight(1f).fillMaxWidth())
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.column(OrbitFrame.columnMax)) { CreateWays(state, drafts, onAllowCamera, choose) }
+            }
+        } else Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = OrbitSpace.xl, vertical = OrbitSpace.sm),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(OrbitSpace.touch).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
-                        .noRippleClickable(role = Role.Button, onClickLabel = "Close") { closeCreate(state) },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Ph.XBold, "Close", Modifier.size(OrbitIcon.button), tint = OrbitBone) }
-                Spacer(Modifier.weight(1f))
-                OrbitWordmark(height = OrbitFrame.wordmark, onDark = true)
-            }
-            CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(835f / 608f))
-            Text(
-                buildAnnotatedString {
-                    append("Create an\n")
-                    withStyle(SpanStyle(color = OrbitSignal)) { append("original") }
-                    append(" video")
-                },
-                color = OrbitBone,
-                style = OrbitText.display.copy(fontSize = OrbitType.count, lineHeight = OrbitText.poster.lineHeight, fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(top = OrbitSpace.xs).semantics { heading() }
-            )
-            Text(
-                "Record here, or import one you already made.",
-                color = OrbitBone.copy(alpha = OrbitAlpha.muted),
-                style = OrbitText.name,
-                modifier = Modifier.padding(top = OrbitSpace.sm, bottom = OrbitSpace.xl)
-            )
-            if (onAllowCamera != null) {
-                CreatePill("Record in Orbit", Ph.VideoCameraBold, signal = true, onClick = onAllowCamera)
-                Spacer(Modifier.height(OrbitSpace.sm))
-            }
-            CreatePill("Import a video", Ph.UploadSimpleBold, signal = false, onClick = choose)
-            Spacer(Modifier.height(OrbitSpace.sm))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) {
-                CreateHalfPill("Write a text post", Ph.PencilSimpleBold, Modifier.weight(1f)) { state.writingPost = true }
-                CreateHalfPill("Combine clips", Ph.StackBold, Modifier.weight(1f)) { state.layoutOpen = true }
-            }
-            if (drafts > 0) Text(
-                if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting",
-                color = OrbitBone, style = OrbitText.body.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm)
-            )
-            if (onAllowCamera != null) Row(
-                Modifier.fillMaxWidth().padding(top = OrbitSpace.lg, bottom = OrbitSpace.sm),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(OrbitIcon.small))
-                Text(
-                    "Camera and mic are asked only if you record.",
-                    color = OrbitBone.copy(alpha = OrbitAlpha.muted),
-                    style = OrbitText.meta,
-                    modifier = Modifier.padding(start = OrbitSpace.xs)
-                )
+            CreateTop(state, mark = true)
+            Column(Modifier.column(OrbitFrame.columnMax)) {
+                CreateHero(Modifier.fillMaxWidth().padding(top = OrbitSpace.xxs).aspectRatio(835f / 608f))
+                CreateWays(state, drafts, onAllowCamera, choose)
             }
         }
+    }
+}
+
+@Composable
+private fun CreateTop(state: OrbitState, mark: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(OrbitSpace.touch).clip(CircleShape).background(OrbitBone.copy(alpha = OrbitAlpha.fill))
+                .noRippleClickable(role = Role.Button, onClickLabel = "Close") { closeCreate(state) },
+            contentAlignment = Alignment.Center
+        ) { Icon(Ph.XBold, "Close", Modifier.size(OrbitIcon.button), tint = OrbitBone) }
+        Spacer(Modifier.weight(1f))
+        if (mark) NalipoMark(40.dp)
+    }
+}
+
+/** What to make, and every way to begin. */
+@Composable
+private fun ColumnScope.CreateWays(state: OrbitState, drafts: Int, onAllowCamera: (() -> Unit)?, choose: () -> Unit) {
+    Text(
+        buildAnnotatedString {
+            append("Create an\n")
+            withStyle(SpanStyle(color = OrbitSignal)) { append("original") }
+            append(" video")
+        },
+        color = OrbitBone,
+        style = OrbitText.display.copy(fontSize = OrbitType.count, lineHeight = OrbitText.poster.lineHeight, fontWeight = FontWeight.Bold),
+        modifier = Modifier.padding(top = OrbitSpace.xs).semantics { heading() }
+    )
+    Text(
+        "Record here, or import one you already made.",
+        color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+        style = OrbitText.name,
+        modifier = Modifier.padding(top = OrbitSpace.sm, bottom = OrbitSpace.xl)
+    )
+    if (onAllowCamera != null) {
+        CreatePill("Record a video", Ph.VideoCameraBold, signal = true, onClick = onAllowCamera)
+        Spacer(Modifier.height(OrbitSpace.sm))
+    }
+    CreatePill("Import a video", Ph.UploadSimpleBold, signal = false, onClick = choose)
+    Spacer(Modifier.height(OrbitSpace.sm))
+    // Side by side where the words fit, and below each other when letters are set large.
+    val halves: List<Triple<String, ImageVector, () -> Unit>> = listOf(Triple("Write a text post", Ph.PencilSimpleBold) { state.writingPost = true }, Triple("Combine clips", Ph.StackBold) { state.layoutOpen = true })
+    if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) { halves.forEach { (label, icon, go) -> CreateHalfPill(label, icon, Modifier.fillMaxWidth(), go) } }
+    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)) { halves.forEach { (label, icon, go) -> CreateHalfPill(label, icon, Modifier.weight(1f), go) } }
+    if (drafts > 0) Text(
+        if (drafts == 1) "1 draft waiting" else "$drafts drafts waiting",
+        color = OrbitBone, style = OrbitText.body.copy(fontWeight = FontWeight.SemiBold),
+        modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { state.draftsOpen = true }.padding(horizontal = OrbitSpace.md, vertical = OrbitSpace.sm)
+    )
+    if (onAllowCamera != null) Row(
+        Modifier.fillMaxWidth().padding(top = OrbitSpace.lg, bottom = OrbitSpace.sm),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Ph.LockBold, null, tint = OrbitBone.copy(alpha = OrbitAlpha.muted), modifier = Modifier.size(OrbitIcon.small))
+        Text(
+            "Camera and mic are asked only if you record.",
+            color = OrbitBone.copy(alpha = OrbitAlpha.muted),
+            style = OrbitText.meta,
+            modifier = Modifier.padding(start = OrbitSpace.xs)
+        )
     }
 }
 

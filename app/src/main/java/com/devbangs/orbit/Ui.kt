@@ -1,5 +1,18 @@
 package com.devbangs.orbit
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,23 +106,25 @@ internal fun OrbitTip(label: String, modifier: Modifier = Modifier, always: Bool
 }
 
 /** Width / height of the cropped locked-in wordmark, including the Signal i-dot. */
-internal const val ORBIT_WORDMARK_ASPECT = 2.11063f
-
 /**
- * The locked-in orbit wordmark. Dark surfaces use Bone letters; light surfaces use Void letters.
- * The i-dot stays Signal Lime in both themes.
+ * Nalipo's mark: the app's icon, cut the way the phone cuts it, so it is the same picture as on the home screen and on
+ * Google Play. [name] is spoken unless the word already stands beside it.
  */
 @Composable
-internal fun OrbitWordmark(
-    modifier: Modifier = Modifier,
-    height: Dp = 40.dp,
-    onDark: Boolean = OrbitTheme.colors.isDark
+internal fun NalipoMark(size: Dp = 64.dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(size / 4), name: String? = stringResource(R.string.login_mark)) = Box(
+    modifier.size(size).clip(shape).background(colorResource(R.color.ic_launcher_background)), contentAlignment = Alignment.Center
 ) {
-    Image(
-        painter = painterResource(if (onDark) R.drawable.ic_orbit_wordmark else R.drawable.ic_orbit_wordmark_ink),
-        contentDescription = "orbit",
-        modifier = modifier.height(height).width(height * ORBIT_WORDMARK_ASPECT)
-    )
+    // An icon's drawing is half as large again as what shows of it.
+    Image(painterResource(R.drawable.ic_launcher_foreground), name, Modifier.requiredSize(size * 1.5f))
+}
+
+/** The mark with the name beside it. */
+@Composable
+internal fun NalipoName(modifier: Modifier = Modifier, mark: Dp = 36.dp, color: Color = OrbitTheme.colors.ink) = Row(
+    modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
+) {
+    NalipoMark(mark, name = null)
+    Text(stringResource(R.string.app_name), color = color, style = OrbitText.title, maxLines = 1, softWrap = false)
 }
 
 /** Keeps the screen on while [on], for work someone is watching and waiting for. */

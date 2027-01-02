@@ -292,7 +292,7 @@ internal fun OrbitRail(state: OrbitState, wide: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!orbitWindow.short) {
-            OrbitWordmark(if (wide) Modifier.align(Alignment.Start).padding(start = OrbitSpace.xl) else Modifier, height = if (wide) OrbitFrame.wordmark else 24.dp)
+            if (wide) NalipoName(Modifier.align(Alignment.Start).padding(start = OrbitSpace.xl)) else NalipoMark(36.dp)
             Spacer(Modifier.height(OrbitSpace.xl))
         }
         Column(

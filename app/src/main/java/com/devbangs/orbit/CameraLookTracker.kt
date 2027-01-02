@@ -2,7 +2,9 @@ package com.devbangs.orbit
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.framework.image.MPImage
@@ -15,28 +17,31 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Face landmarks and a person mask, kept off the camera thread so a late model never drops a frame. */
-internal class CameraLookTracker(context: Context) {
+/** Looks for a face or a person in small copies of the camera's picture. */
+internal interface LookFinder {
+    /** False while it is still busy with the last copy, so none is made for nothing. */
+    val free: Boolean
+    val found: Found?
+    val costMs: Long
+    /** Takes [small] over. Turned clockwise by [turn] it stands upright. */
+    fun submit(small: Bitmap, look: CameraLook, turn: Int)
+    fun release()
+}
+
+/** Away from the camera's own thread, so a slow answer never holds up a picture. */
+internal class CameraLookTracker(context: Context) : LookFinder {
     private val app = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
-    private var lastFaceMs = 0L
-    private var lastPersonMs = 0L
-    @Volatile var face: List<Pair<Float, Float>>? = null
+    private var lastStamp = 0L
+    // One is drawn, one may be waiting, and one is written.
+    private val masks = arrayOfNulls<ByteBuffer>(3)
+    private var turnOf = 0
+    override val free get() = !busy.get()
+    @Volatile override var found: Found? = null
         private set
-    @Volatile var shades: FaceAnchor? = null
+    @Volatile override var costMs = 0L
         private set
-    @Volatile var oval: FloatArray? = null
-        private set
-    @Volatile var mask: ByteBuffer? = null
-        private set
-    @Volatile var maskW = 0
-        private set
-    @Volatile var maskH = 0
-        private set
-    @Volatile var lastCostMs = 0L
-        private set
-    private var frames = 0
 
     // Loaded with the first look that needs them. Most people open the camera without one, and these are large.
     private val faceModel = lazy {
@@ -65,94 +70,48 @@ internal class CameraLookTracker(context: Context) {
         }.getOrNull()
     }
 
-    fun submit(bitmap: Bitmap, look: CameraLook, rotationDegrees: Int) {
-        if (!look.needsFace && !look.needsPerson) {
-            bitmap.recycle()
-            return
-        }
-        frames++
-        if (look.needsPerson && frames % CameraLookMath.segmentEvery(lastCostMs) != 0) {
-            bitmap.recycle()
-            return
-        }
-        if (!busy.compareAndSet(false, true)) {
-            bitmap.recycle()
-            return
-        }
+    override fun submit(small: Bitmap, look: CameraLook, turn: Int) {
+        if (!busy.compareAndSet(false, true)) return small.recycle()
         worker.execute {
             val began = SystemClock.uptimeMillis()
             try {
-                val upright = rotate(bitmap, rotationDegrees)
+                val upright = if (turn == 0) small else Bitmap.createBitmap(small, 0, 0, small.width, small.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
                 val image = BitmapImageBuilder(upright).build()
-                if (look.needsFace) {
-                    val stamp = nextStamp(lastFaceMs).also { lastFaceMs = it }
-                    val result = faceModel.value?.detectForVideo(image, stamp)
-                    val raw = result?.faceLandmarks()?.firstOrNull()?.map { it.x() to it.y() }
-                    val mapped = raw?.map { CameraLookMath.unrotate(it.first, it.second, rotationDegrees) }
-                    face = mapped
-                    shades = mapped?.let { CameraLookMath.sunglasses(it) }
-                    oval = mapped?.let { CameraLookMath.faceOval(it) }
+                // The models insist on a time that only ever goes up.
+                lastStamp = maxOf(lastStamp + 1, began)
+                if (look.needsFace) faceModel.value?.let { model ->
+                    val points = model.detectForVideo(image, lastStamp).faceLandmarks().firstOrNull()?.map { Offset(it.x(), it.y()) }
+                    found = Found(look, points?.let { CameraLookMath.spot(it, turn) }, null, 0, 0)
                 }
-                if (look.needsPerson) {
-                    val stamp = nextStamp(lastPersonMs).also { lastPersonMs = it }
-                    val result = personModel.value?.segmentForVideo(image, stamp)
-                    val masks = result?.confidenceMasks()?.orElse(null).orEmpty()
-                    // Selfie models put the person in the last confidence mask when there are two.
-                    val confidence = if (masks.size > 1) masks.last() else masks.firstOrNull()
-                    if (confidence != null) {
-                        mask = personMask(confidence)
-                        maskW = confidence.width
-                        maskH = confidence.height
-                    }
+                if (look.needsPerson) personModel.value?.let { model ->
+                    // With two masks the person is in the last one.
+                    model.segmentForVideo(image, lastStamp).confidenceMasks().orElse(null)?.lastOrNull()?.let { found = person(it, look, turn) }
                 }
-                if (upright !== bitmap) upright.recycle()
+                if (upright !== small) upright.recycle()
             } catch (_: Exception) {
-                // A missed frame keeps the last mask or face, which is better than a hitch.
+                // What was found last stays. That is better than a picture that jumps.
             } finally {
-                bitmap.recycle()
-                lastCostMs = SystemClock.uptimeMillis() - began
+                small.recycle()
+                costMs = SystemClock.uptimeMillis() - began
                 busy.set(false)
             }
         }
     }
 
-    fun release() {
+    private fun person(seen: MPImage, look: CameraLook, turn: Int): Found {
+        val numbers = FloatArray(seen.width * seen.height)
+        ByteBufferExtractor.extract(seen, MPImage.IMAGE_FORMAT_VEC32F1).order(ByteOrder.nativeOrder()).apply { rewind() }.asFloatBuffer().get(numbers)
+        turnOf = (turnOf + 1) % masks.size
+        val into = masks[turnOf]?.takeIf { it.capacity() == numbers.size } ?: ByteBuffer.allocateDirect(numbers.size).also { masks[turnOf] = it }
+        val (w, h) = CameraLookMath.mask(numbers, seen.width, seen.height, turn, into)
+        return Found(look, null, into, w, h)
+    }
+
+    override fun release() {
         worker.execute {
             if (faceModel.isInitialized()) runCatching { faceModel.value?.close() }
             if (personModel.isInitialized()) runCatching { personModel.value?.close() }
         }
         worker.shutdown()
-    }
-
-    private fun nextStamp(last: Long): Long {
-        val now = SystemClock.uptimeMillis()
-        return if (now <= last) last + 1 else now
-    }
-
-    private fun personMask(image: MPImage): ByteBuffer {
-        val src = ByteBufferExtractor.extract(image).duplicate().order(ByteOrder.nativeOrder())
-        src.rewind()
-        val format = image.containedImageProperties.firstOrNull()?.imageFormat
-        val out = ByteBuffer.allocateDirect(image.width * image.height)
-        if (format == MPImage.IMAGE_FORMAT_VEC32F1) {
-            val floats = src.asFloatBuffer()
-            while (floats.hasRemaining() && out.hasRemaining()) {
-                out.put((floats.get().coerceIn(0f, 1f) * 255f).toInt().toByte())
-            }
-        } else {
-            val n = minOf(src.remaining(), out.capacity())
-            val bytes = ByteArray(n)
-            src.get(bytes)
-            out.put(bytes)
-        }
-        out.rewind()
-        return out
-    }
-
-    private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
-        val turn = (degrees % 360 + 360) % 360
-        if (turn == 0) return bitmap
-        val matrix = android.graphics.Matrix().apply { postRotate(turn.toFloat()) }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 }

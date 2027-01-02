@@ -297,8 +297,8 @@ internal fun AuthScreen(video: String? = null, onDone: (signedIn: Boolean) -> Un
         ) {
             if (mode == null) {
                 Spacer(Modifier.height(screen * .4f))
-                OrbitWordmark(height = 44.dp, onDark = true)
-                Spacer(Modifier.height(8.dp))
+                NalipoName(mark = 52.dp, color = OrbitBone)
+                Spacer(Modifier.height(OrbitSpace.sm))
                 Text("Original videos only.", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(28.dp))
                 Primary("Continue with Google", !busy) { google() }
