@@ -34,14 +34,17 @@ const b64url = (data: ArrayBuffer | string) => {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
-let pass: { token: string; until: number; whose: string } | null = null;
+const ALERTS = "https://www.googleapis.com/auth/firebase.messaging";
+/** One for each thing Orbit asks of Google. */
+const passes = new Map<string, { token: string; until: number; whose: string }>();
 
-/** Google's pass for an hour of sending. Kept, so a busy minute asks once. */
-export async function accessToken(key: Key, now = Date.now()): Promise<string> {
+/** Google's pass for an hour of one kind of work. Kept, so a busy minute asks once. */
+export async function accessToken(key: Key, now = Date.now(), scope = ALERTS): Promise<string> {
+  const pass = passes.get(scope);
   if (pass && pass.whose === key.client_email && pass.until > now + 60_000) return pass.token;
   const aud = key.token_uri ?? "https://oauth2.googleapis.com/token";
   const iat = Math.floor(now / 1000);
-  const claim = { iss: key.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud, iat, exp: iat + 3600 };
+  const claim = { iss: key.client_email, scope, aud, iat, exp: iat + 3600 };
   const unsigned = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify(claim))}`;
   const der = Uint8Array.from(atob(key.private_key.replace(/-----[A-Z ]+-----|\s/g, "")), (c) => c.charCodeAt(0));
   const signer = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
@@ -53,8 +56,8 @@ export async function accessToken(key: Key, now = Date.now()): Promise<string> {
   });
   const got = await res.json().catch(() => ({}));
   if (!res.ok || !got.access_token) throw new Error(`Google refused the key: ${res.status} ${got.error ?? ""}`);
-  pass = { token: got.access_token, until: now + (Number(got.expires_in) || 3600) * 1000, whose: key.client_email };
-  return pass.token;
+  passes.set(scope, { token: got.access_token, until: now + (Number(got.expires_in) || 3600) * 1000, whose: key.client_email });
+  return got.access_token;
 }
 
 /** What is sent for one alert. Only names and addresses inside Orbit, and all of it as text, as Google requires. */
@@ -82,7 +85,7 @@ export async function send(key: Key, a: Alert): Promise<Outcome> {
     const why = await res.text();
     // Orbit was removed from that phone, or the address was never one. Anything else may be Google having a bad minute.
     if (res.status === 404 || (res.status === 400 && why.includes("registration token"))) return "gone";
-    if (res.status === 401) pass = null;
+    if (res.status === 401) passes.delete(ALERTS);
     else if (res.status !== 429 && res.status < 500) { console.error("alert refused", res.status, why.slice(0, 300)); return "failed"; }
     if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
   }

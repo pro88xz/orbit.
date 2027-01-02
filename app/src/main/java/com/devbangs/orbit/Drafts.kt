@@ -60,7 +60,9 @@ internal data class Draft(
     val topic: String? = null,
     val aiMade: Boolean = false,
     /** Set when the video was made from photos, so they can still be changed. */
-    val photos: PhotoPost? = null
+    val photos: PhotoPost? = null,
+    /** Recorded with Orbit's camera. */
+    val recorded: Boolean = false
 )
 
 /**
@@ -81,7 +83,7 @@ internal object Drafts {
             put(
                 JSONObject().put("id", it.id).put("file", it.fileName).put("caption", it.caption)
                     .put("visibility", it.visibility).put("saved_at", it.savedAt).put("owner", it.owner).put("edit", it.edit.encode()).put("words", it.words?.encode())
-                    .put("topic", it.topic).put("ai", it.aiMade).put("photos", it.photos?.encode())
+                    .put("topic", it.topic).put("ai", it.aiMade).put("photos", it.photos?.encode()).put("recorded", it.recorded)
             )
         }
     }.toString()
@@ -96,7 +98,7 @@ internal object Drafts {
                     o.getString("id"), o.getString("file").also { require('/' !in it) }, o.optString("caption"),
                     o.optString("visibility").takeIf { it in listOf("public", "friends", "orbit") } ?: "public",
                     o.optLong("saved_at"), o.optString("owner"), VideoEdit.decode(o.optString("edit")), TextPost.decode(o.optString("words")),
-                    o.optString("topic").takeIf { it == Topic.NONE || Topic.of(it) != null }, o.optBoolean("ai"), PhotoPost.decode(o.optString("photos"))
+                    o.optString("topic").takeIf { it == Topic.NONE || Topic.of(it) != null }, o.optBoolean("ai"), PhotoPost.decode(o.optString("photos")), o.optBoolean("recorded")
                 )
             }.getOrNull()
         }
@@ -111,10 +113,10 @@ internal object Drafts {
     private fun write(c: Context, drafts: List<Draft>) = prefs(c).edit().putString(KEY, encode(drafts)).apply()
 
     /** Saves a new draft, or the new state of [editing]. Null when the video couldn't be copied; nothing changes then. */
-    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String, edit: VideoEdit = VideoEdit(), words: TextPost? = null, topic: String? = null, aiMade: Boolean = false, photos: PhotoPost? = null): Draft? = withContext(Dispatchers.IO) {
+    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String, edit: VideoEdit = VideoEdit(), words: TextPost? = null, topic: String? = null, aiMade: Boolean = false, photos: PhotoPost? = null, recorded: Boolean = false): Draft? = withContext(Dispatchers.IO) {
         val kept = editing?.takeIf { Uri.fromFile(file(c, it)) == video }
         val name = kept?.fileName ?: copyIn(c, video) ?: return@withContext null
-        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c), edit, words, topic, aiMade, photos)
+        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c), edit, words, topic, aiMade, photos, recorded)
         write(c, decode(prefs(c).getString(KEY, null)).filter { it.id != draft.id } + draft)
         if (editing != null && kept == null) file(c, editing).delete()
         draft

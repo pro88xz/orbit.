@@ -123,7 +123,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         if (saving) return
         saving = true
         scope.launch {
-            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade, state.photos)
+            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade, state.photos, state.ownRecording)
             saving = false
             if (saved == null) {
                 Notice.show("Couldn't save this draft. Your phone may be out of space.")
@@ -173,6 +173,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             progress = 0f
             try {
+                state.originals.pass(context, state, uri, visibility)
                 val privacy = SupabaseApi.loadPrivacy(context)
                 val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
                 val meta = withContext(Dispatchers.IO) { videoFacts(context, ready) }
@@ -193,14 +194,16 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     coverMs = edit.coverInPost(original),
                     captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original)).map { l -> edit.bend?.let { l.copy(startMs = it.shownAt(l.startMs), endMs = it.shownAt(l.endMs)) } ?: l },
                     topic = state.postTopic,
-                    aiMade = state.postAiMade
+                    aiMade = state.postAiMade,
+                    check = state.originals.check,
+                    mine = state.originals.mine
                 ) { progress = it }
-                if (visibility == "public") {
+                if (visibility == "public" && post.status == "published") {
                     state.posts = listOf(post) + state.posts.filter { it.key != post.key }
                 }
                 state.yourOrbitPosts = listOf(post) + state.yourOrbitPosts.filter { it.key != post.key }
                 Notice.show(
-                    when (visibility) {
+                    if (post.status == "processing") "Sent. A person looks at it first." else when (visibility) {
                         "friends" -> "Posted for Friends"
                         "orbit" -> "Saved to Your Orbit"
                         else -> "Your video is live"
@@ -362,7 +365,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 SettingsPostRow(Ph.ShareNetworkBold, "Share", "Send to people or other apps") { sheet = PostSheet.Share }
                 Hairline()
                 SettingsPostRow(Ph.SealCheckBold, "Original only", "Made by you, without another app's mark") { sheet = PostSheet.Original }
-                PostProblems(scan, quality, error)
+                PostProblems(scan, quality, error, state.originals, ::publish)
                 Spacer(Modifier.height(16.dp))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -444,11 +447,12 @@ private fun TopicSheet(state: OrbitState, onClose: () -> Unit) {
 
 /** Why this can't be posted, or that Orbit is still looking. */
 @Composable
-private fun PostProblems(scan: WatermarkCheck.Result?, quality: String?, error: String?) {
+private fun PostProblems(scan: WatermarkCheck.Result?, quality: String?, error: String?, originals: Originals, onMine: () -> Unit) {
     if (scan == null || quality == null) Text("Checking your video…", color = OrbitTheme.colors.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
     listOfNotNull((scan as? WatermarkCheck.Result.Blocked)?.let { "This video can't be posted. ${it.why}" }, quality?.ifEmpty { null }, error).forEach {
         Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
     }
+    OriginalsAsk(originals, onMine)
 }
 
 /** What can still be changed. Kept out of the screen above, which is as big as Android lets one function be. */
