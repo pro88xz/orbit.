@@ -231,7 +231,7 @@ internal fun PostMenu(context: Context, videoUrl: String?, postId: String?, hand
                                 settleAndReload(context, state)
                             }
                         }
-                    } else Item("Remove from public") {
+                    } else if (post.status != "processing") Item("Remove from public") {
                         state.scope?.launch {
                             val updated = SupabaseApi.setPostStatus(context, post.id, "removed")
                             if (updated == null) Notice.show("Couldn't remove that video")

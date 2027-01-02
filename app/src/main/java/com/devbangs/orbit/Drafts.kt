@@ -58,7 +58,11 @@ internal data class Draft(
     /** Set when the video is a text post, so its words can still be changed. */
     val words: TextPost? = null,
     val topic: String? = null,
-    val aiMade: Boolean = false
+    val aiMade: Boolean = false,
+    /** Set when the video was made from photos, so they can still be changed. */
+    val photos: PhotoPost? = null,
+    /** Recorded with Orbit's camera. */
+    val recorded: Boolean = false
 )
 
 /**
@@ -79,7 +83,7 @@ internal object Drafts {
             put(
                 JSONObject().put("id", it.id).put("file", it.fileName).put("caption", it.caption)
                     .put("visibility", it.visibility).put("saved_at", it.savedAt).put("owner", it.owner).put("edit", it.edit.encode()).put("words", it.words?.encode())
-                    .put("topic", it.topic).put("ai", it.aiMade)
+                    .put("topic", it.topic).put("ai", it.aiMade).put("photos", it.photos?.encode()).put("recorded", it.recorded)
             )
         }
     }.toString()
@@ -94,7 +98,7 @@ internal object Drafts {
                     o.getString("id"), o.getString("file").also { require('/' !in it) }, o.optString("caption"),
                     o.optString("visibility").takeIf { it in listOf("public", "friends", "orbit") } ?: "public",
                     o.optLong("saved_at"), o.optString("owner"), VideoEdit.decode(o.optString("edit")), TextPost.decode(o.optString("words")),
-                    o.optString("topic").takeIf { it == Topic.NONE || Topic.of(it) != null }, o.optBoolean("ai")
+                    o.optString("topic").takeIf { it == Topic.NONE || Topic.of(it) != null }, o.optBoolean("ai"), PhotoPost.decode(o.optString("photos")), o.optBoolean("recorded")
                 )
             }.getOrNull()
         }
@@ -109,10 +113,10 @@ internal object Drafts {
     private fun write(c: Context, drafts: List<Draft>) = prefs(c).edit().putString(KEY, encode(drafts)).apply()
 
     /** Saves a new draft, or the new state of [editing]. Null when the video couldn't be copied; nothing changes then. */
-    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String, edit: VideoEdit = VideoEdit(), words: TextPost? = null, topic: String? = null, aiMade: Boolean = false): Draft? = withContext(Dispatchers.IO) {
+    suspend fun save(c: Context, editing: Draft?, video: Uri, caption: String, visibility: String, edit: VideoEdit = VideoEdit(), words: TextPost? = null, topic: String? = null, aiMade: Boolean = false, photos: PhotoPost? = null, recorded: Boolean = false): Draft? = withContext(Dispatchers.IO) {
         val kept = editing?.takeIf { Uri.fromFile(file(c, it)) == video }
         val name = kept?.fileName ?: copyIn(c, video) ?: return@withContext null
-        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c), edit, words, topic, aiMade)
+        val draft = Draft(editing?.id ?: UUID.randomUUID().toString(), name, caption, visibility, System.currentTimeMillis(), me(c), edit, words, topic, aiMade, photos, recorded)
         write(c, decode(prefs(c).getString(KEY, null)).filter { it.id != draft.id } + draft)
         if (editing != null && kept == null) file(c, editing).delete()
         draft
@@ -137,10 +141,14 @@ internal object Drafts {
     /** Names of the added sounds that any draft on this phone still needs, whoever it belongs to. */
     fun everySound(c: Context): Set<String> = decode(prefs(c).getString(KEY, null)).flatMap { listOfNotNull(it.edit.track?.file, it.edit.sync?.song?.file) }.toSet()
 
+    /** Names of the photos that any draft on this phone still needs. */
+    fun everyPhoto(c: Context): Set<String> = decode(prefs(c).getString(KEY, null)).flatMap { it.photos?.photos.orEmpty() }.mapTo(HashSet()) { it.file }
+
     fun deleteAll(c: Context) {
         prefs(c).edit().remove(KEY).remove(OLD_KEY).apply()
         folder(c).deleteRecursively()
         AddedSounds.deleteAll(c)
+        PhotoFiles.deleteAll(c)
     }
 
     /** Drafts from before they kept their own copy. The ones that still open are saved properly, once. */

@@ -1,7 +1,7 @@
 // Validates a signed-in upload and publishes it. A modified app cannot skip these checks:
 // the videos table has no client INSERT policy, and publish_video is service-role only.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { mediaUrl, moveDue, PRIVATE_BUCKET, PUBLIC_BUCKET } from "../_shared/media.ts";
 
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -28,6 +28,9 @@ type Body = {
   duration_ms?: number;
   watermark_clear?: boolean;
   quality_ok?: boolean;
+  /** What check-originals gave, and whether the maker says it is theirs. Older apps send neither. */
+  check?: string;
+  mine?: boolean;
   geohash?: string | null;
   region?: string | null;
   visibility?: string | null;
@@ -99,6 +102,12 @@ function inspectMp4(buf: Uint8Array): { width: number; height: number; durationM
 
   walk(0, buf.length);
   return { width, height, durationMs };
+}
+
+/** With a check, both happen together, so a post that has to wait for a reviewer is never public in between. */
+function publish(admin: SupabaseClient, body: Body, post: Record<string, unknown>) {
+  const check = typeof body.check === "string" && /^[0-9a-f-]{36}$/.test(body.check) ? body.check : null;
+  return check ? admin.rpc("publish_checked", { p_check: check, p_mine: body.mine === true, p_post: post }) : admin.rpc("publish_video", post);
 }
 
 Deno.serve(async (req) => {
@@ -177,7 +186,7 @@ Deno.serve(async (req) => {
     return json(422, { error: "Video length is outside Orbit limits." });
   }
 
-  const { data: post, error: publishError } = await admin.rpc("publish_video", {
+  const { data: post, error: publishError } = await publish(admin, body, {
     p_author: user.id,
     p_caption: caption,
     p_video_url: mediaUrl(url, bucket, path),
