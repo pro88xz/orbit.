@@ -47,7 +47,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="mebs.app" android:pathPrefix="/orbit/live/" />
+                <data android:scheme="https" android:host="mebs.app" android:pathPrefix="/nalipo/live/" />
             </intent-filter>
             <!-- Two windows of Orbit can be open at once. Each keeps its own place. -->
             <property android:name="android.window.PROPERTY_SUPPORTS_MULTI_INSTANCE_SYSTEM_UI" android:value="true" />

@@ -4186,7 +4186,7 @@ returns jsonb language sql stable security definer set search_path = public as $
      order by d.host_id is not distinct from auth.uid() desc, coalesce(public.is_following(auth.uid(), d.host_id), false) desc, d.starts_at limit 30) x;
 $$;
 
--- What a shared link shows to somebody without the app, for the page mebs.app/orbit/live/<handle>. Only what is open to
+-- What a shared link shows to somebody without the app, for the page mebs.app/nalipo/live/<handle>. Only what is open to
 -- everyone, and only somebody who hosts: live now, with a plan, or live before. Anyone else gives the same answer as a
 -- name that doesn't exist, so it can't be used to look people up or to find out who is young.
 create or replace function public.live_card(p_handle text)

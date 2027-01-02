@@ -206,7 +206,7 @@ Lives that start later join at the end, so nobody is moved out of the one they a
 
 ## Sharing a live
 
-`https://mebs.app/orbit/live/<handle>` is one lasting address for each host. It shows the live that is on, or the next one that is planned, and opens Orbit where it is installed. The page itself is in the repository of mebs.app.
+`https://mebs.app/nalipo/live/<handle>` is one lasting address for each host. It shows the live that is on, or the next one that is planned, and opens Orbit where it is installed. The page itself is in the repository of mebs.app.
 
 - **Nothing new gets anybody in.** The link only says who. `can_view_live` still decides, so a live for followers stays one, and the sheet says so.
 - **What the page may show** comes from `live_card` and nowhere else: lives and plans open to everyone, by somebody 18 or over with an open account who is live, has a plan, or has hosted before. Everyone else gives the same answer as a name that doesn't exist.

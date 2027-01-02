@@ -42,18 +42,18 @@ class LiveShareTest {
 
     @Test
     fun onlyOurOwnAddressesCount() {
-        assertEquals("https://mebs.app/orbit/live/ama.k", LiveLink.of("Ama.K")); assertEquals("ama.k", LiveLink.host(LiveLink.of("ama.k"))); assertEquals("a link with something behind it", "ama.k", LiveLink.host("https://mebs.app/orbit/live/ama.k?from=chat#now"))
+        assertEquals("https://mebs.app/nalipo/live/ama.k", LiveLink.of("Ama.K")); assertEquals("ama.k", LiveLink.host(LiveLink.of("ama.k"))); assertEquals("a link with something behind it", "ama.k", LiveLink.host("https://mebs.app/nalipo/live/ama.k?from=chat#now"))
         for (no in listOf(
-            null, "", "nonsense", "http://mebs.app/orbit/live/ama.k", "https://mebs.app.evil.example/orbit/live/ama.k", "https://evil.example/orbit/live/ama.k", "https://mebs.app@evil.example/orbit/live/ama.k", "https://evil@mebs.app/orbit/live/ama.k",
-            "https://mebs.app:444/orbit/live/ama.k", "https://mebs.app/orbit/live/", "https://mebs.app/orbit/live/a/b", "https://mebs.app/orbit/live/a%2Fb", "https://mebs.app/orbit/live/a%20b", "https://mebs.app/orbit/privacy", "orbit://live/ama.k", "https://mebs.app/orbit/live/${"a".repeat(41)}"
+            null, "", "nonsense", "http://mebs.app/nalipo/live/ama.k", "https://mebs.app.evil.example/nalipo/live/ama.k", "https://evil.example/nalipo/live/ama.k", "https://mebs.app@evil.example/nalipo/live/ama.k", "https://evil@mebs.app/nalipo/live/ama.k",
+            "https://mebs.app:444/nalipo/live/ama.k", "https://mebs.app/nalipo/live/", "https://mebs.app/nalipo/live/a/b", "https://mebs.app/nalipo/live/a%2Fb", "https://mebs.app/nalipo/live/a%20b", "https://mebs.app/orbit/privacy", "https://mebs.app/orbit/live/ama.k", "orbit://live/ama.k", "https://mebs.app/nalipo/live/${"a".repeat(41)}"
         )) assertNull("$no", LiveLink.host(no))
     }
 
     @Test
     fun aLinkInAMessage() {
-        assertEquals("ama.k", LiveLink.inWords(LiveLink.words("Rice from start to finish", "ama.k"))); assertEquals("a full stop ends the sentence", "ama.k", LiveLink.inWords("Come: https://mebs.app/orbit/live/ama.k. Now!"))
-        assertNull(LiveLink.inWords("https://mebs.app.evil.example/orbit/live/ama.k")); assertNull(LiveLink.inWords("https://mebs.app/orbit/live/ama.k/more")); assertNull(LiveLink.inWords("see mebs.app/orbit"))
-        assertEquals("ama is live\nhttps://mebs.app/orbit/live/ama", LiveLink.words("", "ama"))
+        assertEquals("ama.k", LiveLink.inWords(LiveLink.words("Rice from start to finish", "ama.k"))); assertEquals("a full stop ends the sentence", "ama.k", LiveLink.inWords("Come: https://mebs.app/nalipo/live/ama.k. Now!"))
+        assertNull(LiveLink.inWords("https://mebs.app.evil.example/nalipo/live/ama.k")); assertNull(LiveLink.inWords("https://mebs.app/nalipo/live/ama.k/more")); assertNull(LiveLink.inWords("see mebs.app/orbit"))
+        assertEquals("ama is live\nhttps://mebs.app/nalipo/live/ama", LiveLink.words("", "ama"))
     }
 
     @Test
@@ -72,7 +72,7 @@ class LiveShareTest {
     fun theThreeWays() {
         var copied = 0; var out = 0; var sent = emptyList<String>()
         open { LiveShareSheet("mamaj.pots", LiveAudience.Public, friends, { copied++ }, { out++ }, { sent = it.map { f -> f.username } }, {}) }
-        rule.onNodeWithText("mebs.app/orbit/live/mamaj.pots").assertExists(); picture("sheet"); rule.onNodeWithText("Copy link").performClick(); rule.onNodeWithText("Other apps").performClick(); assertEquals(1 to 1, copied to out)
+        rule.onNodeWithText("mebs.app/nalipo/live/mamaj.pots").assertExists(); picture("sheet"); rule.onNodeWithText("Copy link").performClick(); rule.onNodeWithText("Other apps").performClick(); assertEquals(1 to 1, copied to out)
         rule.onNodeWithText("Send to friends").performClick(); rule.waitForIdle(); rule.onNodeWithText("Pick who to send it to").performClick(); assertTrue(sent.isEmpty())
         rule.onNodeWithText("lulu.sings").performClick(); rule.onNodeWithText("kofi.kicks").performClick(); rule.waitForIdle(); picture("friends"); rule.onNodeWithText("Send to 2").performClick(); assertEquals(listOf("lulu.sings", "kofi.kicks"), sent)
     }
