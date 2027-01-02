@@ -115,7 +115,7 @@ private val CfMuted = OrbitBone.copy(alpha = OrbitAlpha.muted)
 private val CfChip = OrbitVoid
 
 /** Words straight on the camera's picture. The shadow keeps them readable without darkening it. */
-private val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.cover), Offset(0f, 1f), 14f))
+internal val OverPicture = TextStyle(shadow = Shadow(OrbitVoid.copy(alpha = OrbitAlpha.cover), Offset(0f, 1f), 14f))
 
 internal fun closeCreate(state: OrbitState) {
     state.dropPicked()
@@ -829,78 +829,11 @@ private fun CameraCapture(state: OrbitState) {
                     }
                 }
             }
-            var lookFlash by remember { mutableStateOf(false) }
-            var lookPrimed by remember { mutableStateOf(false) }
-            LaunchedEffect(look) {
-                if (!lookPrimed) { lookPrimed = true; return@LaunchedEffect }
-                lookFlash = true
-                delay(1400)
-                lookFlash = false
-            }
-            if (lookFlash) Text(
-                stringResource(look.label), color = OrbitBone, style = OrbitText.label,
-                modifier = Modifier.padding(bottom = OrbitSpace.xs)
-            )
-            if (!finishing && joining == null) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    CameraLookRow(looks.pick, if (isPhoto || !looksWork) CameraLook.None else look, onSelect = { look = it }, shows = !isPhoto && looksWork) {
-                        ShutterRing(
-                            isPhoto = isPhoto,
-                            recording = recording,
-                            paused = inSession && !recording,
-                            progress = fraction,
-                            look = if (isPhoto || !looksWork) CameraLook.None else look
-                        ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onShutter()
-                        }
-                    }
-                    Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp), contentAlignment = Alignment.CenterStart) {
-                        if (inSession) {
-                            SessionSideButton(
-                                background = OrbitVoid.copy(alpha = OrbitAlpha.control),
-                                border = OrbitBone.copy(alpha = OrbitAlpha.edge),
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    discardLastClip()
-                                }
-                            ) {
-                                Icon(Ph.BackspaceBold, "Delete last clip", tint = OrbitBone, modifier = Modifier.size(22.dp))
-                            }
-                        } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GalleryThumb(photoTick) {
-                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text("Upload", color = OrbitBone, fontSize = OrbitType.meta, fontWeight = FontWeight.Medium, style = OverPicture)
-                        }
-                    }
-                    if (inSession) {
-                        Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) {
-                            SessionSideButton(
-                                background = OrbitBone,
-                                border = Color.Transparent,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    completeRecording()
-                                }
-                            ) {
-                                Icon(Ph.CheckBold, "Finish recording", tint = OrbitVoid, modifier = Modifier.size(26.dp))
-                            }
-                        }
-                    }
-                }
-            } else {
-                ShutterRing(
-                    isPhoto = isPhoto,
-                    recording = recording,
-                    paused = inSession && !recording,
-                    progress = fraction,
-                    look = look
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onShutter()
-                }
+            CameraShutterRow(
+                looks.pick, look, offers = !isPhoto && looksWork, isPhoto = isPhoto, recording = recording, started = inSession, progress = fraction,
+                busy = finishing || joining != null, onLook = { look = it }, onShutter = { onShutter() }, onUndo = { discardLastClip() }, onDone = { completeRecording() }
+            ) {
+                GalleryThumb(photoTick) { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
             }
             if (!inSession) {
                 Spacer(Modifier.height(12.dp))
@@ -1036,7 +969,7 @@ private fun GalleryThumb(refresh: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = OrbitSpace.touch, onClick: () -> Unit) {
+internal fun CameraButton(icon: ImageVector, description: String, size: androidx.compose.ui.unit.Dp = OrbitSpace.touch, onClick: () -> Unit) {
     Box(
         Modifier.size(size).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control))
             .noRippleClickable(onClick = onClick),
@@ -1047,7 +980,7 @@ private fun CameraButton(icon: ImageVector, description: String, size: androidx.
 }
 
 @Composable
-private fun SessionSideButton(
+internal fun SessionSideButton(
     background: Color,
     border: Color,
     onClick: () -> Unit,

@@ -105,7 +105,7 @@ class CameraLookTest {
         assertTrue(quality.contains("addEffect"))
         assertTrue(quality.contains("effect: CameraEffect?"))
         assertTrue(camera.contains("CameraLookSession"))
-        assertTrue(camera.contains("CameraLookRow"))
+        assertTrue(camera.contains("CameraShutterRow"))
         assertTrue(camera.contains("looks.effect("))
         assertTrue(camera.contains("R.string.camera_flip"))
         assertFalse(camera.contains("Flip camera"))

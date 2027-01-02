@@ -34,6 +34,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,9 +57,9 @@ class CameraLookScreenTest {
     fun shutterCarouselSelectsASideLook() {
         RuntimeEnvironment.setQualifiers("+w393dp-h852dp-port-xhdpi")
         val pick = CameraLookPick()
+        var started by mutableStateOf(false)
         rule.setContent {
             var selected by remember { mutableStateOf(CameraLook.Warm) }
-            pick.select(CameraLook.Warm)
             OrbitTheme(dark = true) {
                 Box(Modifier.fillMaxSize().background(OrbitVoid)) {
                     Column(
@@ -78,21 +86,10 @@ class CameraLookScreenTest {
                                 Text(label, color = OrbitBone, style = OrbitText.name, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                             }
                         }
-                        Spacer(Modifier.height(OrbitSpace.xs))
-                        Text("Warm", color = OrbitBone, style = OrbitText.label)
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            CameraLookRow(pick, selected, onSelect = { selected = it }) {
-                                ShutterRing(isPhoto = false, recording = false, progress = 0f, look = selected) {}
-                            }
-                            Column(Modifier.align(Alignment.CenterStart).padding(start = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    Modifier.size(OrbitShutter.side).clip(CircleShape).background(OrbitVoid.copy(alpha = OrbitAlpha.control)),
-                                    contentAlignment = Alignment.Center
-                                ) { Icon(Ph.ImageBold, "Gallery", tint = OrbitBone, modifier = Modifier.size(OrbitShutter.sideIcon)) }
-                                Spacer(Modifier.height(4.dp))
-                                Text("Upload", color = OrbitBone, style = OrbitText.meta, fontWeight = FontWeight.Medium)
-                            }
-                        }
+                        CameraShutterRow(
+                            pick, selected, offers = true, isPhoto = false, recording = false, started = started, progress = 0f, busy = false,
+                            onLook = { selected = it }, onShutter = {}, onUndo = {}, onDone = {}
+                        ) { CameraButton(Ph.ImageBold, "Gallery", OrbitShutter.side) {} }
                     }
                 }
             }
@@ -108,5 +105,48 @@ class CameraLookScreenTest {
         rule.onNodeWithContentDescription("Black and white").performClick()
         rule.waitForIdle()
         assertEquals(CameraLook.Mono, pick.current)
+        rule.onNodeWithText("Mono").assertExists()
+        save("camera-effects-mono.png")
+        started = true; rule.waitForIdle(); rule.onNodeWithContentDescription("Finish recording").assertExists(); save("camera-effects-filming.png")
     }
+
+    /** On every width, with every look: a look and the button at the side never share a spot, and the ones beside the shutter can be pressed. */
+    @Test
+    fun noLookLiesUnderTheButtonsAtTheSides() {
+        val pick = CameraLookPick(); var selected by mutableStateOf(CameraLook.None); var wide by mutableStateOf(393)
+        RuntimeEnvironment.setQualifiers("+w900dp-h900dp-xhdpi")
+        rule.setContent {
+            OrbitTheme(dark = true) {
+                Box(Modifier.width(wide.dp).height(160.dp).background(OrbitVoid).padding(horizontal = OrbitSpace.md), contentAlignment = Alignment.Center) {
+                    CameraLookRow(pick, selected, onSelect = { selected = it }) { Box(Modifier.testTag("shutter")) { ShutterRing(isPhoto = false, recording = false, progress = 0f, look = selected) {} } }
+                    Box(Modifier.align(Alignment.CenterStart).size(OrbitShutter.side).testTag("left")); Box(Modifier.align(Alignment.CenterEnd).size(OrbitShutter.side).testTag("right"))
+                }
+            }
+        }
+        for (w in listOf(320, 360, 393, 430, 673, 852)) for (look in CameraLook.pack) {
+            wide = w; pick.select(look); selected = look; rule.waitForIdle()
+            val left = rule.onNodeWithTag("left").fetchSemanticsNode().boundsInRoot; val right = rule.onNodeWithTag("right").fetchSemanticsNode().boundsInRoot; val ring = rule.onNodeWithTag("shutter").fetchSemanticsNode().boundsInRoot
+            val place = CameraLook.pack.indexOf(look)
+            for ((i, other) in CameraLook.pack.withIndex()) {
+                val b = rule.onAllNodes(hasContentDescription(spoken[i]) and hasClickAction()).fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: continue
+                if (b.width <= 0f) continue
+                assertTrue("$w, ${look.id}: ${other.id} $b lies under a side button", b.left >= left.right - 1 && b.right <= right.left + 1)
+                // The shutter's square has one empty dp at each side of what it draws.
+                assertTrue("$w, ${look.id}: ${other.id} $b lies under the shutter $ring", b.right <= ring.left + 2 || b.left >= ring.right - 2)
+                if (kotlin.math.abs(i - place) == 1 && w >= 360) assertTrue("$w, ${look.id}: ${other.id} is ${b.width / 2} wide", b.width / 2 >= 44f)
+            }
+        }
+    }
+
+    @Test
+    fun aSwipeMayStartOnTheShutter() {
+        val pick = CameraLookPick(); var selected by mutableStateOf(CameraLook.None); var pressed = 0
+        rule.setContent { OrbitTheme(dark = true) { Box(Modifier.width(393.dp).height(160.dp)) { CameraLookRow(pick, selected, onSelect = { selected = it }) { Box(Modifier.testTag("shutter")) { ShutterRing(isPhoto = false, recording = false, progress = 0f, look = selected) { pressed++ } } } } } }
+        fun swipe(steps: Int) { rule.onNodeWithTag("shutter").performTouchInput { down(center); repeat(10) { moveBy(Offset(-steps * 8.4f * density, 0f), 30) }; advanceEventTime(200); up() }; rule.waitForIdle() }
+        swipe(1); assertEquals("one to the left brings the next one", CameraLook.Warm, selected); assertEquals(selected, pick.current)
+        swipe(-1); assertEquals("and back", CameraLook.None, selected); assertEquals("a swipe takes no picture", 0, pressed)
+        rule.onNodeWithTag("shutter").performTouchInput { down(center); up() }; rule.waitForIdle(); assertEquals("a press does", 1, pressed)
+    }
+
+    private val spoken = listOf("No effect", "Warm colour", "Black and white", "Smooth skin", "Blur background", "Sunglasses")
 }
