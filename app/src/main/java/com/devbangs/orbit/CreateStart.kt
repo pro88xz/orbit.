@@ -70,10 +70,8 @@ internal fun rememberLastVideo(context: Context, uri: Uri) {
 @Composable
 internal fun ChooseVideoScreen(state: OrbitState, onAllowCamera: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) state.startEditing(uri)
-    }
-    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoPost.MOST)) { state.fromPhone(context, it) }
+    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val drafts = remember { Drafts.list(context).size }
     Box(Modifier.fillMaxSize().background(OrbitVoid)) {
         Box(
@@ -130,7 +128,7 @@ private fun ColumnScope.CreateWays(state: OrbitState, drafts: Int, onAllowCamera
         modifier = Modifier.padding(top = OrbitSpace.xs).semantics { heading() }
     )
     Text(
-        "Record here, or import one you already made.",
+        "Record here, or choose photos or a video from your phone.",
         color = OrbitBone.copy(alpha = OrbitAlpha.muted),
         style = OrbitText.name,
         modifier = Modifier.padding(top = OrbitSpace.sm, bottom = OrbitSpace.xl)
@@ -139,7 +137,7 @@ private fun ColumnScope.CreateWays(state: OrbitState, drafts: Int, onAllowCamera
         CreatePill("Record a video", Ph.VideoCameraBold, signal = true, onClick = onAllowCamera)
         Spacer(Modifier.height(OrbitSpace.sm))
     }
-    CreatePill("Import a video", Ph.UploadSimpleBold, signal = false, onClick = choose)
+    CreatePill("Choose from your phone", Ph.UploadSimpleBold, signal = false, onClick = choose)
     Spacer(Modifier.height(OrbitSpace.sm))
     // Side by side where the words fit, and below each other when letters are set large.
     val halves: List<Triple<String, ImageVector, () -> Unit>> = listOf(Triple("Write a text post", Ph.PencilSimpleBold) { state.writingPost = true }, Triple("Combine clips", Ph.StackBold) { state.layoutOpen = true })

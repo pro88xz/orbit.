@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
         // screen can open again while one of them is in use.
         if (!tidied) {
             tidied = true
-            Thread { VideoMaker.clear(applicationContext); AddedSounds.clearUnused(applicationContext) }.start()
+            Thread { VideoMaker.clear(applicationContext); AddedSounds.clearUnused(applicationContext); PhotoFiles.clearUnused(applicationContext) }.start()
         }
         setContent {
             CompositionLocalProvider(LocalOrbitWindow provides rememberOrbitWindow(), LocalCommentStage provides remember { CommentStage() }) {
@@ -360,6 +360,20 @@ class OrbitState {
     /** The clips behind the picked video, when it was put together from several, and whether that screen is open. */
     internal var layout by mutableStateOf<ClipLayout?>(null)
     var layoutOpen by mutableStateOf(false)
+    /** The photos behind the picked video, when it was made from photos, and whether they are being arranged now. */
+    internal var photos by mutableStateOf<PhotoPost?>(null)
+    var arranging by mutableStateOf(false)
+    /** The picked video was recorded with Orbit's camera, just now or before it became a draft. */
+    var ownRecording by mutableStateOf(false)
+        private set
+    internal val originals = Originals()
+    val fromPhotos: Boolean get() = photos != null
+    /** Photos just taken, waiting for the next one or for the tick. */
+    internal var taken by mutableStateOf<List<Photo>>(emptyList())
+    /** How many photos from the phone are being read. */
+    var bringing by mutableIntStateOf(0)
+    /** The tool the editor opens with, when somebody chose one while arranging photos. */
+    internal var firstTool by mutableStateOf<EditTool?>(null)
     /** The song that plays while the camera records. It stays for another try, until Create is closed. */
     internal var songToRecord by mutableStateOf<SongToRecord?>(null)
     /** The picked video, when Orbit made it here from words or clips. */
@@ -373,6 +387,11 @@ class OrbitState {
         layout = null
         layoutOpen = false
         captionsOpen = false
+        photos = null
+        arranging = false
+        taken = emptyList()
+        firstTool = null
+        ownRecording = false
     }
 
     /** Words that became a video go straight to the screen that posts it. A sound or look added earlier stays. */
@@ -400,18 +419,48 @@ class OrbitState {
         old?.delete()
     }
 
+    /** Photos to put in order. Nothing is made from them until that is done. */
+    internal fun arrange(all: List<Photo>) {
+        if (all.isEmpty()) return
+        forgetOwn()
+        pickedVideo = null
+        edit = VideoEdit()
+        photos = PhotoPost(all.take(PhotoPost.MOST))
+        arranging = true
+    }
+
+    /** Photos that became a video. It opens in the editor with [tool], or goes on to be posted without one. */
+    internal fun usePhotos(post: PhotoPost, video: java.io.File, tool: EditTool?) {
+        val old = ownFile
+        // Words and looks added earlier stay. Times that belonged to the last version don't, unless it is as long as it was.
+        if (photos?.totalMs != post.totalMs) edit = edit.copy(startMs = 0L, endMs = 0L, coverMs = null, texts = edit.texts.filter { !it.timed })
+        photos = post
+        ownFile = video
+        pickedVideo = android.net.Uri.fromFile(video)
+        leaveArranging(tool)
+        old?.delete()
+    }
+
+    internal fun leaveArranging(tool: EditTool?) {
+        firstTool = tool
+        editing = tool != null
+        arranging = false
+    }
+
     /** One step back from the screen that posts a video. */
     fun backFromPost() {
         when {
             openDraft != null -> dropPicked()
             words != null -> writingPost = true
+            photos != null -> arranging = true
             else -> editing = true
         }
     }
 
     /** A new video from the camera or the gallery starts in the editor. */
-    fun startEditing(uri: android.net.Uri) {
+    fun startEditing(uri: android.net.Uri, recorded: Boolean = false) {
         forgetOwn()
+        ownRecording = recorded
         edit = VideoEdit()
         editing = true
         pickedVideo = uri
@@ -422,6 +471,8 @@ class OrbitState {
         forgetOwn()
         openDraft = draft
         words = draft.words
+        photos = draft.photos
+        ownRecording = draft.recorded
         edit = draft.edit
         editing = false
         postCaption = draft.caption
@@ -1221,7 +1272,7 @@ private fun FeedPage(state: OrbitState, p: FeedPost, page: Int, playback: FeedPl
                 Text(
                     when (p.status) {
                         "draft" -> "Draft"
-                        "processing" -> "Processing"
+                        "processing" -> "Waiting for a person to look"
                         "removed" -> "Removed from public"
                         else -> p.status.replaceFirstChar { it.uppercase() }
                     },

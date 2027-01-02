@@ -95,18 +95,11 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
     val info by produceState<VideoFacts?>(null, uri) { value = withContext(Dispatchers.IO) { videoFacts(context, uri) } }
     // Orbit made a text post itself, so there is nobody else's mark to look for and nothing to be blurry.
     val fromWords = state.words != null
-    val soundless = fromWords && edit.track == null
-    val scan by produceState<WatermarkCheck.Result?>(null, uri) {
-        value = if (fromWords) WatermarkCheck.Result.Clear else try {
-            WatermarkCheck.scan(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            WatermarkCheck.Result.Clear
-        }
-    }
+    val soundless = (fromWords || state.fromPhotos) && edit.track == null
+    val scan = rememberOrigin(state, uri)
     val quality by produceState<String?>(null, uri) {
-        value = if (fromWords) "" else try {
+        // Photos were measured when they were chosen.
+        value = if (fromWords || state.fromPhotos) "" else try {
             QualityCheck.problem(context, uri)
         } catch (e: CancellationException) {
             throw e
@@ -115,7 +108,6 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         }
     }
     val scanning = scan == null || quality == null
-    val blockedBrand = (scan as? WatermarkCheck.Result.Blocked)?.brand
     val canPost = scan is WatermarkCheck.Result.Clear && quality == ""
 
     val player = rememberEditPlayer(uri, edit, silent = muted)
@@ -131,7 +123,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
         if (saving) return
         saving = true
         scope.launch {
-            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade)
+            val saved = Drafts.save(context, draft, uri, caption.trim(), visibility, edit, state.words, state.postTopic, state.postAiMade, state.photos, state.ownRecording)
             saving = false
             if (saved == null) {
                 Notice.show("Couldn't save this draft. Your phone may be out of space.")
@@ -181,6 +173,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             }
             progress = 0f
             try {
+                state.originals.pass(context, state, uri, visibility)
                 val privacy = SupabaseApi.loadPrivacy(context)
                 val hash = if (privacy?.nearbyOptIn == true) coarseGeohash(context) else null
                 val meta = withContext(Dispatchers.IO) { videoFacts(context, ready) }
@@ -201,14 +194,16 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     coverMs = edit.coverInPost(original),
                     captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original)).map { l -> edit.bend?.let { l.copy(startMs = it.shownAt(l.startMs), endMs = it.shownAt(l.endMs)) } ?: l },
                     topic = state.postTopic,
-                    aiMade = state.postAiMade
+                    aiMade = state.postAiMade,
+                    check = state.originals.check,
+                    mine = state.originals.mine
                 ) { progress = it }
-                if (visibility == "public") {
+                if (visibility == "public" && post.status == "published") {
                     state.posts = listOf(post) + state.posts.filter { it.key != post.key }
                 }
                 state.yourOrbitPosts = listOf(post) + state.yourOrbitPosts.filter { it.key != post.key }
                 Notice.show(
-                    when (visibility) {
+                    if (post.status == "processing") "Sent. A person looks at it first." else when (visibility) {
                         "friends" -> "Posted for Friends"
                         "orbit" -> "Saved to Your Orbit"
                         else -> "Your video is live"
@@ -255,7 +250,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     modifier = Modifier.align(Alignment.CenterStart).size(28.dp).noRippleClickable { state.backFromPost() }
                 )
                 Text(
-                    if (fromWords) "New text post" else "New video", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold,
+                    if (fromWords) "New text post" else if (state.fromPhotos) "New photo post" else "New video", color = c.ink, fontSize = OrbitType.title, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -317,11 +312,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            if (fromWords) PostAction(Ph.TextTBold, "Words", !uploading && !waiting) { state.writingPost = true }
-                            PostAction(Ph.PencilSimpleLineBold, "Edit", !uploading && !waiting) { state.editing = true }
-                            if (!fromWords) PostAction(Ph.ArrowClockwiseBold, "Change", !uploading && !waiting) {
-                                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                            }
+                            PostActions(state, enabled = !uploading && !waiting) { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
                         }
                     }
                 }
@@ -342,7 +333,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                         decorationBox = { field ->
                             Box {
                                 if (caption.isEmpty()) {
-                                    Text(if (fromWords) "Add a caption if you like" else "Say something about your video...", color = c.muted, fontSize = OrbitType.body)
+                                    Text(if (fromWords) "Add a caption if you like" else if (state.fromPhotos) "Say something about your photos..." else "Say something about your video...", color = c.muted, fontSize = OrbitType.body)
                                 }
                                 field()
                             }
@@ -366,30 +357,15 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                 SettingsPostRow(Ph.GlobeBold, visTitle, visSub) { sheet = PostSheet.Visibility }
                 Hairline()
                 AboutRows(state, enabled = !uploading) { sheet = PostSheet.Topic }
-                if (!fromWords) {
+                if (!fromWords && !state.fromPhotos) {
                     val lines = edit.captions.size
                     SettingsPostRow(Ph.SubtitlesBold, "Captions", when (lines) { 0 -> "For people watching without sound"; 1 -> "1 line"; else -> "$lines lines" }) { if (!uploading && !waiting) state.captionsOpen = true }
                     Hairline()
                 }
                 SettingsPostRow(Ph.ShareNetworkBold, "Share", "Send to people or other apps") { sheet = PostSheet.Share }
                 Hairline()
-                SettingsPostRow(Ph.SealCheckBold, "Original only", "No other app watermarks") { sheet = PostSheet.Original }
-                if (scanning) {
-                    Text("Checking your video…", color = c.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
-                }
-                blockedBrand?.let { brand ->
-                    Text(
-                        "This video looks like it was exported from $brand. Orbit only accepts original uploads, so this file can't be shared. Choose another one.",
-                        color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                }
-                quality?.takeIf { it.isNotEmpty() }?.let {
-                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                }
-                error?.let {
-                    Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                }
+                SettingsPostRow(Ph.SealCheckBold, "Original only", "Made by you, without another app's mark") { sheet = PostSheet.Original }
+                PostProblems(scan, quality, error, state.originals, ::publish)
                 Spacer(Modifier.height(16.dp))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -436,7 +412,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
             PostSheet.Share -> ShareSheet(shareAfter, { shareAfter = it }, { shareLocal() }) { sheet = null }
             PostSheet.Original -> MessageSheet(
                 "Original only",
-                "Orbit is for original videos. Clips with another app's watermark, like TikTok's, can't be posted."
+                "Orbit is for photos and videos you made yourself. Anything with another app's mark, and stock photos or videos, can't be posted."
             ) { sheet = null }
             null -> Unit
         }
@@ -467,6 +443,25 @@ private fun TopicSheet(state: OrbitState, onClose: () -> Unit) {
         if (it != shown) state.postTopic = it
         onClose()
     }
+}
+
+/** Why this can't be posted, or that Orbit is still looking. */
+@Composable
+private fun PostProblems(scan: WatermarkCheck.Result?, quality: String?, error: String?, originals: Originals, onMine: () -> Unit) {
+    if (scan == null || quality == null) Text("Checking your video…", color = OrbitTheme.colors.muted, fontSize = OrbitType.label, modifier = Modifier.padding(top = 12.dp))
+    listOfNotNull((scan as? WatermarkCheck.Result.Blocked)?.let { "This video can't be posted. ${it.why}" }, quality?.ifEmpty { null }, error).forEach {
+        Text(it, color = OrbitClay, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+    }
+    OriginalsAsk(originals, onMine)
+}
+
+/** What can still be changed. Kept out of the screen above, which is as big as Android lets one function be. */
+@Composable
+private fun PostActions(state: OrbitState, enabled: Boolean, onChange: () -> Unit) {
+    if (state.words != null) PostAction(Ph.TextTBold, "Words", enabled) { state.writingPost = true }
+    if (state.photos != null) PostAction(Ph.ImagesBold, "Photos", enabled) { state.arranging = true }
+    PostAction(Ph.PencilSimpleLineBold, "Edit", enabled) { state.firstTool = null; state.editing = true }
+    if (state.words == null && state.photos == null) PostAction(Ph.ArrowClockwiseBold, "Change", enabled, onChange)
 }
 
 @Composable

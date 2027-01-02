@@ -3,6 +3,7 @@ package com.devbangs.orbit
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -14,7 +15,7 @@ import java.net.URL
 import java.util.UUID
 
 /** An upload problem with a message that is safe to show to the person. */
-class UploadException(message: String) : Exception(message)
+open class UploadException(message: String) : Exception(message)
 
 /** What the server gave back. When it said no, [refusal] is its reason in words for people, such as "Try again in 5 minutes." */
 /** What the server keeps about somebody's Discover. */
@@ -220,6 +221,8 @@ object SupabaseApi {
         captions: List<CaptionLine> = emptyList(),
         topic: String? = null,
         aiMade: Boolean = false,
+        check: String? = null,
+        mine: Boolean = false,
         onProgress: (Float) -> Unit
     ): FeedPost = withContext(Dispatchers.IO) {
         var session = Session.ensure(context) ?: throw UploadException("Sign in to share a video.")
@@ -324,6 +327,7 @@ object SupabaseApi {
         if (captions.isNotEmpty()) payload.put("captions", Captions.toJson(captions))
         topic?.let { payload.put("topic", it) }
         if (aiMade) payload.put("ai_made", true)
+        check?.let { payload.put("check", it).put("mine", mine) }
         payload.put("visibility", when (visibility) {
             "friends", "orbit" -> visibility
             else -> "public"
@@ -342,6 +346,20 @@ object SupabaseApi {
         val post = JSONObject(fn.second).optJSONObject("post")
             ?: throw UploadException("Publishing finished without a video row.")
         parsePost(post)
+    }
+
+    /** Whether posts are compared with the web now. No answer counts as no, because it must never stop a post. */
+    suspend fun originalsOn(context: Context): Boolean = withContext(Dispatchers.IO) {
+        try { rpc(context, "originals_on", JSONObject()).let { (code, text) -> code in 200..299 && text.trim() == "true" } } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    /** The number of this check, and whether the pictures are stock. Null when nobody could say. */
+    suspend fun checkOriginals(context: Context, stills: List<String>, visibility: String): Pair<String?, Boolean>? = withContext(Dispatchers.IO) {
+        val (code, text) = try {
+            Session.authedCall(context, "POST", "functions/v1/check-originals", "application/json", Originals.ask(stills, visibility).toString().toByteArray())
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext null }
+        if (code !in 200..299) return@withContext null
+        runCatching { JSONObject(text).let { o -> o.optString("id").takeIf { it.length == 36 } to o.optBoolean("stock") } }.getOrNull()
     }
 
     private fun describeUpload(code: Int): String {

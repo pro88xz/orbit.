@@ -62,6 +62,15 @@ internal object Sample {
         keep("messages?conversation_id=eq.c0&select=id,sender_id,body,created_at&order=created_at.desc&limit=200", org.json.JSONArray(
             listOf("0" to "Are you filming on Saturday?", "me" to "Bring the small light", "me" to "Yes, from five", "0" to "Still on for the beach?").mapIndexed { i, (who, words) -> org.json.JSONObject().put("id", "m$i").put("sender_id", who).put("body", words).put("created_at", now) }).toString())
     }
+    fun photos(c: Context): PhotoPost {
+        val folder = java.io.File(c.filesDir, "photos").apply { mkdirs() }
+        return PhotoPost(listOf(900 to 1600, 1200 to 1600, 1600 to 1200, 900 to 1600).mapIndexed { i, (w, h) ->
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val (from, to) = listOf(0xFF31546B to 0xFFD08A5A, 0xFF4B3A52 to 0xFFC7A07A, 0xFF24483F to 0xFFB9B27A, 0xFF5A2F2A to 0xFFD9B08C)[i]
+            Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, w * .4f, h.toFloat(), from.toInt(), to.toInt(), Shader.TileMode.CLAMP) })
+            java.io.File(folder, "s$i.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            Photo.fresh("s$i.jpg", w, h).copy(ms = listOf(3000, 5000, 3000, 2000)[i])
+        })
+    }
     fun live(host: String) = LiveStream("l1", "9", host, "", "room", "Evening set", "music", "public", "live", true, 0, null, null, 12, 12, 0, LiveLogic.utcNowIso(), null)
     val notices = listOf(
         OrbitNotice("1", "like", "", "kofi.films", "p0", null, LiveLogic.utcNowIso(), true), OrbitNotice("2", "comment", "This is the best one yet, how did you light it?", "mariama", "p1", null, LiveLogic.utcNowIso(), true),
