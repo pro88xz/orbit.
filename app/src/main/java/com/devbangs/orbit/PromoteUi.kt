@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,6 +87,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
@@ -94,6 +96,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -116,10 +119,7 @@ internal fun PromoteScreen(state: OrbitState) {
     state.promoting.lastOrNull()?.let { if (it != at) at = it }
     fun back() { state.promoting = if (at is PromoteAt.Sent) emptyList() else state.promoting.dropLast(1) }
     fun open(next: PromoteAt) { state.promoting += next }
-    fun aim(post: FeedPost) {
-        val now = Launches.of(post)
-        if (now != null) open(PromoteAt.Results(now.id)) else { state.launchPlan = LaunchPlan(); open(PromoteAt.Aim(post)) }
-    }
+    remember { state.launchPlan = LaunchPlan(); true }
     BackHandler(enabled = state.promoting.isNotEmpty()) { back() }
     LaunchedEffect(Unit) {
         Launches.refresh(context)
@@ -131,12 +131,11 @@ internal fun PromoteScreen(state: OrbitState) {
         (if (reduced) come else come + scaleIn(tween(OrbitMotion.MEDIA_MS, easing = OrbitMotion.easeOut), 1.04f)) togetherWith fadeOut(tween(OrbitMotion.COMPONENT_MS))
     }, label = "promote") { page ->
         when (page) {
-            PromoteAt.Deck -> DeckPage(state, ::back, { open(PromoteAt.Past) }, ::aim)
-            is PromoteAt.Aim -> AimPage(state, page.post, ::back, onOut = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(it) }) { open(PromoteAt.Look(page.post)) }
-            is PromoteAt.Look -> LookPage(state, page.post, ::back) { id -> state.promoting = state.promoting.filter { it == PromoteAt.Deck } + PromoteAt.Sent(id) }
-            is PromoteAt.Sent -> SentPage(page.launch, onSee = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(page.launch) }) { state.promoting = emptyList() }
-            is PromoteAt.Results -> ResultsPage(page.launch, ::back) { post -> state.launchPlan = LaunchPlan(); open(PromoteAt.Aim(post)) }
-            PromoteAt.Past -> PastPage(::back) { open(PromoteAt.Results(it)) }
+            PromoteAt.Deck, PromoteAt.Past -> PromoteHome(state, if (page == PromoteAt.Past) 1 else 0, ::back) { open(PromoteAt.Results(it)) }
+            is PromoteAt.Aim -> Themed(true) { AimPage(state, page.post, ::back, onOut = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(it) }) { open(PromoteAt.Look(page.post)) } }
+            is PromoteAt.Look -> Themed(true) { LookPage(state, page.post, ::back) { id -> state.promoting = state.promoting.filter { it == PromoteAt.Deck } + PromoteAt.Sent(id) } }
+            is PromoteAt.Sent -> Themed(true) { SentPage(page.launch, onSee = { state.promoting = state.promoting.dropLast(1) + PromoteAt.Results(page.launch) }) { state.promoting = emptyList() } }
+            is PromoteAt.Results -> Themed(true) { ResultsPage(page.launch, ::back) { post -> state.launchPlan = LaunchPlan(); open(PromoteAt.Aim(post)) } }
         }
     }
 }
@@ -159,70 +158,6 @@ private fun OneNumber(n: Int, modifier: Modifier = Modifier, style: TextStyle = 
     fun fixed(v: androidx.compose.ui.unit.TextUnit) = with(density) { (v.value * by).dp.toSp() }
     val size = style.copy(fontSize = fixed(style.fontSize), lineHeight = fixed(style.lineHeight), letterSpacing = fixed(style.letterSpacing))
     Text(before + LaunchWords.number(rolling), color = OrbitBone, style = size.merge(OrbitType.tabular), maxLines = 1, softWrap = false, modifier = modifier.clearAndSetSemantics { contentDescription = final })
-}
-
-// Choosing one
-
-@Composable
-private fun DeckPage(state: OrbitState, onBack: () -> Unit, onPast: () -> Unit, onChoose: (FeedPost) -> Unit) {
-    val videos = remember(state.yourOrbitPosts) { sendable(state.yourOrbitPosts) }
-    val pager = rememberPagerState { videos.size }
-    val here = videos.getOrNull(pager.currentPage)
-    SkyPage(here?.let { rememberTint(it) } ?: VideoTint.None) {
-        OrbitTopBar("Which one goes further?", onBack) {
-            if (Launches.mine.orEmpty().any { !it.state.out }) OrbitIconButton(Ph.ClockCounterClockwiseBold, "What ran before", onClick = onPast)
-        }
-        if (here == null) {
-            CenteredState {
-                if (!state.yourOrbitReady) OrbitLoader()
-                else EmptyState("Nothing to send yet", "Post a video everyone can see, and it can go further.", "Create", { state.promoting = emptyList(); state.createOpen = true }, icon = Ph.TargetBold)
-            }
-            return@SkyPage
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = min(maxWidth * 0.78f, min(maxHeight * 0.62f, OrbitFrame.buttonMax))
-            HorizontalPager(pager, Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = (maxWidth - wide) / 2), pageSpacing = OrbitSpace.sm, key = { videos[it].key }) { i ->
-                val post = videos[i]
-                Poster(
-                    post, Launches.of(post),
-                    Modifier.graphicsLayer {
-                        val off = ((pager.currentPage - i) + pager.currentPageOffsetFraction).absoluteValue.coerceAtMost(1f)
-                        scaleX = 1f - 0.07f * off; scaleY = scaleX; alpha = 1f - 0.4f * off
-                    }
-                ) { onChoose(post) }
-            }
-        }
-        val out = Launches.of(here) != null
-        OrbitButton(
-            if (out) "See how it's going" else "Take it further", Modifier.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.md).column(OrbitFrame.buttonMax),
-            if (out) ButtonRole.Solid else ButtonRole.Signal, ButtonSize.Large
-        ) { onChoose(here) }
-    }
-}
-
-@Composable
-private fun Poster(post: FeedPost, launch: Launch?, modifier: Modifier, onClick: () -> Unit) {
-    val name = LaunchWords.name(post)
-    val reached = launch != null && launch.people > 0
-    Box(
-        modifier.fillMaxSize().clip(RoundedCornerShape(OrbitRadius.sheet)).background(OrbitVoid).noRippleClickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "$name, " + if (reached) "${launch.gained} ${launch.goal.counted(launch.gained)} so far" else if (post.viewCount == 1) "1 view" else "${post.viewCount} views" }
-    ) {
-        post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), post.coverMs) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to OrbitVoid.copy(alpha = OrbitAlpha.cover))))
-        if (launch != null) Text(
-            LaunchWords.state(launch), color = OrbitVoid, style = OrbitText.label,
-            modifier = Modifier.padding(OrbitSpace.sm).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitSignal).padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs)
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(OrbitSpace.md).clearAndSetSemantics {}) {
-            if (reached) OneNumber(launch.gained, style = OrbitText.poster, before = "+") else OneNumber(post.viewCount, style = OrbitText.poster)
-            Text(
-                if (reached) "${launch.goal.counted(launch.gained)} so far" else if (post.viewCount == 1) "view by itself" else "views by itself",
-                color = OrbitBone, style = OrbitText.name, modifier = Modifier.padding(bottom = OrbitSpace.xs)
-            )
-            Text(name, color = OrbitBone, style = OrbitText.section, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 // How far, how long, and what it asks for
@@ -713,52 +648,6 @@ private fun Places(l: Launch) = Part("Where they are") {
         ) {
             Text(if (country == null) "Elsewhere" else LaunchWords.place(country), color = OrbitBone, style = OrbitText.name, modifier = Modifier.weight(1f))
             Text("${(share * 100).roundToInt()}%", color = OrbitBone, style = OrbitText.name.merge(OrbitType.tabular))
-        }
-    }
-}
-
-@Composable
-private fun PastPage(onBack: () -> Unit, onOpen: (String) -> Unit) = Column(Modifier.fillMaxSize().background(OrbitVoid).windowInsetsPadding(WindowInsets.safeDrawing), horizontalAlignment = Alignment.CenterHorizontally) {
-    OrbitTopBar("What ran before", onBack)
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).column()) {
-        Launches.mine.orEmpty().filter { !it.state.out }.forEach { l ->
-            Row(
-                Modifier.fillMaxWidth().noRippleClickable(role = Role.Button) { onOpen(l.id) }.padding(horizontal = OrbitSpace.gutter, vertical = OrbitSpace.xs),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
-            ) {
-                Box(Modifier.size(40.dp, 48.dp).clip(RoundedCornerShape(OrbitRadius.compact)).background(OrbitBone.copy(alpha = OrbitAlpha.wash))) { l.post.videoUrl?.let { VideoThumb(it, Modifier.fillMaxSize(), l.post.coverMs) } }
-                Column(Modifier.weight(1f)) {
-                    Text(LaunchWords.name(l.post), color = OrbitBone, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(LaunchWords.state(l), color = Soft, style = OrbitText.body)
-                }
-                if (l.day > 0) Column(horizontalAlignment = Alignment.End) {
-                    Text("+" + LaunchWords.number(l.gained), color = OrbitBone, style = OrbitText.section.merge(OrbitType.tabular))
-                    Text(l.goal.counted(l.gained), color = Soft, style = OrbitText.meta)
-                }
-            }
-        }
-    }
-}
-
-/** The way in, on your own profile: the video that could go next, or the one that is out. */
-@Composable
-internal fun PromoteCard(videos: List<FeedPost>, onOpen: (Launch?) -> Unit) {
-    val out = Launches.out
-    val first = out.firstOrNull()
-    val post = first?.post ?: remember(videos) { sendable(videos).firstOrNull() } ?: return
-    val picture = post.videoUrl?.let { url -> rememberThumb(url, post.coverMs) }
-    val tint = rememberTint(post)
-    val gained = first?.takeIf { it.gained > 0 }
-    val title = when { first == null -> "Take it further"; gained != null -> "+${LaunchWords.number(gained.gained)} ${gained.goal.counted(gained.gained)}"; first.state == LaunchState.Check -> "Being checked"; else -> "It is out there" }
-    val under = when { first == null -> "Promote a video"; out.size > 1 -> "${out.size} videos are on their way"; else -> LaunchWords.name(post) }
-    Box(
-        Modifier.padding(horizontal = OrbitSpace.gutter).padding(top = OrbitSpace.xs).column(OrbitFrame.buttonMax).height(OrbitMap.card).clip(RoundedCornerShape(OrbitRadius.sheet))
-            .videoSky { tint }.border(1.dp, OrbitTheme.colors.line, RoundedCornerShape(OrbitRadius.sheet)).noRippleClickable(role = Role.Button) { onOpen(first.takeIf { out.size == 1 }) }
-    ) {
-        LaunchMark(picture, first?.let { if (it.state == LaunchState.Check) 0f else it.day / it.days.toFloat() }, Modifier.align(Alignment.CenterEnd).padding(end = OrbitSpace.xs).size(OrbitMap.card - OrbitSpace.xs))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.62f).padding(OrbitSpace.md)) {
-            Text(title, color = OrbitBone, style = OrbitText.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(under, color = Soft, style = OrbitText.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

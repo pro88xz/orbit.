@@ -26,7 +26,17 @@
 # Messages from the Live server fill these fields by name.
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 
+# ML Kit and Firebase create their parts by name. Their own rule keeps the classes, but R8 no longer counts the empty
+# constructor as part of that. Without it the reader of other apps' marks can't start, and every video passes as original.
+-keepclassmembers class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 -dontwarn com.google.mlkit.**
+# The camera looks. MediaPipe's native code calls back by name. Its logger looks for its caller on the stack by name as it
+# starts, and when R8 folds that step into the caller nothing is found, no model starts and the looks do nothing.
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**
 -dontwarn io.livekit.**
 -dontwarn livekit.org.webrtc.**
 

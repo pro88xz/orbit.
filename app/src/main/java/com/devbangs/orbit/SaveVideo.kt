@@ -52,6 +52,9 @@ import java.io.IOException
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+/** The old wordmark, still drawn into saved videos: how wide it is for its height. */
+private const val ORBIT_WORDMARK_ASPECT = 2.11063f
+
 /** The wordmark and the maker's name, on copies people save. It stays in one corner and never moves about. */
 internal object OrbitMark {
     /** Shares of the shorter side. */

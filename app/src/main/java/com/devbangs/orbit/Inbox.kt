@@ -348,9 +348,7 @@ internal fun NoticeRow(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm)
     ) {
         Box(Modifier.size(OrbitSpace.touch)) {
-            if (n.fromOrbit) Box(Modifier.size(OrbitPhoto.row).clip(CircleShape).background(OrbitVoid).border(1.dp, c.line, CircleShape), contentAlignment = Alignment.Center) {
-                OrbitWordmark(Modifier.width(30.dp), onDark = true)
-            } else if (group.others.isEmpty()) OrbitAvatar(n.actorHandle, OrbitPhoto.row, onClick = onProfile)
+            if (n.fromOrbit) NalipoMark(OrbitPhoto.row, shape = CircleShape, name = null) else if (group.others.isEmpty()) OrbitAvatar(n.actorHandle, OrbitPhoto.row, onClick = onProfile)
             else {
                 OrbitAvatar(group.others.first().actorHandle, 32.dp, Modifier.align(Alignment.TopEnd))
                 Box(Modifier.align(Alignment.BottomStart).clip(CircleShape).background(c.bg).padding(2.dp)) { OrbitAvatar(n.actorHandle, 32.dp, onClick = onProfile) }
@@ -362,7 +360,7 @@ internal fun NoticeRow(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(if (n.fromOrbit) "Orbit" else group.who, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (n.fromOrbit) "Nalipo" else group.who, color = c.ink, style = OrbitText.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val time = InboxLogic.noticeTime(n.createdAt, now)
             // News about your account is read in full, never cut short.
             if (n.fromOrbit) Text(InboxLogic.phrase(n) + " · " + time, color = c.muted, style = OrbitText.body)

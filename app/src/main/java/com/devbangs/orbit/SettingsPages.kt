@@ -238,7 +238,7 @@ internal fun WatchingPage(onDiscover: () -> Unit) {
     SettingsPart("On mobile data") {
         SwitchRow("Data Saver", "Loads only the video you're watching and never the next one, so swiping can take a moment longer. On Wi-Fi nothing changes.", Comfort.DataSaver.on) { Comfort.DataSaver.set(context, it) }
     }
-    SettingsPart("What you see") { GoRow("Your Discover", "See what Gravity learned from what you watch, make it forget, turn it off, or choose subjects yourself", Ph.CompassBold, onClick = onDiscover) }
+    SettingsPart("What you see") { GoRow("Tune Discover", "See what Gravity learned from what you watch, make it forget, turn it off, or choose subjects yourself", Ph.CompassBold, onClick = onDiscover) }
     SettingsPart("Videos you save", "Copies of other people's videos always carry the mark and their name, so they get the credit.") {
         SwitchRow("Orbit mark on my videos", if (Comfort.MarkMyCopies.on) "Copies of your own videos carry the mark and your name." else "Copies of your own videos are clean.", Comfort.MarkMyCopies.on) { Comfort.MarkMyCopies.set(context, it) }
     }
@@ -357,8 +357,8 @@ internal object HelpCentre {
             Help("Can I hide a video without losing it?", "Yes. Open your video, tap the three dots and choose Remove from public. Only you can see it then. Make public again brings it back. Delete video removes it for good.")
         ),
         "Discover and friends" to listOf(
-            Help("Why am I seeing this video?", "Tap the three dots on the video and choose Why this video. There you can also ask for more or less of a subject. Not interested hides that one video for good.", "watching" to "Your Discover"),
-            Help("What is Gravity?", "It learns from how long you watch, and from what you like, save, share and comment on, so Discover shows more of what holds you. Nobody else can see it. In Your Discover you can see what it learned, make it forget, or turn it off.", "watching" to "Your Discover"),
+            Help("Why am I seeing this video?", "Tap the three dots on the video and choose Why this video. There you can also ask for more or less of a subject. Not interested hides that one video for good.", "watching" to "Tune Discover"),
+            Help("What is Gravity?", "It learns from how long you watch, and from what you like, save, share and comment on, so Discover shows more of what holds you. Nobody else can see it. In Tune Discover you can see what it learned, make it forget, or turn it off.", "watching" to "Tune Discover"),
             Help("What is a friend on Orbit?", "Someone you follow who follows you back. Some choices, like who can message you, use that.", "privacy" to "Who can reach you"),
             Help("Who can see my videos?", "You choose for each video when you post it. With a private account, only people you accepted as followers see any of them.", "privacy" to "Private account")
         ),

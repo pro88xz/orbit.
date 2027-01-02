@@ -54,10 +54,10 @@ class BlueprintTest {
     }
 
     @Test
-    fun theShutterIsTheCreateButtonTwice() {
-        assertEquals(OrbitNav.CREATE_RING_DP * 2f, OrbitShutter.ring.value, 0f)
-        assertEquals(OrbitNav.CREATE_DISC_DP / OrbitNav.CREATE_RING_DP.toFloat(), OrbitShutter.disc / OrbitShutter.ring, 0.0001f)
-        assertEquals(OrbitNav.CREATE_RING_STROKE_DP / OrbitNav.CREATE_RING_DP.toFloat(), OrbitShutter.stroke / OrbitShutter.ring, 0.0001f)
+    fun theShutterKeepsItsSizeApartFromTheCreateTab() {
+        assertEquals(86f, OrbitShutter.ring.value, 0f)
+        assertEquals(66f, OrbitShutter.disc.value, 0f)
+        assertEquals(4f, OrbitShutter.stroke.value, 0f)
         assertEquals(OrbitNav.CREATE_SATELLITE_DOT_DP * 2f, OrbitShutter.satellite, 0f)
     }
 

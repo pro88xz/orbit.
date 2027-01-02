@@ -33,6 +33,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -102,6 +103,31 @@ class PromoteTest {
         open(page = shell(PromoteAt.Sent("l1"))); step(12); picture("sent")
         open(page = shell(null)); picture("profile-out")
         Launches.show(emptyList()); open(page = shell(null)); picture("profile")
+    }
+
+    /** The page to send from: what the server counted is what is shown, and what was chosen is what is sent. */
+    @Test
+    fun homeSendsExactlyWhatWasChosen() {
+        Launches.show(emptyList()); val sent = ArrayList<Pair<FeedPost, LaunchPlan>>(); var answer: LaunchRoom? = some; val asked = ArrayList<FeedPost>()
+        val home: @Composable (Boolean) -> Unit = { dark -> val s = remember { OrbitState().apply { yourOrbitPosts = Sample.posts; yourOrbitReady = true } }; Themed(dark) { PromoteHome(s, 0, {}, count = { asked += it; answer }, start = { p, l -> sent += p to l; Answer("l9", null) }) {} } }
+        fun button(words: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(words) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().first()
+        fun tap(words: String) {
+            // Brought into the middle of its list first. The bar at the bottom lies over nothing, so it stays where it is.
+            val n = button(words); val list = generateSequence(n.parent) { it.parent }.firstOrNull { it.config.getOrElseNullable(SemanticsActions.ScrollBy) { null } != null }
+            if (list != null) { val by = n.boundsInRoot.center.y - list.boundsInRoot.center.y; rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, by + (n.positionInRoot.y - n.boundsInRoot.top)) }; step(12) }
+            val at = button(words).boundsInRoot.center; rule.onRoot().performTouchInput { down(at); up() }; step(6)
+        }
+        fun says(words: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        open { home(false) }; picture("home"); assertTrue("three days, everywhere", says("26")); assertTrue(says("people could see it")); assertEquals("only the one chosen is asked about", 1, asked.size)
+        tap("Followers"); tap("Sierra Leone"); picture("home-country"); assertTrue("17 in the country", says("17")); tap("Send for review")
+        assertEquals(listOf(asked[0].id to LaunchPlan(3, false, LaunchGoal.Follows)), sent.map { it.first.id to it.second }); assertTrue(says("Sent for review")); picture("home-sent")
+        open { home(true) }; picture("home-dark")
+        answer = some.copy(blocked = "private"); open { home(false) }; picture("home-private"); assertTrue(says("Your account is private")); sent.clear(); tap("Send for review"); assertTrue("it can't be sent", sent.isEmpty())
+        answer = null; open { home(false) }; picture("home-offline"); assertTrue(says("Couldn't count")); tap("Send for review"); assertTrue(sent.isEmpty()); answer = some; tap("Try again"); assertTrue("and counted again", says("26"))
+        for ((name, size) in listOf("small" to "w320dp-h569dp-port", "side" to "w780dp-h360dp-land", "tablet" to "w1280dp-h800dp-land")) { open(size) { home(false) }; picture("home-$name") }
+        open(scale = 2f) { home(false) }; picture("home-large-letters")
+        Launches.show(listOf(run().copy(post = Sample.posts[4]), run().copy(id = "l2", state = LaunchState.Done, post = Sample.posts[9])))
+        open { Themed(false) { PromoteHome(remember { OrbitState().apply { yourOrbitPosts = Sample.posts; yourOrbitReady = true } }, 1, {}) {} } }; picture("home-dashboard"); assertTrue("68 people", says("68")); tap("Mine"); picture("home-mine")
     }
 
     @Test
@@ -253,7 +279,7 @@ class PromoteTest {
     fun backGoesThroughThePagesAndClosesOnce() {
         val s = OrbitState().apply { tab = 3; promote(PromoteAt.Deck, PromoteAt.Aim(video)) }
         assertEquals(listOf("promote", "tab:3"), s.openRoutes().map { it.key }); assertTrue(goesBack(Route.Promote, Route.Tab(3)))
-        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertTrue(it.dark); assertFalse(it.bar || it.top || it.bottom) }
+        s.frameOf(Route.Promote, signedIn = true, themedDark = false).let { assertFalse(it.dark); assertFalse(it.bar || it.top || it.bottom) }
         s.go(2); assertEquals("another place closes it", listOf("tab:2"), s.openRoutes().map { it.key })
     }
 
@@ -266,12 +292,12 @@ class PromoteTest {
         Launches.show(emptyList())
         try {
             prefs.edit().putString("age_group", "teen").commit(); Ages.load(app); assertTrue(Ages.limited)
-            open(page = shell {}); assertFalse("no card on the profile", shows("Take it further"))
+            open(page = shell {}); assertFalse("not offered on the profile", shows("Promote"))
             open(page = shell { settingsOpen = true }); picture("settings-closed"); assertTrue("but Settings has it, and says for whom", shows("Promote a video") && shows("18 and over"))
             rule.onNode(hasText("Promote a video")).performClick(); step(6); picture("settings-why"); assertTrue("and why, on the page where a wrong date is corrected", shows("Promote is closed") && shows("Correct it"))
             prefs.edit().putString("age_group", "adult").commit(); Ages.load(app); assertFalse(Ages.limited)
-            open(page = shell {}); assertTrue(shows("Take it further"))
-            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Which one goes further?"))
+            open(page = shell {}); assertTrue(shows("Promote"))
+            open(page = shell { settingsOpen = true }); assertFalse(shows("18 and over")); rule.onNode(hasText("Promote a video")).performClick(); step(8); assertTrue("it opens", shows("Choose your goal"))
         } finally { prefs.edit().remove("age_group").commit(); Ages.load(app) }
         assertTrue(TEEN_LIMITS.any { "Promote" in it })
     }

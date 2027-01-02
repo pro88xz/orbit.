@@ -1332,9 +1332,9 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
         // The place for Follow stays when it is gone, so the photo never moves under a thumb.
         // While they are live the photo leads there, and following them is one step away on their profile.
         if (live != null) LivePhoto(post.handle, Modifier.padding(bottom = OrbitSpace.xs)) { state.watchLive(live) }
-        else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 80.dp)) {
+        else Box(Modifier.size(OrbitFrame.feedAction, if (mine) 56.dp else 64.dp)) {
             OrbitAvatar(post.handle, OrbitSpace.touch, Modifier.align(Alignment.TopCenter).background(OrbitVoid.copy(alpha = OrbitAlpha.control), CircleShape)) { state.openMaker(context, post) }
-            if (!mine) FollowPlus(state, post.handle, Modifier.align(Alignment.BottomCenter))
+            if (!mine) FollowPlus(state, post.handle, Modifier.align(Alignment.TopCenter).offset(y = 32.dp))
         }
         DockAction(
             icon = Ph.HeartFill,
@@ -1356,8 +1356,10 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 state.bumpLikes(post.key, 1)
             }
         }
+        Spacer(Modifier.height(OrbitSpace.xxs))
         val count = state.commentCounts[post.key]?.let { SupabaseApi.compact(it) } ?: post.comments
         DockAction(Ph.ChatCircleFill, if (count == "0") "Comment" else count, "Comments", White) { state.commentsFor = post }
+        Spacer(Modifier.height(OrbitSpace.xxs))
         DockAction(Ph.PaperPlaneTiltFill, FeedWords.count(post.shareCount, "Share"), "Share", White) {
             if (MediaAccess.isPrivate(post.videoUrl)) {
                 Notice.show("This video isn't public, so a link wouldn't open")
@@ -1374,6 +1376,7 @@ private fun ActionRow(state: OrbitState, post: FeedPost, modifier: Modifier = Mo
                 state.scope?.launch { SupabaseApi.recordShare(context, id)?.let { state.setShares(id, it) } }
             }
         }
+        Spacer(Modifier.height(OrbitSpace.xxs))
         DockAction(
             icon = Ph.BookmarkSimpleFill,
             label = FeedWords.count(post.saveCount, if (saved) "Saved" else "Save"),
@@ -1637,9 +1640,16 @@ internal fun BottomBar(state: OrbitState, modifier: Modifier = Modifier) {
             NavItem(Ph.EnvelopeSimpleFill, Ph.EnvelopeSimpleBold, "Inbox", state.tab == 2, Modifier.weight(1f), badge = if (Comfort.UnreadCounts.on && Auth.email(androidx.compose.ui.platform.LocalContext.current) != null) state.unread else 0, indicator = indicator) {
                 state.tab = 2
             }
-            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator) { state.tab = 3 }
+            NavItem(Ph.UserFill, Ph.UserBold, "You", state.tab == 3, Modifier.weight(1f), indicator = indicator, face = yourFace()) { state.tab = 3 }
         }
     }
+}
+
+/** Whose photo the You tab shows. Nobody's until somebody has signed in. */
+@Composable
+internal fun yourFace(): String? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (Auth.email(context) != null) deviceHandle(context) else null
 }
 
 @Composable
@@ -1652,10 +1662,19 @@ internal fun NavItem(
     badge: Int = 0,
     indicator: Color = OrbitTheme.colors.ink,
     wide: Boolean = false,
+    /** Your handle once signed in: your photo then stands where the icon was, ringed while you are there. */
+    face: String? = null,
     onClick: () -> Unit
 ) {
     val glyph: @Composable () -> Unit = {
-        Icon(
+        if (face != null) Box(
+            Modifier.size(OrbitNav.ICON_DP.dp)
+                // Always ringed, so a dark photo never sinks into the bar. Thicker while you are there.
+                .border(if (selected) 2.dp else 1.dp, indicator.copy(alpha = if (selected) 1f else 0.6f), CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center
+        ) { OrbitAvatar(face, OrbitNav.ICON_DP.dp - 6.dp) }
+        else Icon(
             if (selected) selectedIcon else icon,
             contentDescription = null,
             tint = indicator,
@@ -1704,7 +1723,11 @@ internal fun NavItem(
         place.height(OrbitSpace.touch).padding(horizontal = OrbitSpace.md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.md)
     ) { picture(); words(); Spacer(Modifier.weight(1f)) }
-    else Column(place.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // The icon starts where the Create ring starts, so the row reads as one line. Icon, gap and name then fit the rest of the bar.
+    else Column(
+        place.heightIn(min = OrbitNav.BAR_CONTENT_DP.dp).padding(top = ((OrbitNav.BAR_CONTENT_DP - OrbitNav.CREATE_RING_DP) / 2f).dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top
+    ) {
         picture()
         Spacer(Modifier.height(OrbitNav.ICON_LABEL_GAP_DP.dp))
         words()
@@ -1743,8 +1766,6 @@ internal fun CreateNavItem(
                 if (spec.dark) {
                     val ringRadius = (OrbitNav.CREATE_RING_DP.dp.toPx() - stroke) / 2f
                     val discRadius = OrbitNav.CREATE_DISC_DP.dp.toPx() / 2f
-                    val (satDx, satDy) = orbitCreateSatelliteOffset(ringRadius)
-                    val satellite = Offset(center.x + satDx, center.y + satDy)
 
                     drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))
                     drawCircle(color = spec.disc ?: OrbitBone, radius = discRadius)
@@ -1762,21 +1783,9 @@ internal fun CreateNavItem(
                         strokeWidth = plusStroke,
                         cap = StrokeCap.Round
                     )
-                    drawCircle(
-                        color = spec.halo,
-                        radius = OrbitNav.CREATE_SATELLITE_HALO_DP.dp.toPx(),
-                        center = satellite
-                    )
-                    drawCircle(
-                        color = spec.satellite,
-                        radius = OrbitNav.CREATE_SATELLITE_DOT_DP.dp.toPx(),
-                        center = satellite
-                    )
                 } else {
                     val badgeRadius = OrbitNav.CREATE_LIGHT_BADGE_DP.dp.toPx() / 2f
                     val ringRadius = orbitCreateLightRingRadius(OrbitNav.CREATE_LIGHT_BADGE_DP.dp.toPx())
-                    val (satDx, satDy) = orbitCreateSatelliteOffset(ringRadius)
-                    val satellite = Offset(center.x + satDx, center.y + satDy)
 
                     drawCircle(color = spec.badge ?: OrbitVoid, radius = badgeRadius)
                     drawCircle(color = spec.ring, radius = ringRadius, style = Stroke(width = stroke))
@@ -1793,16 +1802,6 @@ internal fun CreateNavItem(
                         end = Offset(center.x, center.y + plus / 2f),
                         strokeWidth = plusStroke,
                         cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = spec.halo,
-                        radius = OrbitNav.CREATE_SATELLITE_HALO_DP.dp.toPx(),
-                        center = satellite
-                    )
-                    drawCircle(
-                        color = spec.satellite,
-                        radius = OrbitNav.CREATE_SATELLITE_DOT_DP.dp.toPx(),
-                        center = satellite
                     )
                 }
             }
