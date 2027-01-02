@@ -69,6 +69,8 @@ internal data class LiveFeed(
     val deskRev: Long = NONE,
     /** How many people watching asked for something. Only the host is sent this. See [LiveWatchLogic.told]. */
     val nudges: Map<LiveNudge, Int> = emptyMap(),
+    /** Friends who watch together with them. Null until they open that themselves. */
+    val friends: LiveFriends? = null,
     val messages: List<LiveMessage> = emptyList(),
     val me: LiveMe = LiveMe(),
     /** Proves that a packet came from Orbit. Null until the server has told us. */
@@ -97,7 +99,7 @@ internal data class LiveNews(
 internal data class LiveCaughtUp(
     val seq: Long, val rev: Long, val reset: Boolean, val chat: List<LiveMessage>, val doc: LiveDoc?, val asking: List<LiveGuest>?,
     val me: LiveMe, val key: String?, val everyMs: Long, val desk: LiveDesk? = null,
-    val nudges: Map<LiveNudge, Int>? = null
+    val nudges: Map<LiveNudge, Int>? = null, val friends: LiveFriends? = null
 )
 
 internal object LiveFeedLogic {
@@ -154,7 +156,8 @@ internal object LiveFeedLogic {
             key = o.optString("key").takeIf { it.isNotBlank() },
             // The server sets the pace. Bounded, so a mistake there can't turn every phone into a flood.
             everyMs = o.optLong("every", CALM_MS).coerceIn(2_000L, 120_000L),
-            desk = o.optJSONObject("desk")?.let { LiveSafetyLogic.parseDesk(it, now) }, nudges = LiveWatchLogic.parse(o.optJSONObject("nudges"))
+            desk = o.optJSONObject("desk")?.let { LiveSafetyLogic.parseDesk(it, now) }, nudges = LiveWatchLogic.parse(o.optJSONObject("nudges")),
+            friends = LiveTogetherLogic.parse(o.optJSONObject("friends"), o.optJSONObject("room")?.optJSONObject("stream")?.optString("id").orEmpty())
         )
     }
 
@@ -184,7 +187,7 @@ internal object LiveFeedLogic {
             feed.copy(
                 seq = if (answer.reset) answer.seq else maxOf(feed.seq, answer.seq),
                 rev = if (newer) answer.rev else feed.rev, doc = if (newer) answer.doc else feed.doc, withheld = withheld,
-                asking = answer.asking ?: feed.asking, nudges = answer.nudges.orEmpty(),
+                asking = answer.asking ?: feed.asking, nudges = answer.nudges.orEmpty(), friends = answer.friends,
                 desk = if (desk) answer.desk else feed.desk, deskRev = if (answer.desk == null) LiveFeed.NONE else if (desk) answer.rev else feed.deskRev,
                 messages = mix(if (answer.reset) emptyList() else feed.messages, answer.chat),
                 me = answer.me, key = answer.key ?: feed.key, everyMs = answer.everyMs, refusal = null

@@ -184,6 +184,22 @@ What someone chose (`LiveChoices`) is kept on their phone and is the same in eve
 
 **Comments** from everyone, people you follow, friends, or none. The host and your own words always show. Hiding someone's comments is for this live and this phone. All of that only changes what is shown here: what you write still goes to everyone.
 
+## Watching with friends
+
+A chat in a live that only friends can read (`live_watch_together`, `live_friend_say`). Friends are two people who follow each other and haven't blocked each other (`live_friend_of`).
+
+- **Nobody is shown as watching until they turn it on,** in this live. Then only their friends who turned it on too see them. It is off again in the next live.
+- **Everybody has their own circle.** What someone writes reaches their friends here and nobody else. Two people who both know the writer but not each other don't see each other's answers.
+- People see what is written from the moment they turn it on, never what was said before.
+- **The host and moderators can't read it,** and can't moderate it. A friend can report it, and the report keeps a copy for the reviewer. Being removed from the live, or a paused account, ends it.
+- All of it is deleted when the live ends. `live_sweep` takes what was written at that very moment.
+- Friends' phones are told to ask again through the same targeted push as everything personal. The words never travel through the streaming service, and nobody else's phone hears that anything happened.
+- A phone that hasn't asked for 70 seconds isn't shown any more.
+- **In the app the two chats have a box each** (`friendDraft`). With one box, words meant for friends could end up in everyone's chat when the friends chat closes.
+- Lock order: `live_together` and `live_friend_notes` come before `live_nudges`, so before anything that moves the clock.
+
+A moderator's dock is full, so they find it under More.
+
 ## Planned lives
 
 A host plans one live at a time (`live_dates`), up to 30 days ahead, with a title. It shows under **Starting soon** for seven days before, to the people who could watch it (`live_dates_near`). The host changes it or calls it off in the same place. Whoever asked to be told stays on the list when it moves.
@@ -239,5 +255,5 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 4. Bringing people in: share link, friends-only chat, a moving preview and search in the list | The link needs a page on mebs.app |
+| 4. Bringing people in: share link, inviting friends into a live, a moving preview and search in the list | The link needs a page on mebs.app |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

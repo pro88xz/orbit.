@@ -510,10 +510,16 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
         ) {
             val from = if (asHost) LiveFrom.Everyone else choices.from
             val messages = remember(ui.messages, blocks, hiddenHere, from, follows, friends) { ui.messages.filter { LiveWatchLogic.heard(it, from, me, stream.hostId, follows, friends, blocks + hiddenHere) } }
+            // With friends only, this is another chat in the same place.
+            val between = if (friendsOnly && !onStage) feed.friends?.notes.orEmpty() else null
+            // It closed by itself, or they went on stage. They should know that everybody reads the next words.
+            val closed = friendsOnly && (feed.friends == null || onStage)
+            LaunchedEffect(closed) { if (closed) { friendsOnly = false; Notice.show("You're back in everyone's chat") } }
+            LaunchedEffect(between) { between?.let { all -> friendsRead = all.mapTo(HashSet()) { it.id } } }
             LiveChatFeed(
-                messages = messages,
-                pinnedText = current.pinnedMessageText,
-                onOpen = { msg -> about = msg; aboutKind = LiveAbout.Comment; panel = LivePanel.Person },
+                messages = between?.filter { it.authorHandle.lowercase() !in blocks } ?: messages,
+                pinnedText = current.pinnedMessageText.takeIf { between == null },
+                onOpen = { msg -> if (between == null || msg.userId != me) { about = msg; aboutKind = if (between == null) LiveAbout.Comment else LiveAbout.Friend; panel = LivePanel.Person } },
                 size = choices.size, friends = if (asHost) emptySet() else friends
             )
             if (ui.role == LiveRole.Cohost) LiveOnStageControls(
@@ -523,7 +529,8 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
             if (reacting && !onStage) LiveNudgeRow(nudged, onPress = { press(it, go) }, modifier = Modifier.padding(top = OrbitSpace.xs))
             Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                 // Nobody writes into a chat they turned off.
-                if (from == LiveFrom.Off) Spacer(Modifier.weight(1f)) else LiveComposer(
+                if (between != null) LiveComposer(friendDraft, { friendDraft = it.take(300) }, 0L, enabled = signedIn && !ui.banned && current.live, onSend = { sayToFriends() }, modifier = Modifier.weight(1f), hint = "Say something to friends")
+                else if (from == LiveFrom.Off) Spacer(Modifier.weight(1f)) else LiveComposer(
                     value = draft,
                     onValue = { draft = it.take(300) },
                     cooldownMs = LiveLogic.slowModeRemainingMs(current.slowModeSeconds, ui.lastSentAtMs, now),
@@ -578,6 +585,7 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
                 },
                 onReact = { reacting = !reacting },
                 onView = { panel = LivePanel.View },
+                friends = if (asHost || !signedIn || friends.isEmpty()) null else LiveDockFriends(between != null, if (between != null) 0 else LiveTogetherLogic.news(feed.friends, me, friendsRead)) { panel = LivePanel.Friends },
                 onTools = { panel = LivePanel.Tools },
                 onStage = { if (asHost) panel = LivePanel.Stage else openStage(go) },
                 onAsk = {
