@@ -88,11 +88,16 @@ private val Corner = RoundedCornerShape(OrbitRadius.input)
 /** What somebody chose with Android's own picker, which shows Orbit nothing but that. */
 internal fun OrbitState.fromPhone(context: Context, uris: List<Uri>) {
     val app = context.applicationContext
-    when (val chosen = Chosen.of(uris.map { it to (app.contentResolver.getType(it)?.startsWith("image/") == true) })) {
-        null -> Unit
-        is Chosen.No -> Notice.show(chosen.why)
-        is Chosen.Video -> startEditing(chosen.uri)
-        is Chosen.Photos -> bringPhotos(app, chosen.uris) { arrange(taken + it) }
+    scope?.launch {
+        // Asking what a file is can mean opening it.
+        val chosen = withContext(Dispatchers.IO) { Chosen.of(uris.map { it to WatermarkCheck.isPhoto(app, it) }) }
+        if (!createOpen) return@launch
+        when (chosen) {
+            null -> Unit
+            is Chosen.No -> Notice.show(chosen.why)
+            is Chosen.Video -> startEditing(chosen.uri)
+            is Chosen.Photos -> bringPhotos(app, chosen.uris) { arrange(taken + it) }
+        }
     }
 }
 
@@ -101,8 +106,15 @@ internal fun OrbitState.bringPhotos(app: Context, uris: List<Uri>, then: (List<P
     if (bringing > 0) return
     bringing = uris.size
     scope?.launch {
-        val all = try { uris.mapNotNull { PhotoFiles.take(app, it) } } finally { bringing = 0 }
-        if (all.size < uris.size) Notice.show(if (all.isEmpty()) "Orbit can't use that. It may be too small." else "${uris.size - all.size} of them couldn't be used. They may be too small.")
+        var refused: String? = null
+        val all = try {
+            uris.mapNotNull { uri ->
+                val mark = try { WatermarkCheck.scan(app, uri) as? WatermarkCheck.Result.Blocked } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (mark != null) { refused = mark.why; null } else PhotoFiles.take(app, uri).also { if (it == null) refused = refused ?: "It may be too small." }
+            }
+        } finally { bringing = 0 }
+        val left = uris.size - all.size
+        if (left > 0) Notice.show(if (uris.size == 1) "That photo can't be used. $refused" else if (left == 1) "One photo can't be used. $refused" else "$left photos can't be used. $refused")
         // Create may have been closed while they were being read.
         if (all.isNotEmpty() && createOpen) then(all)
     }

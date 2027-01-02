@@ -150,6 +150,7 @@ internal fun CreateFlow(state: OrbitState) {
         }
     }
     val videoContext = LocalContext.current
+    if (picked != null && state.words == null && !state.fromPhotos && state.layout == null && state.openDraft == null) OriginGuard(state, picked)
     LaunchedEffect(picked) { if (picked != null && state.words == null && state.layout == null && state.photos == null) rememberLastVideo(videoContext, picked) }
     Box(Modifier.fillMaxSize().background(if (state.onPostPage) OrbitTheme.colors.bg else OrbitVoid)) {
         when {

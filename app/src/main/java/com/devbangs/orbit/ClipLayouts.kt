@@ -195,7 +195,7 @@ internal fun LayoutScreen(state: OrbitState) {
 /** Why a clip can't be used, or null. Each one is checked by itself, because half size on a shared screen a mark is easy to miss. */
 private suspend fun refusal(context: android.content.Context, uri: Uri): String? {
     val scan = try { WatermarkCheck.scan(context, uri) } catch (e: CancellationException) { throw e } catch (_: Exception) { WatermarkCheck.Result.Clear }
-    if (scan is WatermarkCheck.Result.Blocked) return "it looks like it came from ${scan.brand}. Orbit only takes originals."
+    if (scan is WatermarkCheck.Result.Blocked) return scan.why.replaceFirstChar { it.lowercase() }
     return try { QualityCheck.problem(context, uri).ifEmpty { null } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 }
 

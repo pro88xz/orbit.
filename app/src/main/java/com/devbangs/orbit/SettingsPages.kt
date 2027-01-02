@@ -351,7 +351,7 @@ internal data class Help(val ask: String, val answer: String, val go: Pair<Strin
 internal object HelpCentre {
     val parts: List<Pair<String, List<Help>>> = listOf(
         "Posting" to listOf(
-            Help("Why can't I post this video?", "Orbit is for videos you made yourself. Before posting, your phone looks for another app's mark, like TikTok's, and checks that the picture is sharp and at least 480p. Use the original from your gallery instead of a copy you saved from another app."),
+            Help("Why can't I post this video?", "Orbit is for videos you made yourself. Before posting, your phone looks for another app's mark and for signs of stock photos and videos, and checks that the picture is sharp and at least 480p. Use the original from your gallery instead of a copy you saved from another app."),
             Help("How long can a video be?", "The camera records up to 15 seconds, 60 seconds or 3 minutes. Choose above the record button."),
             Help("Where are my drafts?", "Open Create and tap Drafts. They are only on this phone, so they don't follow you to another one, and they are gone if you delete the app.", "storage" to "See storage"),
             Help("Can I hide a video without losing it?", "Yes. Open your video, tap the three dots and choose Remove from public. Only you can see it then. Make public again brings it back. Delete video removes it for good.")

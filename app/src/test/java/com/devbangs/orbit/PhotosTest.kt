@@ -84,6 +84,14 @@ class PhotosTest {
     }
 
     @Test
+    fun aPhotoIsKnownEvenWhenNobodySaysWhatItIs() {
+        val photo = File(app.cacheDir, "unnamed"); Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).let { b -> photo.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        assertNull("Android doesn't know", app.contentResolver.getType(Uri.fromFile(photo))); assertTrue(WatermarkCheck.isPhoto(app, Uri.fromFile(photo)))
+        val video = File(app.cacheDir, "clip").apply { writeBytes(byteArrayOf(0, 0, 0, 24) + "ftypmp42".toByteArray() + ByteArray(400)) }
+        assertTrue(!WatermarkCheck.isPhoto(app, Uri.fromFile(video))); assertTrue(!WatermarkCheck.isPhoto(app, Uri.parse("content://gone/1")))
+    }
+
+    @Test
     fun whatCannotBeUsedIsRefused() = runBlocking {
         val small = File(app.cacheDir, "small.jpg"); Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).let { b -> small.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
         assertNull("too small", PhotoFiles.take(app, Uri.fromFile(small)))
