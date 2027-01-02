@@ -135,6 +135,15 @@ class ScreenSizesTest {
         }
         settle()
     }
+    /** With a photo just chosen. Edit profile says that it can be changed. */
+    @Test fun editProfile() {
+        val face = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 512f, 512f, 0xFF24483F.toInt(), 0xFFE0B98A.toInt(), android.graphics.Shader.TileMode.CLAMP) }) }
+        HeldPictures.hold("https://example.test/me", face)
+        fun mine() { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().putString("profile_avatar", "https://example.test/me").commit() }
+        draw("mine", dark = false, only = listOf("phone")) { val s = remember { mine(); state(3) }; OrbitShell(s, true, false) { ProfileScreen(s) } }
+        draw("mine-edit", dark = false, only = listOf("small", "phone")) { val s = remember { mine(); state(3).apply { editingProfile = true } }; OrbitShell(s, true, false) { ProfileScreen(s) } }
+        settle()
+    }
     @Test fun newAccount() { draw("new", dark = false, only = listOf("phone")) { val s = remember { app.getSharedPreferences("orbit", Context.MODE_PRIVATE).edit().remove("profile_cover").remove("profile_bio").remove("profile_link").commit(); state(3).apply { yourOrbitPosts = emptyList(); posts = emptyList(); friendsPosts = emptyList() } }; OrbitShell(s, true, false) { ProfileScreen(s) } }; settle() }
     @Test fun chat() { draw("chat", only = listOf("phone", "tablet")) { val s = remember { state(2).apply { pendingChatHandle = "kofi.films" } }; OrbitShell(s, true, true) { InboxScreen(s) } }; settle() }
     @Test fun inbox() { draw("inbox") { val s = remember { state(2) }; OrbitShell(s, true, true) { InboxScreen(s) } }; draw("inbox", dark = false, only = listOf("phone")) { val s = remember { state(2) }; OrbitShell(s, true, false) { InboxScreen(s) } }; settle() }

@@ -39,15 +39,14 @@ The satellite is also the mark under the tab you are on. It travels to the tab y
 
 ![Two profiles](blueprint/profile.webp)
 
-No two look alike, because the top of a profile is drawn from what that person has made.
+1. **The photo** is the first thing people see. It is 112, on the cover, with a line of page of 4 around it. Nothing goes round it: marks and videos used to, and they looked like something loading and hid the face.
+2. **The cover** is two wide to one high and fades into the page. Without one the photo starts higher, so nobody's page opens on an empty space.
+3. **A new photo or cover shows at once**, with Saving under the name until the server has it. Without a connection it waits on this phone and goes up later (`ProfilePictures`). Never take a picture away while another loads.
+4. **The numbers** are read as phrases on one line, not put in boxes.
+5. **The dock** is one piece. On somebody else's profile Follow is in the middle, under either thumb: Signal with its word until you follow, then an outline that says Following, Friends or Requested. On a narrow phone, or with large text, Message and Share keep only their icons.
+6. **The mosaic.** Pinned videos first. One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
 
-1. **The print.** Around the photo is one mark for each video. The newest is at −38° and the older ones follow in order. A longer mark was watched more. Marks from the last seven days are lit. The ring has 24 places, then 48, then 72, so somebody's first video already shows and the ring gets finer as they post. Hold it to be told what it is.
-2. **The orbit.** Up to five of their videos go round the photo: the ones they pinned, then the most watched. The far side is smaller and passes behind, the near side passes in front. Flick it to turn it. Tap a video to play it. It turns a little as the page scrolls.
-3. **The empty place.** On your own profile one place in the orbit is empty and Signal. It is where your next video goes. Publish lives there, and there is no Publish button beside Edit and Share.
-4. **The cover** is the sky behind all of it, two wide to one high, and fades into the page. Without one the sky is a chart of faint orbits.
-5. **The numbers** are read as phrases on one line, not put in boxes.
-6. **The dock** is one piece. On somebody else's profile Follow is in the middle, under either thumb: Signal with its word until you follow, then an outline that says Following, Friends or Requested. On a narrow phone, or with large text, Message and Share keep only their icons.
-7. **The mosaic.** One lead video, four times the size, with small ones beside it, then two plain rows, then a lead from the other side.
+Publishing is Create, in the bar. There is no Publish button on a profile.
 
 Your own page and other people's use the same `ProfileHead`. Never build a second one.
 
@@ -115,7 +114,7 @@ What takes the tap is at least 48, however small the part you see. Inside a comm
 | Top bar | 56. A back arrow, a title at the left, and actions at the right: `OrbitTopBar` on every page |
 | Tab | 48, satellite 4 |
 | Field | 48, grows with the words |
-| Photo of a person | 28 in an answer, 36 in a bar, 44 in a list, 56 in messages, 96 on a profile |
+| Photo of a person | 28 in an answer, 36 in a bar, 44 in a list, 56 in messages, 112 on a profile |
 | Icon | 16, 20, 24, and 28 in the feed's column |
 | An action in the feed's column | 56 × 56 |
 | Buttons beside the shutter | 52 |
