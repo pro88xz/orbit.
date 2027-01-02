@@ -165,18 +165,23 @@ internal fun LivePersonSheet(
 
 /** What someone watching can know and do about the live itself. */
 @Composable
-internal fun LiveAboutSheet(stream: LiveStream, elapsed: String, onProfile: () -> Unit, onClean: (() -> Unit)?, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit) {
+private fun AboutLine(icon: ImageVector, title: String, text: String) = Column {
+    Hairline()
+    Row(Modifier.fillMaxWidth().padding(vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = OrbitBone, modifier = Modifier.size(21.dp))
+        Column { Text(title, color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold); Text(text, color = Quiet, fontSize = OrbitType.label) }
+    }
+}
+
+@Composable
+internal fun LiveAboutSheet(stream: LiveStream, elapsed: String, onProfile: () -> Unit, onClean: (() -> Unit)?, onReport: () -> Unit, onBlock: () -> Unit, onClose: () -> Unit, next: LiveUpNext? = null, why: String? = null) {
     LiveSheet(stream.title.ifBlank { stream.hostHandle }, onClose) {
         Text("${stream.hostHandle}, ${stream.topic}. Live for $elapsed.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
-        if (stream.rules.isNotBlank()) Column {
-            Hairline()
-            Row(Modifier.fillMaxWidth().padding(vertical = OrbitSpace.sm), horizontalArrangement = Arrangement.spacedBy(OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ph.FileTextBold, null, tint = OrbitBone, modifier = Modifier.size(21.dp))
-                Column { Text("Rules", color = OrbitBone, fontSize = OrbitType.body, fontWeight = FontWeight.SemiBold); Text(stream.rules, color = Quiet, fontSize = OrbitType.label) }
-            }
-        }
+        if (why != null) AboutLine(Ph.InfoBold, "Why you're seeing this", why)
+        if (stream.rules.isNotBlank()) AboutLine(Ph.FileTextBold, "Rules", stream.rules)
         LiveSheetRow(Ph.UserBold, "Open profile", "You leave this live") { onClose(); onProfile() }
         if (onClean != null) LiveSheetRow(Ph.EyeSlashBold, "Clean view", "Only the picture") { onClose(); onClean() }
+        if (next != null) LiveSheetRow(Ph.CaretRightBold, "Next live: ${next.stream.hostHandle}", "${next.why}. A swipe up does the same.") { onClose(); next.go() }
         LiveSheetRow(Ph.FlagBold, "Report this live", "A person reviews it", danger = true) { onClose(); onReport() }
         LiveSheetRow(Ph.ProhibitBold, "Block ${stream.hostHandle}", "Works on all your devices", danger = true) { onClose(); onBlock() }
     }
