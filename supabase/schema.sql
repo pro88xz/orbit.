@@ -242,6 +242,7 @@ begin
     ('live_seat', 5,       interval '5 minutes',  60,   'You are asking too fast.',             'You have asked to join a lot of stages today.'),
     ('live_invite', 10,    interval '1 minute',   200,  'You are inviting too fast.',           'You have invited a lot of people today.'),
     ('live_nudge', 20,     interval '1 minute',   1000, 'That is a lot at once.',               'You have sent the host a lot today.'),
+    ('live_friend', 30,    interval '1 minute',   1000, 'You are writing too fast.',            'You have written a lot today.'),
     ('live_date', 10,      interval '10 minutes', 40,   'You are changing your plan too fast.', 'You have changed your plan a lot today.'),
     ('live_remind', 30,    interval '1 minute',   300,  'You are asking too fast.',             'You have asked for a lot of reminders today.'),
     ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
@@ -2760,6 +2761,11 @@ begin
   elsif p_kind = 'message' then
     select id, sender_id, body into tid, subject, copy from public.messages
      where id = p_target::uuid and public.is_participant(conversation_id, me);
+    -- Or something a friend wrote in a live. The report keeps a copy, because the words go when the live ends.
+    if tid is null then
+      select n.id, n.user_id, n.body into tid, subject, copy from public.live_friend_notes n join public.live_together g on g.stream_id = n.stream_id and g.user_id = me
+       where n.id = p_target::uuid and n.at >= g.joined_at and public.live_friend_of(me, n.user_id);
+    end if;
   elsif p_kind = 'live' then
     select id, host_id, coalesce(nullif(title, ''), 'Live') || ' · ' || topic || ' · ' || viewer_count || ' watching' into tid, subject, copy
       from public.live_streams where id = p_target::uuid and public.can_view_live(host_id, visibility);
@@ -3646,6 +3652,25 @@ create table if not exists public.live_nudges (
   primary key (stream_id, user_id, what)
 );
 create index if not exists live_nudges_user_idx on public.live_nudges (user_id);
+-- Watching with friends ("Watching with friends" in docs/LIVE.md). Whoever opens it is shown to their friends in this live,
+-- and nobody before that. Both tables are emptied when the live ends.
+create table if not exists public.live_together (
+  stream_id uuid not null references public.live_streams(id) on delete cascade,
+  user_id   uuid not null references public.orbit_profiles(id) on delete cascade,
+  joined_at timestamptz not null default clock_timestamp(),
+  seen_at   timestamptz not null default now(),
+  primary key (stream_id, user_id)
+);
+create index if not exists live_together_user_idx on public.live_together (user_id);
+create table if not exists public.live_friend_notes (
+  id        uuid primary key,
+  stream_id uuid not null references public.live_streams(id) on delete cascade,
+  user_id   uuid not null references public.orbit_profiles(id) on delete cascade,
+  body      text not null check (char_length(body) between 1 and 300),
+  at        timestamptz not null default clock_timestamp()
+);
+create index if not exists live_friend_notes_stream_idx on public.live_friend_notes (stream_id, at desc);
+create index if not exists live_friend_notes_user_idx on public.live_friend_notes (user_id);
 alter table public.live_clock add column if not exists nudged_at timestamptz;
 alter table public.live_streams add column if not exists heard text;
 alter table public.live_streams add column if not exists heard_at timestamptz;
@@ -4046,7 +4071,10 @@ create or replace function public.live_stream_changed()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   -- Quiet feedback before anything that moves the clock, as everywhere.
-  if tg_op = 'UPDATE' and new.status = 'ended' and old.status = 'live' then delete from public.live_nudges where stream_id = new.id; end if;
+  if tg_op = 'UPDATE' and new.status = 'ended' and old.status = 'live' then
+    delete from public.live_together where stream_id = new.id; delete from public.live_friend_notes where stream_id = new.id;
+    delete from public.live_nudges where stream_id = new.id;
+  end if;
   -- Closing the stage to guests answers whoever was waiting. The people on it stay until the host takes them off.
   if tg_op = 'UPDATE' and old.allow_guests and not new.allow_guests then
     update public.live_guests set status = 'declined' where stream_id = new.id and status in ('requested', 'invited');
@@ -4115,6 +4143,7 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   -- The line first. Taking someone off the stage already moves the clock, and whoever has the line is waiting for that.
   perform public.live_asks_lock(p_stream);
+  delete from public.live_together where stream_id = p_stream and user_id = p_user; delete from public.live_friend_notes where stream_id = p_stream and user_id = p_user;
   -- Before the stage for the same reason. The host saying "I heard" has these rows and waits for the clock.
   delete from public.live_nudges where stream_id = p_stream and user_id = p_user;
   update public.live_guests set status = 'removed' where stream_id = p_stream and user_id = p_user and status in ('requested', 'invited', 'approved');
@@ -4164,6 +4193,9 @@ begin
    where status = 'live' and host_seen_at < now() - interval '2 minutes';
   get diagnostics n = row_count;
   delete from public.live_dates where starts_at < now() - interval '1 hour';
+  -- Written at the very moment a live ended.
+  delete from public.live_friend_notes n using public.live_streams s where s.id = n.stream_id and s.status <> 'live';
+  delete from public.live_together g using public.live_streams s where s.id = g.stream_id and s.status <> 'live';
   -- A quarter of an hour before, the host's own phone says so.
   with soon as (update public.live_dates set told_host = true where not told_host and starts_at <= now() + interval '15 minutes' returning host_id)
   insert into public.alerts_due (recipient_id, actor_id, kind)
@@ -4184,6 +4216,22 @@ returns jsonb language sql stable security definer set search_path = public as $
      where d.starts_at > now() - interval '1 hour'
        and (d.host_id = auth.uid() or (d.starts_at < now() + interval '7 days' and public.suspended_until(d.host_id) is null and public.can_view_live(d.host_id, d.visibility)))
      order by d.host_id is not distinct from auth.uid() desc, coalesce(public.is_following(auth.uid(), d.host_id), false) desc, d.starts_at limit 30) x;
+$$;
+
+-- What a shared link shows to somebody without the app, for the page mebs.app/nalipo/live/<handle>. Only what is open to
+-- everyone, and only somebody who hosts: live now, with a plan, or live before. Anyone else gives the same answer as a
+-- name that doesn't exist, so it can't be used to look people up or to find out who is young.
+create or replace function public.live_card(p_handle text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('handle', p.username, 'name', p.display_name, 'avatar', nullif(p.avatar_url, ''), 'live', l.doc, 'next', d.doc)
+    from public.orbit_profiles p
+    left join lateral (select jsonb_build_object('title', s.title, 'cover', s.cover, 'watching', s.viewer_count, 'started_at', s.started_at) as doc
+                         from public.live_streams s where s.host_id = p.id and s.status = 'live' and s.visibility = 'public' order by s.started_at desc limit 1) l on true
+    left join lateral (select jsonb_build_object('title', x.title, 'starts_at', x.starts_at) as doc
+                         from public.live_dates x where x.host_id = p.id and x.visibility = 'public' and x.starts_at > now() - interval '1 hour') d on true
+   where lower(p.username) = lower(p_handle)
+     and not public.limited_by_age(p.id) and public.suspended_until(p.id) is null and not coalesce((public.privacy_of(p.id)).private_account, false)
+     and (l.doc is not null or d.doc is not null or exists (select 1 from public.live_streams o where o.host_id = p.id and o.visibility = 'public'));
 $$;
 
 -- Plans a live, or changes the one that is planned. Whoever asked to be told stays on the list.
@@ -4306,6 +4354,26 @@ returns jsonb language sql stable security definer set search_path = public as $
     from (select what, count(*) n from public.live_nudges where stream_id = p_stream and at > now() - interval '2 minutes' group by what) x;
 $$;
 
+-- Two people who follow each other and haven't blocked each other.
+create or replace function public.live_friend_of(p_a uuid, p_b uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_mutual_friend(p_a, p_b) and not public.blocked_between(p_a, p_b);
+$$;
+
+-- Friends who are watching together with this person, and what they wrote since this person opened it. Null for whoever
+-- hasn't. Everybody sees their own friends and nobody else's, so two people can answer the same person without seeing
+-- each other.
+create or replace function public.live_friends_doc(p_stream uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'here', coalesce((select jsonb_agg(jsonb_build_object('id', t.user_id, 'handle', public.handle_of(t.user_id)) order by t.joined_at, t.user_id)
+                        from public.live_together t where t.stream_id = p_stream and t.seen_at > now() - interval '70 seconds' and public.live_friend_of(auth.uid(), t.user_id)), '[]'),
+    'notes', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'user_id', n.user_id, 'handle', public.handle_of(n.user_id), 'body', n.body, 'at', n.at) order by n.at, n.id)
+                         from (select * from public.live_friend_notes x where x.stream_id = p_stream and x.at >= g.joined_at
+                                and (x.user_id = auth.uid() or public.live_friend_of(auth.uid(), x.user_id)) order by x.at desc limit 50) n), '[]'))
+    from public.live_together g where g.stream_id = p_stream and g.user_id = auth.uid();
+$$;
+
 -- The one call a phone makes: here is the last I know, what did I miss? It replaces six that ran all the time.
 -- p_seq and p_rev are the last ticks it has, or null on arrival. A host adds whether they are on air and how many people
 -- their phone sees. The answer says when to ask again: rarely while push works, often while it doesn't.
@@ -4323,6 +4391,8 @@ begin
     return jsonb_build_object('me', jsonb_build_object('banned', true));
   end if;
   hosting := s.host_id = me;
+  -- Before anything that moves the clock, as everywhere.
+  update public.live_together set seen_at = now() where stream_id = s.id and user_id = me and seen_at < now() - interval '15 seconds';
   if s.status = 'live' then
     if hosting and p_on_air then
       update public.live_streams set host_seen_at = now() where id = s.id and host_seen_at < now() - interval '5 seconds';
@@ -4362,6 +4432,7 @@ begin
     'asking', case when hosting then public.live_asking(s.id) end,
     'desk', case when power is not null then public.live_desk(s.id) end,
     'nudges', case when hosting then public.live_nudges_doc(s.id) end,
+    'friends', public.live_friends_doc(s.id),
     -- muted is how many milliseconds are left, or -1 for the rest of the live. A phone's clock can be wrong.
     'me', jsonb_build_object('banned', false, 'mod', case when power = 'mod' then true end,
       'muted', case when quiet.user_id is null then null when quiet.until_at is null then -1 else ceil(extract(epoch from quiet.until_at - now()) * 1000) end, 'seat', seat.status, 'seat_id', seat.id,
@@ -4394,6 +4465,56 @@ begin
   -- asks by itself. The room hears nothing.
   update public.live_clock set nudged_at = clock_timestamp() where stream_id = s.id and (nudged_at is null or nudged_at < clock_timestamp() - interval '2 seconds');
   if found then perform public.live_note(s.id, p_pull => s.host_id); end if;
+end $$;
+
+-- Tells the phones of somebody's friends in this live to ask again. Nobody else's phone hears that anything happened.
+create or replace function public.live_friends_wake(p_stream uuid, p_user uuid)
+returns int language plpgsql security definer set search_path = public as $$
+declare f uuid; n int := 0;
+begin
+  for f in select t.user_id from public.live_together t where t.stream_id = p_stream and t.seen_at > now() - interval '70 seconds' and public.live_friend_of(p_user, t.user_id) order by t.user_id limit 100 loop
+    perform public.live_note(p_stream, p_pull => f); n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Opening it shows a person to their friends here. Closing it hides them again.
+create or replace function public.live_watch_together(p_stream uuid, p_on boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); s public.live_streams;
+begin
+  if me is null then raise exception 'Sign in to watch with friends'; end if;
+  if not coalesce(p_on, true) then
+    delete from public.live_together where stream_id = p_stream and user_id = me;
+    if found then perform public.live_friends_wake(p_stream, me); end if;
+    return;
+  end if;
+  select * into s from public.live_streams where id = p_stream;
+  if s.id is null or s.status <> 'live' then raise exception 'This live has ended'; end if;
+  if s.host_id = me then raise exception 'This is for people watching'; end if;
+  if not public.can_view_live(s.host_id, s.visibility) or exists (select 1 from public.live_bans where stream_id = s.id and user_id = me) then raise exception 'You cannot join this live'; end if;
+  insert into public.live_together (stream_id, user_id) values (s.id, me) on conflict (stream_id, user_id) do nothing;
+  if found then perform public.live_friends_wake(s.id, me); end if;
+end $$;
+
+-- A few words to friends in this live. The host and moderators can't read them, and a friend can report them.
+create or replace function public.live_friend_say(p_stream uuid, p_id uuid, p_body text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); n public.live_friend_notes; words text := left(trim(coalesce(p_body, '')), 300);
+begin
+  if me is null then raise exception 'Sign in to watch with friends'; end if;
+  select * into n from public.live_friend_notes where id = p_id;
+  if n.id is null then
+    if words = '' then raise exception 'Write something first'; end if;
+    if not exists (select 1 from public.live_together t join public.live_streams s on s.id = t.stream_id where t.stream_id = p_stream and t.user_id = me and s.status = 'live' and public.can_view_live(s.host_id, s.visibility)) then raise exception 'You are no longer watching with friends here'; end if;
+    perform public.assert_not_suspended(me);
+    if not exists (select 1 from public.live_together t where t.stream_id = p_stream and t.seen_at > now() - interval '70 seconds' and public.live_friend_of(me, t.user_id)) then raise exception 'None of your friends are here right now'; end if;
+    perform public.assert_pace(me, 'live_friend');
+    insert into public.live_friend_notes (id, stream_id, user_id, body) values (p_id, p_stream, me, words) returning * into n;
+    perform public.live_friends_wake(p_stream, me);
+  elsif n.user_id <> me or n.stream_id <> p_stream then raise exception 'Couldn''t send that';
+  end if;
+  return jsonb_build_object('id', n.id, 'user_id', n.user_id, 'handle', public.handle_of(me), 'body', n.body, 'at', n.at);
 end $$;
 
 -- The host heard it. Everyone who asked is told, and the count starts again.
@@ -4896,7 +5017,8 @@ begin
     'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
     'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)',
     'live_nudges_doc(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)',
-    'live_open_to(uuid,uuid,text)', 'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)'
+    'live_open_to(uuid,uuid,text)', 'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)',
+    'live_friend_of(uuid,uuid)', 'live_friends_doc(uuid)', 'live_friends_wake(uuid,uuid)', 'live_watch_together(uuid,boolean)', 'live_friend_say(uuid,uuid,text)', 'live_card(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -4907,12 +5029,15 @@ begin
                            'live_room_set(uuid,int,text)', 'my_live_rules()', 'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
                            'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)', 'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
                            'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)',
-                           'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)'] loop
+                           'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)',
+                           'live_watch_together(uuid,boolean)', 'live_friend_say(uuid,uuid,text)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
 -- What is coming can be seen without an account, like the lives that are on.
 grant execute on function public.live_dates_near() to anon;
+-- The page asks without an account, whoever looks at it.
+grant execute on function public.live_card(text) to anon, authenticated;
 
 -- pg_net, switched on further down, carries the wake-up. pg_cron looks for dead lives every minute. Without them Live still works: phones ask more
 -- often, and a dead live leaves the list by itself and closes when the next person looks at it.
@@ -4935,6 +5060,8 @@ alter table public.live_ask_votes enable row level security;
 alter table public.live_nudges enable row level security;
 alter table public.live_dates enable row level security;
 alter table public.live_reminders enable row level security;
+alter table public.live_together enable row level security;
+alter table public.live_friend_notes enable row level security;
 alter table public.live_clock enable row level security;
 alter table public.server_keys enable row level security;
 alter table public.server_settings enable row level security;
@@ -5009,7 +5136,7 @@ create policy live_bans_delete on public.live_bans for delete to authenticated
 
 revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
 revoke all on public.live_clock, public.server_keys, public.server_settings from anon, authenticated, public;
-revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges, public.live_dates, public.live_reminders from anon, authenticated, public;
+revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges, public.live_dates, public.live_reminders, public.live_together, public.live_friend_notes from anon, authenticated, public;
 grant select on public.live_streams to anon, authenticated;
 -- Watching needs an account, so reading the room does too. Otherwise someone removed could sign out and read on.
 grant select on public.live_messages, public.live_polls, public.live_poll_votes to authenticated;

@@ -19,10 +19,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Which panel is open over the live. Only one at a time. */
-internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Check, Waiting, Next, Leave, View, Told, Going, Poll, Details, EndLive, Person, Safety, About, Block }
+internal enum class LivePanel { None, Tools, Asks, Ask, Stage, Check, Waiting, Next, Leave, View, Told, Going, Friends, Share, Poll, Details, EndLive, Person, Safety, About, Block }
 
 /** What the open person sheet is about: something they said, a question of theirs, or their place on the stage. */
-internal enum class LiveAbout { Comment, Question, Guest }
+internal enum class LiveAbout { Comment, Question, Guest, Friend }
 
 /** The ways out of a live, into the rest of Orbit. */
 @Stable
@@ -67,8 +67,17 @@ internal class LiveRoom(val context: Context, val scope: CoroutineScope, val str
     var story by mutableStateOf<LiveStory?>(null)
     /** Who else is live, asked once this one is over. */
     var others by mutableStateOf<List<LiveStream>>(emptyList())
+    /** Friends it can be sent to. */
+    var people by mutableStateOf<List<SocialPerson>>(emptyList())
     /** Why this one came up. Null for the one they opened themselves. */
     var why by mutableStateOf<String?>(null)
+    /** Writing to friends only, and what of theirs has been on the screen. */
+    var friendsOnly by mutableStateOf(false)
+    var friendsRead by mutableStateOf(emptySet<String>())
+    var friendsBusy by mutableStateOf(false)
+    /** A box of its own. Words meant for friends must never end up in the one that goes to everybody. */
+    var friendDraft by mutableStateOf("")
+    var friendUnsent: Pair<String, String>? = null
     /** What a swipe up leads to. */
     var next by mutableStateOf<LiveUpNext?>(null)
     var rulesSeen by mutableStateOf(false)

@@ -148,7 +148,10 @@ How it all fits together is in [LIVE.md](LIVE.md).
    - [x] Follower alerts, and lives as pictures
    - [x] Planned lives under Starting soon, with reminders
    - [x] The next live follows who you follow and your Discover choices, and says why
-   - [ ] Share link, friends-only chat, one moving preview in the list
+   - [x] Watching with friends: a chat only they can read, gone when the live ends
+   - [x] A lasting link for each host, by message or in other apps, that opens Orbit
+   - [x] Search in the live list
+   - [ ] Inviting friends, one moving preview in the list
 6. **Replays**: only when the host turns it on, chapters by question, catch up, send me the answer
 7. Later: live captions, once a speech service is chosen and priced
 

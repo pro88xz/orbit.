@@ -69,6 +69,8 @@ internal fun LiveRoomScreen(
     hostDraft: LiveStudioDraft = LiveStudioDraft(),
     friends: Set<String> = emptySet(),
     taste: LiveTaste = LiveTaste(),
+    /** Friends a live can be sent to. */
+    people: List<SocialPerson> = emptyList(),
     /** Whether this is Android's small window right now, and what that one needs to know. */
     floating: Boolean = false,
     onFloat: (LiveFloat?) -> Unit = {}
@@ -97,7 +99,7 @@ internal fun LiveRoomScreen(
             hostDraft = hostDraft, follows = remember(following) { following.mapTo(HashSet()) { it.lowercase() } }, friends = remember(friends) { friends.mapTo(HashSet()) { it.lowercase() } },
             floating = floating, onFloat = onFloat,
             next = rooms.getOrNull(page + 1)?.takeIf { !asHost }?.let { n -> LiveUpNext(n, LiveOrder.why(n, taste, start)) { scope.launch { pager.animateScrollToPage(page + 1) } } },
-            why = if (asHost || stream.id == start.id) null else LiveOrder.why(stream, taste, start)
+            why = if (asHost || stream.id == start.id) null else LiveOrder.why(stream, taste, start), people = people
         )
     }
 }
@@ -106,7 +108,7 @@ internal fun LiveRoomScreen(
 @Composable
 private fun LiveRoomPage(
     stream: LiveStream, asHost: Boolean, following: Boolean, active: Boolean, onStanding: (Boolean) -> Unit, onOther: (LiveStream) -> Unit, go: LiveDoors, hostDraft: LiveStudioDraft,
-    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit, next: LiveUpNext?, why: String?
+    follows: Set<String>, friends: Set<String>, floating: Boolean, onFloat: (LiveFloat?) -> Unit, next: LiveUpNext?, why: String?, people: List<SocialPerson>
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -124,7 +126,7 @@ private fun LiveRoomPage(
     }
     val shareScreen = { room.toggleScreen { share.launch(it) } }
     // Blocking reaches the server in a moment. Here it counts straight away.
-    androidx.compose.runtime.SideEffect { room.next = next; room.why = why }
+    androidx.compose.runtime.SideEffect { room.next = next; room.why = why; if (room.people != people) room.people = people }
     val blocks = remember(room.feed, room.panel) { SafetyStore.blocked(context) + SafetyStore.muted(context) }
 
     room.YourWay(active, follows, friends, { if (active) onFloat(it) }, go)
@@ -412,6 +414,7 @@ private fun LiveRoom.OnTop(following: Boolean, go: LiveDoors, shareScreen: () ->
                     LiveNextKind.TopQuestion -> act(LiveToolAction.Answer(next.id))
                     LiveNextKind.FirstQuestion -> firstQuestion()
                     LiveNextKind.Poll -> startPoll(plan.pollQuestion, plan.pollOptions)
+                    LiveNextKind.Share -> { usedNext = usedNext + LiveNextKind.Share; panel = LivePanel.Share }
                 }
             },
             onHide = { hiddenNext = hiddenNext + (next.kind to System.currentTimeMillis() + LiveNextLogic.HIDE_MS) }, modifier = side
@@ -510,10 +513,16 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
         ) {
             val from = if (asHost) LiveFrom.Everyone else choices.from
             val messages = remember(ui.messages, blocks, hiddenHere, from, follows, friends) { ui.messages.filter { LiveWatchLogic.heard(it, from, me, stream.hostId, follows, friends, blocks + hiddenHere) } }
+            // With friends only, this is another chat in the same place.
+            val between = if (friendsOnly && !onStage) feed.friends?.notes.orEmpty() else null
+            // It closed by itself, or they went on stage. They should know that everybody reads the next words.
+            val closed = friendsOnly && (feed.friends == null || onStage)
+            LaunchedEffect(closed) { if (closed) { friendsOnly = false; Notice.show("You're back in everyone's chat") } }
+            LaunchedEffect(between) { between?.let { all -> friendsRead = all.mapTo(HashSet()) { it.id } } }
             LiveChatFeed(
-                messages = messages,
-                pinnedText = current.pinnedMessageText,
-                onOpen = { msg -> about = msg; aboutKind = LiveAbout.Comment; panel = LivePanel.Person },
+                messages = between?.filter { it.authorHandle.lowercase() !in blocks } ?: messages,
+                pinnedText = current.pinnedMessageText.takeIf { between == null },
+                onOpen = { msg -> if (between == null || msg.userId != me) { about = msg; aboutKind = if (between == null) LiveAbout.Comment else LiveAbout.Friend; panel = LivePanel.Person } },
                 size = choices.size, friends = if (asHost) emptySet() else friends
             )
             if (ui.role == LiveRole.Cohost) LiveOnStageControls(
@@ -523,7 +532,8 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
             if (reacting && !onStage) LiveNudgeRow(nudged, onPress = { press(it, go) }, modifier = Modifier.padding(top = OrbitSpace.xs))
             Row(Modifier.fillMaxWidth().padding(horizontal = OrbitSpace.sm, vertical = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrbitSpace.xs)) {
                 // Nobody writes into a chat they turned off.
-                if (from == LiveFrom.Off) Spacer(Modifier.weight(1f)) else LiveComposer(
+                if (between != null) LiveComposer(friendDraft, { friendDraft = it.take(300) }, 0L, enabled = signedIn && !ui.banned && current.live, onSend = { sayToFriends() }, modifier = Modifier.weight(1f), hint = "Say something to friends")
+                else if (from == LiveFrom.Off) Spacer(Modifier.weight(1f)) else LiveComposer(
                     value = draft,
                     onValue = { draft = it.take(300) },
                     cooldownMs = LiveLogic.slowModeRemainingMs(current.slowModeSeconds, ui.lastSentAtMs, now),
@@ -578,6 +588,7 @@ private fun LiveRoom.AtTheBottom(blocks: Set<String>, go: LiveDoors) {
                 },
                 onReact = { reacting = !reacting },
                 onView = { panel = LivePanel.View },
+                friends = if (asHost || !signedIn || friends.isEmpty()) null else LiveDockFriends(between != null, if (between != null) 0 else LiveTogetherLogic.news(feed.friends, me, friendsRead)) { panel = LivePanel.Friends },
                 onTools = { panel = LivePanel.Tools },
                 onStage = { if (asHost) panel = LivePanel.Stage else openStage(go) },
                 onAsk = {

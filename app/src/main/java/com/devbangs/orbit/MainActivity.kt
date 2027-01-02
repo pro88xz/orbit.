@@ -137,7 +137,8 @@ class MainActivity : ComponentActivity() {
 
     /** Remembers where a tapped alert leads, once. Rebuilding this screen later must not go there again. */
     private fun follow(from: android.content.Intent?) {
-        Alerts.tapped = Alerts.from(from) ?: return
+        val link = if (from?.action == android.content.Intent.ACTION_VIEW) LiveLink.host(from.dataString) else null
+        if (link != null) LiveLink.tapped = link else Alerts.tapped = Alerts.from(from) ?: return
         intent = android.content.Intent(this, MainActivity::class.java)
     }
 
@@ -709,6 +710,11 @@ private fun OrbitApp() {
         followAlert(context, state, alert)
         Alerts.tapped = null
     }
+    LaunchedEffect(LiveLink.tapped) {
+        val host = LiveLink.tapped ?: return@LaunchedEffect
+        followLink(context, state, host)
+        LiveLink.tapped = null
+    }
     LivePresenceTicker(state)
     var showLaunch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -836,7 +842,7 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveCatalog = state.liveCatalog.filter { !it.hostHandle.equals(handle, true) }
                 Notice.show("Blocked @$handle")
             },
-            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username }, taste = LiveTaste(state.following.toSet(), Discover.choices),
+            hostDraft = state.liveHostDraft, friends = state.friends.mapTo(HashSet()) { it.username }, taste = LiveTaste(state.following.toSet(), Discover.choices), people = state.friends,
             floating = state.floating, onFloat = { state.liveFloat = it }
         ) }
         Route.LiveStudio -> LiveText { LiveStudioScreen(

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +63,16 @@ internal fun LiveDiscoverySheet(
     val dates = remember { LiveDates(context.applicationContext, scope) }
     val turnOnAlerts = rememberTurnOnAlerts { }
     var dropping by remember { mutableStateOf<LiveDate?>(null) }
-    BackHandler(onBack = onClose)
+    // Null while nobody is searching.
+    var typed by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf(emptyList<LiveStream>()) }
+    LaunchedEffect(typed) {
+        found = emptyList()
+        if (LiveLogic.searchWords(typed.orEmpty()).length < 2) return@LaunchedEffect
+        delay(350)
+        found = runCatching { LiveRepository.search(context, typed.orEmpty()) }.getOrNull().orEmpty()
+    }
+    BackHandler { if (typed != null) typed = null else onClose() }
     LaunchedEffect(tries) { while (true) { dates.load(); delay(40_000) } }
     LaunchedEffect(tries) {
         while (true) {
@@ -75,7 +85,8 @@ internal fun LiveDiscoverySheet(
         }
     }
     LiveListPage(
-        live, loading, failed, signedIn, mayHost, onClose, onGoLive, onOpen, onNeedSignIn, onRetry = { loading = true; tries++ },
+        (live + found).distinctBy { it.id }, loading, failed, signedIn, mayHost, onClose, onGoLive, onOpen, onNeedSignIn, onRetry = { loading = true; tries++ },
+        typed = typed, onTyped = { typed = it }, liveNow = live.size,
         soon = dates.list.orEmpty(), soonBusy = dates.busy, onHost = { if (it.mine) onGoLive() else onProfile(it.host) },
         onAct = { d ->
             if (!signedIn) onNeedSignIn()
@@ -95,29 +106,42 @@ internal fun LiveDiscoverySheet(
 internal fun LiveListPage(
     live: List<LiveStream>, loading: Boolean, failed: Boolean, signedIn: Boolean, mayHost: Boolean,
     onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit, onRetry: () -> Unit,
-    soon: List<LiveDate> = emptyList(), soonBusy: Boolean = false, onHost: (LiveDate) -> Unit = {}, onAct: (LiveDate) -> Unit = {}, now: Long = System.currentTimeMillis()
+    soon: List<LiveDate> = emptyList(), soonBusy: Boolean = false, onHost: (LiveDate) -> Unit = {}, onAct: (LiveDate) -> Unit = {}, now: Long = System.currentTimeMillis(),
+    /** What somebody searches for, or null. */
+    typed: String? = null, onTyped: (String?) -> Unit = {}, liveNow: Int = live.size
 ) {
     var topic by remember { mutableStateOf("All") }
-    val shown = (if (topic == "All") live else live.filter { it.topic.equals(topic, ignoreCase = true) }).sortedByDescending { it.viewerCount }
-    val coming = if (topic == "All") soon else soon.filter { it.topic.equals(topic, ignoreCase = true) }
+    val searching = typed != null && LiveLogic.searchWords(typed).isNotEmpty()
+    fun wanted(title: String, host: String, kind: String) = if (searching) LiveLogic.matches(typed.orEmpty(), title, host, kind) else topic == "All" || kind.equals(topic, ignoreCase = true)
+    val shown = live.filter { wanted(it.title, it.hostHandle, it.topic) }.sortedByDescending { it.viewerCount }
+    val coming = soon.filter { wanted(it.title, it.host, it.topic) }
     Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-            Text("Live", color = OrbitBone, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-            if (live.isNotEmpty()) Row(
-                Modifier.padding(start = 10.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone.copy(alpha = 0.10f)).padding(horizontal = 11.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                LivePulseDot(true)
-                Text("${live.size} live now", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+        if (typed != null) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = OrbitSpace.xs, bottom = OrbitSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+            val box = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
+            LiveField(typed, "Title, host or kind", 40, Modifier.weight(1f).focusRequester(box), onValue = { onTyped(it) })
+            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { onTyped(null) }, contentAlignment = Alignment.Center) { Icon(Ph.XBold, "Stop searching", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+                Text("Live", color = OrbitBone, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+                if (liveNow > 0) Row(
+                    Modifier.padding(start = 10.dp).clip(RoundedCornerShape(OrbitRadius.pill)).background(OrbitBone.copy(alpha = 0.10f)).padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    LivePulseDot(true)
+                    Text("$liveNow live now", color = OrbitBone, fontSize = OrbitType.label, fontWeight = FontWeight.SemiBold, style = OrbitType.tabular)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button) { onTyped("") }, contentAlignment = Alignment.Center) { Icon(Ph.MagnifyingGlassBold, "Search lives", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
+                Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) { Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
             }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(OrbitSpace.touch).noRippleClickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) { Icon(Ph.XBold, "Close", tint = OrbitBone, modifier = Modifier.size(22.dp)) }
+            LiveChips(DISCOVERY_TOPICS, topic, onSelect = { topic = it }, modifier = Modifier.padding(horizontal = 18.dp, vertical = OrbitSpace.sm))
         }
-        LiveChips(DISCOVERY_TOPICS, topic, onSelect = { topic = it }, modifier = Modifier.padding(horizontal = 18.dp, vertical = OrbitSpace.sm))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 loading && live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader() }
-                shown.isNotEmpty() || coming.isNotEmpty() -> LiveGrid(shown, coming, if (topic == "All") "Nobody is live right now" else "Nobody is live in $topic", soonBusy, now, onOpen, onHost, onAct)
+                shown.isNotEmpty() || coming.isNotEmpty() -> LiveGrid(shown, coming, if (searching) "No live like that right now" else if (topic == "All") "Nobody is live right now" else "Nobody is live in $topic", soonBusy, now, onOpen, onHost, onAct)
+                searching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("No live like that", "Try fewer words, or the host's name.") }
                 live.isEmpty() && failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ErrorState("Couldn't load lives", "Check your connection. Orbit keeps trying too.", onRetry = onRetry) }
                 live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState("Nobody is live right now", if (mayHost) "Go live and your followers hear about it." else "Lives by people on Orbit show up here. Hosting opens when you are $GROWN_UP.")

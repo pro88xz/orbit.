@@ -303,7 +303,7 @@ private fun LiveChatRow(msg: LiveMessage, size: LiveTextSize, friend: Boolean, o
 internal fun LiveComposer(
     value: String, onValue: (String) -> Unit, cooldownMs: Long, enabled: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier,
     /** Why this person can't write right now. */
-    silence: String? = null
+    silence: String? = null, hint: String = "Say something"
 ) {
     val open = enabled && cooldownMs == 0L; val pill = RoundedCornerShape(OrbitRadius.pill)
     BasicTextField(
@@ -315,7 +315,7 @@ internal fun LiveComposer(
             Row(Modifier.padding(start = OrbitSpace.md, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) Text(
-                        silence ?: if (cooldownMs > 0) "Slow mode ${((cooldownMs + 999) / 1000)}s" else "Say something",
+                        silence ?: if (cooldownMs > 0) "Slow mode ${((cooldownMs + 999) / 1000)}s" else hint,
                         color = OrbitBone.copy(alpha = 0.6f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = OrbitType.tabular
                     )
                     inner()
@@ -459,7 +459,9 @@ internal fun LiveCommandDock(
     onAsk: () -> Unit,
     onSafety: () -> Unit,
     onMore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Null for somebody without friends on Orbit, and for a moderator, whose dock is full. They find it under More. */
+    friends: LiveDockFriends? = null
 ) {
     Row(
         modifier
@@ -481,6 +483,7 @@ internal fun LiveCommandDock(
                 DockIcon(Ph.ChatCircleBold, "React", onReact, active = reacting)
                 // The sound is chosen in there. While it is off, the button says so.
                 if (listening) DockIcon(Ph.EyeBold, "View", onView) else DockIcon(Ph.SpeakerSlashBold, "Muted", onView, off = true)
+                if (friends != null && held == null) DockIcon(Ph.UsersBold, "Friends", friends.onOpen, active = friends.only, count = friends.news)
             }
             if (performing && held == null) DockIcon(Ph.LightningBold, "Light", onTorch, active = torch)
             if (held != null) DockIcon(Ph.ShieldCheckBold, "Safety", onSafety, count = held)
@@ -489,6 +492,9 @@ internal fun LiveCommandDock(
         }
     }
 }
+
+/** [news] is how much friends wrote that wasn't seen yet. */
+internal class LiveDockFriends(val only: Boolean, val news: Int, val onOpen: () -> Unit)
 
 /** On is a Bone disc, off is a Clay icon. Signal stays with LIVE. */
 @Composable
