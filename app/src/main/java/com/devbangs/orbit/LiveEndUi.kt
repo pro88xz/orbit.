@@ -26,7 +26,7 @@ private val Quiet = OrbitBone.copy(alpha = 0.60f)
 
 /** What the live came to, for its host. [story] is null until the server has told us, or when it couldn't. */
 @Composable
-internal fun LiveHostEnd(s: LiveSummary, story: LiveStory?, onDone: () -> Unit) = EndPage("Nice work", onDone) {
+internal fun LiveHostEnd(s: LiveSummary, story: LiveStory?, onNext: () -> Unit, onDone: () -> Unit) = EndPage("Nice work", onDone) {
     LiveLogic.endedBecause(s.endReason, host = true)?.let { Text(it, color = OrbitBone, fontSize = OrbitType.body, modifier = Modifier.padding(bottom = OrbitSpace.xs)) }
     Text("You were live for ${formatLiveDuration(s.durationMs)}.", color = Quiet, fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))
     val unknown = "\u2013"
@@ -43,6 +43,7 @@ internal fun LiveHostEnd(s: LiveSummary, story: LiveStory?, onDone: () -> Unit) 
             color = Quiet, fontSize = OrbitType.label
         )
     }
+    LiveButton("Schedule the next one", Modifier.fillMaxWidth().padding(top = OrbitSpace.md), quiet = true, onClick = onNext)
     Answered(story, "What you answered")
 }
 

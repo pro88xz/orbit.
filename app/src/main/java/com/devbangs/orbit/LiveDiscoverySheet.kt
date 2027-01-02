@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,14 +51,19 @@ internal fun LiveDiscoverySheet(
     streams: List<LiveStream>, signedIn: Boolean,
     /** Being on camera in front of strangers is for grown-ups. */
     mayHost: Boolean,
-    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit
+    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit, onProfile: (String) -> Unit
 ) {
     val context = LocalContext.current
     var live by remember { mutableStateOf(streams) }
     var loading by remember { mutableStateOf(streams.isEmpty()) }
     var failed by remember { mutableStateOf(false) }
     var tries by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val dates = remember { LiveDates(context.applicationContext, scope) }
+    val turnOnAlerts = rememberTurnOnAlerts { }
+    var dropping by remember { mutableStateOf<LiveDate?>(null) }
     BackHandler(onBack = onClose)
+    LaunchedEffect(tries) { while (true) { dates.load(); delay(40_000) } }
     LaunchedEffect(tries) {
         while (true) {
             val got = runCatching { LiveRepository.fetchLiveStreams(context) }.getOrNull()
@@ -68,16 +74,32 @@ internal fun LiveDiscoverySheet(
             delay(8_000)
         }
     }
-    LiveListPage(live, loading, failed, signedIn, mayHost, onClose, onGoLive, onOpen, onNeedSignIn, onRetry = { loading = true; tries++ })
+    LiveListPage(
+        live, loading, failed, signedIn, mayHost, onClose, onGoLive, onOpen, onNeedSignIn, onRetry = { loading = true; tries++ },
+        soon = dates.list.orEmpty(), soonBusy = dates.busy, onHost = { if (it.mine) onGoLive() else onProfile(it.host) },
+        onAct = { d ->
+            if (!signedIn) onNeedSignIn()
+            else if (d.mine) dropping = d
+            else dates.remind(d, !d.reminded) {
+                if (d.reminded) Notice.show("Reminder off")
+                // Asking to be told is no use on a phone that isn't allowed to tell.
+                else if (!Alerts.on || !Alerts.allowed(context)) turnOnAlerts()
+                else Notice.show("We'll tell you when it starts")
+            }
+        }
+    )
+    dropping?.let { d -> LiveDropPlan(d, onYes = { dropping = null; dates.drop { Notice.show("Schedule cancelled") } }, onNo = { dropping = null }) }
 }
 
 @Composable
 internal fun LiveListPage(
     live: List<LiveStream>, loading: Boolean, failed: Boolean, signedIn: Boolean, mayHost: Boolean,
-    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit, onRetry: () -> Unit
+    onClose: () -> Unit, onGoLive: () -> Unit, onOpen: (LiveStream) -> Unit, onNeedSignIn: () -> Unit, onRetry: () -> Unit,
+    soon: List<LiveDate> = emptyList(), soonBusy: Boolean = false, onHost: (LiveDate) -> Unit = {}, onAct: (LiveDate) -> Unit = {}, now: Long = System.currentTimeMillis()
 ) {
     var topic by remember { mutableStateOf("All") }
     val shown = (if (topic == "All") live else live.filter { it.topic.equals(topic, ignoreCase = true) }).sortedByDescending { it.viewerCount }
+    val coming = if (topic == "All") soon else soon.filter { it.topic.equals(topic, ignoreCase = true) }
     Column(Modifier.fillMaxSize().background(OrbitVoid).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = OrbitSpace.xs), verticalAlignment = Alignment.CenterVertically) {
             Text("Live", color = OrbitBone, fontSize = OrbitType.display, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
@@ -95,17 +117,12 @@ internal fun LiveListPage(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 loading && live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { OrbitLoader() }
+                shown.isNotEmpty() || coming.isNotEmpty() -> LiveGrid(shown, coming, if (topic == "All") "Nobody is live right now" else "Nobody is live in $topic", soonBusy, now, onOpen, onHost, onAct)
                 live.isEmpty() && failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ErrorState("Couldn't load lives", "Check your connection. Orbit keeps trying too.", onRetry = onRetry) }
                 live.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState("Nobody is live right now", if (mayHost) "Go live and your followers hear about it." else "Lives by people on Orbit show up here. Hosting opens when you are $GROWN_UP.")
                 }
-                shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nobody is live in $topic", "Try another kind, or see all of them.") }
-                else -> LazyVerticalGrid(
-                    GridCells.Fixed(2), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(shown, key = { _, s -> s.id }, span = { i, _ -> GridItemSpan(if (i == 0) 2 else 1) }) { i, s -> LivePicture(s, large = i == 0) { onOpen(s) } }
-                }
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nobody is live in $topic", "Try another kind, or see all of them.") }
             }
         }
         if (mayHost) Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = OrbitSpace.sm)) {
@@ -113,6 +130,22 @@ internal fun LiveListPage(
                 Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(OrbitRadius.input)).background(OrbitSignal).noRippleClickable(role = Role.Button) { if (signedIn) onGoLive() else onNeedSignIn() },
                 contentAlignment = Alignment.Center
             ) { Text("Go LIVE", color = OrbitVoid, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** What is on, and under it what is coming. */
+@Composable
+private fun LiveGrid(shown: List<LiveStream>, coming: List<LiveDate>, nobody: String, busy: Boolean, now: Long, onOpen: (LiveStream) -> Unit, onHost: (LiveDate) -> Unit, onAct: (LiveDate) -> Unit) = LazyVerticalGrid(
+    GridCells.Fixed(2), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 18.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+) {
+    itemsIndexed(shown, key = { _, s -> s.id }, span = { i, _ -> GridItemSpan(if (i == 0) 2 else 1) }) { i, s -> LivePicture(s, large = i == 0) { onOpen(s) } }
+    if (shown.isEmpty()) item(key = "nobody", span = { GridItemSpan(2) }) { Text("$nobody. This is coming up.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.body) }
+    if (coming.isNotEmpty()) item(key = "soon", span = { GridItemSpan(2) }) {
+        Column(Modifier.padding(top = OrbitSpace.sm)) {
+            Text("Starting soon", color = OrbitBone, fontSize = OrbitType.section, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = OrbitSpace.xs))
+            coming.forEach { d -> LiveSoonRow(d, now, busy, onHost = { onHost(d) }) { onAct(d) } }
         }
     }
 }

@@ -146,7 +146,20 @@ internal data class AddedSound(val file: String, val name: String, val lengthMs:
     /** The point in the sound that goes with the first picture when the video starts at [startMs]. */
     fun startIn(startMs: Long): Long = if (anchorMs == null) fromMs else (fromMs + startMs - anchorMs - lateMs).coerceAtLeast(0L)
 
-    companion object { const val MOST_LATE = 250L }
+    fun toJson(): JSONObject = JSONObject().put("file", file).put("name", name).put("length", lengthMs).put("volume", volume.toDouble()).put("from", fromMs).put("anchor", anchorMs).put("late", lateMs).put("micLate", micLateMs)
+
+    companion object {
+        const val MOST_LATE = 250L
+
+        /** Null for anything that doesn't name a file of Orbit's own. */
+        fun fromJson(t: JSONObject?): AddedSound? = t?.takeIf { it.optString("file").isNotBlank() && '/' !in it.optString("file") && it.optLong("length") > 0 }?.let {
+            AddedSound(
+                it.optString("file"), it.optString("name"), it.optLong("length"), it.optDouble("volume", 0.5).toFloat().takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f,
+                it.optLong("from").coerceIn(0L, it.optLong("length")), if (it.isNull("anchor")) null else it.optLong("anchor", -1).takeIf { at -> at >= 0 },
+                it.optLong("late").coerceIn(-MOST_LATE, MOST_LATE), it.optLong("micLate").coerceIn(0L, 200L)
+            )
+        }
+    }
 }
 
 /** Everything someone changed about a video. The video itself is never touched until the finished one is made. */
@@ -159,8 +172,19 @@ internal data class VideoEdit(
     /** The moment to use as the cover, counted from the start of the original, so trimming doesn't shift it. */
     val coverMs: Long? = null,
     /** What is said, also counted from the start of the original. People can switch it off, so it is never drawn into the video. */
-    val captions: List<CaptionLine> = emptyList()
+    val captions: List<CaptionLine> = emptyList(),
+    /** The video matched to the beat of [track], when someone asked for that. */
+    val sync: Synced? = null
 ) {
+    /** How time runs in the finished video. Null when it runs as it was filmed. */
+    val bend: Bend? get() = sync?.takeIf { it.fits(this) }?.bend
+    /** The sound that is really played: a synced video uses an exact copy of its part of the song. */
+    val heard: AddedSound? get() = track?.let { t -> bend?.let { sync!!.song.copy(volume = t.volume, fromMs = it.songFromMs) } ?: t }
+    /** A moment of the original, counted from the start of the finished video. */
+    fun inPost(ms: Long): Long = (ms - startMs).let { bend?.shownAt(it) ?: it }
+    /** How long the finished video is. */
+    fun postMs(durationMs: Long): Long = bend?.lengthMs ?: keptMs(durationMs)
+
     /** What the file itself is made from. A cover and captions go beside the video and change nothing in it. */
     val forFile: VideoEdit get() = if (coverMs == null && captions.isEmpty() && said.size == texts.size) this else copy(coverMs = null, captions = emptyList(), texts = said)
     /** The words that will be in the video. A template's empty places are not. */
@@ -169,7 +193,7 @@ internal data class VideoEdit(
     val blank: Boolean get() = untouched && texts.isEmpty() && coverMs == null && captions.isEmpty()
 
     /** The cover, counted from the start of what is posted. Null when none was chosen, or when it was trimmed away. */
-    fun coverInPost(durationMs: Long): Int? = coverMs?.let { it - startMs }?.takeIf { it >= 0 && it < keptMs(durationMs) }?.toInt()
+    fun coverInPost(durationMs: Long): Int? = coverMs?.takeIf { it - startMs in 0 until keptMs(durationMs) }?.let { inPost(it).toInt() }
 
     /** Before this there was no song yet, only someone waiting for it. */
     val floorMs: Long get() = track?.anchorMs ?: 0L
@@ -182,7 +206,7 @@ internal data class VideoEdit(
 
     fun encode(): String = JSONObject()
         .put("look", look.id).put("strength", strength.toDouble()).put("start", startMs).put("end", endMs).put("sound", sound).put("voice", voice.toDouble())
-        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.let { JSONObject().put("file", it.file).put("name", it.name).put("length", it.lengthMs).put("volume", it.volume.toDouble()).put("from", it.fromMs).put("anchor", it.anchorMs).put("late", it.lateMs).put("micLate", it.micLateMs) })
+        .put("cover", coverMs).put("captions", Captions.toJson(captions)).put("track", track?.toJson()).put("sync", sync?.toJson())
         .put("texts", JSONArray().also { all ->
             texts.forEach { t ->
                 all.put(
@@ -213,13 +237,7 @@ internal data class VideoEdit(
                 captions = Captions.fromJson(o.optJSONArray("captions")),
                 coverMs = if (o.isNull("cover")) null else o.optLong("cover", -1).takeIf { it >= 0 },
                 voice = o.share("voice", 1f).coerceIn(0f, 1f),
-                track = o.optJSONObject("track")?.takeIf { it.optString("file").isNotBlank() && '/' !in it.optString("file") && it.optLong("length") > 0 }?.let { t ->
-                    AddedSound(
-                        t.optString("file"), t.optString("name"), t.optLong("length"), t.share("volume", 0.5f).coerceIn(0f, 1f),
-                        t.optLong("from").coerceIn(0L, t.optLong("length")), if (t.isNull("anchor")) null else t.optLong("anchor", -1).takeIf { it >= 0 },
-                        t.optLong("late").coerceIn(-AddedSound.MOST_LATE, AddedSound.MOST_LATE), t.optLong("micLate").coerceIn(0L, 200L)
-                    )
-                }
+                track = AddedSound.fromJson(o.optJSONObject("track")), sync = Synced.fromJson(o.optJSONObject("sync"))
             )
         }.getOrDefault(VideoEdit())
     }

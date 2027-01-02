@@ -200,7 +200,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                     region = null,
                     visibility = visibility,
                     coverMs = edit.coverInPost(original),
-                    captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original)),
+                    captions = Captions.posted(edit.captions, edit.startMs, edit.keptMs(original)).map { l -> edit.bend?.let { l.copy(startMs = it.shownAt(l.startMs), endMs = it.shownAt(l.endMs)) } ?: l },
                     topic = state.postTopic,
                     aiMade = state.postAiMade
                 ) { progress = it }
@@ -301,7 +301,7 @@ internal fun PostVideoScreen(state: OrbitState, uri: Uri) {
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                             val meta = buildList {
-                                info?.durationMs?.takeIf { it > 0 }?.let { add(formatPublishDuration(edit.keptMs(it))) }
+                                info?.durationMs?.takeIf { it > 0 }?.let { add(formatPublishDuration(edit.postMs(it))) }
                                 info?.takeIf { it.bytes > 0 && !MakeRules.mustMake(edit, it) }?.let { add("%.1f MB".format(it.bytes / 1_048_576.0)) }
                             }.joinToString(" · ")
                             if (meta.isNotBlank()) {

@@ -633,7 +633,12 @@ private fun LiveRoom.TheEnd(following: Boolean, onOther: (LiveStream) -> Unit, g
     ui.summary?.let { summary ->
         if (asHost) BackHandler(onBack = go.onClose)
         val whole = summary.copy(peakViewers = maxOf(summary.peakViewers, peak), reactions = maxOf(summary.reactions, sparkCount))
-        if (asHost) LiveHostEnd(whole, story, go.onClose)
+        var planning by remember { mutableStateOf(false) }
+        if (asHost) LiveHostEnd(whole, story, onNext = { planning = true }, onDone = go.onClose)
         else LiveViewerEnd(current, whole.endReason, story, following, others, onOther, onFollow = { if (signedIn) go.onFollow(current.hostHandle, !following) else go.onNeedSignIn() }, onDone = go.onClose)
+        if (planning) {
+            val dates = remember { LiveDates(context, scope) }
+            LivePlanner(dates, LiveStudioDraft(topic = current.topic, visibility = current.visibility), onTitle = {}, onClose = { planning = false })
+        }
     }
 }

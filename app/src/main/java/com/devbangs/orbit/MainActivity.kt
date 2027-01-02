@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
 private suspend fun followAlert(context: android.content.Context, state: OrbitState, alert: Alert) {
     // It was meant for an account that has since logged out here.
     if (alert.to != Session.userId(context)) return
-    if (state.busy) { Notice.show(if (alert.kind == AlertKind.Live) "${alert.actor} is live" else "It's waiting in your Inbox"); return }
+    if (state.busy) { Notice.show(if (alert.kind == AlertKind.Live || alert.kind == AlertKind.Plan) Alerts.headline(alert) else "It's waiting in your Inbox"); return }
     when (alert.kind) {
         AlertKind.Message -> { state.clearTheWay(); state.tab = 2; state.pendingChatHandle = alert.actor }
         AlertKind.Comment -> {
@@ -184,6 +184,7 @@ private suspend fun followAlert(context: android.content.Context, state: OrbitSt
                 Notice.show("That live has ended")
             }
         }
+        AlertKind.Plan -> { state.clearTheWay(); state.liveStudioOpen = true }
     }
 }
 
@@ -853,8 +854,12 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
             asHost = state.liveAsHost,
             following = state.following.toSet(),
             onFollow = { handle, on ->
-                if (on) { if (handle !in state.following) state.following.add(handle) }
-                else state.following.remove(handle)
+                if (!on) state.following.remove(handle)
+                else if (handle !in state.following) {
+                    state.following.add(handle)
+                    // The plus is gone after this, so changing your mind is here.
+                    Notice.show("Following $handle", "Undo") { state.following.remove(handle) }
+                }
             },
             onOpenProfile = { handle ->
                 // The live covers the profile, so leave it first.
@@ -900,7 +905,8 @@ internal fun OrbitScreen(state: OrbitState, route: Route, signedIn: Boolean) {
                 state.liveRoom = stream
                 state.liveDiscoveryOpen = false
             },
-            onNeedSignIn = { state.promptSignIn("Sign in to go live") }
+            onNeedSignIn = { state.promptSignIn("Sign in to go live") },
+            onProfile = { handle -> state.liveDiscoveryOpen = false; state.openProfile(handle, deviceHandle(context)) }
         )
         is Route.Player -> ProfilePlayerScreen(state, route.posts)
         is Route.Profile -> PublicProfileScreen(state, route.handle)

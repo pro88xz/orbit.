@@ -184,6 +184,18 @@ What someone chose (`LiveChoices`) is kept on their phone and is the same in eve
 
 **Comments** from everyone, people you follow, friends, or none. The host and your own words always show. Hiding someone's comments is for this live and this phone. All of that only changes what is shown here: what you write still goes to everyone.
 
+## Planned lives
+
+A host plans one live at a time (`live_dates`), up to 30 days ahead, with a title. It shows under **Starting soon** for seven days before, to the people who could watch it (`live_dates_near`). The host changes it or calls it off in the same place. Whoever asked to be told stays on the list when it moves.
+
+- **Remind me** (`live_remind`) means: tell me when it really starts. The alert leaves when the host goes live, between half an hour before the time and an hour after (`queue_live_alerts`). A host who doesn't show up costs nobody an alert, and going live for something else days before doesn't use the plan up.
+- **Everyone is told once,** also when they follow the host too. Asking for this one counts even with alerts about lives switched off, because it is the newer wish. Nobody is told about a live they can't watch any more.
+- The host sees how many asked, never who.
+- A quarter of an hour before, the host's own phone says so. That is an alert of the kind `plan`, which older apps ignore.
+- An hour after a no-show the plan is gone (`live_sweep`). So is the list of who asked.
+- While Orbit is open it says these two itself, with a button. Other alerts stay quiet then (`LiveReminded`).
+- A phone that isn't allowed to show alerts is asked when somebody taps Remind me, because the reminder is no use without it.
+
 ## Who can watch
 
 `visibility` is `public`, `followers`, `friends` (you follow each other) or `adults` (18 or over, by the date of birth they gave). `can_view_live` decides, for the list, the room pass and every call, and `queue_live_alerts` only tells people who can get in. A host can also turn alerts off for a live (`tell_followers`).
@@ -219,5 +231,5 @@ Supabase has its own way to push (Realtime). It isn't used because the free plan
 
 | Step | Builds on |
 |---|---|
-| 4. Bringing people in: schedule, share link, friends-only chat, search in the list | The link needs a web address |
+| 4. Bringing people in: share link, friends-only chat, next live with its reason, a moving preview and search in the list | The link needs a page on mebs.app |
 | 5. Replays | Needs a budget. The time each question went on screen is what makes chapters |

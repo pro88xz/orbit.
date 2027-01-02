@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.sin
 
 /** What is open over the camera while setting up. */
-internal enum class StudioPanel { None, Settings, Plan, Mods, Comments, Audience, Rules, Cover }
+internal enum class StudioPanel { None, Settings, Plan, Mods, Comments, Audience, Rules, Cover, Date }
 
 @Composable
 internal fun LiveStudioScreen(
@@ -79,6 +79,8 @@ internal fun LiveStudioScreen(
     var covering by remember { mutableStateOf(false) }
     val rules = rememberLiveRules()
     LaunchedEffect(rules) { rules.load() }
+    val dates = remember { LiveDates(context.applicationContext, scope) }
+    LaunchedEffect(dates) { dates.load() }
     fun cover(place: String) {
         val old = draft.cover
         draft = draft.copy(cover = place)
@@ -195,7 +197,8 @@ internal fun LiveStudioScreen(
                     StudioControl(Ph.LightningBold, "Light", active = draft.torch) {
                         if (engineState.torchReady) draft = draft.copy(torch = !draft.torch) else Notice.show("This camera has no light")
                     }
-                    StudioControl(Ph.DotsThreeBold, "More") { panel = StudioPanel.Settings }
+                    // Everything else is behind the gear at the top.
+                    StudioControl(Ph.CalendarBold, "Schedule", active = dates.mine != null) { panel = StudioPanel.Date }
                 }
                 LiveReadyLine(LiveSetupLogic.ready(draft, rules.rules))
             }
@@ -243,6 +246,7 @@ internal fun LiveStudioScreen(
                 WordsEditor(rules)
             }
             StudioPanel.Audience -> LiveAudienceSheet(draft.visibility, { draft = draft.copy(visibility = it); shut() }, settings, shut)
+            StudioPanel.Date -> LivePlanner(dates, draft, onTitle = { draft = draft.copy(title = it) }, onClose = shut)
             StudioPanel.Rules -> LiveRulesTextSheet(draft.rules, { draft = draft.copy(rules = it); shut() }, settings, shut)
             StudioPanel.Cover -> LiveSheet("Cover", shut, settings) {
                 Text("Pick a clear picture. It also shows when the camera is off.", color = OrbitBone.copy(alpha = 0.6f), fontSize = OrbitType.label, modifier = Modifier.padding(bottom = OrbitSpace.sm))

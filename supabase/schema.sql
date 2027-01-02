@@ -242,6 +242,8 @@ begin
     ('live_seat', 5,       interval '5 minutes',  60,   'You are asking too fast.',             'You have asked to join a lot of stages today.'),
     ('live_invite', 10,    interval '1 minute',   200,  'You are inviting too fast.',           'You have invited a lot of people today.'),
     ('live_nudge', 20,     interval '1 minute',   1000, 'That is a lot at once.',               'You have sent the host a lot today.'),
+    ('live_date', 10,      interval '10 minutes', 40,   'You are changing your plan too fast.', 'You have changed your plan a lot today.'),
+    ('live_remind', 30,    interval '1 minute',   300,  'You are asking too fast.',             'You have asked for a lot of reminders today.'),
     ('new_chat',  20,      interval '1 hour',     50,   'You are starting new chats too fast.', 'You have started a lot of new chats today.'),
     ('follow',    30,      interval '10 minutes', 200,  'You are following people too fast.',   'You have followed a lot of people today.'),
     ('like',      120,     interval '5 minutes',  2000, 'You are liking too fast.',             'You have liked a lot today.'),
@@ -3915,17 +3917,61 @@ drop trigger if exists live_votes_check on public.live_poll_votes;
 create trigger live_votes_check before insert or update on public.live_poll_votes for each row execute function public.check_live_vote();
 
 -- Followers with a phone hear that someone went live. Coming back within half an hour is the same live to them.
+-- Planned lives ("Planned lives" in docs/LIVE.md). One each, and gone once it starts, is called off, or an hour has passed
+-- without its host.
+create table if not exists public.live_dates (
+  host_id    uuid primary key references public.orbit_profiles(id) on delete cascade,
+  id         uuid not null unique default gen_random_uuid(),
+  title      text not null check (char_length(title) between 1 and 80),
+  topic      text not null default 'General' check (char_length(topic) <= 40),
+  visibility text not null default 'public' check (visibility in ('public', 'followers', 'friends', 'adults')),
+  starts_at  timestamptz not null,
+  told_host  boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists live_dates_starts_idx on public.live_dates (starts_at);
+-- Who asked to be told. The host sees how many, never who.
+create table if not exists public.live_reminders (
+  date_id uuid not null references public.live_dates(id) on delete cascade,
+  user_id uuid not null references public.orbit_profiles(id) on delete cascade,
+  at      timestamptz not null default now(),
+  primary key (date_id, user_id)
+);
+create index if not exists live_reminders_user_idx on public.live_reminders (user_id);
+alter table public.alerts_due drop constraint if exists alerts_due_kind_check;
+alter table public.alerts_due add constraint alerts_due_kind_check check (kind in ('message', 'comment', 'live', 'plan'));
+
+-- Whether somebody else could watch. can_view_live answers that for whoever is asking.
+create or replace function public.live_open_to(p_user uuid, p_host uuid, p_visibility text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select not public.blocked_between(p_user, p_host) and case p_visibility
+    when 'friends' then public.is_mutual_friend(p_user, p_host)
+    when 'followers' then public.is_following(p_user, p_host)
+    else (p_visibility = 'public' or coalesce(public.age_group(p_user) = 'adult', false))
+     and (not coalesce((public.privacy_of(p_host)).private_account, false) or public.is_following(p_user, p_host)) end;
+$$;
+
+-- Tells followers, and whoever asked to be told about the live that was planned for now. Each of them once.
 create or replace function public.queue_live_alerts()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare d public.live_dates; quiet boolean;
 begin
-  if not new.tell_followers or exists (select 1 from public.live_streams where host_id = new.host_id and id <> new.id and started_at > now() - interval '30 minutes') then return new; end if;
+  quiet := not new.tell_followers or exists (select 1 from public.live_streams where host_id = new.host_id and id <> new.id and started_at > now() - interval '30 minutes');
+  select * into d from public.live_dates where host_id = new.host_id and now() between starts_at - interval '30 minutes' and starts_at + interval '1 hour';
   insert into public.alerts_due (recipient_id, actor_id, kind, stream_id)
-  select f.follower_id, new.host_id, 'live', new.id from public.follows f
-   where f.followed_id = new.host_id and f.follower_id is not null
-     and public.wants_alert(f.follower_id, 'live') and not public.blocked_between(f.follower_id, new.host_id)
-     -- Nobody hears about a live they can't watch.
-     and (new.visibility <> 'friends' or public.is_mutual_friend(f.follower_id, new.host_id))
-     and (new.visibility <> 'adults' or coalesce(public.age_group(f.follower_id) = 'adult', false));
+  select x.id, new.host_id, 'live', new.id from (
+    select f.follower_id as id from public.follows f
+     where not quiet and f.followed_id = new.host_id and f.follower_id is not null
+       and public.wants_alert(f.follower_id, 'live') and not public.blocked_between(f.follower_id, new.host_id)
+       -- Nobody hears about a live they can't watch.
+       and (new.visibility <> 'friends' or public.is_mutual_friend(f.follower_id, new.host_id))
+       and (new.visibility <> 'adults' or coalesce(public.age_group(f.follower_id) = 'adult', false))
+    union
+    -- Asking for this one counts, also with alerts about lives switched off.
+    select r.user_id from public.live_reminders r
+     where r.date_id = d.id and exists (select 1 from public.phone_devices p where p.user_id = r.user_id) and public.live_open_to(r.user_id, new.host_id, new.visibility)
+  ) x;
+  delete from public.live_dates where id = d.id;
   return new;
 exception when others then
   raise warning 'live alerts were not queued: %', sqlerrm;
@@ -4117,7 +4163,62 @@ begin
   update public.live_streams set status = 'ended', ended_at = greatest(started_at, host_seen_at), end_reason = 'quiet'
    where status = 'live' and host_seen_at < now() - interval '2 minutes';
   get diagnostics n = row_count;
+  delete from public.live_dates where starts_at < now() - interval '1 hour';
+  -- A quarter of an hour before, the host's own phone says so.
+  with soon as (update public.live_dates set told_host = true where not told_host and starts_at <= now() + interval '15 minutes' returning host_id)
+  insert into public.alerts_due (recipient_id, actor_id, kind)
+  select s.host_id, s.host_id, 'plan' from soon s where exists (select 1 from public.phone_devices p where p.user_id = s.host_id);
   return n;
+end $$;
+
+-- What is coming in the next week and this person could watch: their own first, then people they follow, then the soonest.
+-- asked is only there for the host.
+create or replace function public.live_dates_near()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.starts_at, x.id), '[]') from (
+    select d.id, d.host_id, public.handle_of(d.host_id) as host_handle, d.title, d.topic, d.visibility, d.starts_at,
+           d.host_id is not distinct from auth.uid() as mine,
+           exists (select 1 from public.live_reminders r where r.date_id = d.id and r.user_id = auth.uid()) as reminded,
+           case when d.host_id = auth.uid() then (select count(*) from public.live_reminders r where r.date_id = d.id) end as asked
+      from public.live_dates d
+     where d.starts_at > now() - interval '1 hour'
+       and (d.host_id = auth.uid() or (d.starts_at < now() + interval '7 days' and public.suspended_until(d.host_id) is null and public.can_view_live(d.host_id, d.visibility)))
+     order by d.host_id is not distinct from auth.uid() desc, coalesce(public.is_following(auth.uid(), d.host_id), false) desc, d.starts_at limit 30) x;
+$$;
+
+-- Plans a live, or changes the one that is planned. Whoever asked to be told stays on the list.
+create or replace function public.live_date_set(p_title text, p_topic text, p_visibility text, p_at timestamptz)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); words text := left(trim(coalesce(p_title, '')), 80);
+begin
+  if me is null then raise exception 'Sign in to plan a live'; end if;
+  perform public.live_may_act(me);
+  if words = '' then raise exception 'Add a title, so people know what it is about'; end if;
+  if p_visibility is null or p_visibility not in ('public', 'followers', 'friends', 'adults') then raise exception 'Update Orbit to plan that'; end if;
+  if p_at is null or p_at < now() + interval '5 minutes' then raise exception 'That is too soon. Go live now, or pick a later time.'; end if;
+  if p_at > now() + interval '30 days' then raise exception 'You can plan up to 30 days ahead'; end if;
+  perform public.assert_pace(me, 'live_date');
+  insert into public.live_dates as d (host_id, title, topic, visibility, starts_at) values (me, words, left(coalesce(nullif(trim(p_topic), ''), 'General'), 40), p_visibility, p_at)
+  on conflict (host_id) do update set title = excluded.title, topic = excluded.topic, visibility = excluded.visibility, starts_at = excluded.starts_at,
+    told_host = d.told_host and d.starts_at = excluded.starts_at;
+end $$;
+
+create or replace function public.live_date_drop()
+returns void language sql security definer set search_path = public as $$
+  delete from public.live_dates where host_id = auth.uid();
+$$;
+
+create or replace function public.live_remind(p_date uuid, p_on boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); d public.live_dates;
+begin
+  if me is null then raise exception 'Sign in to be reminded'; end if;
+  if not coalesce(p_on, true) then delete from public.live_reminders where date_id = p_date and user_id = me; return; end if;
+  select * into d from public.live_dates where id = p_date;
+  if d.id is null or not public.can_view_live(d.host_id, d.visibility) then raise exception 'This live is no longer planned'; end if;
+  if d.host_id = me then raise exception 'This is your own live. Orbit reminds you 15 minutes before.'; end if;
+  perform public.assert_pace(me, 'live_remind');
+  insert into public.live_reminders (date_id, user_id) values (d.id, me) on conflict do nothing;
 end $$;
 
 -- The streaming service says a room has closed. It may be wrong for a moment while a host reconnects.
@@ -4794,7 +4895,8 @@ begin
     'live_asks_lock(uuid)', 'live_asks_doc(uuid,uuid,uuid[])', 'live_ask_add(public.live_streams,uuid,uuid,text)', 'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)',
     'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
     'live_can_stand(public.live_streams,uuid)', 'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)',
-    'live_nudges_doc(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)'
+    'live_nudges_doc(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)',
+    'live_open_to(uuid,uuid,text)', 'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
@@ -4804,10 +4906,13 @@ begin
   foreach f in array array['live_sync(uuid,bigint,bigint,boolean,int)', 'live_say(uuid,uuid,text)', 'live_judge(uuid,boolean)', 'live_mute(uuid,uuid,int)', 'live_remove(uuid,uuid,boolean)',
                            'live_room_set(uuid,int,text)', 'my_live_rules()', 'live_word(text,boolean)', 'live_mod(text,boolean)', 'live_stop_helping(uuid)',
                            'live_ask(uuid,uuid,text)', 'live_ask_relay(uuid,uuid,text)', 'live_ask_vote(uuid)', 'live_ask_set(uuid,text)', 'live_story(uuid)',
-                           'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)'] loop
+                           'live_could_invite(uuid,uuid[])', 'live_invite(uuid,uuid)', 'live_go_on(uuid)', 'live_nudge(uuid,text,boolean)', 'live_heard(uuid,text)',
+                           'live_dates_near()', 'live_date_set(text,text,text,timestamptz)', 'live_date_drop()', 'live_remind(uuid,boolean)'] loop
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+-- What is coming can be seen without an account, like the lives that are on.
+grant execute on function public.live_dates_near() to anon;
 
 -- pg_net, switched on further down, carries the wake-up. pg_cron looks for dead lives every minute. Without them Live still works: phones ask more
 -- often, and a dead live leaves the list by itself and closes when the next person looks at it.
@@ -4828,6 +4933,8 @@ alter table public.live_actions enable row level security;
 alter table public.live_asks enable row level security;
 alter table public.live_ask_votes enable row level security;
 alter table public.live_nudges enable row level security;
+alter table public.live_dates enable row level security;
+alter table public.live_reminders enable row level security;
 alter table public.live_clock enable row level security;
 alter table public.server_keys enable row level security;
 alter table public.server_settings enable row level security;
@@ -4902,7 +5009,7 @@ create policy live_bans_delete on public.live_bans for delete to authenticated
 
 revoke all on public.live_streams, public.live_messages, public.live_polls, public.live_poll_votes, public.live_guests, public.live_bans from anon, authenticated, public;
 revoke all on public.live_clock, public.server_keys, public.server_settings from anon, authenticated, public;
-revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges from anon, authenticated, public;
+revoke all on public.live_mods, public.live_words, public.live_mutes, public.live_held, public.live_actions, public.live_asks, public.live_ask_votes, public.live_nudges, public.live_dates, public.live_reminders from anon, authenticated, public;
 grant select on public.live_streams to anon, authenticated;
 -- Watching needs an account, so reading the room does too. Otherwise someone removed could sign out and read on.
 grant select on public.live_messages, public.live_polls, public.live_poll_votes to authenticated;
